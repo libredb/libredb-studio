@@ -20,6 +20,14 @@
  *
  * The errors are the package's own classes (`./errors`), each carrying the contract kind Studio answers it as, in the
  * legacy provider's words.
+ *
+ * Readings Studio's describe and object edit were shaped by, moved here from their comments: on MySQL 26.7.0 a
+ * default's SQL text costs one `SHOW CREATE TABLE` per table, and 5000 tables took 2.35 s against 64 ms for the
+ * four-statement catalog read, about 100 s at a 20 ms round trip, which is why it is asked for and not the default
+ * (#1031); on MariaDB 12.3.2 a `CREATE OR REPLACE PACKAGE` on the spec destroys the body, even on byte-identical spec
+ * text, while the body replaces cleanly; on MySQL 26.7.0 and MariaDB 12.3.2 a stripped `DEFINER` moves the object to
+ * the pooled Studio credential, silently; and on MariaDB 12.3.2 a route that builds a provider it never connects
+ * answered the MySQL kinds, since the MariaDB kinds are resolved from the version measured at connect.
  */
 
 import { randomUUID } from "node:crypto";

@@ -15,6 +15,10 @@
  * A sentence about what the server answered or reported names the server, never Prometheus,
  * because a wire-compatible relative such as VictoriaMetrics answers these reads through this
  * provider too.
+ *
+ * Measured 2026-09-23 on the compose Prometheus: the 50 metrics with the most head series read "Tables 50, 858 rows"
+ * beside an Overview of 344 metrics and a head of 1,237 series (#1085 6.2), which is why the table statistics carry a
+ * caption.
  */
 import type { DatabaseOverview, HealthInfo, StorageStats, TableStats } from "@libredb/provider-sdk/calls";
 import {

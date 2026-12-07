@@ -16,6 +16,12 @@
  * expression paged with `LIMIT n OFFSET m`, and its plugin refused `WITH`, `VALUES`, `TABLE` and `EXPLAIN`, each a
  * statement that must start with SELECT, DELETE, SHOW or DESCRIBE. Elasticsearch answers a trailing `;` with
  * `extraneous input ';'` (#1414), which is why a selection is sent without one.
+ *
+ * Measured 2026-08-19 on Elasticsearch 9.1.4: the generated table read with a trailing `;` answered
+ * `parsing_exception`, "line 1:30: extraneous input ';' expecting <EOF>", and the same text without it returned the
+ * rows; OpenSearch 3.8.0 accepts both. On OpenSearch 3.8.0 a double-quoted identifier is a string literal, so `SELECT
+ * customer FROM probe_orders WHERE "customer" = 'acme'` answers HTTP 200 with `total: 0`, while backticks return the
+ * row.
  */
 import type { ReadBudget } from "@libredb/provider-sdk/calls";
 import { SearchBudgetRefusal } from "./errors";

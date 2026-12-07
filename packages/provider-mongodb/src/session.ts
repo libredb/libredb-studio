@@ -7,6 +7,9 @@
  * shared helpers are the SDK's or the package's copies, and the driver's client constructor is a seam
  * (`MongoDriver`), which the record hands from `wire.ts` and a test hands its stand-in for. The record (`provider.ts`)
  * maps the SDK's calls onto these methods.
+ *
+ * A collection may be named `fs.files`, and the columns a collection shows are inferred from a sample of 100 of its
+ * documents.
  */
 
 import { MongoClient, ObjectId, Binary, Decimal128, type Db, type Document, type MongoClientOptions } from "mongodb";

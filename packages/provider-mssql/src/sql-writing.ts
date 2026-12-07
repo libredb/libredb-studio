@@ -4,6 +4,15 @@
  * (`mssqlBoundEdit`, at `sqlWriting.inlineEdit.boundEdit`). Studio calls each on its server only. Ported from Studio's
  * legacy writers (`MSSQL_TYPED_LITERAL` and `MSSQL_BOUND_EDIT` in src/lib/db/providers/sql/mssql-sql-writing.ts at
  * 99045ca7a) with their answers unchanged.
+ *
+ * Type readings Studio's row editor was shaped by, moved here from its comments: on 2026-09-19, SQL Server 2022 CU27
+ * (16.0.4295.3), `zz969_num(id decimal(20,4) PRIMARY KEY, cash money)` holding 1234567890123456.7891 and
+ * 1234567890123456.8 handed both rows over as 1234567890123456.8, and 922337203685477.5807 in the `money` column as
+ * 922337203685477.6, because tedious computes every `decimal` and `numeric` as `value / 10^scale` and every `money` as
+ * an int64 over 10000 (`readNumeric`, `readMoney`); sent back, that one key updated both rows, since T-SQL's 64-bit
+ * `float` outranks `decimal` and the column is widened to meet the parameter `mssql` infers for a fractional number;
+ * T-SQL reports `decimal`, `numeric`, `money` and `smallmoney` as themselves; there is no `BOOLEAN`; and a `TOP`
+ * written where the grammar does not take it answers `Incorrect syntax near 'TOP'.` or `near the keyword 'TOP'.`.
  */
 import type { BoundEditFunction, TypedLiteralFunction } from "@libredb/provider-sdk/calls";
 import { literalUnicode } from "@libredb/provider-sdk/sql";

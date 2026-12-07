@@ -23,6 +23,11 @@
  * many arguments it took, never an argument, since an argument is a key name or a stored value
  * (`agentSlowLogCommand`); a session row carries the command and never the connection name a client set, on every
  * session.
+ *
+ * Readings Studio's panels and agent grounding were shaped by, moved here from their comments: `analyze` is `INFO`,
+ * each `key:value` line one row with the section it sat under, so the count in its message is the row count (#1453);
+ * and plan mode, grounded on a seeded server with 17 real prefixes, drafted `KEYS user:*` and `ZCARD user:*` against
+ * the derived groupings it had been handed as tables (#414), which name no key.
  */
 import {
   CallRefusalError,

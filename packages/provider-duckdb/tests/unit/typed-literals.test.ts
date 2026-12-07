@@ -10,6 +10,9 @@
  * The declared types an export's CREATE TABLE carries here hold an array suffix (`INTEGER[3]`), a nested map
  * (`MAP(INTEGER, VARCHAR[])`) and a double-quoted field name inside `STRUCT("a" ...)`, which is why Studio writes a
  * declared type as the engine spelled it rather than re-spelling it.
+ *
+ * On 2026-09-19 DuckDB 1.5.5 handed `DECIMAL(20,4)` through `getRowObjectsJson()` as the exact text
+ * "1234567890123456.7891".
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";

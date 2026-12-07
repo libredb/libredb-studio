@@ -7,6 +7,13 @@
  * mysql2 reports a protocol type code plus flags instead of a name, so the name is read from this table. The spelling
  * is the engine's own catalog's, `information_schema.COLUMNS.DATA_TYPE`, lowercase, so a declared type reads the same
  * as the schema tree's entry for the same column. No value is touched: this only adds the declaration.
+ *
+ * Type readings Studio's row editor was shaped by, moved here from its comments (MySQL 8.4.11, 2026-09-18): `DOUBLE`
+ * answered one row for each of 0.30000000000000004, 1.5, 0.1, 1e-7 and 1e21 sent back as a bound parameter; `FLOAT` is
+ * 32 bits, so `zz40_f(k FLOAT)` holding 0.1 is handed over by mysql2's text protocol as the double 0.1 while `WHERE k
+ * IN (0.1)` matches nothing, the row holding 0.100000001490116; `DECIMAL(20,4)` arrives as the exact text
+ * "1234567890123456.7891" over the text and the binary protocol; a bare `NUMERIC` or `decimal` column is
+ * `DECIMAL(10,0)`; and mysql2 hands a `bit` value back as a Buffer.
  */
 import { type DeclaredColumnTypes, declaredColumnTypes } from "@libredb/provider-sdk/sql";
 

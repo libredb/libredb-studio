@@ -18,6 +18,9 @@
  * (`CallContext.deadline`), which Studio's host derives from the connection's query timeout, as the legacy provider ran
  * each from now plus that timeout. The open's statement timeout (`OpenContext.statementTimeoutMs`) stays the session's
  * own (`client.ts`); handed none, by another host or a test, the open's time left stands in for it.
+ *
+ * A namespace of a catalog such as Iceberg's can hold several parts, which is why the manifest states how a container's
+ * name is spelled.
  */
 import type {
   CallContext,

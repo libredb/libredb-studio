@@ -21,6 +21,17 @@
  * wrote two rows, neither of them the ones on screen; and node-postgres keeps the LAST of two same-named result fields.
  * On 18.6 a table of a schema off the search path is `relation "regions" does not exist` when written bare (#1397), and
  * completions quote a name by the server's keyword-aware `quote_ident` rule.
+ *
+ * PostgreSQL readings Studio's statement guard and row limiter were shaped by, also moved here from their comments: a
+ * `$tag$ ... $tag$` run is a dollar-quoted literal, so a `;` inside it ends no statement; `[...]` is an array subscript
+ * whose contents are code, so `SELECT a[1 ; DROP TABLE t]` is two statements to the server, which takes one command per
+ * Parse message and rejects that text outright; the jsonb path operators `#>` and `#>>` carry a `#`, which the guard
+ * refuses with every other `#`; `SELECT ... INTO <table>` creates a table; `INSERT`, `UPDATE`, `DELETE` and `MERGE` are
+ * the four that carry a data-modifying CTE (verified on PostgreSQL 18); `WHERE rownum[1] <= 10` reads an array column
+ * named `rownum`, not a row bound; `NOWAIT` is an unreserved keyword and so a legal table alias; a `LIMIT` appended to
+ * `INSERT INTO ... SELECT` bounds the rows the statement writes (#287); an `OFFSET` may stand without a `LIMIT`; and a
+ * bound written where the grammar does not take it answers `column "limit" does not exist`, `invalid input syntax for
+ * type integer: "foo 501"` or `syntax error at or near "LIMIT"`.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

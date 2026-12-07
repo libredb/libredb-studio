@@ -35,6 +35,12 @@
  * - **A DuckDB foreign key never crosses a schema**: `Binder Error: Creating foreign keys
  *   across different schemas or catalogs is not supported`, measured. So a referenced
  *   table is always in the reading object's own schema.
+ *
+ * Readings Studio's object edit was shaped by, moved here from its comments (DuckDB v1.5.5): an object's revision token
+ * is `view_oid` or `function_oid` plus its text and holds only inside one connection, since an oid is reassigned at
+ * catalog load; `CREATE OR REPLACE MACRO` replaces the name and deletes every other overload; a byte-identical view
+ * replace discards the view's `COMMENT`; and one name may address objects of different kinds in one container, so a
+ * source read names its kind.
  */
 
 import type {

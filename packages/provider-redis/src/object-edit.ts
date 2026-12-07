@@ -30,6 +30,9 @@
  * Every command runs on the session's client: `FUNCTION` is server-scoped, one load is visible from every numbered
  * database and `SELECT` does not change what `FUNCTION LIST` answers, so nothing here depends on the database a borrower
  * of the connection is in. A session opened read-only edits nothing.
+ *
+ * On Redis 8.10.0 the unit is the library, and a body registering fewer functions deletes the others and reports
+ * success.
  */
 import { createHash } from "node:crypto";
 import {

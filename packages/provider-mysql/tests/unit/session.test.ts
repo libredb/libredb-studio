@@ -21,6 +21,11 @@
  * matched on the whole name (#789), and this session writes a relation's target bare. MariaDB ships
  * `performance_schema` off with its tables still present, so a metric read answers one row of NULLs rather than
  * failing, which is why a NULL reading is absent and never zero.
+ *
+ * Further readings Studio's row limiter and object edit were shaped by: a locking clause may repeat in a chain, `FOR
+ * SHARE OF t1 FOR UPDATE OF t2` (#1981); a bound written where the grammar does not take it answers `Unknown column
+ * 'limit'` or `... to use near 'LIMIT 501' at line 1`; and a statement splitter cuts a routine body into five
+ * fragments.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
