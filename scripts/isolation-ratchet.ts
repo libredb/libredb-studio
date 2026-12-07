@@ -556,7 +556,7 @@ export const LANGUAGE_MACHINERY_MODULES = [
   "packages/provider-sdk/src/manifest/declared-request-form.ts",
   "src/lib/db/operations/declared-language-read.ts",
   "src/lib/db/statement-language-row.ts",
-  "src/lib/db/language-digest.ts",
+  "packages/provider-sdk/src/manifest/digests.ts",
 ] as const;
 
 /**

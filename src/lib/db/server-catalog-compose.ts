@@ -801,8 +801,8 @@ const NO_SQL_TEXT_REQUEST: SqlTextRequest = Object.freeze({
 /**
  * The SQL text request of admitted declaration `engine` as the grant reader reads it: its `readsSqlText`, exempt forms
  * and redaction as declared, and the digest of the grammar it declares, computed here on the server
- * (./grammar-digest), so no module the browser loads hashes a grammar; or `NO_SQL_TEXT_REQUEST` where its `sqlText` is
- * null.
+ * (./grammar-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes a grammar; or
+ * `NO_SQL_TEXT_REQUEST` where its `sqlText` is null.
  */
 export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextRequest {
   if (engine.sqlText === null) return NO_SQL_TEXT_REQUEST;
@@ -817,7 +817,8 @@ export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextReques
 /**
  * The statement language data request of admitted declaration `engine` as the grant reader reads it: the digest of the
  * data it declares, and of the console it states as data beside it (`engineLanguageSha256`), computed here on the
- * server (./language-digest), so no module the browser loads hashes it, or null where it declares none.
+ * server (./language-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes it, or
+ * null where it declares none.
  */
 export function declaredLanguageDataRequest(engine: EngineDeclaration): LanguageDataRequest {
   return {

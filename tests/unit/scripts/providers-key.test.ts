@@ -417,14 +417,13 @@ describe("the key command", () => {
     ];
     expect(specifiers.sort()).toEqual(
       [
-        "../src/lib/db/grammar-digest",
-        "../src/lib/db/language-digest",
         "../src/lib/provider-host/lock-refusals",
         "../src/lib/provider-host/provider-artifact",
         "../src/lib/provider-host/provider-refusals",
         "../src/lib/provider-host/providers-lock-format",
         "./providers-lock",
         "@libredb/provider-sdk/calls",
+        "@libredb/provider-sdk/digests",
         "@libredb/provider-sdk/manifest",
         "@libredb/provider-sdk/manifest-schema",
         "node:fs",

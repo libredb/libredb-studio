@@ -29,8 +29,9 @@ import type { OperationReader } from "./destructive-vocabulary";
  *   literal (`%70urge`) matches a sibling parameter route of the same method, while the package sends the literal
  *   route (`purge`): such a text names nothing, so the gate asks.
  * - A stated class counts only where the engine's register row grants the language under the digest that covers the
- *   console (src/lib/db/language-digest.ts, `engineLanguageSha256`), and the manifest validator holds the language's
- *   operations to every class other than read its routes state and its text bound to the dialect's.
+ *   console (`engineLanguageSha256` of packages/provider-sdk/src/manifest/digests.ts), and the manifest validator
+ *   holds the language's operations to every class other than read its routes state and its text bound to the
+ *   dialect's.
  *
  * Pure: it reads nothing but its arguments, so the browser's gate and the server's compile the same reader from the
  * same data (`statementLanguageRow` in ./statement-language-row.ts).

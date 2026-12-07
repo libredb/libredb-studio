@@ -1,19 +1,20 @@
 /**
- * The language data digest (src/lib/db/language-digest.ts): the SHA-256 of an engine declaration's statement language
- * data, `statementLanguageData`, over the canonical text the grammar digest uses (src/lib/db/canonical-json.ts). The
- * canonical text and the digest are read here on hand-made values; the server catalog's composer, which hands a
- * package engine's digest to the grant reader, is the digest's one importer in src.
+ * The language data digest (src/manifest/digests.ts, which Studio's src/lib/db/language-digest.ts re-exports): the
+ * SHA-256 of an engine declaration's statement language data, `statementLanguageData`, over the canonical text the
+ * grammar digest uses (src/sql/canonical-json.ts). The canonical text and the digest are read here on hand-made values;
+ * Studio's server catalog's composer, which hands a package engine's digest to the grant reader, is Studio's digest
+ * module's one importer in src.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { ConsoleData, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import {
   canonicalLanguageDataText,
   type DigestedEngine,
   engineLanguageSha256,
   languageDataSha256,
-} from "@/lib/db/language-digest";
+} from "@libredb/provider-sdk/digests";
 
 /** Statement language data, not null. */
 type Data = NonNullable<StatementLanguageData>;

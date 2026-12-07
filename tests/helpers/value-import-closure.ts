@@ -68,6 +68,17 @@ export function valueImportsOf(module: string): string[] {
 }
 
 /**
+ * The bare specifiers (a package or a `node:` builtin) that `module` (a repository-relative `.ts` or `.tsx` path)
+ * imports by value directly, by the rules `valueImportClosure` states, sorted and each once.
+ */
+export function bareValueImportsOf(module: string): string[] {
+  const specifiers = valueSpecifiersOf(join(REPO_ROOT, module));
+  return [
+    ...new Set(specifiers.filter((specifier) => !specifier.startsWith("@/") && !specifier.startsWith("."))),
+  ].sort();
+}
+
+/**
  * Walks the VALUE imports of `entry` (a repository-relative path) through this repository's own source.
  *
  * Bun's transpiler reads each module, so a type-only import, which is erased and pulls nothing into a

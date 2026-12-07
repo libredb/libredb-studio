@@ -2,11 +2,11 @@
  * The canonical text of a JSON value: the value as JSON with no white space, every object's members in ascending
  * code-unit order and every list in its own order, so two declarations stating the same facts in another member order
  * have one text and any changed fact another. The grammar compiler (./grammar-facts.ts) compares a declared fact with
- * the reading its absence has by it, and Studio's grant register hashes it for its SQL grammar and statement language
- * data digests (src/lib/db/grammar-digest.ts, src/lib/db/language-digest.ts).
+ * the reading its absence has by it, and the SDK's digest module (../manifest/digests.ts) hashes it for the grant
+ * register's SQL grammar and statement language data digests.
  *
- * Pure: it imports nothing, so a module the browser loads may read it; Studio's two digests, which hash with
- * node:crypto, are server-only (tests/unit/db/grammar-digest-boundary.test.ts).
+ * Pure: it imports nothing, so a module the browser loads may read it; the digests, which hash with node:crypto, are
+ * server-only (Studio's tests/unit/db/grammar-digest-boundary.test.ts).
  */
 
 /**
