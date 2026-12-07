@@ -55,7 +55,8 @@ export function mcpUrlFor(hostname, port) {
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
  * - WORKFLOW_LOCAL_DATA_DIR, AGENT_MODEL_TUNING_PATH: src/lib/agent/config.ts
  * - NODE_EXTRA_CA_CERTS: read by Node itself when server.js starts, and by src/lib/db/trust-material.ts, which the boot
- *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for Db2 (docs/OIDC.md)
+ *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for a provider whose TLS
+ *   library does not read Node's trust store (docs/OIDC.md)
  * - GOOGLE_APPLICATION_CREDENTIALS: src/lib/db/auth/google/credentials.ts, read only on a provider's
  *   server-credentials opt-in
  * - GOVERNANCE_PRIVATE_KEYS_FILE: src/lib/governance/keyring.ts, read only under governance
@@ -543,13 +544,13 @@ export function extractArchive(archivePath, destDir) {
  * payload on (issue #326 raised the floor here from 20.9 to clear the runway
  * for the agent runtime, which needs a modern Node and ESM).
  *
- * There is a floor but deliberately no ceiling. The payload carries two native
- * modules - better-sqlite3 (N-API since v13) and the DuckDB driver's addon,
- * which @libredb/provider-duckdb carries under its dist/duckdb/<target>/
- * (measured: it exports napi_register_module_v1) - and both are therefore one prebuilt binary per
- * platform, valid across Node majors. Adding a THIRD native module that is not
- * N-API would reintroduce a ceiling; this reasoning does not generalise past
- * what is actually in the payload. So a payload built
+ * There is a floor but deliberately no ceiling. The payload's native modules
+ * are Studio's own storage addon better-sqlite3 (N-API since v13) and the
+ * addons the bundled provider packages carry, each of which its manifest
+ * declares with the Node-API version it is built for (`runtime.native[].nodeApi`),
+ * so each is one prebuilt binary per platform, valid across Node majors. A native
+ * module that is not N-API would reintroduce a ceiling; this reasoning does not
+ * generalise past what is actually in the payload. So a payload built
  * on Node 24 runs unchanged on Node 26, and every runtime at or above the
  * floor is fully supported rather than degraded - which is what the node26 leg
  * of scripts/engine-smoke.sh asserts.

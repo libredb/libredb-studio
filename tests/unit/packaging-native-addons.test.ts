@@ -6,7 +6,8 @@
  *
  * Every word the guard refuses is read from the manifests of the repository's provider packages that declare
  * `runtime.native`: the package's name and directory, each declared native package, and the basename and the directory
- * of every declared `file` and the basename of every library. The callers are asserted as text, since a real payload,
+ * of every declared `file`, the basename of every library, and each `runtime.env` name the manifest declares as a path
+ * (the server resolves such a value against the launch directory, so the launcher names none). The callers are asserted as text, since a real payload,
  * AppImage or Windows zip build is out of reach in a unit test; the behaviour of the step and the probe is their own
  * tests', and
  * tests/integration/packaging-native-addons.test.ts packs, keeps, requires and loads the real packages on the running
@@ -37,19 +38,26 @@ interface NativePackage {
     readonly package: string;
     readonly targets: readonly { readonly file: string; readonly libraries?: readonly string[] }[];
   }[];
+  readonly pathVariables: readonly string[];
 }
 
 /** Every provider package of the repository whose manifest declares `runtime.native`, in directory order. */
 const NATIVE_PACKAGES: readonly NativePackage[] = providerPackageDirectories(ROOT).flatMap((directory) => {
   const manifest = JSON.parse(readRepoFile(`${directory}/libredb-provider.json`)) as {
-    readonly runtime?: { readonly native?: NativePackage["native"] };
+    readonly runtime?: {
+      readonly native?: NativePackage["native"];
+      readonly env?: readonly { readonly name: string; readonly path?: true }[];
+    };
   };
   if (manifest.runtime?.native === undefined) return [];
   const pkg = JSON.parse(readRepoFile(`${directory}/package.json`)) as {
     readonly name: string;
     readonly dependencies?: Record<string, string>;
   };
-  return [{ name: pkg.name, directory, dependencies: pkg.dependencies ?? {}, native: manifest.runtime.native }];
+  const pathVariables = (manifest.runtime.env ?? []).filter((entry) => entry.path === true).map((entry) => entry.name);
+  return [
+    { name: pkg.name, directory, dependencies: pkg.dependencies ?? {}, native: manifest.runtime.native, pathVariables },
+  ];
 });
 
 /** Every dependency of a package that declares native files, and every native package it declares. */
@@ -69,6 +77,7 @@ const NATIVE_WORDS: readonly string[] = [
     NATIVE_PACKAGES.flatMap((pkg) => [
       pkg.name,
       pkg.directory,
+      ...pkg.pathVariables,
       ...pkg.native.flatMap((entry) => [
         entry.package,
         ...entry.targets.flatMap((target) => [
@@ -102,6 +111,8 @@ const SCANNED: readonly ScannedPart[] = [
   { file: "Dockerfile" },
   { file: "Dockerfile.alpine" },
   { file: "Dockerfile.alpine-slim" },
+  { file: "bin/studio.js" },
+  { file: "bin/lib/launcher-utils.mjs" },
   ...readdirSync(join(ROOT, "packaging", "winget"))
     .filter((entry) => entry.endsWith(".tmpl"))
     .sort()
