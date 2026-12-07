@@ -19,6 +19,7 @@ import {
 } from "@/lib/catalog/login-showcase";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeStringEntry } from "@/lib/db/connection-compose";
 import {
   type EngineRecord,
   forgetServerCatalog,
@@ -180,7 +181,7 @@ describe("the login showcase", () => {
                 ...(declared.icon === undefined ? {} : { icon: declared.icon }),
                 ...(declared.color === undefined ? {} : { color: declared.color }),
               },
-        scheme: record.client.connectionString.scheme,
+        scheme: composeStringEntry(record.client.connectionString).scheme,
         port: record.client.connection.form.defaults.port ?? null,
       });
     }

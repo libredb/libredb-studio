@@ -143,10 +143,6 @@ function fileCatalog(): ClientCatalog {
         offered: false,
         refusal: "This engine opens a file, so there is no address to forward.",
       };
-      const dialog = connection.dialog as Record<string, unknown>;
-      dialog.labels = [];
-      dialog.hints = [];
-      dialog.placeholders = [];
     },
   }).client;
 }

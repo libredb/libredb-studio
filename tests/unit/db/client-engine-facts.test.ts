@@ -251,7 +251,7 @@ describe("client engine facts", () => {
     expect(rich.objectModel).toEqual(PLANTED_MODEL as never);
     expect(rich.monitoring).toEqual(manifests.rich.engines[0].facets.monitoring);
     expect(rich.connection.credentialWarnings).toEqual([{ kind: "no-secret", message: texts.warning }]);
-    expect(rich.connection.form.fieldRules.map(({ field }) => field)).toEqual(["host", "user", "database"]);
+    expect(rich.connection.form.fieldRules?.map(({ field }) => field)).toEqual(["host", "user", "database"]);
     const plain = recordOf(catalog, "acmeclientplain").client;
     expect([plain.objectModel, plain.languageConfirmation, plain.editor.explainFormat]).toEqual([null, null, null]);
     expect(plain.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.sql);

@@ -561,13 +561,53 @@ describe("the manifest schema", () => {
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
-    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint", "import"]);
+    // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
+    // leaves the member out, and so does one that reads no trust material, has no server level or draws its dialog
+    // as Studio does, and one that refuses no field by name, warns about no credential, checks no field in the dialog
+    // or takes the host's connect budget (#3252).
+    expect(optional("connection")).toEqual([
+      "agentCredential",
+      "billedCompute",
+      "connectBudgetMs",
+      "credentialWarnings",
+      "declaredFields",
+      "dialog",
+      "fieldRules",
+      "hostEndpoint",
+      "hostUriSchemes",
+      "import",
+      "readsTrustMaterial",
+      "refused",
+      "seedOnly",
+      "serverLevel",
+    ]);
     // A paste that is no catch-all, a URL form whose password travels only in the URL, a text box with no digit
-    // keyboard and a dialog with no field condition leave the member out (#3247).
-    expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "urlForm"]);
-    expect(optional("connectionStringUrlForm")).toEqual(["queryParameter"]);
+    // keyboard and a dialog with no field condition leave the member out (#3247); so do a connection string with no
+    // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
+    // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
+    // placement, choices, order or absent value, a connection string no seed check reads and a field rule that refuses
+    // no blank field or states no format (#3252).
+    expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme", "seedCheck"]);
+    expect(optional("fieldRule")).toEqual(["format", "required"]);
+    expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
+    expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
+    expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);
+    expect(optional("declaredConnectionField")).toEqual(["resolvable"]);
     expect(optional("declaredTextControl")).toEqual(["numeric"]);
-    expect(optional("connectionDialog")).toEqual(["shownWhen"]);
+    expect(optional("connectionDialog")).toEqual([
+      "absentValues",
+      "hints",
+      "labels",
+      "options",
+      "order",
+      "placeholders",
+      "placement",
+      "shownWhen",
+    ]);
+    // A discovery variant recognised by no image or by no env key, and a host endpoint scheme with no default port, leave
+    // the member out (#3252).
+    expect(optional("discoveryVariant")).toEqual(["envMatch", "images"]);
+    expect(optional("hostEndpointScheme")).toEqual(["defaultPort"]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
     expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
     // Inside each new member every fact is required.
@@ -604,7 +644,6 @@ describe("the manifest schema", () => {
       "editorCompletionColumnsOffer",
       "editorCompletionTypeDetail",
       "hostEndpointForm",
-      "hostEndpointScheme",
     ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }

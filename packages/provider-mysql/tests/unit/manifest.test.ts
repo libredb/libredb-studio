@@ -35,7 +35,7 @@ describe("the manifest", () => {
       claims: ["mysql://"],
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBe(false);
+    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
     expect(engine?.connection.connectionString.scheme).toBe("mysql");
   });
 

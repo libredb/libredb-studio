@@ -74,31 +74,20 @@
           "schema",
           "password"
         ],
-        "declaredFields": [],
         "defaults": {},
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": []
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Firestore does not run through an SSH tunnel: every request goes over TLS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "database",
@@ -132,15 +121,8 @@
               "field": "database",
               "text": "my-project"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

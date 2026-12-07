@@ -46,16 +46,11 @@
           "schema",
           "role"
         ],
-        "declaredFields": [],
         "defaults": {
           "host": ""
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
           "paste": {
             "reader": "pasteReader",
             "formats": [
@@ -74,17 +69,13 @@
         "tls": {
           "modes": []
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Snowflake does not run through an SSH tunnel: the driver reaches the account's Snowflake hosts over HTTPS, and a tunnel forwards one address. Turn the tunnel off."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -187,7 +178,6 @@
               "text": ""
             }
           ],
-          "placement": [],
           "options": [
             {
               "field": "authMethod",
@@ -233,37 +223,30 @@
             }
           ]
         },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
         "fieldRules": [
           {
             "field": "host",
             "required": "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "user",
             "required": "Enter the user's login name. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "privateKey",
             "required": "Paste the private key for key-pair sign-in. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "password",
             "required": "Enter the programmatic access token. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "role",
             "required": "Enter the role every statement runs as. Nothing was sent.",
-            "format": null,
             "charRange": null
           }
         ],

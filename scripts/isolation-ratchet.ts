@@ -801,7 +801,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "Its none, false, is a claim against the family's true, so a member left out would read as a positive value.",
   },
   { member: "engines[].agent.statementLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.agentCredential", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.agentCredential.supersededBy",
     fails: "direction",
@@ -812,33 +811,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
   },
-  { member: "engines[].connection.connectBudgetMs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.connectionString.accepted", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].connection.connectionString.dialogOffersUri",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    member: "engines[].connection.connectionString.accepted",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "a connection string that names Studio's storage is refused for a local file engine that accepts the string, and not read for one that does not",
+    },
+    reason:
+      "At its none, false, the connection string is not read, so the reserved-path refusal is not applied to the file it names.",
   },
-  { member: "engines[].connection.connectionString.paste", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.connectionString.paste.reader", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].connection.connectionString.paste.urlForm.database",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].connection.connectionString.paste.urlForm.schemes[].tls",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].connection.connectionString.paste.urlForm.user",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].connection.connectionString.scheme", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.connectionString.seedCheck", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.credentialWarnings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.credentialWarnings[].access",
     fails: "direction",
@@ -848,13 +830,26 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, a credential caution is withheld.",
   },
-  { member: "engines[].connection.declaredFields", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.declaredFields[].agentIdentity",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/declared-field-roles.test.ts",
+      test: "a declared field marked as agent identity moves the agent's connection identity, so two connections differing only in it are told apart, and an unmarked one does not",
+    },
+    reason:
+      "At its none, false, the field is not framed, so two connections differing only in it share one agent identity.",
   },
-  { member: "engines[].connection.declaredFields[].cacheKey", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.declaredFields[].cacheKey",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/db/provider-cache-key.test.ts",
+      test: "a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not",
+    },
+    reason:
+      "At its none, false, a field Studio stores readable is not framed, so two connections differing only in it share one cached provider.",
+  },
   {
     member: "engines[].connection.declaredFields[].dialog.control.offerNone",
     fails: "direction",
@@ -873,31 +868,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
   },
-  { member: "engines[].connection.declaredFields[].resolvable", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].connection.dialog.absentValues",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/db/connection-field-rules.test.ts",
-      test: "a required secret under a field condition is refused blank where the condition's absent value meets it, and passes where no absent value is stated",
-    },
-    reason: "At its none, an empty list, the open check skips its required-secret refusal.",
-  },
-  { member: "engines[].connection.dialog.hints", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.labels", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.options", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].connection.dialog.order",
-    fails: "one spelling",
-    probe: {
-      file: "tests/unit/lib/db/connection-form-of.test.ts",
-      test: "a dialog order stated as null and one stated as an empty list both draw the fields in the engine's own order",
-    },
-    reason: "A stated null and an empty list both keep the dialog's own order, two spellings of one none.",
-  },
-  { member: "engines[].connection.dialog.placeholders", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.placement", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.fieldRules", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.fieldRules[].charRange",
     fails: "direction",
@@ -907,8 +877,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a length refusal is skipped.",
   },
-  { member: "engines[].connection.fieldRules[].format", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.fieldRules[].required", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.hostPathFields",
     fails: "direction",
@@ -918,29 +886,26 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the reserved-path refusal is skipped and the raw path is handed over.",
   },
-  { member: "engines[].connection.hostUriSchemes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.opensLocalFile", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].connection.readsTrustMaterial",
+    member: "engines[].connection.opensLocalFile",
     fails: "direction",
     probe: {
       file: "tests/unit/lib/provider-host/open-context.test.ts",
-      test: "trust material is read only for a declaration that reads it, and egress is core's decision",
+      test: "a database path that names Studio's storage is refused for an engine granted a local file, and handed on for one that is not",
     },
-    reason: "At its none, false, an unreadable trust file is not refused.",
+    reason:
+      "At its none, false, under a row that grants no local file, the reserved-path refusal is skipped and the name is handed on as a field.",
   },
-  { member: "engines[].connection.refused", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.seedOnly", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].connection.serverLevel",
-    fails: "direction",
+    member: "engines[].connection.tls.modes",
+    fails: "one spelling",
     probe: {
-      file: "tests/unit/db/claim-grants.test.ts",
-      test: "a server level request is read per gate: at governance admission the field its request names, or no field where it requests none and its row grants the level or no row exists; at the choice of database the requested record only where its row grants it: request %p, record %p",
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "an engine that lists no TLS mode is refused every ssl a connection sets, and one that lists the mode is handed it",
     },
-    reason: "At its none, null, governance admission skips its server level refusal.",
+    reason:
+      "Its none, an empty list, states that the engine takes no TLS, while the reading natural to a member left out is every mode, which most engines state.",
   },
-  { member: "engines[].connection.tls.modes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.consentDeadline",
     fails: "direction",

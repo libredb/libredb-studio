@@ -402,6 +402,7 @@ const RULE_OF_KEYWORD: Readonly<Record<string, SchemaRefusalRule>> = Object.free
   minLength: "out-of-range",
   maxLength: "out-of-range",
   minItems: "too-few",
+  minProperties: "too-few",
   maxItems: "too-many",
   uniqueItems: "duplicate",
   oneOf: "no-variant",
@@ -571,23 +572,29 @@ function dialogRuleRefusals(
   vocabularies: FieldVocabularies,
 ): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
+  // A dialog leaves out each list it has no entry for, its conditions where it draws every field, its order where it
+  // keeps its own, and is itself left out where it states none of them.
   const { dialog } = connection;
-  // A dialog that draws every field leaves its conditions out.
-  const shownWhen = dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen");
+  const placement = dialog?.placement ?? absentReading("engines[].connection.dialog.placement");
+  const options = dialog?.options ?? absentReading("engines[].connection.dialog.options");
+  const shownWhen = dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen");
+  const absentValues = dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues");
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
   const declaredSelects = new Set<string>(
-    connection.declaredFields.filter((entry) => entry.dialog?.control.kind === "select").map(({ name }) => name),
+    (connection.declaredFields ?? absentReading("engines[].connection.declaredFields"))
+      .filter((entry) => entry.dialog?.control.kind === "select")
+      .map(({ name }) => name),
   );
   const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
   const entryLists = [
-    ["labels", dialog.labels],
-    ["hints", dialog.hints],
-    ["placeholders", dialog.placeholders],
-    ["placement", dialog.placement],
-    ["options", dialog.options],
+    ["labels", dialog?.labels ?? absentReading("engines[].connection.dialog.labels")],
+    ["hints", dialog?.hints ?? absentReading("engines[].connection.dialog.hints")],
+    ["placeholders", dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders")],
+    ["placement", placement],
+    ["options", options],
     ["shownWhen", shownWhen],
-    ["absentValues", dialog.absentValues],
+    ["absentValues", absentValues],
   ] as const;
   for (const [list, entries] of entryLists) {
     const seen = new Set<string>();
@@ -598,13 +605,13 @@ function dialogRuleRefusals(
       seen.add(field);
     });
   }
-  dialog.order?.forEach((field, index) => {
+  (dialog?.order ?? absentReading("engines[].connection.dialog.order")).forEach((field, index) => {
     if (!fields.has(field)) refusals.push(schemaRefusal("field-undeclared", `${base}/order/${index}`));
   });
 
-  const placed = new Set<string>(dialog.placement.map((entry) => entry.field));
+  const placed = new Set<string>(placement.map((entry) => entry.field));
   const choicesOf = new Map<string, ReadonlySet<string>>();
-  dialog.options.forEach((entry, index) => {
+  options.forEach((entry, index) => {
     const values = new Set<string>();
     entry.choices.forEach((choice, position) => {
       if (values.has(choice.value)) {
@@ -628,7 +635,7 @@ function dialogRuleRefusals(
 
   const conditioned = new Set<string>(shownWhen.map((entry) => entry.field));
   const read = new Set<string>(shownWhen.map((entry) => entry.when.field));
-  const absent = new Set<string>(dialog.absentValues.map((entry) => entry.field));
+  const absent = new Set<string>(absentValues.map((entry) => entry.field));
   shownWhen.forEach(({ when }, index) => {
     const pointer = `${base}/shownWhen/${index}/when`;
     if (!fields.has(when.field)) refusals.push(schemaRefusal("field-undeclared", `${pointer}/field`));
@@ -641,7 +648,7 @@ function dialogRuleRefusals(
       refusals.push(schemaRefusal("absent-value-missing", `${pointer}/field`));
     }
   });
-  dialog.absentValues.forEach((entry, index) => {
+  absentValues.forEach((entry, index) => {
     const choices = choicesOf.get(entry.field);
     if (choices !== undefined && !choices.has(entry.value)) {
       refusals.push(schemaRefusal("absent-value-not-an-option", `${base}/absentValues/${index}/value`));
@@ -659,21 +666,26 @@ function dialogRuleRefusals(
 function hostAndWarningRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const fields = new Set<string>(connection.fields);
-  if (connection.hostUriSchemes.length > 0 && !fields.has("host")) {
+  if (
+    (connection.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes")).length > 0 &&
+    !fields.has("host")
+  ) {
     refusals.push(schemaRefusal("host-uri-schemes-without-host", `${at}/connection/hostUriSchemes`));
   }
   let noSecretSeen = false;
-  connection.credentialWarnings.forEach((warning, index) => {
-    const pointer = `${at}/connection/credentialWarnings/${index}`;
-    const reads = warning.kind === "pair" ? ["user", "password"] : ["password"];
-    if (!reads.every((field) => fields.has(field))) {
-      refusals.push(schemaRefusal("credential-warning-field-undeclared", pointer));
-    }
-    if (warning.kind === "no-secret") {
-      if (noSecretSeen) refusals.push(schemaRefusal("no-secret-warning-duplicate", pointer));
-      noSecretSeen = true;
-    }
-  });
+  (connection.credentialWarnings ?? absentReading("engines[].connection.credentialWarnings")).forEach(
+    (warning, index) => {
+      const pointer = `${at}/connection/credentialWarnings/${index}`;
+      const reads = warning.kind === "pair" ? ["user", "password"] : ["password"];
+      if (!reads.every((field) => fields.has(field))) {
+        refusals.push(schemaRefusal("credential-warning-field-undeclared", pointer));
+      }
+      if (warning.kind === "no-secret") {
+        if (noSecretSeen) refusals.push(schemaRefusal("no-secret-warning-duplicate", pointer));
+        noSecretSeen = true;
+      }
+    },
+  );
   return refusals;
 }
 
@@ -694,7 +706,7 @@ function hostEndpointRuleRefusals(connection: EngineDeclaration["connection"], a
   const fields = new Set<string>(connection.fields);
   if (!fields.has("host")) refusals.push(schemaRefusal("host-endpoint-without-host", pointer));
   if (fields.has("port")) refusals.push(schemaRefusal("host-endpoint-with-port", pointer));
-  if (connection.hostUriSchemes.length > 0) {
+  if ((connection.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes")).length > 0) {
     refusals.push(schemaRefusal("host-endpoint-with-host-uri-schemes", pointer));
   }
   if (connection.connectionString.paste?.urlForm !== undefined) {
@@ -758,15 +770,17 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
   const refusals: SchemaRefusal[] = [];
   const fields = new Set<string>(connection.fields);
   const seen = new Set<string>();
-  connection.fieldRules.forEach((rule, index) => {
+  (connection.fieldRules ?? absentReading("engines[].connection.fieldRules")).forEach((rule, index) => {
     const pointer = `${at}/connection/fieldRules/${index}`;
     if (!fields.has(rule.field)) refusals.push(schemaRefusal("field-undeclared", `${pointer}/field`));
     if (seen.has(rule.field)) refusals.push(schemaRefusal("field-rule-duplicate", `${pointer}/field`));
     seen.add(rule.field);
-    if (rule.required === null && rule.format === null && rule.charRange === null) {
+    const required = rule.required ?? absentReading("engines[].connection.fieldRules[].required");
+    const format = rule.format ?? absentReading("engines[].connection.fieldRules[].format");
+    if (required === null && format === null && rule.charRange === null) {
       refusals.push(schemaRefusal("field-rule-empty", pointer));
     }
-    if (rule.format !== null && compiled(rule.format.pattern.source, rule.format.pattern.flags) === null) {
+    if (format !== null && compiled(format.pattern.source, format.pattern.flags) === null) {
       refusals.push(schemaRefusal("pattern-invalid", `${pointer}/format/pattern/source`));
     }
     if (rule.charRange !== null && rule.charRange.min > rule.charRange.max) {
@@ -1037,18 +1051,21 @@ function connectionStringRuleRefusals(connection: EngineDeclaration["connection"
   const refusals: SchemaRefusal[] = [];
   const { connectionString } = connection;
   const pointer = `${at}/connection/connectionString`;
-  const { paste } = connectionString;
+  const paste = connectionString.paste ?? absentReading("engines[].connection.connectionString.paste");
   if (paste === null) {
-    if (connectionString.scheme !== null) refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
+    if ((connectionString.scheme ?? absentReading("engines[].connection.connectionString.scheme")) !== null) {
+      refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
+    }
     return refusals;
   }
+  const reader = paste.reader ?? absentReading("engines[].connection.connectionString.paste.reader");
   if (paste.urlForm === undefined) {
-    if (paste.reader === null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/reader`));
+    if (reader === null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/reader`));
     else if (paste.claims === undefined)
       refusals.push(schemaRefusal("paste-claims-missing", `${pointer}/paste/reader`));
     return refusals;
   }
-  if (paste.reader !== null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/urlForm`));
+  if (reader !== null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/urlForm`));
   if (paste.claims !== undefined) refusals.push(schemaRefusal("paste-claims-with-url-form", `${pointer}/paste/claims`));
   refusals.push(...urlFormRuleRefusals(connection, paste.urlForm, paste.formats, pointer));
   return refusals;
@@ -1078,19 +1095,24 @@ function urlFormRuleRefusals(
     if (listed.has(scheme)) refusals.push(schemaRefusal("url-form-scheme-duplicate", `${at}/schemes/${index}/scheme`));
     listed.add(scheme);
   });
-  const { scheme } = connection.connectionString;
+  const scheme = connection.connectionString.scheme ?? absentReading("engines[].connection.connectionString.scheme");
   if (scheme !== null && !listed.has(scheme))
     refusals.push(schemaRefusal("scheme-outside-url-form", `${pointer}/scheme`));
   const fields = new Set<string>(connection.fields);
   if (!["host", "port", "password"].every((field) => fields.has(field))) {
     refusals.push(schemaRefusal("url-form-field-undeclared", at));
   }
-  if (form.user && !fields.has("user")) refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/user`));
-  if (form.database && !fields.has("database")) {
+  const fillsUser = form.user ?? absentReading("engines[].connection.connectionString.paste.urlForm.user");
+  if (fillsUser && !fields.has("user")) refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/user`));
+  if (
+    (form.database ?? absentReading("engines[].connection.connectionString.paste.urlForm.database")) &&
+    !fields.has("database")
+  ) {
     refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/database`));
   }
   const modes = new Set<string>(connection.tls.modes);
-  form.schemes.forEach(({ tls }, index) => {
+  form.schemes.forEach((stated, index) => {
+    const tls = stated.tls ?? absentReading("engines[].connection.connectionString.paste.urlForm.schemes[].tls");
     if (tls !== null && !modes.has(tls)) {
       refusals.push(schemaRefusal("url-form-tls-mode-unlisted", `${at}/schemes/${index}/tls`));
     }
@@ -1369,16 +1391,17 @@ const SEED_FORM_OF_REQUEST: Readonly<Record<Exclude<AgentCredentialFormClaim, "n
 function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { connection, mcp, policy } = engine;
+  const credential = connection.agentCredential ?? absentReading("engines[].connection.agentCredential");
   if (mcp.statementRead && !mcp.exposable) {
     refusals.push(schemaRefusal("statement-read-unexposed", `${at}/mcp/statementRead`));
   }
-  if (mcp.agentCredentialRequired && connection.agentCredential === null) {
+  if (mcp.agentCredentialRequired && credential === null) {
     refusals.push(schemaRefusal("agent-credential-form-missing", `${at}/mcp/agentCredentialRequired`));
   }
   if (
-    connection.agentCredential !== null &&
+    credential !== null &&
     policy.agentCredentialForm !== "none" &&
-    connection.agentCredential.form !== SEED_FORM_OF_REQUEST[policy.agentCredentialForm]
+    credential.form !== SEED_FORM_OF_REQUEST[policy.agentCredentialForm]
   ) {
     refusals.push(schemaRefusal("agent-credential-seed-form-differs", `${at}/connection/agentCredential/form`));
   }
@@ -1755,7 +1778,7 @@ const SERVER_LEVEL_VOCABULARY_FIELDS: readonly string[] = Object.freeze(["databa
  */
 function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { connection, objects } = engine;
-  const level = connection.serverLevel;
+  const level = connection.serverLevel ?? absentReading("engines[].connection.serverLevel");
   if (level === null) return [];
   const refusals: SchemaRefusal[] = [];
   const claim = `${at}/connection/serverLevel`;
@@ -1763,7 +1786,7 @@ function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
     refusals.push(schemaRefusal("server-level-field-undeclared", `${claim}/field`));
   } else if (
     !SERVER_LEVEL_VOCABULARY_FIELDS.includes(level.field) &&
-    !connection.declaredFields.some(
+    !(connection.declaredFields ?? absentReading("engines[].connection.declaredFields")).some(
       ({ name, agentIdentity, fingerprint }) => name === level.field && agentIdentity && !fingerprint,
     )
   ) {
@@ -3185,35 +3208,40 @@ function declaredFieldRefusals(
   const refusals: SchemaRefusal[] = [];
   const fields = new Set<string>(connection.fields);
   const declared = new Set<string>();
-  const labelled = new Set<string>(connection.dialog.labels.map(({ field }) => field));
-  const seedOnly = new Set<string>(connection.seedOnly?.fields ?? []);
-  connection.declaredFields.forEach(({ name, dialog, class: declaredClass, cacheKey, ...roles }, index) => {
-    const entry = `${at}/connection/declaredFields/${index}`;
-    if (dialog !== null && !labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
-    if (dialog !== null && declaredClass === "secret" && dialog.control.kind !== "text") {
-      refusals.push(schemaRefusal("declared-secret-control", `${entry}/dialog/control`));
-    }
-    if (declaredClass === "secret" && !cacheKey) {
-      refusals.push(schemaRefusal("declared-secret-cache-key", `${entry}/cacheKey`));
-    }
-    if (declaredClass === "secret" && roles.fingerprint) {
-      refusals.push(schemaRefusal("declared-secret-fingerprint", `${entry}/fingerprint`));
-    }
-    if (declaredClass === "secret" && roles.agentIdentity) {
-      refusals.push(schemaRefusal("declared-secret-agent-identity", `${entry}/agentIdentity`));
-    }
-    const pointer = `${entry}/name`;
-    const reserved =
-      vocabularies.fieldNames.has(name) || vocabularies.recordMembers.has(name) || PROTOTYPE_NAMES.includes(name);
-    if (reserved) refusals.push(schemaRefusal("declared-field-reserved", pointer));
-    if (declared.has(name)) refusals.push(schemaRefusal("declared-field-duplicate", pointer));
-    declared.add(name);
-    if (dialog !== null && !fields.has(name)) refusals.push(schemaRefusal("declared-field-unlisted", pointer));
-    if (dialog === null && fields.has(name)) refusals.push(schemaRefusal("operator-only-field-listed", pointer));
-    if (dialog === null && !seedOnly.has(name)) {
-      refusals.push(schemaRefusal("operator-only-field-not-seed-only", pointer));
-    }
-  });
+  const labelled = new Set<string>(
+    (connection.dialog?.labels ?? absentReading("engines[].connection.dialog.labels")).map(({ field }) => field),
+  );
+  const seedOnlyRow = connection.seedOnly ?? absentReading("engines[].connection.seedOnly");
+  const seedOnly = new Set<string>(seedOnlyRow === null ? [] : seedOnlyRow.fields);
+  (connection.declaredFields ?? absentReading("engines[].connection.declaredFields")).forEach(
+    ({ name, dialog, class: declaredClass, cacheKey, ...roles }, index) => {
+      const entry = `${at}/connection/declaredFields/${index}`;
+      if (dialog !== null && !labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
+      if (dialog !== null && declaredClass === "secret" && dialog.control.kind !== "text") {
+        refusals.push(schemaRefusal("declared-secret-control", `${entry}/dialog/control`));
+      }
+      if (declaredClass === "secret" && !cacheKey) {
+        refusals.push(schemaRefusal("declared-secret-cache-key", `${entry}/cacheKey`));
+      }
+      if (declaredClass === "secret" && roles.fingerprint) {
+        refusals.push(schemaRefusal("declared-secret-fingerprint", `${entry}/fingerprint`));
+      }
+      if (declaredClass === "secret" && roles.agentIdentity) {
+        refusals.push(schemaRefusal("declared-secret-agent-identity", `${entry}/agentIdentity`));
+      }
+      const pointer = `${entry}/name`;
+      const reserved =
+        vocabularies.fieldNames.has(name) || vocabularies.recordMembers.has(name) || PROTOTYPE_NAMES.includes(name);
+      if (reserved) refusals.push(schemaRefusal("declared-field-reserved", pointer));
+      if (declared.has(name)) refusals.push(schemaRefusal("declared-field-duplicate", pointer));
+      declared.add(name);
+      if (dialog !== null && !fields.has(name)) refusals.push(schemaRefusal("declared-field-unlisted", pointer));
+      if (dialog === null && fields.has(name)) refusals.push(schemaRefusal("operator-only-field-listed", pointer));
+      if (dialog === null && !seedOnly.has(name)) {
+        refusals.push(schemaRefusal("operator-only-field-not-seed-only", pointer));
+      }
+    },
+  );
   connection.fields.forEach((field, index) => {
     if (!vocabularies.fieldNames.has(field) && !declared.has(field)) {
       refusals.push(schemaRefusal("field-not-declared", `${at}/connection/fields/${index}`));
@@ -3227,22 +3255,21 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   const { connection } = engine;
   const fields = new Set<string>(connection.fields);
   const refusedSeen = new Set<string>();
-  connection.refused.forEach(({ field }, index) => {
+  (connection.refused ?? absentReading("engines[].connection.refused")).forEach(({ field }, index) => {
     const pointer = `${at}/connection/refused/${index}`;
     if (fields.has(field)) refusals.push(schemaRefusal("refused-field-declared", pointer));
     if (refusedSeen.has(field)) refusals.push(schemaRefusal("refused-field-duplicate", pointer));
     refusedSeen.add(field);
   });
-  const operatorOnly = new Set<string>(
-    connection.declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name),
-  );
-  connection.seedOnly?.fields.forEach((field, index) => {
+  const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
+  const operatorOnly = new Set<string>(declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name));
+  (connection.seedOnly ?? absentReading("engines[].connection.seedOnly"))?.fields.forEach((field, index) => {
     if (!fields.has(field) && !operatorOnly.has(field)) {
       refusals.push(schemaRefusal("seed-only-field-undeclared", `${at}/connection/seedOnly/fields/${index}`));
     }
   });
   connection.hostPathFields.forEach((field, index) => {
-    const declared = connection.declaredFields.find(({ name }) => name === field);
+    const declared = declaredFields.find(({ name }) => name === field);
     const pointer = `${at}/connection/hostPathFields/${index}`;
     if (declared === undefined || declared.dialog !== null) {
       refusals.push(schemaRefusal("host-path-field-undeclared", pointer));
@@ -3373,12 +3400,14 @@ function discoveryRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
   const labels = new Set<string>();
   discovery.variants.forEach((variant, index) => {
     const pointer = `${at}/discovery/variants/${index}`;
-    if (variant.envMatch !== null && !discovery.envKeys.includes(variant.envMatch)) {
+    const images = variant.images ?? absentReading("engines[].discovery.variants[].images");
+    const envMatch = variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch");
+    if (envMatch !== null && !discovery.envKeys.includes(envMatch)) {
       refusals.push(schemaRefusal("discovery-env-match-undeclared", `${pointer}/envMatch`));
     }
     if (labels.has(variant.label)) refusals.push(schemaRefusal("discovery-label-duplicate", `${pointer}/label`));
     labels.add(variant.label);
-    if (variant.images.length === 0 && variant.envMatch === null) {
+    if (images.length === 0 && envMatch === null) {
       refusals.push(schemaRefusal("discovery-variant-unmatched", pointer));
     }
   });
@@ -3402,16 +3431,17 @@ function discoveryRepeatRefusals(
   engines.forEach((engine, engineIndex) => {
     engine.discovery?.variants.forEach((variant, index) => {
       const pointer = `${atOf(engineIndex)}/discovery/variants/${index}`;
-      variant.images.forEach((image, position) => {
+      (variant.images ?? absentReading("engines[].discovery.variants[].images")).forEach((image, position) => {
         if (images.has(image))
           refusals.push(schemaRefusal("discovery-image-duplicate", `${pointer}/images/${position}`));
         images.add(image);
       });
-      if (variant.envMatch === null) return;
-      if (matches.has(variant.envMatch)) {
+      const envMatch = variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch");
+      if (envMatch === null) return;
+      if (matches.has(envMatch)) {
         refusals.push(schemaRefusal("discovery-env-match-duplicate", `${pointer}/envMatch`));
       }
-      matches.add(variant.envMatch);
+      matches.add(envMatch);
     });
   });
   return refusals;
@@ -3543,7 +3573,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       for (const [, pointer] of facetKindReferences(engine, `/engines/${index}`)) {
         refusals.push(schemaRefusal("object-kind-unstated", pointer));
       }
-      if (engine.connection.serverLevel !== null) {
+      if ((engine.connection.serverLevel ?? absentReading("engines[].connection.serverLevel")) !== null) {
         refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
     } else {
@@ -3555,7 +3585,10 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
           }
         });
       }
-      if (engine.connection.serverLevel !== null && tree !== "offered") {
+      if (
+        (engine.connection.serverLevel ?? absentReading("engines[].connection.serverLevel")) !== null &&
+        tree !== "offered"
+      ) {
         refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
       const shape = engine.objects.keyScan ?? absentReading("engines[].objects.keyScan");
@@ -3722,7 +3755,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "out-of-range":
       return `The value at ${at} is outside the range or length the provider contract allows there.`;
     case "too-few":
-      return `The list at ${at} has fewer items than the provider contract requires there.`;
+      return `The list or record at ${at} has fewer items or members than the provider contract requires there.`;
     case "too-many":
       return `The list at ${at} has more items than the provider contract allows there.`;
     case "duplicate":

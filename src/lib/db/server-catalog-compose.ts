@@ -109,8 +109,8 @@ import {
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
-import { composeFormEntry, packageFieldRules } from "./connection-form";
-import { composePaste } from "./connection-string/composed-paste";
+import { composeConnection, composeFormEntry, composeStringEntry } from "./connection-compose";
+import { packageFieldRules } from "./connection-form";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -424,15 +424,20 @@ interface Claim {
 
 /**
  * The record's host endpoint (`EngineConnectionTables.hostEndpoint`): a frozen copy of the declaration's
- * `connection.hostEndpoint`, each scheme copied, or null where the declaration states none. A form fact like the TLS
- * modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
+ * `connection.hostEndpoint`, each scheme copied as authored, a left-out default port left out, since the SDK's
+ * `readHostEndpoint` is the one reader of the scheme, or null where the declaration states none. A form fact like the
+ * TLS modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
  */
 function composedHostEndpoint(
   stated: EngineDeclaration["connection"]["hostEndpoint"],
 ): EngineConnectionTables["hostEndpoint"] {
   if (stated === undefined) return null;
   return Object.freeze({
-    schemes: Object.freeze(stated.schemes.map(({ scheme, defaultPort }) => Object.freeze({ scheme, defaultPort }))),
+    schemes: Object.freeze(
+      stated.schemes.map(({ scheme, defaultPort }) =>
+        Object.freeze({ scheme, ...(defaultPort === undefined ? {} : { defaultPort }) }),
+      ),
+    ),
   });
 }
 
@@ -498,18 +503,18 @@ function statedBy(claims: readonly Claim[], read: (engine: EngineDeclaration) =>
 
 /** The schemes `engine`'s paste URL form lists; none where its paste states no URL form. */
 function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
-  return engine.connection.connectionString.paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  return paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
 }
 
 /**
- * The prefixes `engine`'s paste claims where it is no catch-all (`composePaste`): its named reader's declared claims, or its URL form's
- * schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no paste.
+ * The prefixes `engine`'s paste claims where it is no catch-all (`composeStringEntry`): its named reader's declared
+ * claims, or its URL form's schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no
+ * paste.
  */
 function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
-  const declared = engine.connection.connectionString.paste;
-  if (declared === null) return [];
-  const paste = composePaste(declared);
-  if (paste.catchAll) return [];
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  if (paste === null || paste.catchAll) return [];
   return paste.claims ?? urlFormSchemes(engine).map((scheme) => `${scheme}://`);
 }
 
@@ -820,7 +825,7 @@ export function declaredLanguageDataRequest(engine: EngineDeclaration): Language
  * for itself, `connection.declaredFields`, each its name and the class it asks to be stored as.
  */
 function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFieldRequest {
-  return { declaredFields: engine.connection.declaredFields };
+  return { declaredFields: composeConnection(engine.connection).declaredFields };
 }
 
 /** The route the composition's log lines name. */
@@ -894,6 +899,8 @@ export function composeServerCatalog(
     // grant, and its host files offer, which follows the row's review of the host path fields the grant names.
     const row = claimRow(claim, register);
     const grants = grantsUnderRow(claim, row);
+    // The engine's connection with each member its declaration may leave out composed, read once.
+    const connection = composeConnection(engine.connection);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
     // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
     // clause S-8). An engine that states no SQL text has none (clause S-3).
@@ -994,7 +1001,7 @@ export function composeServerCatalog(
           dialogOffersUri: tables.dialogOffersUri[id],
           hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
           billedCompute: composedBilledCompute(engine.connection.billedCompute),
-          ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
+          ...composeDeclaredFieldRoles(connection.declaredFields, grants.connectionFieldClasses),
         }),
         fieldRules: packageFieldRules(id, composeFormEntry(forms[id]), fields, grants.connectionFieldClasses),
         grants,

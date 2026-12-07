@@ -67,18 +67,15 @@ export function serverLevelPackage(
       declared.connection.serverLevel = { ...level };
       const fields = declared.connection.fields as readonly string[];
       if (!fields.includes(level.field)) {
-        const dialog = declared.connection.dialog as { placement: readonly unknown[] };
+        const dialog = declared.connection.dialog as { placement?: readonly unknown[] } | undefined;
         declared.connection.fields = [...fields, level.field];
-        dialog.placement = [...dialog.placement, { field: level.field, where: "advanced" }];
+        declared.connection.dialog = {
+          ...dialog,
+          placement: [...(dialog?.placement ?? []), { field: level.field, where: "advanced" }],
+        };
       }
       // A connection string names its own database, so a case reads that one too.
-      declared.connection.connectionString = {
-        accepted: true,
-        dialogOffersUri: false,
-        scheme: null,
-        paste: null,
-        seedCheck: null,
-      };
+      declared.connection.connectionString = { accepted: true };
     },
   };
 }

@@ -42,18 +42,11 @@
           "database",
           "allowInsecureAuth"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8086
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -64,19 +57,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "password",
@@ -100,11 +90,7 @@
               "field": "allowInsecureAuth",
               "text": "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked."
             }
-          ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",
@@ -115,9 +101,7 @@
             "kind": "no-secret",
             "message": "An InfluxDB 1.x server with authentication off, its default, and an InfluxDB 3 server started with --without-auth accept any credential or none, so a read-only seed without a password or token promises a boundary the server does not keep."
           }
-        ],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {
@@ -1672,11 +1656,9 @@
           "database",
           "allowInsecureAuth"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8181
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "user",
@@ -1684,11 +1666,7 @@
           }
         ],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -1699,19 +1677,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "secret",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "password",
@@ -1735,11 +1710,7 @@
               "field": "allowInsecureAuth",
               "text": "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked."
             }
-          ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",
@@ -1750,9 +1721,7 @@
             "kind": "no-secret",
             "message": "An InfluxDB 3 server started with --without-auth accepts any token or none, so a read-only seed without a token promises a boundary the server does not keep."
           }
-        ],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

@@ -646,13 +646,11 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
             admittedManifest("acmeseedmethod", (engine) => {
               withSaslMechanismField(engine);
               engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
-              engine.connection.declaredFields = [];
-              engine.connection.dialog = {
-                ...(engine.connection.dialog as Record<string, unknown>),
-                labels: [],
-                hints: [],
-                options: [{ field: "authMethod", choices }],
-              };
+              delete engine.connection.declaredFields;
+              const dialog = engine.connection.dialog as Partial<Record<string, unknown>>;
+              delete dialog.labels;
+              delete dialog.hints;
+              dialog.options = [{ field: "authMethod", choices }];
             }),
           ),
         ],
@@ -1820,6 +1818,72 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     ]);
   });
 
+  it("an engine that states no seed-only fields takes no extra seed member, and one that states no agent credential refuses a seed that carries one", () => {
+    // The engine leaves both members out, an engine's only spelling of none (#3252).
+    install("acmeseedlean", (engine) => {
+      delete engine.connection.seedOnly;
+      delete engine.connection.agentCredential;
+    });
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeseedlean",
+      host: "acme.internal",
+      port: 7000,
+      roles: ["admin"],
+    };
+    expect(parsed([entry]).data?.connections).toEqual([entry]);
+
+    const undeclared = (key: string) =>
+      `Seed connection "acme": ${key} is refused: the acmeseedlean engine's provider package declares no such connection field, so its provider would never read it. Remove ${key} from this connection.`;
+    expect(issues([{ ...entry, acmeZone: "zone-a" }])).toEqual([["connections.0.acmeZone", undeclared("acmeZone")]]);
+
+    const agentPassword = randomUUID();
+    const carried = issues([{ ...entry, agentUser: "agent", agentPassword }]);
+    expect(carried).toEqual(
+      ["agentUser", "agentPassword"].map((field) => [
+        `connections.0.${field}`,
+        `Seed connection "acme": ${field} is refused: a acmeseedlean seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
+      ]),
+    );
+    expect(JSON.stringify(carried)).not.toContain(agentPassword);
+  });
+
+  // The probe of #3252's question A3: a package engine's seed refuses every member its package does not declare by
+  // name, so another engine's seed-only row, its scope and its sentence, decides nothing for it.
+  it("a seed of another engine that carries a seed-only field is refused as a member its package does not declare, under an owner engine that states the field seed-only and under one that states none", () => {
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeseedplain",
+      host: "acme.internal",
+      port: 7000,
+      roles: ["admin"],
+    };
+    const plain = admittedFor("acme-acmeseedplain", admittedManifest("acmeseedplain"));
+    const owners: readonly (readonly [string, (engine: EditableEngine) => void])[] = [
+      ["acmeseedowner", withOperatorOnlyFields(["acmeZone"])],
+      [
+        "acmeseednoowner",
+        (engine) => {
+          // The same field drawn by its dialog, so the engine states no seed-only row.
+          withDeclaredFields([{ name: "acmeZone", class: "identity", cacheKey: true }])(engine);
+          delete engine.connection.seedOnly;
+        },
+      ],
+    ];
+    const refusal = [
+      "connections.0.acmeZone",
+      'Seed connection "acme": acmeZone is refused: the acmeseedplain engine\'s provider package declares no such connection field, so its provider would never read it. Remove acmeZone from this connection.',
+    ];
+    for (const [owner, edit] of owners) {
+      const ownerPackage = admittedFor(`acme-${owner}`, admittedManifest(owner, edit));
+      installServerCatalog(composeServerCatalog([plain, ownerPackage], [], STUDIO_GRANT_REGISTER));
+      expect({ owner, issues: issues([{ ...entry, acmeZone: "zone-a" }]) }).toEqual({ owner, issues: [refusal] });
+      forgetServerCatalog();
+    }
+  });
+
   it("a package engine's seed takes read roots where its grant states the claim, hands them to its seed check and lists them, and is refused them in Studio's sentence where its row states false", () => {
     const entry = {
       id: "acme",
@@ -1908,7 +1972,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
       (engine.connection.fieldRules as unknown[]).push({
         field: "serviceName",
-        required: null,
         format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
         charRange: null,
       });
@@ -1953,7 +2016,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         engine.connection.fieldRules = ["user", "password"].map((field) => ({
           field,
           required: `Enter the ${field}. Nothing was sent.`,
-          format: null,
           charRange: null,
         }));
         form?.edit(engine);
@@ -2180,6 +2242,24 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect((counted.calls[0]?.args[0] as { readonly fields: unknown } | undefined)?.fields).toEqual({
       host: "acme.internal",
     });
+  });
+
+  it("an engine whose declaration leaves its seed check out is checked by none at load", () => {
+    // The member left out, the declaration's only spelling of an engine no seed check reads (#3252); the planted
+    // engine beside it is checked, so a check that ran for every entry would be counted twice.
+    const counted = counting(admitting as ProviderFunction);
+    const unchecked = admittedFor(
+      "acme-seedunchecked",
+      admittedManifest("acmeseedunchecked", (engine) => {
+        delete (engine.connection.connectionString as { seedCheck?: unknown }).seedCheck;
+      }),
+    );
+    installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed" }, [unchecked]);
+    const result = parsed([{ ...seedEntry, id: "unchecked", type: "acmeseedunchecked" }, seedEntry]);
+
+    expect(result.success).toBe(true);
+    expect(counted.calls).toHaveLength(1);
+    expect(servedEngineRecord("acmeseedunchecked").client.connectionString).not.toHaveProperty("seedCheck");
   });
 
   it("a seed check that throws or answers outside its form refuses the entry, naming the engine and never the value", async () => {

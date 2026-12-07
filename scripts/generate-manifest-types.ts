@@ -14,8 +14,9 @@
  * - anywhere: `description` (a doc comment), `$ref` to `#/$defs/<name>` (the named type), `const` (a literal), `enum`
  *   (a union of literals), `oneOf` and `anyOf` (each a union, standing alone beside at most a description), `type`
  *   (one name, or one name and "null"), `properties`, `required`, `additionalProperties` (a boolean), `items`, and the
- *   bounds `minItems`, `maxItems`, `uniqueItems`, `minimum`, `maximum`, `minLength`, `maxLength` and `pattern`, which
- *   constrain values without changing their type.
+ *   bounds `minItems`, `maxItems`, `uniqueItems`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern` and
+ *   `minProperties`, which constrain values without changing their type: `minProperties` is read and not rendered, so a
+ *   record whose members are all optional and that states at least one renders the interface it would without it.
  *
  * Every object schema with `properties` is the root or a `$defs` entry, so every interface has a name the schema gives
  * it: a `$defs` key in PascalCase. An object without `properties` must be open (`additionalProperties: true`) and
@@ -65,6 +66,7 @@ const KEYWORDS = new Set([
   "items",
   "minItems",
   "maxItems",
+  "minProperties",
   "uniqueItems",
   "minimum",
   "maximum",

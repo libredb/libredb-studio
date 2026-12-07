@@ -45,7 +45,6 @@
             "name": "registerMap",
             "class": "public",
             "cacheKey": false,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -68,13 +67,8 @@
           "scope": "each",
           "refusal": "{field} is Modbus only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -85,16 +79,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "registerMap",
@@ -116,15 +106,8 @@
               "field": "registerMap",
               "text": "[{ \"name\": \"volts\", \"unitId\": 1, \"table\": \"holding_register\", \"address\": 100, \"type\": \"uint16\" }]"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

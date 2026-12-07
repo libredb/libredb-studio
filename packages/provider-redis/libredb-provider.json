@@ -42,18 +42,13 @@
           "password",
           "database"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 6379
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
           "scheme": "redis",
           "paste": {
-            "reader": null,
             "formats": [
               "redis://",
               "rediss://"
@@ -74,8 +69,7 @@
               "user": true,
               "database": true
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -86,30 +80,15 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {
@@ -1146,15 +1125,13 @@
             "label": "Valkey",
             "images": [
               "valkey/valkey"
-            ],
-            "envMatch": null
+            ]
           },
           {
             "label": "Dragonfly",
             "images": [
               "dragonflydb/dragonfly"
-            ],
-            "envMatch": null
+            ]
           }
         ],
         "envKeys": [

@@ -15,6 +15,7 @@ import {
   savedFieldValue,
   savedFieldValues,
 } from "@/lib/db/connection-fields";
+import { composeConnection, type ConnectionSource } from "@/lib/db/connection-compose";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
@@ -33,11 +34,9 @@ const EVERY_DECLARED_FIELD = [
   ...new Set([
     // A package engine's fields, but each it declares for itself, which no core descriptor describes.
     ...publishedPackageEngineDeclarations().flatMap((engine) => {
-      const { fields, declaredFields } = engine.connection as {
-        fields: readonly string[];
-        declaredFields: readonly { name: string }[];
-      };
-      const declared = new Set(declaredFields.map(({ name }) => name));
+      const connection = engine.connection as ConnectionSource & { readonly fields: readonly string[] };
+      const { fields } = connection;
+      const declared = new Set(composeConnection(connection).declaredFields.map(({ name }) => name));
       return fields.filter((field) => !declared.has(field));
     }),
   ]),

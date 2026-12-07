@@ -49,11 +49,11 @@ function hex(): string {
   return randomUUID().replaceAll("-", "").slice(0, 12);
 }
 
-/** The variant a planted engine's discovery states. */
+/** The variant a planted engine's discovery states: images and an env match each left out where it has none. */
 interface PlantedVariant {
   readonly label: string;
-  readonly images: readonly string[];
-  readonly envMatch: string | null;
+  readonly images?: readonly string[];
+  readonly envMatch?: string;
 }
 
 /** A planted provider package serving one engine whose discovery states `variants` and `envKeys`, and `discovered`. */
@@ -447,8 +447,8 @@ describe("two engines that declare one container", () => {
     const [first, second] = [`acme${hex()}`, `acme${hex()}`];
     const repository = `acme-${hex()}/db`;
     serve(
-      plantedPackage(first, [{ label: "One", images: [repository], envMatch: null }], ["ACME_ONE"], never),
-      plantedPackage(second, [{ label: "Two", images: [repository], envMatch: null }], ["ACME_TWO"], never),
+      plantedPackage(first, [{ label: "One", images: [repository] }], ["ACME_ONE"], never),
+      plantedPackage(second, [{ label: "Two", images: [repository] }], ["ACME_TWO"], never),
     );
     expect(detectEngine(service(`${repository}:1`))).toEqual({
       ok: false,
@@ -460,8 +460,8 @@ describe("two engines that declare one container", () => {
     const [first, second] = [`acme${hex()}`, `acme${hex()}`];
     const [firstKey, secondKey] = [`ACME_${hex().toUpperCase()}`, `ACME_${hex().toUpperCase()}`];
     serve(
-      plantedPackage(first, [{ label: "One", images: [], envMatch: firstKey }], [firstKey], never),
-      plantedPackage(second, [{ label: "Two", images: [], envMatch: secondKey }], [secondKey], never),
+      plantedPackage(first, [{ label: "One", envMatch: firstKey }], [firstKey], never),
+      plantedPackage(second, [{ label: "Two", envMatch: secondKey }], [secondKey], never),
     );
     // The second engine's key is written first, so the answer cannot come from the order of the env object.
     const svc = service("img-captain-db1:3", { [secondKey]: randomUUID(), [firstKey]: randomUUID() });
@@ -476,6 +476,33 @@ describe("two engines that declare one container", () => {
     });
   });
 
+  it("a variant that states no image is recognised by its env key alone, and one that states no env key by its image alone", () => {
+    const id = `acme${hex()}`;
+    const repository = `acme-${hex()}/db`;
+    const key = `ACME_${hex().toUpperCase()}`;
+    serve(
+      plantedPackage(
+        id,
+        [
+          { label: "Built", envMatch: key },
+          { label: "Pulled", images: [repository] },
+        ],
+        [key],
+        never,
+      ),
+    );
+    expect(detectEngine(service("img-captain-db1:3", { [key]: randomUUID() }))).toEqual({
+      ok: true,
+      match: { engine: id, label: "Built", via: "env" },
+    });
+    expect(detectEngine(service(`${repository}:1`))).toEqual({
+      ok: true,
+      match: { engine: id, label: "Pulled", via: "image" },
+    });
+    // The image variant states no env key, so a built image whose environment holds none of the engine's is no match.
+    expect(detectEngine(service("img-captain-db1:3", { OTHER_PASSWORD: randomUUID() }))).toBeNull();
+  });
+
   it("takes the first variant in manifest order where two variants of one engine match a built image", () => {
     const id = `acme${hex()}`;
     const [firstKey, secondKey] = [`ACME_${hex().toUpperCase()}`, `ACME_${hex().toUpperCase()}`];
@@ -483,8 +510,8 @@ describe("two engines that declare one container", () => {
       plantedPackage(
         id,
         [
-          { label: "First", images: [], envMatch: firstKey },
-          { label: "Second", images: [], envMatch: secondKey },
+          { label: "First", envMatch: firstKey },
+          { label: "Second", envMatch: secondKey },
         ],
         [firstKey, secondKey],
         never,

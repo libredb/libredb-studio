@@ -50,7 +50,7 @@ describe("the manifest", () => {
     expect(engineRecord().sqlText.paging).toBeUndefined();
     expect(engineRecord().sqlText.readQueryForms).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
-    expect(engine?.connection.credentialWarnings).toEqual([]);
+    expect(engine?.connection.credentialWarnings).toBeUndefined();
   });
 
   test("the paste is read by the package's reader under the legacy name, and the Host hint names Paste URL again", () => {
@@ -65,8 +65,8 @@ describe("the manifest", () => {
     // The legacy paste less its catch-all flag: a paste that claims no generic transport scheme leaves it out (#3247).
     const { catchAll: _, ...legacyPaste } = legacyDeclaration.connection.connectionString.paste;
     expect(engine?.connection.connectionString.paste).toMatchObject(legacyPaste);
-    expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints);
-    const host = engine?.connection.dialog.hints.find(({ field }) => field === "host")?.text ?? "";
+    expect(engine?.connection.dialog?.hints).toEqual(legacyDeclaration.connection.dialog.hints);
+    const host = engine?.connection.dialog?.hints?.find(({ field }) => field === "host")?.text ?? "";
     expect(host).toEndWith("Paste an sc:// address with Paste URL.");
   });
 

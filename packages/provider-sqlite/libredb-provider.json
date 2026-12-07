@@ -80,16 +80,9 @@
         "fields": [
           "database"
         ],
-        "declaredFields": [],
         "defaults": {},
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": true,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": true
         },
         "tls": {
           "modes": [
@@ -100,28 +93,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again."
         },
         "hostPathFields": [],
-        "opensLocalFile": true,
-        "serverLevel": null,
-        "agentCredential": null,
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        "opensLocalFile": true
       },
       "facets": {
         "monitoring": {

@@ -54,9 +54,12 @@ describe("the manifest", () => {
     expect(engine?.connection.connectionString.seedCheck).toBe("seedCheck");
     const legacyHost = legacyDeclaration.connection.fieldRules.find((rule) => rule.field === "host");
     expect(legacyHost?.check).toBe("hostCheck");
-    // The legacy rules less the check every one of them stated, the member the manifest no longer has.
+    // The legacy rules less the check every one of them stated, the member the manifest no longer has, and less a
+    // required sentence or format the legacy rule states as null, which the manifest leaves out (#3252).
     expect(engine?.connection.fieldRules).toEqual(
-      legacyDeclaration.connection.fieldRules.map(({ check: _, ...rule }) => rule),
+      legacyDeclaration.connection.fieldRules.map(({ check: _, ...rule }) =>
+        Object.fromEntries(Object.entries(rule).filter(([member, value]) => member === "charRange" || value !== null)),
+      ) as never,
     );
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
     expect(legacyDeclaration.sqlWriting.export.declareFromSample).toBe("declareFromSample");

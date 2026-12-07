@@ -38,7 +38,7 @@ describe("the manifest", () => {
       claims: ["postgres://", "postgresql://"],
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBe(false);
+    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
     expect(engine?.connection.connectionString.scheme).toBe("postgres");
   });
 

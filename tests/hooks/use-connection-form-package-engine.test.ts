@@ -57,7 +57,6 @@ function withRequiredLogin(engine: EditableEngine): void {
   engine.connection.fieldRules = ["user", "password"].map((field) => ({
     field,
     required: `Enter the ${field}. Nothing was sent.`,
-    format: null,
     charRange: null,
   }));
 }

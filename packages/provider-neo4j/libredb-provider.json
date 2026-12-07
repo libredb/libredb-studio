@@ -41,18 +41,11 @@
           "password",
           "database"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 7687
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -63,35 +56,23 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
-          "labels": [],
           "hints": [
             {
               "field": "database",
               "text": "Leave empty to use the server's home database."
             }
-          ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

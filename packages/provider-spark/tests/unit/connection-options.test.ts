@@ -164,13 +164,14 @@ describe("SPARK_FIELD_SENTENCES", () => {
  * tests/unit/lib/db-ui-config.test.ts "the Apache Spark entry" at the parent of the switch.
  */
 describe("the manifest's field rules", () => {
+  /** A rule as the manifest states it: its required sentence and its format each left out where it has none. */
   interface ManifestRule {
     readonly field: string;
-    readonly required: string | null;
-    readonly format: {
+    readonly required?: string;
+    readonly format?: {
       readonly pattern: { readonly source: string; readonly flags: string };
       readonly sentence: string;
-    } | null;
+    };
   }
   const rules = (manifestJson as unknown as { engines: { connection: { fieldRules: ManifestRule[] } }[] }).engines[0]
     ?.connection.fieldRules;
@@ -183,13 +184,14 @@ describe("the manifest's field rules", () => {
   /** The dialog's refusal of `value` under the format rule of `field`: none for an empty value. */
   const dialogSentence = (field: string, value: string): string | undefined => {
     const format = ruleOf(field).format;
-    if (value === "" || format === null) return undefined;
+    if (value === "" || format === undefined) return undefined;
     return new RegExp(format.pattern.source, format.pattern.flags).test(value) ? undefined : format.sentence;
   };
 
   test("the field rules take what the provider takes, in its sentences: Token its pattern, Namespace its pattern or only white space", () => {
     expect(rules.map(({ field }) => field)).toStrictEqual(["host", "password", "database", "schema"]);
-    expect(ruleOf("host")).toMatchObject({ required: SPARK_FIELD_SENTENCES.hostEmpty, format: null });
+    expect(ruleOf("host").required).toBe(SPARK_FIELD_SENTENCES.hostEmpty);
+    expect(Object.hasOwn(ruleOf("host"), "format")).toBe(false);
     // The provider reads a Namespace of only white space as none, so the rule takes it before the provider's pattern.
     const copies = [
       ["password", SPARK_TOKEN_PATTERN.source, SPARK_TOKEN_PATTERN.flags, SPARK_FIELD_SENTENCES.tokenCharacters],
@@ -211,13 +213,13 @@ describe("the manifest's field rules", () => {
         sentence: rule.format?.sentence,
       }).toEqual({
         field,
-        required: null,
+        required: undefined,
         source,
         flags,
         sentence,
       });
     }
-    expect(ruleOf("database").required).toBeNull();
+    expect(ruleOf("database").required).toBeUndefined();
     expect(ruleOf("database").format?.sentence).toBe(SPARK_FIELD_SENTENCES.catalogFormat);
   });
 

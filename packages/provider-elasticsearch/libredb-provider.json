@@ -42,7 +42,6 @@
           "apiKeyId",
           "apiKeySecret"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 9200
         },
@@ -54,13 +53,8 @@
           "scope": "set",
           "refusal": "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -71,33 +65,18 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": [
             "apiKeyId",
             "apiKeySecret"
           ]
-        },
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {
@@ -558,11 +537,9 @@
           "user",
           "password"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 9200
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "apiKeyId",
@@ -574,11 +551,7 @@
           }
         ],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -589,30 +562,15 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

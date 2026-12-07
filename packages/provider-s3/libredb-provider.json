@@ -43,18 +43,11 @@
           "region",
           "allowInsecureAuth"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 9000
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -65,19 +58,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "dedicated-pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -139,10 +129,7 @@
               "field": "region",
               "text": "us-east-1"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",
@@ -165,7 +152,6 @@
         "fieldRules": [
           {
             "field": "user",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^[\\x21-\\x2b\\x2d\\x2e\\x30-\\x3c\\x3e-\\x7e]+$",
@@ -181,7 +167,6 @@
           },
           {
             "field": "database",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?$",
@@ -193,7 +178,6 @@
           },
           {
             "field": "region",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^[A-Za-z0-9_-]{1,64}$",
@@ -203,8 +187,7 @@
             },
             "charRange": null
           }
-        ],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

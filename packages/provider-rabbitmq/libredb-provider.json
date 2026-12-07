@@ -69,7 +69,6 @@
         "defaults": {
           "port": 15672
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "database",
@@ -85,11 +84,7 @@
           }
         ],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -100,20 +95,17 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -163,10 +155,7 @@
               "field": "amqpPort",
               "text": "Empty: browse only"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",
@@ -184,18 +173,15 @@
           {
             "field": "user",
             "required": "Username is required: RabbitMQ checks a user on the management API and on AMQP, such as studio-reader. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "password",
             "required": "Password is required: RabbitMQ checks one on the management API and on AMQP. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "amqpPort",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
@@ -207,7 +193,6 @@
           },
           {
             "field": "apiPath",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^(?:\\/|(?:\\/(?!api(?:\\/|$))(?!\\.{1,2}(?:\\/|$))[A-Za-z0-9._~!$&'()*+,;=:@-]+)+\\/?)$",
@@ -217,8 +202,7 @@
             },
             "charRange": null
           }
-        ],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

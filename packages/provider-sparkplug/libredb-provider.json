@@ -39,18 +39,11 @@
           "port",
           "database"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 1883
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -61,16 +54,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "database",
@@ -92,15 +81,8 @@
               "field": "database",
               "text": ""
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

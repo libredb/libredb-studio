@@ -48,7 +48,6 @@
             "name": "hostKeyFingerprint",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -72,51 +71,35 @@
           "scope": "each",
           "refusal": "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": []
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "hostKeyFingerprint",
               "text": "Host key fingerprint"
             }
           ],
-          "hints": [],
           "placeholders": [
             {
               "field": "hostKeyFingerprint",
               "text": "SHA256:..."
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

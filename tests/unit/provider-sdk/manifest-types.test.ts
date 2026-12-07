@@ -247,6 +247,19 @@ describe("rendering", () => {
     expect(rendered).toContain('/** A kind. */\nexport type Kind = "k";\n');
   });
 
+  test("a record's minProperties bound is read and leaves its interface as it is", () => {
+    const record = { type: "object", properties: { a: { type: "string" } }, additionalProperties: false };
+    const bounded = renderManifestTypes(
+      schema({ kind: { $ref: "#/$defs/kind" } }, { kind: { ...record, minProperties: 1 } }),
+    );
+    const unbounded = renderManifestTypes(schema({ kind: { $ref: "#/$defs/kind" } }, { kind: record }));
+    // The two schema texts differ, so their digests do; the types after the digest are the same.
+    const typesOf = (rendered: string) => rendered.slice(rendered.indexOf("export interface Root"));
+
+    expect(typesOf(bounded)).toBe(typesOf(unbounded));
+    expect(bounded).toContain("export interface Kind {\n  readonly a?: string;\n}\n");
+  });
+
   test("rendering refuses a keyword it does not read, naming it", () => {
     const text = schema({ a: { type: "string", format: "email" } });
 

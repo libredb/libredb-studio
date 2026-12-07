@@ -41,15 +41,11 @@
           "warehouse",
           "allowInsecureAuth"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8000
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
           "scheme": "databend",
           "paste": {
             "reader": "pasteReader",
@@ -68,8 +64,7 @@
               "bendsql_dsn=",
               "export bendsql_dsn="
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -80,19 +75,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "warehouse",
@@ -126,10 +118,7 @@
               "field": "database",
               "text": "default"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",
@@ -147,12 +136,10 @@
           {
             "field": "user",
             "required": "User is required: Databend signs in every request as a SQL user, root on a fresh self-hosted node. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "warehouse",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^[A-Za-z0-9_-]{1,63}$",
@@ -163,7 +150,6 @@
             "charRange": null
           }
         ],
-        "connectBudgetMs": null,
         "billedCompute": {
           "resumedWhen": "named",
           "fields": [

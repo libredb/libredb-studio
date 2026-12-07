@@ -42,18 +42,14 @@
           "database",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8091
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "couchbase",
           "paste": {
-            "reader": null,
             "formats": [
               "couchbase://",
               "couchbases://"
@@ -74,8 +70,7 @@
               "user": true,
               "database": true
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -86,41 +81,30 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "database",
               "text": "Bucket Name"
             }
           ],
-          "hints": [],
           "placeholders": [
             {
               "field": "connectionString",
               "text": "couchbase://localhost:8091/travel-sample  or  couchbases://cb.<id>.cloud.couchbase.com/..."
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

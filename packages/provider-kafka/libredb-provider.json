@@ -45,7 +45,6 @@
             "name": "saslMechanism",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -61,14 +60,8 @@
         "defaults": {
           "port": 9092
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -79,20 +72,17 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "saslMechanism",
@@ -105,8 +95,6 @@
               "text": "PLAIN and SCRAM require TLS"
             }
           ],
-          "placeholders": [],
-          "placement": [],
           "options": [
             {
               "field": "saslMechanism",
@@ -125,13 +113,8 @@
                 }
               ]
             }
-          ],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

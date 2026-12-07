@@ -34,16 +34,9 @@
       "location": "external",
       "connection": {
         "fields": [],
-        "declaredFields": [],
         "defaults": {},
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -54,28 +47,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "This in-memory engine has no network address, so a connection never runs through an SSH tunnel."
         },
         "hostPathFields": [],
-        "opensLocalFile": true,
-        "serverLevel": null,
-        "agentCredential": null,
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        "opensLocalFile": true
       },
       "facets": {
         "monitoring": {

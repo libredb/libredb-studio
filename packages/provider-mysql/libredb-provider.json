@@ -43,15 +43,11 @@
           "database",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 3306
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": true,
-          "dialogOffersUri": false,
           "scheme": "mysql",
           "paste": {
             "reader": "pasteReader",
@@ -61,8 +57,7 @@
             "claims": [
               "mysql://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -73,30 +68,15 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {
@@ -808,27 +788,23 @@
             "label": "MySQL",
             "images": [
               "mysql"
-            ],
-            "envMatch": null
+            ]
           },
           {
             "label": "MariaDB",
             "images": [
               "mariadb"
-            ],
-            "envMatch": null
+            ]
           },
           {
             "label": "Percona",
             "images": [
               "percona",
               "percona/percona-server"
-            ],
-            "envMatch": null
+            ]
           },
           {
             "label": "MySQL-compatible",
-            "images": [],
             "envMatch": "MYSQL_ROOT_PASSWORD"
           }
         ],

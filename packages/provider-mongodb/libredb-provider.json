@@ -46,12 +46,9 @@
           "connectionString",
           "authSource"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 27017
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
@@ -65,8 +62,7 @@
               "mongodb://",
               "mongodb+srv://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -77,20 +73,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
-          "labels": [],
           "hints": [
             {
               "field": "authSource",
@@ -108,14 +100,8 @@
               "field": "authSource",
               "where": "open"
             }
-          ],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

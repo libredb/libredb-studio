@@ -44,7 +44,6 @@
             "name": "saslMechanism",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": { "control": { "kind": "select", "offerNone": true }, "save": "nonEmpty", "icon": "key" }
@@ -53,39 +52,29 @@
         "defaults": {
           "port": 9092
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": true,
-          "dialogOffersUri": true,
-          "scheme": null,
-          "paste": null,
-          "seedCheck": null
+          "dialogOffersUri": true
         },
         "tls": {
           "modes": ["disable", "require", "verify-system", "verify-ca", "verify-full"]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Kafka does not run through an SSH tunnel: a client reaches every broker the cluster names. Turn the tunnel off."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             { "field": "user", "text": "SASL user" },
             { "field": "saslMechanism", "text": "SASL mechanism" }
           ],
           "hints": [{ "field": "host", "text": "A bootstrap broker: the client learns every other broker from it." }],
-          "placeholders": [],
-          "placement": [],
           "options": [
             {
               "field": "saslMechanism",
@@ -95,13 +84,8 @@
                 { "value": "SCRAM-SHA-512", "label": "SCRAM-SHA-512" }
               ]
             }
-          ],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

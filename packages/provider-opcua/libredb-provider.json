@@ -60,7 +60,6 @@
             "name": "securityMode",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -76,7 +75,6 @@
             "name": "serverCertificateThumbprint",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -93,7 +91,6 @@
             "name": "securityPolicyUri",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": null
@@ -102,7 +99,6 @@
             "name": "clientCertificatePath",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": null
@@ -111,7 +107,6 @@
             "name": "clientPrivateKeyPath",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": null
@@ -131,18 +126,13 @@
           "scope": "each",
           "refusal": "{field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
-        "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": "seedCheck"
         },
         "tls": {
           "modes": []
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
@@ -151,13 +141,11 @@
           "clientPrivateKeyPath"
         ],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -212,7 +200,6 @@
               "text": "SignAndEncrypt"
             }
           ],
-          "placement": [],
           "options": [
             {
               "field": "securityMode",
@@ -231,10 +218,8 @@
                 }
               ]
             }
-          ],
-          "absentValues": []
+          ]
         },
-        "hostUriSchemes": [],
         "hostEndpoint": {
           "schemes": [
             {
@@ -242,10 +227,7 @@
               "defaultPort": 4840
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

@@ -468,7 +468,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   };
   engine.connection.sshTunnel = { offered: true };
   engine.connection.opensLocalFile = false;
-  engine.connection.serverLevel = null;
+  delete engine.connection.serverLevel;
   engine.connection.agentCredential = { form: "pair", supersededBy: [] };
   engine.facets = {
     ...engine.facets,
@@ -548,7 +548,6 @@ const SASL_MECHANISM_DECLARATION = Object.freeze({
   name: "saslMechanism",
   class: "identity",
   cacheKey: true,
-  resolvable: false,
   fingerprint: false,
   agentIdentity: false,
   dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
@@ -618,15 +617,20 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
       name: entry.name,
       class: entry.class,
       cacheKey: entry.cacheKey,
-      resolvable: entry.resolvable ?? false,
+      // A field whose references are not resolved leaves the member out, its only spelling of none (#3252).
+      ...(entry.resolvable === true ? { resolvable: true } : {}),
       fingerprint: entry.fingerprint ?? false,
       agentIdentity: entry.agentIdentity ?? false,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
     }));
-    const dialog = engine.connection.dialog as { labels: readonly unknown[] };
+    // The minimal manifest's engine leaves its dialog out (#3252), so the labels may be its first member.
+    const dialog = engine.connection.dialog as { labels?: readonly unknown[] } | undefined;
     engine.connection.dialog = {
       ...dialog,
-      labels: [...dialog.labels, ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name }))],
+      labels: [
+        ...(dialog?.labels ?? []),
+        ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name })),
+      ],
     };
   };
 }
@@ -642,7 +646,6 @@ export function withOperatorOnlyFields(fields: readonly string[]): (engine: Edit
       name,
       class: "identity",
       cacheKey: true,
-      resolvable: false,
       fingerprint: false,
       agentIdentity: false,
       dialog: null,
@@ -680,7 +683,7 @@ export function withApiKeyPair(engine: EditableEngine): void {
  */
 export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.fields = ["database"];
-  engine.connection.serverLevel = null;
+  delete engine.connection.serverLevel;
   engine.connection.defaults = {};
   engine.connection.opensLocalFile = true;
   (engine.connection.connectionString as Record<string, unknown>).accepted = true;
@@ -727,21 +730,19 @@ export function withFieldRules(engine: EditableEngine): void {
     },
     {
       field: "user",
-      required: null,
-      format: null,
       charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
     },
     {
       field: "database",
       required: "Enter the database. Nothing was sent.",
-      format: null,
       charRange: null,
     },
   ];
-  (engine.connection.dialog as Record<string, unknown>).shownWhen = [
-    { field: "database", when: { field: "user", equals: "reader" } },
-  ];
-  (engine.connection.dialog as Record<string, unknown>).absentValues = [{ field: "user", value: "reader" }];
+  engine.connection.dialog = {
+    ...(engine.connection.dialog as Record<string, unknown> | undefined),
+    shownWhen: [{ field: "database", when: { field: "user", equals: "reader" } }],
+    absentValues: [{ field: "user", value: "reader" }],
+  };
 }
 
 /**
@@ -773,7 +774,7 @@ export const PLANTED_HOST_ENDPOINT_SCHEMES = Object.freeze([Object.freeze({ sche
  * host, user and password, with no port field and no default port, the only shape the SDK's validator admits it in.
  */
 export function withHostEndpoint(
-  schemes: readonly { readonly scheme: string; readonly defaultPort: number | null }[] = PLANTED_HOST_ENDPOINT_SCHEMES,
+  schemes: readonly { readonly scheme: string; readonly defaultPort?: number }[] = PLANTED_HOST_ENDPOINT_SCHEMES,
 ): (engine: EditableEngine) => void {
   return (engine) => {
     engine.connection.fields = ["host", "user", "password"];
@@ -965,18 +966,14 @@ export function withDialogFacts(engine: EditableEngine): void {
     },
     {
       field: "user",
-      required: null,
-      format: null,
       charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
     },
   ];
   connection.import = { label: "Import Acme profile", importer: "importer" };
   connection.connectionString = {
     accepted: true,
-    dialogOffersUri: false,
     scheme: "acmeform",
     paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
-    seedCheck: null,
   };
 }
 
@@ -990,31 +987,34 @@ export interface PlantedUrlForm {
 
 /**
  * The edit stating `form` as an engine's paste (docs/providers/CONTRACT.md, clause M-95): a connection string it
- * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise), and a paste naming no
- * reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where `options.catchAll` says
- * so. A user or database `form` leaves out is false, and a query parameter it leaves out is left out.
+ * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise, none where it says null),
+ * and a paste naming no reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where
+ * `options.catchAll` says so. A user or database `form` leaves out or states false, a scheme's TLS mode it states as
+ * null and a query parameter it leaves out are left out, each member's only spelling of none (#3252).
  */
 export function withUrlForm(
   form: PlantedUrlForm,
   options: { readonly catchAll?: boolean; readonly scheme?: string | null } = {},
 ): (engine: EditableEngine) => void {
   return (engine) => {
+    const scheme = options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme;
     engine.connection.connectionString = {
       accepted: true,
-      dialogOffersUri: false,
-      scheme: options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme,
+      ...(scheme === null ? {} : { scheme }),
       paste: {
-        reader: null,
         ...(options.catchAll === true ? { catchAll: true } : {}),
-        formats: form.schemes.map(([scheme]) => `${scheme}://`),
+        formats: form.schemes.map(([stated]) => `${stated}://`),
         urlForm: {
-          schemes: form.schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
-          user: form.user ?? false,
-          database: form.database ?? false,
+          schemes: form.schemes.map(([stated, defaultPort, tls]) => ({
+            scheme: stated,
+            defaultPort,
+            ...(tls === null ? {} : { tls }),
+          })),
+          ...(form.user === true ? { user: true } : {}),
+          ...(form.database === true ? { database: true } : {}),
           ...(form.queryParameter === undefined ? {} : { queryParameter: form.queryParameter }),
         },
       },
-      seedCheck: null,
     };
   };
 }

@@ -42,18 +42,14 @@
           "password",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8080
         },
-        "seedOnly": null,
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "libsql",
           "paste": {
-            "reader": null,
             "formats": [
               "libsql://"
             ],
@@ -65,12 +61,9 @@
                   "tls": "require"
                 }
               ],
-              "user": false,
-              "database": false,
               "queryParameter": "authToken"
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -81,19 +74,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "secret",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "password",
@@ -115,15 +105,8 @@
               "field": "connectionString",
               "text": "libsql://<database>-<org>.turso.io?authToken=<jwt>"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {

@@ -1429,10 +1429,6 @@ describe("useConnectionForm", () => {
           offered: false,
           refusal: "This engine opens a file, so there is no address to forward.",
         };
-        const dialog = connection.dialog as Record<string, unknown>;
-        dialog.labels = [];
-        dialog.hints = [];
-        dialog.placeholders = [];
       },
     }).client;
     const fileSeed: DatabaseConnection = {
@@ -2135,15 +2131,12 @@ describe("useConnectionForm", () => {
           withDialogFacts(engine);
           engine.connection.connectionString = {
             accepted: true,
-            dialogOffersUri: false,
-            scheme: null,
             paste: {
               reader: "pasteReader",
               catchAll: true,
               formats: ["acmepasteweb://"],
               claims: ["acmepasteweb://"],
             },
-            seedCheck: null,
           };
         },
         [WEB]: withUrlForm({ schemes: [[WEB, 8443, null]], user: true }, { catchAll: true }),
@@ -2303,7 +2296,8 @@ describe("useConnectionForm", () => {
   const serviceCatalog = publishedPlantedClientCatalog([SERVICE_ENGINE], [], {
     [SERVICE_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
-      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
+      // The minimal manifest's engine leaves its dialog out (#3252), so the placement is its one member.
+      engine.connection.dialog = { placement: [{ field: "serviceName", where: "advanced" }] };
     },
   }).client;
 
@@ -2617,7 +2611,8 @@ describe("useConnectionForm", () => {
   const dataCentreCatalog = publishedPlantedClientCatalog([DATA_CENTRE_ENGINE], [], {
     [DATA_CENTRE_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
-      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "localDataCenter", where: "open" }];
+      // The minimal manifest's engine leaves its dialog out (#3252), so the placement is its one member.
+      engine.connection.dialog = { placement: [{ field: "localDataCenter", where: "open" }] };
     },
   }).client;
 
@@ -3164,7 +3159,8 @@ describe("useConnectionForm", () => {
   const authDbCatalog = publishedPlantedClientCatalog([AUTH_DB_ENGINE], [], {
     [AUTH_DB_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
-      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "authSource", where: "open" }];
+      // The minimal manifest's engine leaves its dialog out (#3252), so the placement is its one member.
+      engine.connection.dialog = { placement: [{ field: "authSource", where: "open" }] };
     },
   }).client;
 

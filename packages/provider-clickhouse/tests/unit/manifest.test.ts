@@ -37,12 +37,11 @@ describe("the manifest", () => {
     // first two, the server's https_port 8443 for the third, the user and the database from the URL, and a catch-all,
     // since http(s):// is every HTTP engine's transport.
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
       catchAll: true,
       formats: ["clickhouse://", "http://", "https://"],
       urlForm: {
         schemes: [
-          { scheme: "clickhouse", defaultPort: 8123, tls: null },
+          { scheme: "clickhouse", defaultPort: 8123 },
           { scheme: "http", defaultPort: 8123, tls: "disable" },
           { scheme: "https", defaultPort: 8443, tls: "require" },
         ],

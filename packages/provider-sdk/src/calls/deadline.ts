@@ -44,7 +44,7 @@ export function isStatementTimeout(value: unknown): value is number {
 export const CLEANUP_DEADLINE_MS = 10_000;
 
 /**
- * How long the host waits for an open of an engine whose manifest states `connection.connectBudgetMs: null`, and for
+ * How long the host waits for an open of an engine whose manifest leaves `connection.connectBudgetMs` out, and for
  * its Test connection, in milliseconds from the open's start (docs/providers/CONTRACT.md, clause M-51). An engine
  * states its own budget there when its connect takes longer.
  */

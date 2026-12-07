@@ -43,11 +43,9 @@
           "database",
           "schema"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 15002
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "user",
@@ -56,8 +54,6 @@
         ],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
           "paste": {
             "reader": "pasteReader",
             "formats": [
@@ -67,8 +63,7 @@
               "sc://",
               "jdbc:sc://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -79,16 +74,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -138,23 +129,16 @@
               "field": "schema",
               "text": "catalog default"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "absentValues": []
+          ]
         },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
         "fieldRules": [
           {
             "field": "host",
             "required": "Host is required: the name or address of the Spark Connect server, or of the TLS proxy in front of it. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "password",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^(?:[\\x21-\\x7E](?:[\\x20-\\x7E]*[\\x21-\\x7E])?)?$",
@@ -166,7 +150,6 @@
           },
           {
             "field": "database",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^\\s*(?:[^.\\p{Cc}\\s](?:[^.\\p{Cc}]{0,253}[^.\\p{Cc}\\s])?\\s*)?$",
@@ -178,7 +161,6 @@
           },
           {
             "field": "schema",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^\\s*$|^(?:[A-Za-z_][A-Za-z0-9_]*|`(?:[^`]|``)+`)(?:\\.(?:[A-Za-z_][A-Za-z0-9_]*|`(?:[^`]|``)+`)){0,7}$",
@@ -188,8 +170,7 @@
             },
             "charRange": null
           }
-        ],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

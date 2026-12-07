@@ -23,6 +23,7 @@
  *
  * A refusal names a field, an env key or an engine id, never a value: the values are database passwords.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDiscovery } from "@libredb/provider-sdk/manifest";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { readPackageDiscoveredConnection } from "@/lib/provider-host/package-functions";
@@ -63,14 +64,18 @@ function discoveryOf(record: EngineRecord): EngineDiscovery | undefined {
   return record.source.package?.manifest.engines.find((candidate) => candidate.id === record.id)?.discovery;
 }
 
-/** Every variant the served engines' discoveries declare, in catalog order, each engine's in manifest order. */
+/**
+ * Every variant the served engines' discoveries declare, in catalog order, each engine's in manifest order: the one
+ * composer of the authored discovery, so a variant that leaves its images or its env match out reads as listing no
+ * image or matching no env key (`absentReading`).
+ */
 function servedVariants(): ServedVariant[] {
   return [...servedEngines().values()].flatMap((record) =>
     (discoveryOf(record)?.variants ?? []).map((variant) => ({
       engine: record.id,
       label: variant.label,
-      images: variant.images,
-      envMatch: variant.envMatch,
+      images: variant.images ?? absentReading("engines[].discovery.variants[].images"),
+      envMatch: variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch"),
     })),
   );
 }

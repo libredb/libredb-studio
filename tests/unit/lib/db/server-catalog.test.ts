@@ -239,9 +239,9 @@ describe("the accessor", () => {
     // An engine whose dialog draws every field leaves its conditions out (#3247): no field is hidden, so every rule is read.
     const manifest = admittedManifest("acmeunconditioned", (engine) => {
       withFieldRules(engine);
-      // With no condition nothing reads the user's absent value, which the SDK refuses as unread, so it goes too.
-      delete (engine.connection.dialog as Record<string, unknown>).shownWhen;
-      (engine.connection.dialog as Record<string, unknown>).absentValues = [];
+      // With no condition nothing reads the user's absent value, which the SDK refuses as unread, so it goes too, and
+      // the dialog, which then states nothing, is left out whole (#3252).
+      delete engine.connection.dialog;
     });
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-unconditioned", manifest)], [], STUDIO_GRANT_REGISTER),
@@ -2012,15 +2012,12 @@ describe("the set rules", () => {
       admittedManifest(id, (engine) => {
         engine.connection.connectionString = {
           accepted: true,
-          dialogOffersUri: false,
-          scheme: null,
           paste: {
             reader: "pasteReader",
             ...(catchAll ? { catchAll: true as const } : {}),
             formats: [`${id}://`],
             claims: [...claims],
           },
-          seedCheck: null,
         };
       }),
     );
@@ -2063,7 +2060,6 @@ describe("the set rules", () => {
       admittedManifest("acmeurlreader", (engine) => {
         engine.connection.connectionString = {
           accepted: true,
-          dialogOffersUri: false,
           scheme: "acmeurlreader",
           paste: {
             reader: "pasteReader",
@@ -2071,7 +2067,6 @@ describe("the set rules", () => {
             formats: ["acmeurlreader://", "acmeurlkept://"],
             claims: ["acmeurlreader://", "acmeurlkept://"],
           },
-          seedCheck: null,
         };
       }),
     );
