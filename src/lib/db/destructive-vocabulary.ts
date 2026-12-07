@@ -70,13 +70,17 @@ export interface DestructiveVocabulary {
    * callback and never written to query history, on every path either shell can take (`statementRefusal`). A row read
    * on the server only (`refusesOnServer`) has no verdict in the browser: there the statement reaches Studio's server,
    * which refuses it before anything is sent to the engine, and Studio's editor shows that refusal as its own and
-   * writes no history entry for it (`confirmationReadByServer`).
+   * writes no history entry for it (`confirmationReadByServer`). In the published library's embedded workspace the
+   * host's verdict carries it (`onStatementVerdict`, answered by `readStatementVerdict` from the same row), and the
+   * workspace refuses the statement before any dialog and before the host's run.
    */
   readonly refuse?: (text: string) => string | undefined;
   /**
    * True where this row's `refuse` is read by the server's confirmation gate on every run path, in every mode and
    * before anything else (`gateRun` in src/lib/api/run-confirmation.ts): a row compiled on the server with a package's
-   * confirmation reader, whose refusal the browser cannot read, since the reader runs on the server only.
+   * confirmation reader, whose refusal the browser cannot read, since the reader runs on the server only. The published
+   * `readStatementVerdict` (src/lib/provider-host/library-admission.ts) reads the same refusal first for an embedding
+   * host's verdict.
    *
    * Absent means the gate reads no refusal of the row: a refusal the browser reads is the editor's and the provider's.
    */
