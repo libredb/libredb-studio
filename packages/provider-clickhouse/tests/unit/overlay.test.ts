@@ -74,8 +74,8 @@ describe("ClickHouse's agent overlay", () => {
 
   test("the estimating plan is the legacy prefix, and no profile, statistics or capture is composed", () => {
     expect(engine.agent.overlay.dialect.planEstimate).toEqual(golden.planEstimate as never);
-    expect(engine.agent.overlay.dialect.profileComposition).toBeNull();
-    expect(engine.agent.overlay.dialect.statistics).toBeNull();
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("profileComposition");
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("statistics");
     expect(engine.agent.overlay.dialect.catalogCapture).toBeNull();
   });
 

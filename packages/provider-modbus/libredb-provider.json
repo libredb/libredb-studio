@@ -119,17 +119,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "modbusread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "modbusread"
       },
       "statementLanguageData": {
         "name": "modbusread",

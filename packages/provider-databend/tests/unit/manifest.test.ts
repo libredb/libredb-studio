@@ -330,7 +330,7 @@ describe("the manifest", () => {
   test("the calls offer console execute with no run control, cancel, the tree, the source, maintenance runs and the panels, and no end of a scope, transaction, key scan, preview or pool statistics", () => {
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: [] },
+        execute: {},
         cancel: "offered",
         endScope: "not-offered",
         transaction: "not-offered",

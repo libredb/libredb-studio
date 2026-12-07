@@ -103,7 +103,7 @@ const verdicts = fingerprints.verdicts as readonly (readonly (string | number)[]
 describe("the request form and its reader", () => {
   test("a statement is read by the package's reader at the function table's slot", () => {
     expect(data.name).toBe("influxql");
-    expect(engine.agent.statementLanguage).toBe(data.name);
+    expect(engine.agent?.statementLanguage).toBe(data.name);
     expect(form.kind).toBe("text");
     expect(form.maxCharacters).toBe(legacy.admission.maxCharacters);
     expect(form.maxCharacters).toBe(4096);

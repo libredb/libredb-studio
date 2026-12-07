@@ -150,17 +150,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "oxiacli",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "oxiacli"
       },
       "statementLanguageData": {
         "name": "oxiacli",

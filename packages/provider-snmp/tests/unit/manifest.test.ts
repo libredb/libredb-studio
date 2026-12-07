@@ -76,14 +76,14 @@ describe("the manifest", () => {
     );
     expect(reviewed).toEndWith("and the language states no console data.");
     expect(stated.grants.statementLanguage).toBe(data.name);
-    expect(engine?.agent.statementLanguage).toBe("snmpget");
+    expect(engine?.agent?.statementLanguage).toBe("snmpget");
   });
 
   test("snmpget names snmp, the agent's name for the only read command language SNMP runs", () => {
     // The fence tag Studio reads an snmpget block by is the manifest's fence alias, and the language the grant and the
     // agent name is the data's.
     expect(engine?.editor.fenceAliases).toEqual(["snmpget"]);
-    expect(engine?.agent.statementLanguage).toBe("snmpget");
+    expect(engine?.agent?.statementLanguage).toBe("snmpget");
     expect(engine?.statementLanguageData?.name).toBe("snmpget");
     expect(engine?.grants?.grants.statementLanguage).toBe("snmpget");
   });
@@ -142,7 +142,7 @@ describe("the manifest", () => {
     // The one panel is the overview; every other monitoring facet is not offered, as the declaration stated.
     const monitoring = engine?.facets.monitoring ?? {};
     expect(Object.entries(monitoring).filter(([, offer]) => offer === "offered")).toEqual([["overview", "offered"]]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     // An absent refresh pattern re-reads the tree after no statement, as the legacy "(?!)" did.
     expect(legacyCapabilities.capabilities.schemaRefreshPattern).toBe("(?!)");
     expect(engine?.editor.schemaRefresh).toBeUndefined();

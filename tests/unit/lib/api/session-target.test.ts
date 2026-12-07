@@ -16,7 +16,7 @@ import {
   type SocketEgress,
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { hostPorts } from "@/lib/api/editor-query";
 import {
   entryAgentReadingTarget,
@@ -364,7 +364,7 @@ describe("the console target's run forms", () => {
   });
 
   /** A session's calls: execute honouring `offset`, and the transaction facet offered or not. */
-  function callsOf(transaction: boolean): Calls {
+  function callsOf(transaction: boolean): ComposedCalls {
     return {
       console: {
         execute: { honours: ["offset"] },
@@ -1042,7 +1042,7 @@ describe("the console target's run forms", () => {
 
 describe("the object target a route records what a session raised on", () => {
   test("recordingRaised keeps the session's edit and records what it raised as the edit's call", async () => {
-    const calls: Calls = {
+    const calls: ComposedCalls = {
       console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
       objects: { tree: "not-offered", source: "offered", edit: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },

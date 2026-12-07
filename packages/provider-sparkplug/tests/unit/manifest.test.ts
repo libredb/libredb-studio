@@ -111,7 +111,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview"]);
-    expect(engine.facets.maintenance).toEqual([]);
+    expect(engine.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names Sparkplug B 3.0.0, tested on the broker images the recorded runs pinned, and so declares no relative", () => {

@@ -762,34 +762,16 @@ const UNCLASSIFIED_STAMPED =
  * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
  */
 export const STAMPED_MEMBERS: readonly StampedMember[] = [
-  { member: "calls.console.execute.honours", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect.catalogCapture", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].agent.overlay.dialect.catalogRead.commandShaped",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    member: "engines[].agent.overlay.dialect.catalogCapture",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/agent/context-snapshot.test.ts",
+      test: "a dialect that states a catalog capture grounds through its composed reads on the read-only statement session, and one that states none leaves that session for the provider's inventory",
+    },
+    reason:
+      "At its none, null, the grounding read leaves the read-only statement session for the provider's inventory on the metadata session, silently.",
   },
-  {
-    member: "engines[].agent.overlay.dialect.catalogRead.declaredSchema",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].agent.overlay.dialect.catalogRead.mapRows",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].agent.overlay.dialect.planEstimate", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect.profileComposition", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect.statistics", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].agent.overlay.dialect.statistics.limitNote",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].agent.overlay.dialect.statistics.probe", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].agent.overlay.planning.relations",
     fails: "one spelling",
@@ -800,7 +782,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, is a claim against the family's true, so a member left out would read as a positive value.",
   },
-  { member: "engines[].agent.statementLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.agentCredential.supersededBy",
     fails: "direction",
@@ -1002,12 +983,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, is a lexical fact, that letters are read case-sensitively, which colours a line otherwise.",
   },
-  { member: "engines[].facets.agentReadings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenance", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].confirmation", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].description", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].global", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].facets.maintenanceSpecs[].confirmation",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/maintenance-entity-operations.test.ts",
+      test: "a session's spec that states a confirmation asks for it at its control, and one that states none asks for no typed name",
+    },
+    reason:
+      "At its none, null, the typed confirmation is not asked: the card takes the plain one and a row is sent on its button.",
+  },
   {
     member: "engines[].facets.maintenanceSpecs[].kinds",
     fails: "one spelling",
@@ -1017,7 +1002,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "Its none, null, means every relation kind, so a member left out would offer more.",
   },
-  { member: "engines[].facets.maintenanceSpecs[].perEntity", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].preview",
     fails: "direction",
@@ -1026,15 +1010,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "a typed target and a preview travel with the answer, each on its own",
     },
     reason: "At its none, false, a per-row operation is sent on one click, skipping the preview's confirmation.",
-  },
-  {
-    member: "engines[].facets.maintenanceSpecs[].title",
-    fails: "direction",
-    probe: {
-      file: "tests/components/admin/OperationsTab.test.tsx",
-      test: "a whole-database operation with no title is drawn on Studio's own card, and its stated description is not drawn",
-    },
-    reason: "At its none, null, Studio draws its own card and drops the engine's warning text.",
   },
   {
     member: "engines[].migrationDdl.modifyColumn.restate.removeDroppedDefault",

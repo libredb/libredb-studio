@@ -89,7 +89,6 @@ const MAINTENANCE_SPECS = [
   {
     operation: "vacuum",
     label: "Reclaim",
-    perEntity: false,
     global: true,
     title: "Reclaim the store",
     description: "Reclaims the space the store no longer uses.",
@@ -100,10 +99,6 @@ const MAINTENANCE_SPECS = [
   {
     operation: "kill",
     label: "End",
-    perEntity: false,
-    global: false,
-    title: null,
-    description: null,
     confirmation: null,
     preview: false,
     kinds: null,
@@ -125,12 +120,12 @@ const withMonitoring = {
  */
 const MAINT = "acmemaint";
 const MAINT_WORDS = "acmemaintwords";
-/** The maintenance specs the maintenance packages declare, each card field null. */
+/** The maintenance specs the maintenance packages declare, each with no card of its own, its title and description left out. */
 const MAINTENANCE_PACKAGE_SPECS = [
   { operation: "analyze", label: "Analyze", perEntity: true, global: true, preview: true },
   { operation: "vacuum", label: "Vacuum", perEntity: true, global: true, preview: false },
-  { operation: "kill", label: "End", perEntity: false, global: false, preview: false },
-].map((spec) => ({ title: null, description: null, confirmation: null, kinds: null, ...spec }));
+  { operation: "kill", label: "End", preview: false },
+].map((spec) => ({ confirmation: null, kinds: null, ...spec }));
 const withMaintenance = {
   offered: ["maintenance.run", "maintenance.preview"],
   env: [DECLARED_VARIABLE],

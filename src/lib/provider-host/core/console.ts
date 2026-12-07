@@ -110,7 +110,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
 
@@ -119,7 +119,7 @@ import { withTurns } from "./turns";
  * functions with the handle already bound.
  */
 export interface ConsoleSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   /**
    * Whether the session was opened under the read-only policy to be sent statements, its open policy's `readOnly` and
    * `sendsStatements` both true: such a session takes only read-only executes, and no other session takes one

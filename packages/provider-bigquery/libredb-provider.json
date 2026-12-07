@@ -145,8 +145,6 @@
           "indexes": "not-offered",
           "storage": "offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "sessions",
           "slow-queries",
@@ -154,10 +152,6 @@
           "storage",
           "health"
         ]
-      },
-      "agent": {
-        "statementLanguage": null,
-        "overlay": null
       },
       "statementLanguageData": null,
       "editor": {

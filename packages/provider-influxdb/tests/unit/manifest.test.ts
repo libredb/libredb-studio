@@ -310,7 +310,7 @@ describe("the manifest", () => {
         .filter(([, offer]) => offer !== "not-offered")
         .map(([panel]) => panel);
       expect(offered).toEqual(["overview"]);
-      expect(engineOf(id).facets.maintenance).toEqual([]);
+      expect(engineOf(id).facets).not.toHaveProperty("maintenance");
       expect(LEGACY[id].capabilities.supportsTransactions).toBe(false);
       expect(LEGACY[id].capabilities.supportsMaintenance).toBe(false);
     }

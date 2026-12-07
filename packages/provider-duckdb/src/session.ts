@@ -1072,7 +1072,7 @@ export class DuckDBSession {
         case "optimize":
           // DuckDB's `optimize` is CHECKPOINT: it flushes the write-ahead log into the
           // database file and is the operation that actually reclaims space here. It
-          // takes no object, which is why its spec declares `perEntity: false` - a
+          // takes no object, which is why its spec is placed `global` alone - a
           // target reaching this branch would be silently ignored, so it is refused
           // instead.
           if (target) {

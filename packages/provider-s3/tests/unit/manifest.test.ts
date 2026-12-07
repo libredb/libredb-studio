@@ -155,7 +155,7 @@ describe("the manifest", () => {
     });
     // No monitoring panel is offered, so the panel call is not either; health is the mandatory call.
     expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(legacyCapabilities.supportsMaintenance).toBe(false);
     expect(legacyCapabilities.supportsTransactions).toBe(false);
   });

@@ -756,13 +756,14 @@ describe("the out-of-tree fixture", () => {
       // is the restrictive value at the choice of database, left out, its one spelling (#3252).
       "/engines/0/connection/serverLevel": undefined,
       "/engines/0/connection/sshTunnel/offered": false,
-      // Left out, an engine's one spelling of no agent credential and no seed-only field (#3252).
+      // Left out, an engine's one spelling of no agent credential, no seed-only field and no agent reading (#3252).
       "/engines/0/connection/agentCredential": undefined,
       "/engines/0/connection/seedOnly": undefined,
-      "/engines/0/facets/agentReadings": [],
+      "/engines/0/facets/agentReadings": undefined,
       // Forced by the statement language's agent part (below): the engine speaks the language it states.
       "/engines/0/agent/statementLanguage": fixture.language.name,
-      "/engines/0/agent/overlay": { dialect: null },
+      // Left out: an engine whose language's family binds no dialect states no overlay (#3252).
+      "/engines/0/agent/overlay": undefined,
       "/engines/0/statementLanguageData/confirmation/safetyAnalysis": false,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
@@ -812,20 +813,19 @@ describe("the out-of-tree fixture", () => {
     );
 
     // The agent claims are forced by the language's agent part: unspoken, or with no overlay, it is refused.
-    const agentRefused = (agent: Record<string, unknown>, rule: string, pointer: string) => {
-      const changed = JSON.parse(manifestText) as { engines: Record<string, unknown>[] };
-      const engine = changed.engines[0] as Record<string, unknown>;
-      engine.agent = { ...(engine.agent as Record<string, unknown>), ...agent };
-      const verdict = validator.validate(changed);
-      expect(verdict.admitted).toBe(false);
-      if (!verdict.admitted) expect(verdict.refusals).toContainEqual(expect.objectContaining({ rule, pointer }));
-    };
-    agentRefused(
-      { statementLanguage: null, overlay: null },
-      "statement-language-agent-unspoken",
-      "/engines/0/statementLanguageData/agent",
-    );
-    agentRefused({ overlay: null }, "agent-overlay-missing", "/engines/0/agent/overlay");
+    // An engine that leaves its agent out speaks no language, so the language's agent part is refused.
+    const unspoken = JSON.parse(manifestText) as { engines: Record<string, unknown>[] };
+    delete (unspoken.engines[0] as Record<string, unknown>).agent;
+    const verdict = validator.validate(unspoken);
+    expect(verdict.admitted).toBe(false);
+    if (!verdict.admitted) {
+      expect(verdict.refusals).toContainEqual(
+        expect.objectContaining({
+          rule: "statement-language-agent-unspoken",
+          pointer: "/engines/0/statementLanguageData/agent",
+        }),
+      );
+    }
   });
 
   test("its statement language names no engine: no word of its data is an engine id of Studio's or the fixture's", () => {
@@ -1814,7 +1814,7 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
   });
 
   test("acceptance.json's agent and MCP sentences are Studio's own", () => {
-    // The fixture offers agent mode no operational reading (its manifest's facets.agentReadings is empty), so the
+    // The fixture offers agent mode no operational reading (its manifest leaves facets.agentReadings out), so the
     // operations workflow does not open on its engine and the refusal names plan mode alone.
     expect(fixture.acceptance.agent.notReviewed).toBe(notReviewedSentence(displayName, false));
     expect(fixture.acceptance.agent.notReviewed).toBe(SAMPLES.notReviewedBody.error);

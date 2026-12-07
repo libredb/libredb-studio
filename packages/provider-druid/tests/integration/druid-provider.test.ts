@@ -665,7 +665,7 @@ describe("DruidProvider metadata", () => {
     expect(engine?.sqlText?.paging?.clause).toBe("limit-offset");
     expect(manifest.calls.console.transaction).toBe("not-offered");
     expect(engine?.objects?.declaresForeignKeys).toBe(false);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(engine?.connection.connectionString.accepted).toBe(false);
     expect(engine?.connection.defaults).toEqual({ port: 8888 });
     expect(engine?.editor.schemaRefresh).toEqual({ source: "\\b(INSERT|REPLACE)\\b", flags: "i" });
@@ -705,7 +705,7 @@ describe("DruidProvider metadata", () => {
     // a second problem: there is no `sys.queries` catalog, so there is nowhere
     // honest for a user to read a cancellable query id from.
     expect(manifest.calls.maintenance).toEqual({ run: "not-offered", preview: "not-offered" });
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(druidProviderImpl(loopbackTransport).maintenance).toBeUndefined();
   });
 
@@ -1686,11 +1686,11 @@ describe("DruidProvider monitoring", () => {
 describe("DruidProvider maintenance", () => {
   test.each<[string]>([["vacuum"], ["analyze"], ["reindex"], ["kill"], ["optimize"], ["check"]])(
     "offers no %s, because SQL reaches no Druid equivalent",
-    (operation) => {
-      // Absent from the manifest's maintenance list, so the UI never offers any of
+    () => {
+      // The manifest leaves its maintenance list out, so the UI never offers any of
       // these, and the record serves no maintenance call: a direct API call is
       // refused by Studio's host before any statement.
-      expect(engine?.facets.maintenance).not.toContain(operation as never);
+      expect(engine?.facets).not.toHaveProperty("maintenance");
       expect(manifest.calls.maintenance.run).toBe("not-offered");
       expect(druidProviderImpl(loopbackTransport).maintenance?.run).toBeUndefined();
     },

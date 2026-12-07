@@ -5,9 +5,7 @@
   },
   "calls": {
     "console": {
-      "execute": {
-        "honours": []
-      },
+      "execute": {},
       "cancel": "offered",
       "endScope": "not-offered",
       "transaction": "not-offered"
@@ -179,10 +177,6 @@
           {
             "operation": "kill",
             "label": "Kill Query",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -196,10 +190,6 @@
           "storage",
           "health"
         ]
-      },
-      "agent": {
-        "statementLanguage": null,
-        "overlay": null
       },
       "statementLanguageData": null,
       "editor": {

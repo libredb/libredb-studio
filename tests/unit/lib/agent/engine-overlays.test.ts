@@ -69,7 +69,7 @@ describe("engineServerDialect and runServerPack", () => {
       expect(Object.isFrozen(rowedDialect)).toBe(true);
       expect(Object.keys(rowedDialect).sort()).toEqual([...SERVER_DIALECT_MEMBERS].sort());
       expect(rowedDialect.planEstimate).toEqual(
-        rowed.manifest.engines[0]?.agent.overlay?.dialect?.planEstimate ?? "unsupported",
+        rowed.manifest.engines[0]?.agent?.overlay?.dialect?.planEstimate ?? "unsupported",
       );
       expect(rowedDialect.catalogRead).not.toBe("unsupported");
       const bareDialect = engineServerDialect("acmebare");
@@ -103,7 +103,7 @@ describe("engineServerDialect and runServerPack", () => {
     const unnamed = plantedSqlOverlay({
       edit: (engine) => {
         const overlay = (engine.agent as { overlay: { dialect: { catalogRead: Record<string, unknown> } } }).overlay;
-        overlay.dialect.catalogRead.declaredSchema = null;
+        delete overlay.dialect.catalogRead.declaredSchema;
       },
     });
     await withCatalog(unnamed.catalog, async () => {

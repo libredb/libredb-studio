@@ -197,17 +197,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "kubectl",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "kubectl"
       },
       "statementLanguageData": {
         "name": "kubectl",

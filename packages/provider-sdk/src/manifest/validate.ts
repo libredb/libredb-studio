@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { ABSENT_READINGS, absentReading } from "./absent-readings";
+import { type ComposedMaintenanceSpec, composeMaintenance } from "./compose";
 import { AGENT_READING_PANELS } from "../calls/types";
 import {
   MIGRATION_DECLINE_FILLS,
@@ -56,7 +57,6 @@ import {
   type EngineDeclaration,
   MANIFEST_SCHEMA_SHA256,
   type MaintenanceOperation,
-  type MaintenanceSpec,
   type MaskingExemption,
   type MigrationSlot,
   type ObjectKind,
@@ -183,9 +183,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "maintenance-spec-unplaced",
   "maintenance-typed-confirmation-unasked",
   "maintenance-typed-target-unasked",
+  "maintenance-description-undrawn",
   "maintenance-preview-unplaced",
   "agent-reading-panel-not-offered",
-  "agent-overlay-missing",
   "agent-overlay-unspoken",
   "agent-dialect-missing",
   "agent-dialect-unspoken",
@@ -473,15 +473,28 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
   return ordered(refusals);
 }
 
-/** A member of `ABSENT_READINGS` by the names of its path, below an engine of `engines`, with its absent reading. */
-const ABSENT_READING_PATHS: readonly (readonly [names: readonly string[], reading: null | false | readonly never[]])[] =
-  Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).map(
-    ([member, reading]) => {
-      const [engine, ...names] = member.split(".");
-      if (engine !== "engines[]") throw new Error(`the absent reading of ${member} is not a member of an engine`);
-      return [names, reading] as const;
+/** A member of `ABSENT_READINGS` by the names of its path, with its absent reading. */
+type AbsentReadingPath = readonly [names: readonly string[], reading: null | false | readonly never[]];
+
+/**
+ * The members of `ABSENT_READINGS` of an engine, those rooted at `engines[]`, each by the names of its path below the
+ * engine; or, for `"package"`, the members of the package, each by the names of its path below the manifest.
+ */
+function absentReadingPaths(owner: "engine" | "package"): readonly AbsentReadingPath[] {
+  return Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).flatMap(
+    ([member, reading]): AbsentReadingPath[] => {
+      const names = member.split(".");
+      const ofEngine = names[0] === "engines[]";
+      if (owner === "engine") return ofEngine ? [[names.slice(1), reading]] : [];
+      return ofEngine ? [] : [[names, reading]];
     },
   );
+}
+
+/** The members of `ABSENT_READINGS` of an engine (`absentReadingPaths`). */
+const ABSENT_READING_PATHS = absentReadingPaths("engine");
+/** The members of `ABSENT_READINGS` of the package (`absentReadingPaths`). */
+const PACKAGE_ABSENT_READING_PATHS = absentReadingPaths("package");
 
 /** Whether `value` is `reading`: every reading is null, false or an empty list, so this is their deep equality. */
 function isReading(value: unknown, reading: null | false | readonly never[]): boolean {
@@ -523,11 +536,17 @@ function defaultStatedRefusals(engine: unknown, at: string): SchemaRefusal[] {
   return ABSENT_READING_PATHS.flatMap(([names, reading]) => statedReadings(engine, names, at, reading));
 }
 
-/** The `default-stated` refusals of every engine of `manifest`, a value the envelope admitted (`defaultStatedRefusals`). */
+/**
+ * The `default-stated` refusals of `manifest`, a value the envelope admitted: those of the package's own members, then
+ * those of every engine (`defaultStatedRefusals`).
+ */
 function manifestDefaultStatedRefusals(manifest: unknown): SchemaRefusal[] {
+  const stated = PACKAGE_ABSENT_READING_PATHS.flatMap(([names, reading]) =>
+    statedReadings(manifest, names, "", reading),
+  );
   const engines = (manifest as { engines?: unknown }).engines;
-  if (!Array.isArray(engines)) return [];
-  return engines.flatMap((engine, index) => defaultStatedRefusals(engine, `/engines/${index}`));
+  if (!Array.isArray(engines)) return stated;
+  return [...stated, ...engines.flatMap((engine, index) => defaultStatedRefusals(engine, `/engines/${index}`))];
 }
 
 /**
@@ -1459,22 +1478,26 @@ function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
 const SESSION_TARGETED_OPERATION: MaintenanceOperation = "kill";
 
 /**
- * The rules of where one maintenance spec places its operation, its confirmation and its preview, at pointers under
- * `pointer`, the spec's own: a spec places its operation on a row or over the whole database, except kill's; a typed
- * confirmation is admitted only on a spec placed over the whole database alone, with a title and a description, the
- * only spec whose operation is sent by its declared card alone, whose typed dialog asks for the connection's name under
- * the title and the description; a typed target only on a spec placed on a row alone, the only spec whose operation is
- * sent from its objects' rows alone, whose dialog asks for the object's own name; so every control that sends an
- * operation asks the confirmation its spec declares; and a preview only on a spec placed on a row, since only a row's
- * dialog shows one.
+ * The rules of where one maintenance spec places its operation, its confirmation, its description and its preview, at
+ * pointers under `pointer`, the spec's own, read composed (`composeMaintenance`): a spec places its operation on a row
+ * or over the whole database, except kill's; a typed confirmation is admitted only on a spec placed over the whole
+ * database alone, with a title and a description, the only spec whose operation is sent by its declared card alone,
+ * whose typed dialog asks for the connection's name under the title and the description; a typed target only on a spec
+ * placed on a row alone, the only spec whose operation is sent from its objects' rows alone, whose dialog asks for the
+ * object's own name; so every control that sends an operation asks the confirmation its spec declares; a description on
+ * a spec placed over the whole database alone only beside a title, since no card of its own, no typed dialog and no
+ * row's dialog would draw it; and a preview only on a spec placed on a row, since only a row's dialog shows one.
  */
-function maintenanceSpecRefusals(spec: MaintenanceSpec, pointer: string): SchemaRefusal[] {
+function maintenanceSpecRefusals(spec: ComposedMaintenanceSpec, pointer: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { perEntity, global, confirmation } = spec;
   if (!perEntity && !global && spec.operation !== SESSION_TARGETED_OPERATION) {
     refusals.push(schemaRefusal("maintenance-spec-unplaced", pointer));
   }
   const card = global && !perEntity && spec.title !== null && spec.description !== null;
+  if (global && !perEntity && spec.title === null && spec.description !== null) {
+    refusals.push(schemaRefusal("maintenance-description-undrawn", `${pointer}/description`));
+  }
   if (confirmation === "typed" && !card) {
     refusals.push(schemaRefusal("maintenance-typed-confirmation-unasked", `${pointer}/confirmation`));
   }
@@ -1486,13 +1509,14 @@ function maintenanceSpecRefusals(spec: MaintenanceSpec, pointer: string): Schema
 }
 
 /**
- * The rules of an engine's maintenance specs the schema cannot state, at pointers under `at`: one spec for each
- * operation the maintenance list names and for no other, the later of two specs for one operation refused, and each
- * spec held to where it places its operation, its confirmation and its preview.
+ * The rules of an engine's maintenance specs the schema cannot state, at pointers under `at`, read composed
+ * (`composeMaintenance`), so a list left out is read as none: one spec for each operation the maintenance list names
+ * and for no other, the later of two specs for one operation refused, and each spec held to where it places its
+ * operation, its confirmation, its description and its preview.
  */
 function maintenanceRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  const { maintenance, maintenanceSpecs } = engine.facets;
+  const { maintenance, maintenanceSpecs } = composeMaintenance(engine.facets);
   const listed = new Set<string>(maintenance);
   const specified = new Set<string>();
   maintenanceSpecs.forEach((spec, index) => {
@@ -1519,7 +1543,8 @@ function maintenanceRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
  * admitted whatever the panels.
  */
 function agentReadingRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  const { monitoring, agentReadings } = engine.facets;
+  const { monitoring } = engine.facets;
+  const agentReadings = engine.facets.agentReadings ?? absentReading("engines[].facets.agentReadings");
   const refusals: SchemaRefusal[] = [];
   agentReadings.forEach((reading, index) => {
     const panel = AGENT_READING_PANELS[reading];
@@ -1568,9 +1593,13 @@ function kindWordRefusals(kindWords: readonly CaptureKindWord[], at: string): Sc
  * profile type pattern compiles; a statistics reading and a capture are stated only beside a catalog read, since the
  * statistics are its statistics kind and the capture composes through it; and a capture gives each kind word once.
  */
-function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): SchemaRefusal[] {
+function sqlDialectRefusals(dialect: SqlDialect, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  const { catalogRead, planEstimate, profileComposition, statistics, catalogCapture } = dialect;
+  const { catalogRead, catalogCapture } = dialect;
+  const planEstimate = dialect.planEstimate ?? absentReading("engines[].agent.overlay.dialect.planEstimate");
+  const profileComposition =
+    dialect.profileComposition ?? absentReading("engines[].agent.overlay.dialect.profileComposition");
+  const statistics = dialect.statistics ?? absentReading("engines[].agent.overlay.dialect.statistics");
   if (planEstimate?.kind === "prefix" && PLAN_EXECUTING_WORD.test(planEstimate.prefix)) {
     refusals.push(schemaRefusal("plan-estimate-prefix-executes", `${at}/planEstimate/prefix`));
   }
@@ -1590,26 +1619,29 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 }
 
 /**
- * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
- * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
+ * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`, each member the declaration
+ * leaves out read at its absent reading: an overlay is stated only where the engine speaks a statement language, a
+ * dialect exactly where that language is the SQL family's and only beside an `sqlWriting`, whose literal writer each
+ * composer is handed, so an SQL engine that leaves its overlay or its dialect out is refused at the dialect, and an SQL
+ * dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  const { statementLanguage, overlay } = engine.agent;
+  const statementLanguage = engine.agent?.statementLanguage ?? absentReading("engines[].agent.statementLanguage");
+  const overlay = engine.agent?.overlay ?? absentReading("engines[].agent.overlay");
   const pointer = `${at}/agent/overlay`;
   if (statementLanguage === null) return overlay === null ? [] : [schemaRefusal("agent-overlay-unspoken", pointer)];
-  if (overlay === null) return [schemaRefusal("agent-overlay-missing", pointer)];
-  return agentDialectRefusals(engine, overlay.dialect, pointer);
+  const dialect = overlay?.dialect ?? absentReading("engines[].agent.overlay.dialect");
+  return agentDialectRefusals(engine, statementLanguage, dialect, pointer);
 }
 
-/** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking a language. */
+/** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking `language`. */
 function agentDialectRefusals(
   engine: EngineDeclaration,
-  dialect: NonNullable<EngineDeclaration["agent"]["overlay"]>["dialect"],
+  language: string,
+  dialect: SqlDialect | null,
   pointer: string,
 ): SchemaRefusal[] {
-  const { statementLanguage } = engine.agent;
-  if (statementLanguage !== DIALECT_LANGUAGE) {
+  if (language !== DIALECT_LANGUAGE) {
     return dialect === null ? [] : [schemaRefusal("agent-dialect-unspoken", `${pointer}/dialect`)];
   }
   if (dialect === null) return [schemaRefusal("agent-dialect-missing", `${pointer}/dialect`)];
@@ -1808,12 +1840,12 @@ function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
  */
 function facetKindReferences(engine: EngineDeclaration, at: string): [kind: string, pointer: string][] {
   const references: [kind: string, pointer: string][] = [];
-  engine.facets.maintenanceSpecs.forEach(({ kinds }, index) => {
+  (engine.facets.maintenanceSpecs ?? absentReading("engines[].facets.maintenanceSpecs")).forEach(({ kinds }, index) => {
     kinds?.forEach((kind, position) =>
       references.push([kind, `${at}/facets/maintenanceSpecs/${index}/kinds/${position}`]),
     );
   });
-  engine.agent.overlay?.dialect?.catalogCapture?.kindWords.forEach(({ kind }, index) => {
+  engine.agent?.overlay?.dialect?.catalogCapture?.kindWords.forEach(({ kind }, index) => {
     references.push([kind, `${at}/agent/overlay/dialect/catalogCapture/kindWords/${index}/kind`]);
   });
   return references;
@@ -2917,7 +2949,7 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
   if (data === null) return [];
   const refusals: SchemaRefusal[] = [];
   const pointer = `${at}/statementLanguageData`;
-  const requested = engine.agent.statementLanguage;
+  const requested = engine.agent?.statementLanguage ?? absentReading("engines[].agent.statementLanguage");
   if (requested !== null && requested !== data.name) {
     refusals.push(schemaRefusal("statement-language-name-differs", `${pointer}/name`));
   }
@@ -3550,7 +3582,8 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       refusals.push(schemaRefusal("metadata-endpoint-env-undeclared", "/runtime/metadataEndpoint/hostEnv"));
     }
   }
-  const { honours, sessions } = manifest.calls.console.execute;
+  const { sessions } = manifest.calls.console.execute;
+  const honours = manifest.calls.console.execute.honours ?? absentReading("calls.console.execute.honours");
   if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
     refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
   }
@@ -3958,16 +3991,16 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The typed confirmation at ${at} is admitted only on a spec placed over the whole database alone, with a title and a description: only that spec's operation is sent by its declared card alone, whose typed dialog asks for the connection's name under the title and the description.`;
     case "maintenance-typed-target-unasked":
       return `The typed target at ${at} is admitted only on a spec placed on a row alone: only that spec's operation is sent from its objects' rows alone, whose dialog asks for the object's own name.`;
+    case "maintenance-description-undrawn":
+      return `The maintenance description at ${at} is on a spec placed over the whole database alone with no title, so no card, typed dialog or row's dialog draws it: state a title or leave the description out.`;
     case "maintenance-preview-unplaced":
       return `The maintenance preview at ${at} is declared for a spec no per-row control shows it on.`;
     case "agent-reading-panel-not-offered":
       return `The agent reading at ${at} is read through a monitoring panel the engine does not offer.`;
-    case "agent-overlay-missing":
-      return `The agent overlay at ${at} is null for an engine that speaks a statement language, whose overlay the provider contract requires.`;
     case "agent-overlay-unspoken":
       return `The agent overlay at ${at} is stated for an engine that speaks no statement language.`;
     case "agent-dialect-missing":
-      return `The dialect at ${at} is null for an engine of the SQL family, whose dialect-bound members the provider contract requires.`;
+      return `The dialect at ${at} is left out for an engine of the SQL family, whose dialect-bound members the provider contract requires.`;
     case "agent-dialect-unspoken":
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
     case "agent-dialect-without-sql-writing":

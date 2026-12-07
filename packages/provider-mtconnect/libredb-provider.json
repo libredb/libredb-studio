@@ -85,16 +85,10 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "agent": {
-        "statementLanguage": "mtconnectread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "mtconnectread"
       },
       "statementLanguageData": {
         "name": "mtconnectread",

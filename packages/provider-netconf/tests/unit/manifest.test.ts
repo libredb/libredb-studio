@@ -69,7 +69,7 @@ describe("the manifest", () => {
     // The agent names the language the grant names and the data states.
     expect(data.name).toBe("netconfrpc");
     expect(stated.grants.statementLanguage).toBe("netconfrpc");
-    expect(engine?.agent.statementLanguage).toBe("netconfrpc");
+    expect(engine?.agent?.statementLanguage).toBe("netconfrpc");
     // The host key pin is identity, as the legacy row classed it.
     expect(stated.grants.connectionFieldClasses).toEqual([{ field: "hostKeyFingerprint", class: "identity" }]);
   });
@@ -123,7 +123,7 @@ describe("the manifest", () => {
     // The one panel is the overview; every other monitoring facet is not offered, as the declaration stated.
     const monitoring = engine?.facets.monitoring ?? {};
     expect(Object.entries(monitoring).filter(([, offer]) => offer === "offered")).toEqual([["overview", "offered"]]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     // An absent refresh pattern re-reads the tree after no statement, as the legacy "(?!)" did.
     expect(legacyCapabilities.capabilities.schemaRefreshPattern).toBe("(?!)");
     expect(engine?.editor.schemaRefresh).toBeUndefined();

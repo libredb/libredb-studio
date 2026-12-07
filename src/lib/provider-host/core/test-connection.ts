@@ -29,7 +29,7 @@ import {
   freezeContext,
   type TestConnectionCheckAnswer,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -46,7 +46,7 @@ import {
  * already bound, present exactly where its calls offer the check.
  */
 export interface TestConnectionSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   testConnectionCheck?(ctx: CallContext): Promise<TestConnectionCheckAnswer>;
 }
 

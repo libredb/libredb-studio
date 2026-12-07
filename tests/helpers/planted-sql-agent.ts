@@ -16,8 +16,9 @@ export interface PlantedCaptureDeclaration {
 }
 
 /**
- * The agent segment stating the planted dialect, with `probe` and `limitNote`, requesting the SQL language; its catalog
- * capture is `capture`, built by the function named `captureBuild`, and none where `capture` is null.
+ * The agent segment stating the planted dialect, with `probe`, left out where it is null, and `limitNote`, requesting
+ * the SQL language; its catalog read claims no command and states no row mapper, both left out, and its catalog capture
+ * is `capture`, built by the function named `captureBuild`, and none where `capture` is null.
  */
 export function plantedSqlAgent(
   probe: string | null,
@@ -36,15 +37,13 @@ export function plantedSqlAgent(
             statistics: "catalogStatistics",
           },
           declaredSchema: "declaredSchema",
-          commandShaped: false,
-          mapRows: null,
         },
         planEstimate: { kind: "prefix", prefix: PLANTED_ESTIMATE_PREFIX },
         profileComposition: {
           shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
           incomparableType: { source: "\\bacmeblob\\b", flags: "i" },
         },
-        statistics: { probe, build: "statisticsBuild", limitNote },
+        statistics: { ...(probe === null ? {} : { probe }), build: "statisticsBuild", limitNote },
         catalogCapture:
           capture === null
             ? null

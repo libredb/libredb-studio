@@ -32,7 +32,7 @@ describe("the manifest", () => {
 
   test("the grounding capture is the legacy declaration's", () => {
     // Its builder is served in the record's function table (./overlay.test.ts).
-    expect(engine?.agent.overlay?.dialect?.catalogCapture).toEqual(
+    expect(engine?.agent?.overlay?.dialect?.catalogCapture).toEqual(
       legacyDeclaration.agent.overlay.dialect.catalogCapture as never,
     );
   });

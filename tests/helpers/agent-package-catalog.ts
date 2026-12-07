@@ -99,7 +99,7 @@ export function agentPackageLanguageCatalog(options: AgentPackageLanguageOptions
   const manifest = admittedManifest(
     AGENT_PACKAGE_LANGUAGE,
     (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+      declared.agent = { statementLanguage: data.name };
       declared.facets = { ...declared.facets, agentReadings: ["health"] };
       withStatementLanguageData(declared, data);
     },
@@ -164,7 +164,7 @@ export function mcpPackageLanguageRow(name: string, digest: string): Partial<Reg
 export function withMcpPackageLanguage(data: NonNullable<StatementLanguageData>): (engine: EditableEngine) => void {
   return (engine) => {
     engine.mcp = { ...engine.mcp, exposable: true, statementRead: true, agentCredentialRequired: false };
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+    engine.agent = { statementLanguage: data.name };
     withStatementLanguageData(engine, data);
   };
 }

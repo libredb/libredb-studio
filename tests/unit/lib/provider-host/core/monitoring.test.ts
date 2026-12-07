@@ -20,7 +20,7 @@ import {
   type MonitoringPanelRequest,
   type PoolStats,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MonitoringPanels } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MonitoringPanels } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import {
   type HealthSession,
@@ -47,7 +47,7 @@ const OVERVIEW = {
 } as const;
 
 /** A session's calls, with both monitoring facets offered unless told otherwise. */
-function callsOf(panel = true, poolStats = true): Calls {
+function callsOf(panel = true, poolStats = true): ComposedCalls {
   return {
     console: {
       execute: { honours: [] },

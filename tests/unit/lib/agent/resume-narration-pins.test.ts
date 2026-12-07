@@ -67,7 +67,7 @@ const HELD_DATA = (() => {
   };
 })();
 const statesHeldLanguage = (engine: Record<string, Record<string, unknown>>) => {
-  engine.agent = { statementLanguage: HELD_LANGUAGE, overlay: { dialect: null } };
+  engine.agent = { statementLanguage: HELD_LANGUAGE };
   withStatementLanguageData(engine as never, HELD_DATA);
 };
 const providers = scratchDirectory("studio-resume-narration-pins-");

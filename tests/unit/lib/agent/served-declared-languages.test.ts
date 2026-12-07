@@ -70,7 +70,7 @@ afterEach(() => forgetServerCatalog());
 /** A package serving engine `engine`, whose declaration states `data` and requests its name as its agent language. */
 function languagePackage(name: string, engine: string, data: NonNullable<StatementLanguageData>) {
   const manifest = admittedManifest(engine, (declared) => {
-    declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+    declared.agent = { statementLanguage: data.name };
     withStatementLanguageData(declared, data);
   });
   return { pkg: admittedFor(name, manifest), manifest, engine };

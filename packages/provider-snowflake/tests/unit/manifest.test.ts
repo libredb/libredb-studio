@@ -218,7 +218,7 @@ describe("the manifest", () => {
     // Connection's check answers the cautions the open found, which the legacy provider's connectWarnings answered.
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: [] },
+        execute: {},
         cancel: "offered",
         endScope: "not-offered",
         transaction: "not-offered",
@@ -228,7 +228,11 @@ describe("the manifest", () => {
       monitoring: { panel: "offered", poolStats: "not-offered" },
       testConnection: { check: "offered" },
     });
-    expect(engine?.facets).toEqual(legacyDeclaration.facets as never);
+    // The legacy declaration's facets less the two maintenance lists it states empty, which the manifest now leaves out,
+    // an engine's one spelling of none (#3252).
+    const { maintenance, maintenanceSpecs, ...legacyFacets } = legacyDeclaration.facets;
+    expect([maintenance, maintenanceSpecs]).toEqual([[], []]);
+    expect(engine?.facets).toEqual(legacyFacets as never);
   });
 
   test("the presentation states the legacy labels, the six-armed mark and the mist identity colour", () => {

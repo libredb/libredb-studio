@@ -27,8 +27,8 @@ interface ChildReport {
 
 /**
  * Runs in the child, from its text: a module record whose engine list, or whose one engine's maintenance, maintenance
- * specs or agent readings list, is a sparse array of the longest length an array can have. Only the refusals of that list are
- * reported.
+ * specs or agent readings list, is a sparse array of the longest length an array can have, or whose one engine leaves
+ * all three facet lists out (`left out`). Only the refusals of that list, or of the facets, are reported.
  */
 function runCase(deps: ChildDeps, name: string): ChildReport {
   const longest: unknown[] = [];
@@ -36,7 +36,10 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
   const manifest = JSON.parse(JSON.stringify(deps.manifest));
   let pointer = "/manifest/engines";
   if (name === "engines") manifest.engines = longest;
-  else {
+  else if (name === "left out") {
+    for (const list of ["maintenance", "maintenanceSpecs", "agentReadings"]) delete manifest.engines[0].facets[list];
+    pointer = "/manifest/engines/0/facets";
+  } else {
     manifest.engines[0].facets[name] = longest;
     pointer = `/manifest/engines/0/facets/${name}`;
   }
@@ -82,6 +85,11 @@ describe(`the definition check's lists in a Node child under --max-old-space-siz
       name: "maintenanceSpecs",
       refusals: [{ rule: "manifest-unreadable", pointer: "/manifest/engines/0/facets/maintenanceSpecs" }],
     });
+  }, 30_000);
+
+  test("a manifest that leaves a facet list out is read as stating none, in a bounded child", async () => {
+    // A left-out list has no length to bound: the check reads it as the empty list and refuses nothing (#3252).
+    expect(await child.run<ChildReport>("left out")).toEqual({ name: "left out", refusals: [] });
   }, 30_000);
 
   test("an agent readings list of the longest length is refused at the list, in a bounded child", async () => {

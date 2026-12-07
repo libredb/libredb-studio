@@ -62,6 +62,8 @@ import type {
   TlsSettings,
 } from "@libredb/provider-sdk/calls";
 import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { CACHE_HIT_RATIO_UNAVAILABLE } from "../../src/measured";
 import { callerBoundTruncationReason } from "../../src/object-kinds";
@@ -1464,7 +1466,7 @@ describe("MySQLProvider", () => {
   describe("getCapabilities()", () => {
     // #U9: MySQL has no VACUUM at all, and every statement it does have names tables.
     test("declares the target grammar of every maintenance operation", () => {
-      const specs = ENGINE.facets.maintenanceSpecs;
+      const specs = composeMaintenance(ENGINE.facets as Facets).maintenanceSpecs;
 
       expect(
         Object.fromEntries(
@@ -1476,7 +1478,9 @@ describe("MySQLProvider", () => {
         check: { label: "Check Table", perEntity: true, global: true },
         kill: { label: "Kill Connection", perEntity: false, global: false },
       });
-      expect(specs.map((spec) => spec.operation).sort()).toEqual([...ENGINE.facets.maintenance].sort());
+      expect(specs.map((spec) => spec.operation).sort()).toEqual(
+        [...composeMaintenance(ENGINE.facets as Facets).maintenance].sort(),
+      );
       // The engine has no `vacuum`, so nothing may be offered under that name.
       expect(ENGINE.facets.maintenance).not.toContain("vacuum");
     });

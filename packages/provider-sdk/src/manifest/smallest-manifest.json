@@ -5,9 +5,7 @@
   },
   "calls": {
     "console": {
-      "execute": {
-        "honours": []
-      },
+      "execute": {},
       "cancel": "offered",
       "endScope": "offered",
       "transaction": "offered"
@@ -54,14 +52,7 @@
           "tables": "offered",
           "indexes": "offered",
           "storage": "offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
-      },
-      "agent": {
-        "statementLanguage": null,
-        "overlay": null
+        }
       },
       "statementLanguageData": null,
       "editor": {

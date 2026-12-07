@@ -66,7 +66,7 @@
  *   always a fresh frozen list, and the empty list where no row exists.
  * - `agent.overlay.dialect.catalogRead.commandShaped`, restrictive when false: true only where the request and the row
  *   both are, `catalogReadCommandShaped`. Its request is the claim projection's `agent.catalogReadCommandShaped`, false
- *   where the declaration's overlay, its dialect or its catalog read is null.
+ *   where the declaration leaves its overlay, its dialect or the claim out, or states its catalog read as null.
  * - The SQL text claims hold only for the grammar the row reviewed them with: the grammar is granted as reviewed,
  *   `reviewedGrammar`, only where the digest the request carries, `grammarSha256` (the SHA-256 of the grammar's
  *   canonical text, ./grammar-digest), is the row's `grammarSha256`, and under any other grammar, or where the row

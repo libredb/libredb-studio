@@ -458,20 +458,38 @@ function presentationLabels(): Json {
   };
 }
 
-/** A maintenance spec for `operation`, labelled `label` and placed as stated, with every optional member at its absence. */
+/**
+ * A maintenance spec for `operation`, labelled `label` and placed as stated, then `rest`: a placement it does not offer
+ * is left out, as are its title and description, the members a spec states only where it has them (#3252), and every
+ * other member is at its none.
+ */
 function maintenanceSpec(operation: string, label: string, perEntity: boolean, global: boolean, rest: Json = {}): Json {
   return {
     operation,
     label,
-    perEntity,
-    global,
-    title: null,
-    description: null,
+    ...(perEntity ? { perEntity } : {}),
+    ...(global ? { global } : {}),
     confirmation: null,
     preview: false,
     kinds: null,
     ...rest,
   };
+}
+
+/** The members a maintenance spec leaves out at their none, each with that none (#3252). */
+const SPEC_LEFT_OUT_AT: Readonly<Record<string, unknown>> = {
+  perEntity: false,
+  global: false,
+  title: null,
+  description: null,
+};
+
+/** `spec` with `members` assigned over it, a member that `SPEC_LEFT_OUT_AT` leaves out at its none left out instead. */
+function respecified(spec: Json, members: Json): void {
+  for (const [member, value] of Object.entries(members)) {
+    if (Object.hasOwn(SPEC_LEFT_OUT_AT, member) && SPEC_LEFT_OUT_AT[member] === value) delete spec[member];
+    else spec[member] = value;
+  }
 }
 
 /**
@@ -929,8 +947,7 @@ function sqlDialect(): Json {
  */
 function withSqlDialect(m: Json): void {
   statingKinds(m, ["table", "view", "sequence"]);
-  agentOf(m).statementLanguage = "sql";
-  agentOf(m).overlay = { dialect: sqlDialect() };
+  m.engines[0].agent = { statementLanguage: "sql", overlay: { dialect: sqlDialect() } };
 }
 
 /** The fixture's one engine as `withSqlDialect` makes it, then changed by `change`. */
@@ -1293,7 +1310,7 @@ describe("schema refusals", () => {
       "metadataReadChangesState",
       "agentCredentialRequired",
     ]),
-    ...missingRows("facets", facetsOf, "/engines/0/facets", ["maintenanceSpecs"]),
+    ...missingRows("facets", facetsOf, "/engines/0/facets", ["monitoring"]),
     ...missingRows(
       "facets.maintenanceSpecs[0]",
       (m) => {
@@ -1301,17 +1318,7 @@ describe("schema refusals", () => {
         return maintenanceSpecsOf(m)[0] as Json;
       },
       `${MAINTENANCE_SPECS}/0`,
-      ["operation", "label", "perEntity", "global", "title", "description", "confirmation", "preview", "kinds"],
-    ),
-    ["agent.overlay", (m: Json) => delete agentOf(m).overlay, "/engines/0/agent", "overlay"],
-    ...missingRows(
-      "agent.overlay",
-      (m) => {
-        withSqlDialect(m);
-        return agentOf(m).overlay;
-      },
-      OVERLAY,
-      ["dialect"],
+      ["operation", "label", "confirmation", "preview", "kinds"],
     ),
     ...missingRows(
       "agent.overlay.dialect",
@@ -1320,7 +1327,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m);
       },
       DIALECT,
-      ["catalogRead", "planEstimate", "profileComposition", "statistics", "catalogCapture"],
+      ["catalogRead", "catalogCapture"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogRead",
@@ -1329,7 +1336,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).catalogRead;
       },
       `${DIALECT}/catalogRead`,
-      ["compose", "declaredSchema", "commandShaped", "mapRows"],
+      ["compose"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogRead.compose",
@@ -1383,7 +1390,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).statistics;
       },
       `${DIALECT}/statistics`,
-      ["probe", "build", "limitNote"],
+      ["build"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogCapture",
@@ -4356,9 +4363,10 @@ describe("schema refusals", () => {
     // rules hold, which they do not on a local-file engine: none, the restrictive value at the choice of database, and
     // absence is its one spelling.
     delete connectionOf(restrictive).serverLevel;
-    restrictive.engines[0].agent.statementLanguage = null;
-    restrictive.engines[0].agent.overlay = null;
-    restrictive.engines[0].facets.agentReadings = [];
+    // No statement language is the restrictive value, and leaving the agent out is its one spelling (#3252).
+    delete restrictive.engines[0].agent;
+    // No agent reading is the restrictive value, and absence is its one spelling (#3252).
+    delete restrictive.engines[0].facets.agentReadings;
     sqlTextOf(restrictive).redaction = { kind: "none" };
 
     expect(refusalsFor(restrictive)).toEqual([]);
@@ -4607,7 +4615,6 @@ describe("schema refusals", () => {
 
   test("a maintenance spec member that is not of its type is refused as wrong-type", () => {
     for (const [member, value] of [
-      ["perEntity", "yes"],
       ["preview", null],
       ["kinds", "table"],
     ] as const) {
@@ -4617,6 +4624,18 @@ describe("schema refusals", () => {
       });
 
       expect(refusalsFor(changed)).toEqual([refusal("wrong-type", `${MAINTENANCE_SPECS}/2/${member}`)]);
+    }
+  });
+
+  test("a maintenance spec's placement stated as anything but true is refused as value-not-allowed", () => {
+    // A placement the spec does not offer is left out (#3252), so its one stated value is true.
+    for (const member of ["perEntity", "global"]) {
+      const changed = manifest((m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[0][member] = "yes";
+      });
+
+      expect(refusalsFor(changed)).toEqual([refusal("value-not-allowed", `${MAINTENANCE_SPECS}/0/${member}`)]);
     }
   });
 
@@ -4658,27 +4677,19 @@ describe("schema refusals", () => {
   test("every shipped shape of an agent overlay is admitted", () => {
     const shaped = dialected(() => {});
     const bare = dialected((m) => {
-      Object.assign(sqlDialectOf(m).catalogRead, {
-        declaredSchema: null,
-        commandShaped: false,
-        mapRows: null,
-      });
-      delete sqlDialectOf(m).catalogRead.retry;
+      for (const member of ["declaredSchema", "retry", "commandShaped", "mapRows"]) {
+        delete sqlDialectOf(m).catalogRead[member];
+      }
       delete sqlDialectOf(m).profileComposition.uncountableType;
-      Object.assign(sqlDialectOf(m).statistics, { probe: null, limitNote: null });
+      delete sqlDialectOf(m).statistics.probe;
+      delete sqlDialectOf(m).statistics.limitNote;
       sqlDialectOf(m).catalogCapture.kindWords = [];
     });
     const sessionMode = dialected(
       (m) => (sqlDialectOf(m).planEstimate = { kind: "session-mode", mode: "estimate-plan" }),
     );
-    const composesNothing = dialected((m) =>
-      Object.assign(sqlDialectOf(m), {
-        catalogRead: null,
-        planEstimate: null,
-        profileComposition: null,
-        statistics: null,
-        catalogCapture: null,
-      }),
+    const composesNothing = dialected(
+      (m) => (agentOf(m).overlay.dialect = { catalogRead: null, catalogCapture: null }),
     );
     for (const admitted of [shaped, bare, sessionMode, composesNothing, manifest(), kafkaManifest()]) {
       expect(refusalsFor(admitted)).toEqual([]);
@@ -4708,13 +4719,17 @@ describe("schema refusals", () => {
   });
 
   test("an agent overlay member that is not of its type is refused as wrong-type", () => {
-    const command = dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = "yes"));
     const words = dialected((m) => (sqlDialectOf(m).catalogCapture.kindWords = { r: "table" }));
     const unsupported = dialected((m) => (sqlDialectOf(m).catalogRead = "unsupported"));
 
-    expect(refusalsFor(command)).toEqual([refusal("wrong-type", `${DIALECT}/catalogRead/commandShaped`)]);
     expect(refusalsFor(words)).toEqual([refusal("wrong-type", `${DIALECT}/catalogCapture/kindWords`)]);
     expect(refusalsFor(unsupported)).toEqual([refusal("wrong-type", `${DIALECT}/catalogRead`)]);
+  });
+
+  test("a catalog read's command claim stated as anything but true is refused as value-not-allowed", () => {
+    const command = dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = "yes"));
+
+    expect(refusalsFor(command)).toEqual([refusal("value-not-allowed", `${DIALECT}/catalogRead/commandShaped`)]);
   });
 
   test("a function name, kind word or kind word's kind outside its pattern is refused as pattern-mismatch", () => {
@@ -4792,7 +4807,7 @@ describe("schema refusals", () => {
   });
 
   test("a catalog read that claims no command, the claim's restrictive value, is admitted", () => {
-    const restrictive = dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = false));
+    const restrictive = dialected((m) => delete sqlDialectOf(m).catalogRead.commandShaped);
 
     expect(refusalsFor(restrictive)).toEqual([]);
     expect(validator.validateEngine(restrictive.engines[0]).admitted).toBe(true);
@@ -7306,7 +7321,7 @@ describe("rules the schema cannot state", () => {
     });
 
   /** The spec at `index` of the fixture's one engine, with `members` assigned over it. */
-  const respec = (index: number, members: Json) => (m: Json) => Object.assign(maintenanceSpecsOf(m)[index], members);
+  const respec = (index: number, members: Json) => (m: Json) => respecified(maintenanceSpecsOf(m)[index], members);
 
   test("a maintenance spec for an operation the maintenance facet does not list is refused as maintenance-spec-unlisted", () => {
     const changed = maintained((m) => (facetsOf(m).maintenance = ["vacuum", "check", "compact", "kill"]));
@@ -7334,18 +7349,26 @@ describe("rules the schema cannot state", () => {
     const kill = maintained(() => {});
 
     expect(refusalsFor(changed)).toEqual([refusal("maintenance-spec-unplaced", `${MAINTENANCE_SPECS}/0`)]);
-    expect(maintenanceSpecsOf(kill)[4]).toMatchObject({ operation: "kill", perEntity: false, global: false });
+    // Kill's spec leaves both placements out (#3252).
+    expect(maintenanceSpecsOf(kill)[4]).toEqual(maintenanceSpec("kill", "Kill", false, false));
+    expect(maintenanceSpecsOf(kill)[4]).not.toHaveProperty("perEntity");
+    expect(maintenanceSpecsOf(kill)[4]).not.toHaveProperty("global");
     expect(refusalsFor(kill)).toEqual([]);
   });
 
   test("a typed confirmation is admitted only on a spec placed over the whole database alone, with a title and a description, and refused elsewhere as maintenance-typed-confirmation-unasked", () => {
     const at = `${MAINTENANCE_SPECS}/3/confirmation`;
 
-    for (const members of [{ perEntity: true }, { title: null }, { description: null }]) {
+    for (const members of [{ perEntity: true }, { description: null }]) {
       expect(refusalsFor(maintained(respec(3, members)))).toEqual([
         refusal("maintenance-typed-confirmation-unasked", at),
       ]);
     }
+    // With no title its description is drawn nowhere either.
+    expect(refusalsFor(maintained(respec(3, { title: null })))).toEqual([
+      refusal("maintenance-typed-confirmation-unasked", at),
+      refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/3/description`),
+    ]);
     expect(refusalsFor(maintained(respec(3, { global: false })))).toEqual([
       refusal("maintenance-spec-unplaced", `${MAINTENANCE_SPECS}/3`),
       refusal("maintenance-typed-confirmation-unasked", at),
@@ -7361,8 +7384,10 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(maintained(respec(2, { global: true })))).toEqual([
       refusal("maintenance-typed-target-unasked", `${at}/confirmation`),
     ]);
+    // Placed over the whole database alone with no title, its description is drawn nowhere either.
     expect(refusalsFor(maintained(respec(2, { perEntity: false, global: true })))).toEqual([
       refusal("maintenance-typed-target-unasked", `${at}/confirmation`),
+      refusal("maintenance-description-undrawn", `${at}/description`),
       refusal("maintenance-preview-unplaced", `${at}/preview`),
     ]);
     expect(refusalsFor(maintained(respec(2, { perEntity: false, global: false })))).toEqual([
@@ -7407,28 +7432,16 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(offered)).toEqual([]);
   });
 
-  test("an engine that speaks a statement language with no agent overlay is refused as agent-overlay-missing", () => {
-    const changed = kafkaManifest();
-    agentOf(changed).overlay = null;
-
-    expect(refusalsFor(changed)).toEqual([refusal("agent-overlay-missing", OVERLAY)]);
-  });
-
   test("an agent overlay on an engine that speaks no statement language is refused as agent-overlay-unspoken", () => {
-    const changed = manifest((m) => (agentOf(m).overlay = { dialect: null }));
+    const planning = { relations: false, rules: ["Read one table per statement."] };
+    const changed = manifest((m) => (m.engines[0].agent = { overlay: { planning } }));
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-overlay-unspoken", OVERLAY)]);
   });
 
-  test("an SQL engine with no dialect is refused as agent-dialect-missing", () => {
-    const changed = dialected((m) => (agentOf(m).overlay.dialect = null));
-
-    expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-missing", DIALECT)]);
-  });
-
   test("a dialect on an engine of another family is refused as agent-dialect-unspoken", () => {
     const changed = kafkaManifest();
-    agentOf(changed).overlay.dialect = sqlDialect();
+    agentOf(changed).overlay = { dialect: sqlDialect() };
     statingKinds(changed, ["table", "view", "sequence"]);
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
@@ -7465,9 +7478,10 @@ describe("rules the schema cannot state", () => {
 
   test("a statistics reading without a catalog read is refused as statistics-without-catalog-read", () => {
     const changed = dialected((m) => (sqlDialectOf(m).catalogRead = null));
-    const composesNone = dialected((m) =>
-      Object.assign(sqlDialectOf(m), { catalogRead: null, statistics: null, catalogCapture: null }),
-    );
+    const composesNone = dialected((m) => {
+      Object.assign(sqlDialectOf(m), { catalogRead: null, catalogCapture: null });
+      delete sqlDialectOf(m).statistics;
+    });
 
     expect(refusalsFor(changed)).toEqual([
       refusal("catalog-capture-without-catalog-read", `${DIALECT}/catalogCapture`),
@@ -7477,7 +7491,10 @@ describe("rules the schema cannot state", () => {
   });
 
   test("a catalog capture without a catalog read is refused as catalog-capture-without-catalog-read", () => {
-    const changed = dialected((m) => Object.assign(sqlDialectOf(m), { catalogRead: null, statistics: null }));
+    const changed = dialected((m) => {
+      sqlDialectOf(m).catalogRead = null;
+      delete sqlDialectOf(m).statistics;
+    });
 
     expect(refusalsFor(changed)).toEqual([
       refusal("catalog-capture-without-catalog-read", `${DIALECT}/catalogCapture`),
@@ -9111,8 +9128,13 @@ describe("the calls segment", () => {
     expect(refusalsFor(manifest((m) => delete m.calls.console.cancel))).toEqual([
       refusal("missing-key", "/calls/console", "cancel"),
     ]);
-    expect(refusalsFor(manifest((m) => delete m.calls.console.execute.honours))).toEqual([
-      refusal("missing-key", "/calls/console/execute", "honours"),
+  });
+
+  test("a manifest that leaves out execute's honours is admitted, and one stating its default is refused as default-stated", () => {
+    // Absence is the member's only spelling of honouring no request field (#3252).
+    expect(refusalsFor(manifest((m) => delete m.calls.console.execute.honours))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.console.execute.honours = [])))).toEqual([
+      refusal("default-stated", "/calls/console/execute/honours"),
     ]);
   });
 
@@ -9146,7 +9168,8 @@ describe("the calls segment", () => {
     const SESSIONS = "/calls/console/execute/sessions";
     const stating = (sessions: unknown, honours: readonly string[]) =>
       manifest((m) => {
-        m.calls.console.execute.honours = [...honours];
+        if (honours.length === 0) delete m.calls.console.execute.honours;
+        else m.calls.console.execute.honours = [...honours];
         m.calls.console.execute.sessions = sessions;
       });
     // The member is optional (M-8's amendment): the fixture, which writes none, is today's manifest.
@@ -10672,10 +10695,10 @@ describe("one engine declaration", () => {
     const declaration = shaped.engines[0] as Json;
     declaration.facets.maintenance = ["vacuum", "check", "compact", "kill", "analyze"];
     declaration.facets.maintenanceSpecs.push(maintenanceSpec("kill", "Kill Again", false, false));
-    Object.assign(declaration.facets.maintenanceSpecs[0], { perEntity: false, global: false });
-    Object.assign(declaration.facets.maintenanceSpecs[1], { preview: true });
-    Object.assign(declaration.facets.maintenanceSpecs[3], { title: null });
-    Object.assign(declaration.facets.maintenanceSpecs[2], { global: true });
+    respecified(declaration.facets.maintenanceSpecs[0], { perEntity: false, global: false });
+    respecified(declaration.facets.maintenanceSpecs[1], { preview: true });
+    respecified(declaration.facets.maintenanceSpecs[3], { title: null });
+    respecified(declaration.facets.maintenanceSpecs[2], { global: true });
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10686,6 +10709,7 @@ describe("one engine declaration", () => {
         refusal("maintenance-typed-target-unasked", "/facets/maintenanceSpecs/2/confirmation"),
         refusal("maintenance-spec-unlisted", "/facets/maintenanceSpecs/2/operation"),
         refusal("maintenance-typed-confirmation-unasked", "/facets/maintenanceSpecs/3/confirmation"),
+        refusal("maintenance-description-undrawn", "/facets/maintenanceSpecs/3/description"),
         refusal("maintenance-spec-duplicate", "/facets/maintenanceSpecs/5/operation"),
       ],
     });
@@ -10700,13 +10724,11 @@ describe("one engine declaration", () => {
     dialectOf.profileComposition.uncountableType.source = "[";
     dialectOf.catalogCapture.kindWords.push({ word: "v", kind: "table" });
     const unspoken = kafkaManifest().engines[0] as Json;
-    unspoken.agent.statementLanguage = null;
-    const missing = kafkaManifest().engines[0] as Json;
-    missing.agent.overlay = null;
+    unspoken.agent = { overlay: { planning: { relations: false, rules: ["Read one table per statement."] } } };
     const sqlWithout = dialected(() => {}).engines[0] as Json;
-    sqlWithout.agent.overlay.dialect = null;
+    delete sqlWithout.agent.overlay;
     const otherWith = kafkaManifest().engines[0] as Json;
-    otherWith.agent.overlay.dialect = sqlDialect();
+    otherWith.agent.overlay = { dialect: sqlDialect() };
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10722,10 +10744,6 @@ describe("one engine declaration", () => {
     expect(validator.validateEngine(unspoken)).toEqual({
       admitted: false,
       refusals: [refusal("agent-overlay-unspoken", "/agent/overlay")],
-    });
-    expect(validator.validateEngine(missing)).toEqual({
-      admitted: false,
-      refusals: [refusal("agent-overlay-missing", "/agent/overlay")],
     });
     expect(validator.validateEngine(sqlWithout)).toEqual({
       admitted: false,
@@ -10993,7 +11011,7 @@ describe("refusals carry no value", () => {
     formed.engines[0].statementLanguageData.agent.text.copy.subject = [sentence, { fill }];
     const mcpFill = `f${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     formed.engines[0].statementLanguageData.agent.mcp.text.readPast = [sentence, { fill: mcpFill }];
-    Object.assign(agentOf(formed), { statementLanguage: null, overlay: null });
+    delete formed.engines[0].agent;
 
     const formRefusals = refusalsFor(formed);
 
@@ -13500,6 +13518,192 @@ describe("the optional facts of the editor", () => {
       const stated = manifest((m) => (editorOf(m).language.console = value));
       expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${EDITOR}/language`, "console")]);
     }
+  });
+});
+
+describe("the optional facts of the facets", () => {
+  const FACETS = "/engines/0/facets";
+  // Each converted member by its pointer under the facets, a change that leaves it out and a change that states its
+  // default (#3252): absence is the member's only spelling of none, and its default stated is refused as
+  // default-stated. A spec's member is read on the fixture's engine offering maintenance in every shipped shape.
+  const converted: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
+    ["maintenance", (m) => delete facetsOf(m).maintenance, (m) => (facetsOf(m).maintenance = [])],
+    ["maintenanceSpecs", (m) => delete facetsOf(m).maintenanceSpecs, (m) => (facetsOf(m).maintenanceSpecs = [])],
+    ["agentReadings", (m) => delete facetsOf(m).agentReadings, (m) => (facetsOf(m).agentReadings = [])],
+    [
+      "maintenanceSpecs/1/perEntity",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[1].perEntity = false;
+      },
+    ],
+    [
+      "maintenanceSpecs/2/global",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[2].global = false;
+      },
+    ],
+    [
+      "maintenanceSpecs/0/title",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[0].title = null;
+      },
+    ],
+    [
+      "maintenanceSpecs/0/description",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[0].description = null;
+      },
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${FACETS}/${pointer}`)]);
+    },
+  );
+
+  test("a maintenance list with no spec for an operation it lists is still refused when the specs are left out", () => {
+    const unspecified = manifest((m) => {
+      facetsOf(m).maintenance = ["vacuum", "kill"];
+      delete facetsOf(m).maintenanceSpecs;
+    });
+
+    expect(refusalsFor(unspecified)).toEqual([
+      refusal("maintenance-spec-missing", `${FACETS}/maintenance/0`),
+      refusal("maintenance-spec-missing", `${FACETS}/maintenance/1`),
+    ]);
+  });
+
+  test("a description on a spec placed over the whole database alone with no title is refused as maintenance-description-undrawn, and one a card or a row draws is admitted", () => {
+    const described = (index: number, members: Json) =>
+      manifest((m) => {
+        withMaintenance(m);
+        respecified(maintenanceSpecsOf(m)[index], { description: "Checks every table of the database.", ...members });
+      });
+
+    // The check spec is placed over the whole database alone and states no title, so no card draws its description.
+    expect(refusalsFor(described(1, {}))).toEqual([
+      refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/1/description`),
+    ]);
+    // With a title it is the body of its card, and a spec placed on a row draws it in the row's dialog.
+    expect(refusalsFor(described(1, { title: "Check Database" }))).toEqual([]);
+    expect(refusalsFor(described(0, {}))).toEqual([]);
+    expect(refusalsFor(described(2, {}))).toEqual([]);
+  });
+
+  test("the undrawn description's refusal names the pointer and says why nothing draws it", () => {
+    expect(refusalSentence(refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/1/description`))).toBe(
+      `The maintenance description at ${MAINTENANCE_SPECS}/1/description is on a spec placed over the whole database alone with no title, so no card, typed dialog or row's dialog draws it: state a title or leave the description out.`,
+    );
+  });
+});
+
+describe("the optional facts of the agent", () => {
+  /** The Kafka-shaped fixture, whose engine speaks a language of a family with no dialect, changed by `change`. */
+  const spoken = (change: (m: Json) => void) => {
+    const changed = kafkaManifest();
+    change(changed);
+    return changed;
+  };
+  // Each converted member by its pointer, the manifest that leaves it out and the manifest that states its default
+  // (#3252): absence is the member's only spelling of none, and its default stated is refused as default-stated. The
+  // statement language is left out with the agent it is the last member of; the overlay and its dialect on the Kafka
+  // fixture, whose family binds no dialect; the dialect's members on the fixture's engine as an SQL engine.
+  const converted: readonly (readonly [string, () => Json, () => Json])[] = [
+    [
+      "/engines/0/agent/statementLanguage",
+      () => manifest((m) => delete m.engines[0].agent),
+      () => manifest((m) => (m.engines[0].agent = { statementLanguage: null })),
+    ],
+    [OVERLAY, () => spoken((m) => delete agentOf(m).overlay), () => spoken((m) => (agentOf(m).overlay = null))],
+    [
+      DIALECT,
+      () => spoken((m) => delete agentOf(m).overlay),
+      () => spoken((m) => (agentOf(m).overlay = { dialect: null })),
+    ],
+    [
+      `${DIALECT}/catalogRead/declaredSchema`,
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.declaredSchema),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.declaredSchema = null)),
+    ],
+    [
+      `${DIALECT}/catalogRead/commandShaped`,
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.commandShaped),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = false)),
+    ],
+    [
+      `${DIALECT}/catalogRead/mapRows`,
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.mapRows),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.mapRows = null)),
+    ],
+    [
+      `${DIALECT}/planEstimate`,
+      () => dialected((m) => delete sqlDialectOf(m).planEstimate),
+      () => dialected((m) => (sqlDialectOf(m).planEstimate = null)),
+    ],
+    [
+      `${DIALECT}/profileComposition`,
+      () => dialected((m) => delete sqlDialectOf(m).profileComposition),
+      () => dialected((m) => (sqlDialectOf(m).profileComposition = null)),
+    ],
+    [
+      `${DIALECT}/statistics`,
+      () => dialected((m) => delete sqlDialectOf(m).statistics),
+      () => dialected((m) => (sqlDialectOf(m).statistics = null)),
+    ],
+    [
+      `${DIALECT}/statistics/probe`,
+      () => dialected((m) => delete sqlDialectOf(m).statistics.probe),
+      () => dialected((m) => (sqlDialectOf(m).statistics.probe = null)),
+    ],
+    [
+      `${DIALECT}/statistics/limitNote`,
+      () => dialected((m) => delete sqlDialectOf(m).statistics.limitNote),
+      () => dialected((m) => (sqlDialectOf(m).statistics.limitNote = null)),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leftOut, statedDefault) => {
+      expect(refusalsFor(leftOut())).toEqual([]);
+      expect(refusalsFor(statedDefault())).toEqual([refusal("default-stated", pointer)]);
+    },
+  );
+
+  test("an empty agent and an empty overlay are refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => (m.engines[0].agent = {})))).toEqual([refusal("too-few", "/engines/0/agent")]);
+    expect(refusalsFor(spoken((m) => (agentOf(m).overlay = {})))).toEqual([refusal("too-few", OVERLAY)]);
+  });
+
+  test("an SQL engine that leaves its dialect out is refused as agent-dialect-missing, and statistics beside no catalog read as statistics-without-catalog-read", () => {
+    const planning = { relations: true, rules: ["Read one table per statement."] };
+
+    expect(refusalsFor(dialected((m) => delete agentOf(m).overlay))).toEqual([
+      refusal("agent-dialect-missing", DIALECT),
+    ]);
+    expect(refusalsFor(dialected((m) => (agentOf(m).overlay = { planning })))).toEqual([
+      refusal("agent-dialect-missing", DIALECT),
+    ]);
+    const unread = (change: (dialect: Json) => void) =>
+      dialected((m) => {
+        Object.assign(sqlDialectOf(m), { catalogRead: null, catalogCapture: null });
+        change(sqlDialectOf(m));
+      });
+    expect(refusalsFor(unread(() => undefined))).toEqual([
+      refusal("statistics-without-catalog-read", `${DIALECT}/statistics`),
+    ]);
+    expect(refusalsFor(unread((dialect) => delete dialect.statistics))).toEqual([]);
   });
 });
 

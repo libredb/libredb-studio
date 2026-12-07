@@ -100,8 +100,6 @@
             "label": "Analyze Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -111,8 +109,6 @@
             "label": "Optimize Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -122,8 +118,6 @@
             "label": "Check Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -131,10 +125,6 @@
           {
             "operation": "kill",
             "label": "Kill Connection",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -159,10 +149,7 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
@@ -178,7 +165,6 @@
                 "flags": ""
               }
             },
-            "statistics": null,
             "catalogCapture": null
           }
         }

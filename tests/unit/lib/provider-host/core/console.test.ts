@@ -32,7 +32,7 @@ import {
   type SocketEgress,
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   cancelCall,
@@ -56,7 +56,7 @@ const marker = (): string => randomUUID();
 /** A session's calls: both request fields honoured unless told otherwise, cancel offered unless told otherwise. */
 function callsOf(
   options: { readonly honours?: ("params" | "offset" | "readOnly")[]; readonly cancel?: boolean } = {},
-): Calls {
+): ComposedCalls {
   return {
     console: {
       execute: { honours: options.honours ?? ["params", "offset"] },
@@ -133,7 +133,7 @@ interface Seen {
 function sessionOf(
   answer: (request: ExecuteRequest, ctx: CallContext) => Promise<ExecuteAnswer>,
   options: {
-    readonly calls?: Calls;
+    readonly calls?: ComposedCalls;
     readonly cancel?: (request: CancelRequest, ctx: CallContext) => Promise<CancelAnswer>;
   } = {},
 ) {
@@ -1105,7 +1105,7 @@ describe("a stopped wait", () => {
 
   test("no cancel is sent to a session without console.cancel or for a request without a run id", async () => {
     const { ports } = portsOf();
-    const stopped = async (calls: Calls, request: ExecuteRequest) => {
+    const stopped = async (calls: ComposedCalls, request: ExecuteRequest) => {
       const fx = sessionOf(() => new Promise<ExecuteAnswer>(() => {}), { calls });
       const controller = new AbortController();
       const running = executeCall(fx.session, request, contextOf(controller), () => LIMITS, ports);

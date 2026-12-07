@@ -93,10 +93,7 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "objects": {
         "containerLevels": [
@@ -142,10 +139,7 @@
         "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "sparkplugread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "sparkplugread"
       },
       "statementLanguageData": {
         "name": "sparkplugread",

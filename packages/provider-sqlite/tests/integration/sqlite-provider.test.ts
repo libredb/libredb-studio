@@ -20,7 +20,7 @@ import {
   runsStatementsOnHostThread,
   sessionCalls,
 } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeCalls, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { ServedHandle } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { sqliteProviderImpl } from "../../src/provider";
@@ -168,7 +168,7 @@ describe("open and close", () => {
   test("an admitted :memory: keeps the in-process capabilities, and one admitted to a file keeps the worker answers", async () => {
     // The legacy provider's blocksServerWhileRunning and supportsQueryCancel, read as the host reads them: the open's
     // refinement states where the session's statements run and narrows the manifest's calls.
-    const declared = (manifest as unknown as ProviderManifest).calls;
+    const declared = composeCalls((manifest as unknown as ProviderManifest).calls);
     const controls = (refine: Refinement | undefined) => [
       runsStatementsOnHostThread(refine),
       sessionCalls(declared, refine).console?.cancel,
@@ -200,11 +200,11 @@ describe("open and close", () => {
     // A statement on :memory: runs on the host's thread, so the editor disables Cancel rather than offering it.
     const { provider, answer, handle } = await opened(":memory:");
     try {
-      expect(checkRefinement((manifest as unknown as ProviderManifest).calls, answer.refine)).toEqual([]);
+      expect(checkRefinement(composeCalls((manifest as unknown as ProviderManifest).calls), answer.refine)).toEqual([]);
       expect(runsStatementsOnHostThread(answer.refine)).toBe(true);
-      expect(sessionCalls((manifest as unknown as ProviderManifest).calls, answer.refine).console?.cancel).toBe(
-        "not-offered",
-      );
+      expect(
+        sessionCalls(composeCalls((manifest as unknown as ProviderManifest).calls), answer.refine).console?.cancel,
+      ).toBe("not-offered");
     } finally {
       await provider.close(handle, callContext());
     }

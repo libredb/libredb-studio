@@ -648,7 +648,7 @@ describe("the engine a run header names, read against the installed catalog", ()
   test("a run header naming a package language the installed catalog composes is read; one it no longer composes is history, refused for a new step by name", async () => {
     const data = acmereadData();
     const manifest = admittedManifest("acmespoken", (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+      declared.agent = { statementLanguage: data.name };
       withStatementLanguageData(declared, data);
     });
     const spoken = admittedFor("acme-spoken", manifest);

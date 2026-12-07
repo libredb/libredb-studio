@@ -18,7 +18,7 @@ import {
   type EndScopeRequest,
   envReader,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { type ConsoleSession, endScopeCall, type HostCallPorts } from "@/lib/provider-host/core/console";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 const marker = (): string => randomUUID();
 
 /** A session's calls, with `console.endScope` offered unless told otherwise. */
-function callsOf(endScope = true): Calls {
+function callsOf(endScope = true): ComposedCalls {
   return {
     console: {
       execute: { honours: ["params", "offset"] },

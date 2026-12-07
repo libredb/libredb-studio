@@ -128,8 +128,6 @@
             "label": "Reindex Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -137,10 +135,7 @@
           {
             "operation": "check",
             "label": "Integrity Check",
-            "perEntity": false,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -164,9 +159,7 @@
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
               },
-              "declaredSchema": "declaredSchema",
-              "commandShaped": false,
-              "mapRows": null
+              "declaredSchema": "declaredSchema"
             },
             "planEstimate": {
               "kind": "prefix",

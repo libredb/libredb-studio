@@ -83,8 +83,9 @@ function manifestOf(pkg: SessionPackage): Record<string, unknown> {
   const offered = new Set(pkg.offered ?? []);
   const calls: Record<string, Record<string, unknown>> = {
     console: {
+      // An execute that honours no request field leaves its honours out.
       execute: {
-        honours: [...(pkg.honours ?? [])],
+        ...(pkg.honours === undefined || pkg.honours.length === 0 ? {} : { honours: [...pkg.honours] }),
         ...(pkg.sessions === undefined ? {} : { sessions: [...pkg.sessions] }),
       },
     },

@@ -517,7 +517,8 @@ export interface EngineRecord {
   readonly explainReading: StatementReading["explainReading"];
   /**
    * The maintenance operations the engine offers before Studio connects, in its declaration's order: its declared
-   * `facets.maintenance`. The maintenance routes refuse any other operation by name before any open
+   * `facets.maintenance`, composed (`composeMaintenance`), so none where the declaration leaves the list out. The
+   * maintenance routes refuse any other operation by name before any open
    * (`assertMaintenanceOffered` in ./engine-facets/maintenance).
    */
   readonly maintenance: readonly MaintenanceOperation[];

@@ -148,7 +148,10 @@ describe("the manifest", () => {
     expect(engine?.connection.defaults).toEqual({ port: legacy.defaultPort });
     expect(engine?.editor.explainFormat).toBe(legacy.explainFormat);
     expect(engine?.connection.connectionString.accepted).toBe(legacy.supportsConnectionString);
-    expect(engine?.facets.maintenance).toEqual(legacy.maintenanceOperations as never);
+    // The legacy provider offered no maintenance operation, and the manifest leaves the list out, an engine's one
+    // spelling of none (#3252).
+    expect(legacy.maintenanceOperations).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the calls offer console execute with params and readOnly, the tree and the panels, and no cancel, source, maintenance or key scan", () => {
@@ -169,7 +172,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview", "activeSessions", "tables", "storage"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(legacyCapabilities.capabilities.supportsMaintenance).toBe(false);
   });
 

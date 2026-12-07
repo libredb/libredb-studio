@@ -176,7 +176,7 @@ describe("the confirmation gate's reading", () => {
 describe("the request form and its reader", () => {
   test("a request is read by the package's reader, within the legacy 4,096-character bound", () => {
     expect(data.name).toBe("fsquery");
-    expect(engine.agent.statementLanguage).toBe(data.name);
+    expect(engine.agent?.statementLanguage).toBe(data.name);
     expect(form.kind).toBe("text");
     expect(form.maxCharacters).toBe(legacy.admission.maxCharacters);
     expect(form.maxCharacters).toBe(4096);

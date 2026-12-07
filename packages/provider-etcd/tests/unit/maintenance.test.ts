@@ -6,6 +6,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { MaintenanceRunRequest } from "@libredb/provider-sdk/calls";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { ConnectionError, QueryError, TimeoutError } from "../../src/kinds";
 import type { EtcdAlarm, EtcdCallOptions, EtcdMember, EtcdStatus } from "../../src/client";
@@ -25,8 +27,11 @@ const CONNECTION: EtcdErrorConnection = {
 /** The surface's deadline, in epoch milliseconds on the clock `now` reads: every read carries it (spec 5.3). */
 const DEADLINE = 61_000;
 
-/** The manifest's maintenance facts: the operations the engine lists, and each one's card (spec 3.4, 7.2). */
-const FACETS = manifest.engines[0].facets;
+/**
+ * The manifest's maintenance facts, composed as Studio reads them (a placement the manifest leaves out is false): the
+ * operations the engine lists, and each one's card (spec 3.4, 7.2).
+ */
+const FACETS = composeMaintenance(manifest.engines[0].facets as Facets);
 const ETCD_MAINTENANCE_OPERATIONS = FACETS.maintenance as MaintenanceRunRequest["operation"][];
 /** Each card's words and placement as the manifest states them, by operation. */
 const ETCD_MAINTENANCE_SPECS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = Object.fromEntries(

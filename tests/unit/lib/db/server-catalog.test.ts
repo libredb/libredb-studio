@@ -57,14 +57,17 @@ import { typeIdRefusal } from "@/lib/db/type-id";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection } from "@/lib/types";
 import {
+  composeCalls,
   composeObjectModel,
   type EditorCompletion,
   type EditorTokenizer,
   type EngineDeclaration,
   type GrammarFacts,
   type ObjectModel,
+  type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
+import { checkExecuteRequest } from "@libredb/provider-sdk/calls";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
@@ -468,10 +471,11 @@ describe("one engine record for every engine", () => {
     (raw.calls as { maintenance: Record<string, string> }).maintenance.run = "offered";
     const declared = raw.engines[0] as EditableEngine;
     declared.facets.maintenance = ["vacuum", "kill"];
+    // Each spec leaves out a placement it does not offer, and its title and description (#3252).
     declared.facets.maintenanceSpecs = [
-      { operation: "vacuum", label: "Vacuum", perEntity: false, global: true },
-      { operation: "kill", label: "End", perEntity: false, global: false },
-    ].map((spec) => ({ title: null, description: null, confirmation: null, preview: false, kinds: null, ...spec }));
+      { operation: "vacuum", label: "Vacuum", global: true },
+      { operation: "kill", label: "End" },
+    ].map((spec) => ({ confirmation: null, preview: false, kinds: null, ...spec }));
     const verdict = VALIDATOR.validate(raw);
     if (!verdict.admitted) throw new Error(JSON.stringify(verdict.refusals.slice(0, 3)));
     installServerCatalog(
@@ -479,9 +483,9 @@ describe("one engine record for every engine", () => {
     );
     const packaged = servedRecord("acmemaintlist");
     expect(packaged.maintenance).toEqual(["vacuum", "kill"]);
-    expect(packaged.maintenance as readonly string[]).toBe(
-      verdict.manifest.engines[0]?.facets.maintenance as readonly string[],
-    );
+    // The declaration's list composed once (`composeMaintenance`), the one the session's declared maintenance holds.
+    expect(packaged.maintenance).toBe(packaged.source.package.session.maintenance.maintenance);
+    expect(Object.isFrozen(packaged.maintenance)).toBe(true);
   });
 
   test("every record carries the statement language data its declaration states, by reference: a package's admitted data, null where none is stated", () => {
@@ -598,9 +602,9 @@ describe("one engine record for every engine", () => {
         engines.push({ ...structuredClone(engines[0]), id });
         compatibility.push({ ...structuredClone(compatibility[0]), engine: id });
       }
-      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
-        honours: [...honours],
-      };
+      // An execute that honours no request field leaves its honours out.
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute =
+        honours.length === 0 ? {} : { honours: [...honours] };
       const verdict = VALIDATOR.validate(raw);
       if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
       return admittedFor(name, verdict.manifest);
@@ -683,7 +687,7 @@ describe("one engine record for every engine", () => {
     const packageOf = (name: string, id: string, walks: boolean, honours: readonly string[] = []) => {
       const raw = rawManifest(id);
       const calls = raw.calls as Record<string, Record<string, unknown>>;
-      (calls.console as Record<string, unknown>).execute = { honours: [...honours] };
+      (calls.console as Record<string, unknown>).execute = honours.length === 0 ? {} : { honours: [...honours] };
       if (walks) {
         (calls.objects as Record<string, unknown>).keyScan = "offered";
         const engine = (raw.engines as Record<string, unknown>[])[0] as Record<string, unknown>;
@@ -928,7 +932,7 @@ describe("one engine record for every engine", () => {
     const packageOf = (name: string, id: string, honours: readonly string[], sessions?: readonly string[]) => {
       const raw = rawManifest(id);
       ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
-        honours: [...honours],
+        ...(honours.length === 0 ? {} : { honours: [...honours] }),
         ...(sessions === undefined ? {} : { sessions: [...sessions] }),
       };
       const verdict = VALIDATOR.validate(raw);
@@ -1035,7 +1039,8 @@ describe("one engine record for every engine", () => {
     const manifest = admittedManifest("acmesession");
     installServerCatalog(composeServerCatalog([admittedFor("acme-session", manifest)], [], STUDIO_GRANT_REGISTER));
     const served = servedPackage(servedRecord("acmesession"));
-    expect(served.session.calls).toBe(manifest.calls);
+    // The package's calls composed (composeCalls): each member they may leave out at its absent reading.
+    expect(served.session.calls).toEqual(composeCalls(manifest.calls));
     expect(served.session.panels).toBe(manifest.engines[0]?.facets.monitoring as never);
   });
 
@@ -1045,7 +1050,7 @@ describe("one engine record for every engine", () => {
       const manifest = admittedManifest(
         engine,
         (declared) => {
-          declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+          declared.agent = { statementLanguage: data.name };
           withStatementLanguageData(declared, data);
         },
         [],
@@ -1732,7 +1737,7 @@ describe("the set rules", () => {
    */
   function languagePackage(name: string, engine: string, data: NonNullable<StatementLanguageData>) {
     const manifest = admittedManifest(engine, (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+      declared.agent = { statementLanguage: data.name };
       withStatementLanguageData(declared, data);
     });
     const pkg = admittedFor(name, manifest);
@@ -1779,7 +1784,7 @@ describe("the set rules", () => {
     compatibility.push({ ...structuredClone(compatibility[0]), engine: "acmetwob" });
     const shared = acmereadData(generatedLanguage(), generatedTool());
     raw.engines.forEach((engine, index) => {
-      engine.agent = { statementLanguage: shared.name, overlay: { dialect: null } };
+      engine.agent = { statementLanguage: shared.name };
       // One name, each engine its own MCP tool, so only the language rule reads the pair.
       withStatementLanguageData(engine, index === 0 ? shared : acmereadData(shared.name, generatedTool()));
     });
@@ -1905,7 +1910,7 @@ describe("the set rules", () => {
     const data = raw.engines.map(() => acmereadData(generatedLanguage(), shared));
     raw.engines.forEach((engine, index) => {
       const stated = data[index] as NonNullable<StatementLanguageData>;
-      engine.agent = { statementLanguage: stated.name, overlay: { dialect: null } };
+      engine.agent = { statementLanguage: stated.name };
       withStatementLanguageData(engine, stated);
     });
     const verdict = VALIDATOR.validate(raw);
@@ -2575,7 +2580,7 @@ describe("a package engine's register row", () => {
 
   test("a package record's statement language, decides-alone and text-not-SQL grants are its register row's only for the statement language data the row reviewed, and one changed byte of that data grants none of them", () => {
     const declaring = (data: typeof ACME_LANGUAGE_DATA | null) => (engine: EditableEngine) => {
-      engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
+      engine.agent = { statementLanguage: "acmeql" };
       engine.sqlText.readsSqlText = false;
       if (data !== null) withStatementLanguageData(engine, data);
     };
@@ -2636,7 +2641,7 @@ describe("a package engine's register row", () => {
     const acme = admittedFor(
       "acme-language",
       admittedManifest("acmelanguage", (engine) => {
-        engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
+        engine.agent = { statementLanguage: "acmeql" };
       }),
     );
 
@@ -2967,8 +2972,10 @@ describe("a package engine's register row", () => {
     const raw = rawManifest(id);
     for (const edit of edits) edit(raw.engines[0] as EditableEngine);
     // A read-only statement session is served only by an execute that honours readOnly.
+    // An execute that honours no request field leaves its honours out.
+    const honoured = [...(sessions?.includes("readOnly") ? ["readOnly"] : []), ...honours];
     ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
-      honours: [...(sessions?.includes("readOnly") ? ["readOnly"] : []), ...honours],
+      ...(honoured.length === 0 ? {} : { honours: honoured }),
       ...(sessions === undefined ? {} : { sessions: [...sessions] }),
     };
     const verdict = VALIDATOR.validate(raw);
@@ -3206,6 +3213,31 @@ describe("a package engine's register row", () => {
     ]);
     // A format Studio builds is offered as before, whatever the execute honours.
     expect(servedRecord("acmeplanown").offers.explain).toBe(true);
+  });
+
+  test("a package engine whose execute leaves its honours out is offered no read-only statement session, no next page and no plan by request, and its session honours no request field", () => {
+    // The member is left out where execute honours none (#3252): the engine is offered what one honouring none was.
+    const silent = planPackage("acme-honours-none", "acmehonoursnone", [withPlan(planByRequestFormat())]);
+    const execute = (silent.pkg.manifest as ProviderManifest).calls.console.execute;
+    installServerCatalog(
+      composeServerCatalog(
+        [silent.pkg],
+        [],
+        registerOf(packageRow(silent.pkg, "acmehonoursnone", { grammarSha256: silent.digest })),
+      ),
+    );
+    const record = servedRecord("acmehonoursnone");
+    const { session } = servedPackage(record);
+
+    expect(Object.hasOwn(execute, "honours")).toBe(false);
+    expect(record.offers.readOnlyStatements).toBe(false);
+    expect(record.offers.explain).toBe(false);
+    expect(recordCapabilities(record, declaredSessionModel(record), session).supportsResultPagination).toBeUndefined();
+    expect(session.calls.console.execute.honours).toEqual([]);
+    const laterPage = { statement: "SELECT 1", page: { limit: 500, offset: 500 } };
+    expect(checkExecuteRequest(session.calls, laterPage)).toEqual([
+      { rule: "request-field-not-honoured", pointer: "/page/offset", name: "offset" },
+    ]);
   });
 
   test("a package engine that declares an explain format Studio offers no plan for is logged once when its record is composed, with the reason, and an offered one is not", () => {

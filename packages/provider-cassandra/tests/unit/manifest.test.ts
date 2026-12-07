@@ -157,13 +157,7 @@ describe("the manifest", () => {
             indexes: "catalogIndexes",
             statistics: "catalogStatistics",
           },
-          declaredSchema: null,
-          commandShaped: false,
-          mapRows: null,
         },
-        planEstimate: null,
-        profileComposition: null,
-        statistics: null,
         catalogCapture: null,
       },
       planning: { relations: false, rules: PLANNING_RULES },
@@ -282,7 +276,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview", "performance", "activeSessions"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names Apache Cassandra 5.0.9 and ScyllaDB's two lines, each note within the schema's bound", () => {

@@ -100,9 +100,9 @@ describe("Couchbase's agent overlay", () => {
   });
 
   test("no estimating plan, profile, statistics, capture or grounding is stated, since the agent path sends only a SELECT", () => {
-    expect(engine.agent.overlay.dialect.planEstimate).toBeNull();
-    expect(engine.agent.overlay.dialect.profileComposition).toBeNull();
-    expect(engine.agent.overlay.dialect.statistics).toBeNull();
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("planEstimate");
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("profileComposition");
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("statistics");
     expect(engine.agent.overlay.dialect.catalogCapture).toBeNull();
     expect(Object.hasOwn(engine.agent.overlay, "grounding")).toBe(false);
   });

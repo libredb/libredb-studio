@@ -42,9 +42,9 @@ describe("Trino's agent overlay", () => {
   });
 
   test("it composes no estimating plan, no profile, no statistics and no capture, since the agent path sends only a SELECT", () => {
-    expect(engine.agent.overlay.dialect.planEstimate).toBeNull();
-    expect(engine.agent.overlay.dialect.profileComposition).toBeNull();
-    expect(engine.agent.overlay.dialect.statistics).toBeNull();
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("planEstimate");
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("profileComposition");
+    expect(engine.agent.overlay.dialect).not.toHaveProperty("statistics");
     expect(engine.agent.overlay.dialect.catalogCapture).toBeNull();
   });
 });

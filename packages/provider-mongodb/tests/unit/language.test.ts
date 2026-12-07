@@ -119,7 +119,7 @@ const READER_CODES: readonly string[] = [
 describe("the request form and its reader", () => {
   test("a command is read by the package's reader", () => {
     expect(data.name).toBe("mongo");
-    expect(engine?.agent.statementLanguage).toBe(data.name);
+    expect(engine?.agent?.statementLanguage).toBe(data.name);
     expect(form.kind).toBe("text");
     expect(form.maxCharacters).toBe(legacy.admission.maxCharacters);
     expect(readFunctionSlots(engine as NonNullable<typeof engine>).names).toContainEqual({

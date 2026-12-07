@@ -43,11 +43,15 @@ import type {
   TestConnectionCalls,
   KeyScanShape,
   MaintenanceOperation,
-  MaintenanceSpec,
   MonitoringPanels,
 } from "../manifest/manifest-types.generated";
 import { absentReading } from "../manifest/absent-readings";
-import type { ComposedObjectKind, ComposedObjectModel } from "../manifest/compose";
+import type {
+  ComposedCalls,
+  ComposedMaintenanceSpec,
+  ComposedObjectKind,
+  ComposedObjectModel,
+} from "../manifest/compose";
 import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
@@ -86,7 +90,7 @@ import {
  * to one that does not honour `readOnly`; a `plan` key to one that does not honour `plan`. A refusal names
  * the field and a pointer into the request, never a value of it.
  */
-export function checkExecuteRequest(calls: Calls, request: ExecuteRequest): readonly CallRefusal[] {
+export function checkExecuteRequest(calls: ComposedCalls, request: ExecuteRequest): readonly CallRefusal[] {
   const honours: readonly ExecuteRequestField[] = calls.console.execute.honours;
   const refusals: CallRefusal[] = [];
   if (Object.hasOwn(request, "params") && !honours.includes("params")) {
@@ -574,7 +578,7 @@ function listedSpec(
   maintenance: EngineMaintenance,
   operation: MaintenanceOperation,
   refusals: CallRefusal[],
-): { readonly listed: boolean; readonly spec?: MaintenanceSpec } {
+): { readonly listed: boolean; readonly spec?: ComposedMaintenanceSpec } {
   if (!(maintenance.maintenance as readonly unknown[]).includes(operation)) {
     refusals.push({ rule: "request-operation-not-offered", pointer: "/operation" });
     return { listed: false };
@@ -714,7 +718,7 @@ function readHonours(
 }
 
 /** The refusals of a refinement's `calls.console.execute`. */
-function readExecute(value: unknown, declared: Calls, pointer: string, refusals: CallRefusal[]): void {
+function readExecute(value: unknown, declared: ComposedCalls, pointer: string, refusals: CallRefusal[]): void {
   const keys = closedRecord(value, pointer, refusals);
   if (keys === null) return;
   if (!keys.includes("honours"))
@@ -731,7 +735,7 @@ function readExecute(value: unknown, declared: Calls, pointer: string, refusals:
 }
 
 /** The refusals of a refinement's `calls.console`. */
-function readConsole(value: unknown, declared: Calls, pointer: string, refusals: CallRefusal[]): void {
+function readConsole(value: unknown, declared: ComposedCalls, pointer: string, refusals: CallRefusal[]): void {
   const keys = closedRecord(value, pointer, refusals);
   if (keys === null) return;
   for (const key of keys) {
@@ -788,7 +792,7 @@ const SEGMENT_READERS = Object.freeze({
 } satisfies {
   readonly [S in Exclude<keyof Calls, UnrefinedSegment>]: (
     value: unknown,
-    declared: Calls,
+    declared: ComposedCalls,
     pointer: string,
     refusals: CallRefusal[],
   ) => void;
@@ -905,17 +909,18 @@ function isExplainMember(value: unknown): value is string | null {
 const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
 
 /**
- * Every way `refine`, what `open` answered beside its handle, is not a refinement of `declared`, the manifest's calls,
- * in the refinement's own key order: a key a refinement cannot have (`refinement-key-unknown`), a value of the wrong
- * type, an accessor or a repeated field (`refinement-unreadable`), and a value that offers or honours more than
- * `declared` (`refinement-widens`). Its `maintenance` is read for its shape alone, since whether each operation is the
- * engine's is `sessionMaintenance`'s to read, and its `runsStatements` is admitted only as its one value, any other
- * value refused as `refinement-unreadable` at the member. Its `explain` is read for its form alone, an explain format's
- * text or null, since whether the format is one the engine declares is `sessionExplainFormat`'s to read; any other value
- * is refused as `refinement-unreadable` at the member. `undefined` is no refinement. Every pointer is rooted at the refinement,
- * and no refusal carries a value of it; a getter is never called.
+ * Every way `refine`, what `open` answered beside its handle, is not a refinement of `declared`, the manifest's calls
+ * composed (`composeCalls`), in the refinement's own key order: a key a refinement cannot have
+ * (`refinement-key-unknown`), a value of the wrong type, an accessor or a repeated field (`refinement-unreadable`), and
+ * a value that offers or honours more than `declared` (`refinement-widens`). Its `maintenance` is read for its shape
+ * alone, since whether each operation is the engine's is `sessionMaintenance`'s to read, and its `runsStatements` is
+ * admitted only as its one value, any other value refused as `refinement-unreadable` at the member. Its `explain` is
+ * read for its form alone, an explain format's text or null, since whether the format is one the engine declares is
+ * `sessionExplainFormat`'s to read; any other value is refused as `refinement-unreadable` at the member. `undefined` is
+ * no refinement. Every pointer is rooted at the refinement, and no refusal carries a value of it; a getter is never
+ * called.
  */
-export function checkRefinement(declared: Calls, refine: unknown): readonly CallRefusal[] {
+export function checkRefinement(declared: ComposedCalls, refine: unknown): readonly CallRefusal[] {
   if (refine === undefined) return [];
   const refusals: CallRefusal[] = [];
   readClosed(refine, REFINEMENT_KEYS, "", refusals, (key, value, at) => {
@@ -1011,7 +1016,7 @@ function narrowingRefusals(declared: EngineMaintenance, refine: unknown): readon
 }
 
 /** `spec` copied with every list it holds, frozen. */
-function frozenSpec(spec: MaintenanceSpec, perEntity: boolean, global: boolean): MaintenanceSpec {
+function frozenSpec(spec: ComposedMaintenanceSpec, perEntity: boolean, global: boolean): ComposedMaintenanceSpec {
   const kinds = spec.kinds === null ? null : Object.freeze([...spec.kinds]);
   return Object.freeze({ ...spec, perEntity, global, kinds });
 }
@@ -1038,7 +1043,7 @@ export function sessionMaintenance(declared: EngineMaintenance, refine: Refineme
     accepted.set(item.operation, item);
   }
   const withdrawn = new Set<unknown>();
-  const specs: MaintenanceSpec[] = [];
+  const specs: ComposedMaintenanceSpec[] = [];
   for (const spec of declared.maintenanceSpecs) {
     const placements = accepted.get(spec.operation);
     const perEntity = spec.perEntity && (placements?.perEntity ?? true);
@@ -1109,14 +1114,14 @@ function agentSegment(declared: AgentCalls | undefined): { readonly agent?: Agen
 }
 
 /**
- * The session's calls: `declared`, the manifest's calls, narrowed by `refine`, frozen at every depth. `declared` is
- * left as it is. A key the refinement leaves out keeps the declared value, and the statement sessions execute serves
- * are the declared ones (`executeSessions`), and so are the Test Connection segment (`testConnectionSegment`) and the
- * agent segment (`agentSegment`).
+ * The session's calls: `declared`, the manifest's calls composed (`composeCalls` in ../manifest/compose.ts), narrowed
+ * by `refine`, frozen at every depth. `declared` is left as it is. A key the refinement leaves out keeps the declared
+ * value, and the statement sessions execute serves are the declared ones (`executeSessions`), and so are the Test
+ * Connection segment (`testConnectionSegment`) and the agent segment (`agentSegment`).
  *
  * @throws {CallRefusalError} With every refusal `checkRefinement` answers, for a refinement it does not admit.
  */
-export function sessionCalls(declared: Calls, refine: Refinement | undefined): Calls {
+export function sessionCalls(declared: ComposedCalls, refine: Refinement | undefined): ComposedCalls {
   const refusals = checkRefinement(declared, refine);
   if (refusals.length > 0) throw new CallRefusalError(refusals);
   const narrowed = refine?.calls?.console;

@@ -65,7 +65,7 @@ describe("the manifest", () => {
     // The fence alias Studio reads an agent's or a chat's fenced request by, the language's name and the grant agree.
     expect(engine?.editor.fenceAliases).toEqual(["rabbitread"]);
     expect(engine?.statementLanguageData?.name).toBe("rabbitread");
-    expect(engine?.agent.statementLanguage).toBe("rabbitread");
+    expect(engine?.agent?.statementLanguage).toBe("rabbitread");
     expect(engine?.grants?.grants.statementLanguage).toBe("rabbitread");
   });
 
@@ -140,7 +140,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer !== "not-offered")
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the editor write path's proof names an export of the package's own module", async () => {

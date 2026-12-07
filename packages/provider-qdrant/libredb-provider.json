@@ -117,8 +117,6 @@
           "indexes": "offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "table-stats",
           "index-stats",
@@ -126,10 +124,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "qdrantapi",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "qdrantapi"
       },
       "statementLanguageData": {
         "name": "qdrantapi",

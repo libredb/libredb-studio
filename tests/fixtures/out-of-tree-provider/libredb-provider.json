@@ -63,16 +63,10 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "agent": {
-        "statementLanguage": "listget",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "listget"
       },
       "statementLanguageData": {
         "name": "listget",

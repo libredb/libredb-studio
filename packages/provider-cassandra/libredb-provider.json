@@ -108,8 +108,6 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "sessions",
           "health"
@@ -125,14 +123,8 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
-            "planEstimate": null,
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           },
           "planning": {

@@ -102,17 +102,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "snmpget",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "snmpget"
       },
       "statementLanguageData": {
         "name": "snmpget",

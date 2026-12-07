@@ -44,7 +44,7 @@ import {
   type MaintenanceRunAnswer,
   type MaintenanceRunRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -61,7 +61,7 @@ import {
  * and preview functions with the handle already bound.
  */
 export interface MaintenanceSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   readonly maintenance: EngineMaintenance;
   run?(request: MaintenanceRunRequest, ctx: CallContext): Promise<MaintenanceRunAnswer>;
   preview?(request: MaintenancePreviewRequest, ctx: CallContext): Promise<MaintenancePreview>;

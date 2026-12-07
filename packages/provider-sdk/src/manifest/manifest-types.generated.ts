@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "6a173c4f8158723d7be8488cf92e3629aa17856b4dab72ce5c01f8ff6caf0250";
+export const MANIFEST_SCHEMA_SHA256 = "33b56f5ccf79f98ba557cfc1a9e564fbfbf6ffd6fde3d218b82bd91ded46449f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -100,7 +100,7 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
@@ -150,8 +150,8 @@ export interface AgentCalls {
 
 /** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */
 export interface ExecuteCall {
-  /** The optional request fields execute honours; the host sends no other. */
-  readonly honours: readonly ExecuteRequestField[];
+  /** The optional request fields execute honours; the host sends no other. Left out where execute honours none. */
+  readonly honours?: readonly ExecuteRequestField[];
   /** The statement sessions execute serves; it lists readOnly exactly where honours does. */
   readonly sessions?: readonly ExecuteSession[];
 }
@@ -165,14 +165,14 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as null, false or an empty list. A required member of the grants, the SQL grammar, the statement language data, the console data or the policy, MCP and safeguard claims is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as null, false or an empty list. A required member of the grants, the SQL grammar, the statement language data, the console data or the policy, MCP and safeguard claims is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
   readonly location: EngineLocation;
   readonly connection: Connection;
   readonly facets: Facets;
-  readonly agent: Agent;
+  readonly agent?: Agent;
   readonly statementLanguageData: StatementLanguageData;
   readonly editor: Editor;
   readonly sqlText: SqlText;
@@ -832,12 +832,12 @@ export type PublicFieldName =
 /** What the engine offers beyond its queries. */
 export interface Facets {
   readonly monitoring: MonitoringPanels;
-  /** The maintenance operations the engine offers before Studio connects, each once, so at most as many as the operations there are. */
-  readonly maintenance: readonly MaintenanceOperation[];
-  /** How each maintenance operation the engine offers is placed, worded and confirmed: one spec for each operation the maintenance list names and for no other, so at most as many as the operations there are. The provider's own statements of its target grammar and wording, never claims: the maintenance routes read the placements only to refuse a request in a form the provider says it does not take, and a typed confirmation only adds a step to the confirmations Studio asks itself. */
-  readonly maintenanceSpecs: readonly MaintenanceSpec[];
-  /** The curated operational readings agent mode is offered on the engine, each once, so at most as many as the readings there are. */
-  readonly agentReadings: readonly AgentReading[];
+  /** The maintenance operations the engine offers before Studio connects, each once, so at most as many as the operations there are; left out where the engine offers none. */
+  readonly maintenance?: readonly MaintenanceOperation[];
+  /** How each maintenance operation the engine offers is placed, worded and confirmed: one spec for each operation the maintenance list names and for no other, so at most as many as the operations there are. The provider's own statements of its target grammar and wording, never claims: the maintenance routes read the placements only to refuse a request in a form the provider says it does not take, and a typed confirmation only adds a step to the confirmations Studio asks itself. Left out where the maintenance list is. */
+  readonly maintenanceSpecs?: readonly MaintenanceSpec[];
+  /** The curated operational readings agent mode is offered on the engine, each once, so at most as many as the readings there are; left out where it is offered none. */
+  readonly agentReadings?: readonly AgentReading[];
 }
 
 /** Every monitoring panel, each stated as offered or not, so no panel is offered or withheld by default. */
@@ -869,14 +869,14 @@ export interface MaintenanceSpec {
   readonly operation: MaintenanceOperation;
   /** The engine's own wording for a control that runs the operation. */
   readonly label: string;
-  /** Whether the operation runs on one object a row names: a table, a collection, a keyspace. */
-  readonly perEntity: boolean;
-  /** Whether the operation runs with no target, over the whole database. */
-  readonly global: boolean;
-  /** The heading of the operation's own whole-database card, which the card draws with the label on its button and the description as its body; null where the operation stays on the Operations tab's own cards. */
-  readonly title: string | null;
-  /** The body of the operation's card, of its typed dialog and of its per-row dialog; null where the operation states none. */
-  readonly description: string | null;
+  /** That the operation runs on one object a row names: a table, a collection, a keyspace; left out where it does not. */
+  readonly perEntity?: true;
+  /** That the operation runs with no target, over the whole database; left out where it does not. */
+  readonly global?: true;
+  /** The heading of the operation's own whole-database card, which the card draws with the label on its button and the description as its body; left out where the operation stays on the Operations tab's own cards. */
+  readonly title?: string;
+  /** The body of the operation's card, of its typed dialog and of its per-row dialog; left out where the operation states none. A spec placed over the whole database alone states one only beside its title, since no other control of it draws one. */
+  readonly description?: string;
   readonly confirmation: MaintenanceConfirmation;
   /** Whether a per-row control shows the provider's preview of the operation before it offers the confirm button. */
   readonly preview: boolean;
@@ -892,17 +892,17 @@ export type ObjectKindId = string;
 
 export type AgentReading = "sessions" | "slow-queries" | "table-stats" | "index-stats" | "storage" | "health";
 
-/** The statement language agent mode sends to the engine, and the overlay by which agent mode composes on it. */
+/** The statement language agent mode sends to the engine, and the overlay by which agent mode composes on it. The agent states at least one member, and is left out where the engine speaks no statement language. */
 export interface Agent {
-  readonly statementLanguage: StatementLanguage;
-  readonly overlay: AgentOverlay;
+  readonly statementLanguage?: StatementLanguage;
+  readonly overlay?: AgentOverlay;
 }
 
-/** How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone. */
-export type AgentOverlay = {
-  readonly dialect: SqlDialect;
+/** How agent mode composes on the engine, member for member as Studio's engine server overlay holds it, left out where it states no member, which it does wherever the engine speaks no statement language. The overlay states at least one member. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so left out on an engine of any other family. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone. */
+export interface AgentOverlay {
+  readonly dialect?: SqlDialect;
   readonly planning?: AgentPlanning;
-} | null;
+}
 
 /** What the engine adds to its family's grounding, as data, read only for an engine whose register row grants the statement language its agent segment names: rules, the lines a plan run is told after the statement contract's own, in order, each as written, and relations, whether a run is shown the relations block beside its inventory (false on an engine that keeps no relation between its objects, so a run is not asked to read one). Left out, the engine keeps its family's grounding. */
 export interface AgentPlanning {
@@ -915,25 +915,25 @@ export interface AgentPlanning {
 /** One planning rule, sent to the model as written: one line of up to 512 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill. */
 export type AgentPlanningRule = string;
 
-/** The members of an SQL engine's agent overlay bound to its dialect, each a verified composition or null where the engine composes none, which Studio's overlay writes as unsupported. Every statement a member composes meets Studio's statement fence as a statement the model wrote does, so a member widens what agent mode composes on an engine it already runs on, never where it runs or what the fence admits. */
-export type SqlDialect = {
+/** The members of an SQL engine's agent overlay bound to its dialect, each a verified composition, left out where the engine composes none (the catalog read and the capture null), which Studio's overlay writes as unsupported. Every statement a member composes meets Studio's statement fence as a statement the model wrote does, so a member widens what agent mode composes on an engine it already runs on, never where it runs or what the fence admits. */
+export interface SqlDialect {
   readonly catalogRead: CatalogRead;
-  readonly planEstimate: PlanEstimate;
-  readonly profileComposition: ProfileComposition;
-  readonly statistics: StatisticsReading;
+  readonly planEstimate?: PlanEstimate;
+  readonly profileComposition?: ProfileComposition;
+  readonly statistics?: StatisticsReading;
   readonly catalogCapture: CatalogCapture;
-} | null;
+}
 
 /** How the engine reads its catalog, each composed statement sent as a bounded read: one composer per catalog kind, an optional fold of a selector's schema to the name a policy target declares, an optional retry of a refused read, whether the composed statement is a command, and an optional row mapper. Null where the engine composes no catalog read. */
 export type CatalogRead = {
   readonly compose: CatalogCompose;
-  /** The function that folds a selector's schema to the name a policy target declares, named by its slot, declaredSchema; null where the name is declared as written. */
-  readonly declaredSchema: FunctionName | null;
+  /** The function that folds a selector's schema to the name a policy target declares, named by its slot, declaredSchema; left out where the name is declared as written. */
+  readonly declaredSchema?: FunctionName;
   readonly retry?: CatalogRetry;
-  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant (M-84) allows, and read at its restrictive value where no grant exists. Restrictive value: false, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does. */
-  readonly commandShaped: boolean;
-  /** The function that turns the rows of one kind as the engine answered them into the catalog rows that kind reads as, named by its slot, mapRows; null where the composed statement answers the catalog rows itself. */
-  readonly mapRows: FunctionName | null;
+  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant (M-84) allows, and read at its restrictive value where no grant exists. Restrictive value: false, read where it is left out, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does: true or left out. */
+  readonly commandShaped?: true;
+  /** The function that turns the rows of one kind as the engine answered them into the catalog rows that kind reads as, named by its slot, mapRows; left out where the composed statement answers the catalog rows itself. */
+  readonly mapRows?: FunctionName;
 } | null;
 
 /** The composer of each catalog kind, each a function of a catalog selector named by its slot: catalogColumns, catalogRelations, catalogIndexes and catalogStatistics. */
@@ -950,8 +950,8 @@ export interface CatalogRetry {
   readonly rewrite: FunctionName;
 }
 
-/** How the engine asks for its estimating plan: a statement prefix, or a session mode the provider sets around the statement it is given unchanged; null where the engine has no estimating plan. One strip built from every engine's prefix removes a prefix the model wrote on every engine, so a prefix opens with EXPLAIN and holds no word that executes the plan. */
-export type PlanEstimate = PlanEstimatePrefix | PlanEstimateSessionMode | null;
+/** How the engine asks for its estimating plan: a statement prefix, or a session mode the provider sets around the statement it is given unchanged; left out where the engine has no estimating plan. One strip built from every engine's prefix removes a prefix the model wrote on every engine, so a prefix opens with EXPLAIN and holds no word that executes the plan. */
+export type PlanEstimate = PlanEstimatePrefix | PlanEstimateSessionMode;
 
 /** An estimating plan asked for by a prefix written in front of the statement: EXPLAIN, then words each after one space, up to 128 characters. */
 export interface PlanEstimatePrefix {
@@ -965,12 +965,12 @@ export interface PlanEstimateSessionMode {
   readonly mode: "estimate-plan";
 }
 
-/** How the engine composes a table profile, one aggregate over one scan: the shape tests in the engine's spelling, the type pattern of the columns whose distinct values the engine cannot count, and the type pattern of the columns it cannot count at all, left out where it counts every type. Null where the engine composes no profile. */
-export type ProfileComposition = {
+/** How the engine composes a table profile, one aggregate over one scan: the shape tests in the engine's spelling, the type pattern of the columns whose distinct values the engine cannot count, and the type pattern of the columns it cannot count at all, left out where it counts every type. Left out where the engine composes no profile. */
+export interface ProfileComposition {
   readonly shapeTests: ProfileShapeTests;
   readonly incomparableType: ProfileTypePattern;
   readonly uncountableType?: ProfileTypePattern;
-} | null;
+}
 
 /** The shape tests of a table profile, each a function over an already quoted column reference named by its slot: emailShapeTest and digitRunShapeTest. */
 export interface ProfileShapeTests {
@@ -985,15 +985,15 @@ export interface ProfileTypePattern {
   readonly flags: "" | "i" | "u" | "iu";
 }
 
-/** How the engine reads the estimates it already holds about its tables, as the catalog read's statistics kind, so it is stated only beside a catalog read; null where the engine reads none. */
-export type StatisticsReading = {
-  /** The statement that asks whether the engine holds any statistics, sent as a plain read; null where none is needed. */
-  readonly probe: string | null;
+/** How the engine reads the estimates it already holds about its tables, as the catalog read's statistics kind, so it is stated only beside a catalog read; left out where the engine reads none. */
+export interface StatisticsReading {
+  /** The statement that asks whether the engine holds any statistics, sent as a plain read; left out where none is needed. */
+  readonly probe?: string;
   /** The function that builds the estimates from the statistics read's rows, named by its slot, statisticsBuild. */
   readonly build: FunctionName;
-  /** The engine's absolute limit, said once ahead of the estimates; null where it has none to say. */
-  readonly limitNote: string | null;
-} | null;
+  /** The engine's absolute limit, said once ahead of the estimates; left out where it has none to say. */
+  readonly limitNote?: string;
+}
 
 /** How the engine's grounding capture reads its catalog, through its catalog read, so it is stated only beside one; null where the provider describes its own schema instead. */
 export type CatalogCapture = {
@@ -1014,8 +1014,8 @@ export interface CaptureKindWord {
   readonly kind: ObjectKindId;
 }
 
-/** The statement language family agent mode sends, by its name, or null where agent mode sends the engine no statement. */
-export type StatementLanguage = string | null;
+/** The statement language family agent mode sends, by its name, left out where agent mode sends the engine no statement. */
+export type StatementLanguage = string;
 
 /** A statement language's name: a lower-case letter, then up to 31 lower-case letters or digits, the form of a fence tag. */
 export type StatementLanguageName = string;

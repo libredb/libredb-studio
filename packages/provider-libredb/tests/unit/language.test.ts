@@ -61,7 +61,7 @@ const READER_CODES: readonly LibreDBReadRefusalCode[] = [
 describe("libredbkv stated as data", () => {
   test("the language keeps its name, its fence tag and the agent's statement language", () => {
     expect(data.name).toBe("libredbkv");
-    expect(engine?.agent.statementLanguage).toBe("libredbkv");
+    expect(engine?.agent?.statementLanguage).toBe("libredbkv");
     expect(engine?.editor.fenceAliases).toEqual(["libredbkv"]);
     expect(engine?.grants?.grants.statementLanguage).toBe("libredbkv");
   });

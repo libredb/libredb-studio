@@ -238,6 +238,28 @@ describe("a package engine's SQL dialect", () => {
     });
   });
 
+  test("a dialect that states only its catalog read composes every other member as unsupported", async () => {
+    const planted = plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = dialectOf(engine);
+        for (const member of ["planEstimate", "profileComposition", "statistics"]) delete dialect[member];
+        const catalogRead = dialect.catalogRead as Record<string, unknown>;
+        for (const member of ["declaredSchema", "commandShaped", "mapRows"]) delete catalogRead[member];
+      },
+    });
+    await withCatalog(planted.catalog, () => {
+      const { catalogRead, ...others } = engineServerDialect(planted.id);
+      if (catalogRead === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(Object.keys(catalogRead)).toEqual(["compose"]);
+      expect(others).toEqual({
+        planEstimate: "unsupported",
+        profileComposition: "unsupported",
+        statistics: "unsupported",
+        catalogCapture: "unsupported",
+      });
+    });
+  });
+
   test("a package's catalog retry sends the rewritten statement once, through the fence", async () => {
     const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
     // The match reads the refusal's message as the engine's grant lets Studio relay it: its own words, scrubbed.
@@ -409,7 +431,7 @@ describe("a package engine's SQL dialect", () => {
 
     const catalogOnly = plantedSqlOverlay({
       edit: (engine) => {
-        dialectOf(engine).planEstimate = null;
+        delete dialectOf(engine).planEstimate;
       },
     });
     await withCatalog(catalogOnly.catalog, () => {
@@ -424,7 +446,8 @@ describe("a package engine's SQL dialect", () => {
 
     const noDialect = plantedSqlOverlay({
       edit: (engine) => {
-        Object.assign(dialectOf(engine), { catalogRead: null, statistics: null });
+        dialectOf(engine).catalogRead = null;
+        delete dialectOf(engine).statistics;
       },
     });
     await withCatalog(noDialect.catalog, () => {

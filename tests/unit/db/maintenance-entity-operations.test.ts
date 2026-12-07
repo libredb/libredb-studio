@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { type Calls, composeMaintenance, type MaintenanceSpec } from "@libredb/provider-sdk/manifest";
+import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { declaredEntityOperations, maintenanceControl, type ProviderCapabilities } from "@/lib/db/types";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 
@@ -37,6 +39,44 @@ describe("maintenanceControl and the per-row extensions (spec 3.11)", () => {
 
   test("a spec that declares neither answers no such key", () => {
     expect(Object.keys(maintenanceControl(capabilities(), "analyze", "perEntity"))).toEqual(["offered", "label"]);
+  });
+
+  test("a session's spec that states a confirmation asks for it at its control, and one that states none asks for no typed name", () => {
+    // Both readings of a spec's `confirmation`, from the SDK's form composed (`composeMaintenance`) through
+    // `studioMaintenance`: stated, the whole-database card asks for the connection's name and the per-row control for
+    // the row's; at its none, null, the control carries no confirmation, so the card takes Studio's plain confirmation
+    // and the row is sent on its button.
+    const spec = (operation: MaintenanceSpec["operation"], confirmation: MaintenanceSpec["confirmation"]) =>
+      ({
+        operation,
+        label: operation,
+        perEntity: true,
+        global: true,
+        confirmation,
+        preview: false,
+        kinds: null,
+      }) satisfies MaintenanceSpec;
+    const studio = studioMaintenance({
+      calls: { maintenance: { run: "offered" } } as unknown as Calls,
+      maintenance: composeMaintenance({
+        monitoring: {
+          overview: "not-offered",
+          performance: "not-offered",
+          slowQueries: "not-offered",
+          activeSessions: "not-offered",
+          tables: "not-offered",
+          indexes: "not-offered",
+          storage: "not-offered",
+        },
+        maintenance: ["vacuum", "analyze", "compact"],
+        maintenanceSpecs: [spec("vacuum", "typed"), spec("compact", "typed-target"), spec("analyze", null)],
+      }),
+    });
+
+    expect(maintenanceControl(studio, "vacuum", "global").confirmation).toBe("typed");
+    expect(maintenanceControl(studio, "compact", "perEntity").confirmation).toBe("typed-target");
+    expect(maintenanceControl(studio, "analyze", "global")).not.toHaveProperty("confirmation");
+    expect(maintenanceControl(studio, "analyze", "perEntity")).not.toHaveProperty("confirmation");
   });
 });
 

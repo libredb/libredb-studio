@@ -214,17 +214,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "rabbitread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "rabbitread"
       },
       "statementLanguageData": {
         "name": "rabbitread",

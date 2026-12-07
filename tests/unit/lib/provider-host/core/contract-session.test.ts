@@ -34,9 +34,11 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import {
-  type Calls,
+  type ComposedCalls,
   type Caution,
   type ComposedObjectModel,
+  composeCalls,
+  composeMaintenance,
   composeObjectModel,
   type MonitoringPanels,
 } from "@libredb/provider-sdk/manifest";
@@ -53,11 +55,11 @@ const NOT = "not-offered" as const;
 const OFFERED = "offered" as const;
 
 /** Calls offering exactly `offered`, by their contract names, and honouring `honours`. */
-function callsOf(offered: readonly string[] = [], honours: readonly string[] = []): Calls {
+function callsOf(offered: readonly string[] = [], honours: readonly string[] = []): ComposedCalls {
   const offer = (name: string) => (offered.includes(name) ? OFFERED : NOT);
   return {
     console: {
-      execute: { honours: honours as Calls["console"]["execute"]["honours"] },
+      execute: { honours: honours as ComposedCalls["console"]["execute"]["honours"] },
       cancel: offer("console.cancel"),
       endScope: offer("console.endScope"),
       transaction: offer("console.transaction"),
@@ -240,12 +242,12 @@ const MODEL: ComposedObjectModel = composeObjectModel({
   schemaDiffScope: null,
 });
 
-const declared = (calls: Calls) => ({ calls, maintenance: MAINTENANCE, panels: PANELS, objectModel: MODEL });
+const declared = (calls: ComposedCalls) => ({ calls, maintenance: MAINTENANCE, panels: PANELS, objectModel: MODEL });
 const late: unknown[] = [];
 const onLate = (error: unknown) => late.push(error);
 
 /** The session an open of `impl` answered. */
-async function sessionOf(impl: ProviderImpl<unknown>, calls: Calls): Promise<ContractSession> {
+async function sessionOf(impl: ProviderImpl<unknown>, calls: ComposedCalls): Promise<ContractSession> {
   const record = await openContractSession(impl, contextOf(), declared(calls), onLate);
   if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
   return record.session;
@@ -420,8 +422,8 @@ describe("a session opened on a provider package", () => {
       impl,
       ctx,
       {
-        calls: manifest.calls,
-        maintenance: { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
+        calls: composeCalls(manifest.calls),
+        maintenance: composeMaintenance(engine.facets),
         panels: engine.facets.monitoring,
         cautions,
       },
@@ -618,7 +620,7 @@ describe("a session opened on a provider package", () => {
     const handle = { session: randomUUID() };
     const log: Recorded[] = [];
     const sourced = callsOf(["objects.source"]);
-    const editing: Calls = { ...sourced, objects: { ...sourced.objects, edit: OFFERED } };
+    const editing: ComposedCalls = { ...sourced, objects: { ...sourced.objects, edit: OFFERED } };
     const offering = await sessionOf(
       implOf(async () => ({ handle }), log),
       editing,
@@ -690,7 +692,7 @@ describe("a session opened on a provider package", () => {
     const impl = { ...implOf(async () => ({ handle }), log), agent } as ProviderImpl<unknown>;
     const offering = { ...callsOf(), agent: { reading: OFFERED } };
     const readings = [acmereadReading()];
-    const openAs = async (calls: Calls, granted: typeof readings | undefined, sendsStatements = true) => {
+    const openAs = async (calls: ComposedCalls, granted: typeof readings | undefined, sendsStatements = true) => {
       const ctx = contextOf();
       const record = await openContractSession(
         impl,
@@ -750,7 +752,7 @@ describe("a session opened on a provider package", () => {
       ),
     );
     const engine = manifest.engines[0];
-    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null } };
+    engine.agent = { statementLanguage: "acmeread" };
     engine.statementLanguageData = acmereadReadingData();
     manifest.calls.agent = { reading: OFFERED };
     let called = 0;
@@ -780,8 +782,8 @@ describe("a session opened on a provider package", () => {
       impl,
       metadataCtx(),
       {
-        calls: manifest.calls,
-        maintenance: { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
+        calls: composeCalls(manifest.calls),
+        maintenance: composeMaintenance(engine.facets),
         panels: engine.facets.monitoring,
         readings: engine.statementLanguageData.agent.readings,
       },

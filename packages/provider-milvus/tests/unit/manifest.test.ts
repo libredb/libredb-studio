@@ -13,7 +13,12 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import {
+  compileManifestValidator,
+  composeMaintenance,
+  composeObjectModel,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { milvusSelectQuery, milvusTableQuery } from "../../src/generators";
@@ -144,7 +149,9 @@ describe("the manifest", () => {
   test("the calls offer maintenance run and preview, and the engine's two operations both preview", () => {
     expect(manifest.calls.maintenance).toEqual({ run: "offered", preview: "offered" });
     expect(engine?.facets.maintenance).toEqual(["load", "release"]);
-    const specs = engine?.facets.maintenanceSpecs ?? [];
+    // Composed as Studio reads them: a placement the manifest leaves out reads false (#3252).
+    if (engine === undefined) throw new Error("The manifest states no engine.");
+    const specs = composeMaintenance(engine.facets).maintenanceSpecs;
     expect(specs.map((spec) => [spec.operation, spec.preview, spec.perEntity, spec.global])).toEqual([
       ["load", true, true, false],
       ["release", true, true, false],

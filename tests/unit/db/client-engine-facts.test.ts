@@ -136,7 +136,7 @@ function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<
     engine.connection.credentialWarnings = [{ kind: "no-secret", message: texts.warning }];
     withFieldRules(engine);
     // An agent part is admitted only for the language the engine's agent segment speaks.
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+    engine.agent = { statementLanguage: data.name };
     withStatementLanguageData(engine, data);
   });
 }

@@ -76,8 +76,6 @@
           "indexes": "not-offered",
           "storage": "offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "sessions",
           "table-stats",
@@ -95,14 +93,8 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
-            "planEstimate": null,
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

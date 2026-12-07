@@ -85,7 +85,7 @@ describe("the manifest", () => {
     // Ported from tests/unit/db/modbus/declared-facts.test.ts: the fence tag Studio reads a modbusread block by is the
     // manifest's fence alias, and the language the grant and the agent name is the data's.
     expect(engine?.editor.fenceAliases).toEqual(["modbusread"]);
-    expect(engine?.agent.statementLanguage).toBe("modbusread");
+    expect(engine?.agent?.statementLanguage).toBe("modbusread");
     expect(engine?.statementLanguageData?.name).toBe("modbusread");
     expect(engine?.grants?.grants.statementLanguage).toBe("modbusread");
   });
@@ -136,7 +136,7 @@ describe("the manifest", () => {
       monitoring: { panel: "not-offered", poolStats: "not-offered" },
     });
     expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     // An absent refresh pattern re-reads the tree after no statement, as the legacy "(?!)" did.
     expect(legacyCapabilities.capabilities.schemaRefreshPattern).toBe("(?!)");
     expect(engine?.editor.schemaRefresh).toBeUndefined();

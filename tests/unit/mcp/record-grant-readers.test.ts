@@ -92,10 +92,7 @@ function denyCode(read: () => unknown): string {
  */
 function withModuleLanguageAgent(engine: EditableEngine): void {
   withLoosestClaims(engine);
-  (engine as Record<string, unknown>).agent = {
-    statementLanguage: "libredbkv",
-    overlay: { dialect: null },
-  };
+  (engine as Record<string, unknown>).agent = { statementLanguage: "libredbkv" };
 }
 
 let savedGovernance: string | undefined;

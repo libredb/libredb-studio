@@ -17,8 +17,8 @@
  * is the declared data: the estimating plan as stated, the profile's type patterns compiled here once, the statistics
  * probe and limit note, data of the exact bytes the engine's register row grants the language under, and a capture's kinds in declared order and its kind words as a null-prototype record, so a word
  * the declaration does not state, one an object inherits included, has no entry. Whether a capture's reads can be sent
- * is the read-only statement session's own answer. A member the declaration states as
- * null is `"unsupported"`. The catalog read states no `commandShaped`: whether
+ * is the read-only statement session's own answer. A member the declaration leaves out, and a catalog read or a
+ * capture it states as null, is `"unsupported"`. The catalog read states no `commandShaped`: whether
  * its statement is admitted as a command is the engine record's grant, `grants.catalogReadCommandShaped`, which the
  * catalog read's admission reads (`catalogReadAdmission` in ./tools.ts).
  *
@@ -110,11 +110,14 @@ export function servedPackageDialects(): readonly AgentEngineServerDialect[] {
 }
 
 /**
- * The dialect of `engine`, composed from `declared`, the dialect its declaration states; see `packageServerDialect`. A
- * catalog read that leaves its retry out composes none, and a profile that leaves its uncountable type out composes
- * none, so the profile counts every type, each read from the SDK's table of absent readings (`absentReading`).
+ * The dialect of `engine`, composed from `declared`, the dialect its declaration states; see `packageServerDialect`.
+ * Each member the declaration leaves out is read from the SDK's table of absent readings (`absentReading`): a dialect
+ * that leaves its estimating plan, its profile or its statistics out composes that member as `"unsupported"`; a catalog
+ * read that leaves its schema fold, its retry or its row mapper out composes none; a profile that leaves its
+ * uncountable type out composes none, so the profile counts every type; and statistics that leave the probe out read
+ * with none, and leave the limit note out say none.
  */
-function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>): AgentEngineServerDialect {
+function composedDialect(engine: EngineRecord, declared: SqlDialect): AgentEngineServerDialect {
   const writing = engine.sqlWriting;
   if (writing === null) {
     throw new Error(
@@ -135,7 +138,8 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
             indexes: compose("indexes"),
             statistics: compose("statistics"),
           }),
-          ...(declared.catalogRead.declaredSchema !== null && {
+          ...((declared.catalogRead.declaredSchema ??
+            absentReading("engines[].agent.overlay.dialect.catalogRead.declaredSchema")) !== null && {
             declaredSchema: (schema: string) =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/declaredSchema", [schema]),
           }),
@@ -148,16 +152,17 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
                 callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/retry/rewrite", [sql]),
             }),
           }),
-          ...(declared.catalogRead.mapRows !== null && {
+          ...((declared.catalogRead.mapRows ?? absentReading("engines[].agent.overlay.dialect.catalogRead.mapRows")) !==
+            null && {
             mapRows: (kind: AgentCatalogKind, rows: readonly Record<string, unknown>[]): AgentCatalogRows =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/mapRows", [kind, rows]),
           }),
         });
 
-  const planEstimate: AgentPlanEstimate | "unsupported" =
-    declared.planEstimate === null ? "unsupported" : Object.freeze({ ...declared.planEstimate });
+  const plan = declared.planEstimate ?? absentReading("engines[].agent.overlay.dialect.planEstimate");
+  const planEstimate: AgentPlanEstimate | "unsupported" = plan === null ? "unsupported" : Object.freeze({ ...plan });
 
-  const profile = declared.profileComposition;
+  const profile = declared.profileComposition ?? absentReading("engines[].agent.overlay.dialect.profileComposition");
   const uncountableType =
     profile === null
       ? null
@@ -183,15 +188,19 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
           ...(uncountableType !== null && { uncountableType: compiled(uncountableType) }),
         });
 
-  const reading = declared.statistics;
+  const reading = declared.statistics ?? absentReading("engines[].agent.overlay.dialect.statistics");
+  const limitNote =
+    reading === null
+      ? null
+      : (reading.limitNote ?? absentReading("engines[].agent.overlay.dialect.statistics.limitNote"));
   const statistics: AgentStatisticsReading | "unsupported" =
     reading === null
       ? "unsupported"
       : Object.freeze({
-          probe: reading.probe,
+          probe: reading.probe ?? absentReading("engines[].agent.overlay.dialect.statistics.probe"),
           build: (rows: readonly Record<string, unknown>[]) =>
             new Map(callPackageFunction(engine, "/agent/overlay/dialect/statistics/build", [rows])),
-          ...(reading.limitNote !== null && { limitNote: reading.limitNote }),
+          ...(limitNote !== null && { limitNote }),
         });
 
   const capture = declared.catalogCapture;
@@ -209,7 +218,7 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
 
 /** The declared kind words as a frozen null-prototype record of each word's kind, in declared order. */
 function kindWordRecord(
-  words: NonNullable<NonNullable<SqlDialect>["catalogCapture"]>["kindWords"],
+  words: NonNullable<SqlDialect["catalogCapture"]>["kindWords"],
 ): Readonly<Record<string, string>> {
   const record: Record<string, string> = Object.create(null);
   for (const { word, kind } of words) record[word] = kind;

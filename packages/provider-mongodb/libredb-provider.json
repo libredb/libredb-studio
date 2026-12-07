@@ -125,8 +125,6 @@
             "label": "Compact Collection",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -136,8 +134,6 @@
             "label": "Validate Collection",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -146,9 +142,6 @@
             "operation": "check",
             "label": "Check Collection",
             "perEntity": true,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -156,10 +149,6 @@
           {
             "operation": "kill",
             "label": "Kill Operation",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -175,10 +164,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "mongo",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "mongo"
       },
       "statementLanguageData": {
         "name": "mongo",

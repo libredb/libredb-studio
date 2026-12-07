@@ -127,7 +127,7 @@ describe("the confirmation gate's reading", () => {
 describe("the request form and its reader", () => {
   test("a request line is read by the package's reader", () => {
     expect(data.name).toBe("promql");
-    expect(engine?.agent.statementLanguage).toBe(data.name);
+    expect(engine?.agent?.statementLanguage).toBe(data.name);
     expect(form.kind).toBe("text");
     expect(form.maxCharacters).toBe(4096);
     expect(readFunctionSlots(engine).names).toContainEqual({

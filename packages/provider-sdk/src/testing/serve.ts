@@ -35,7 +35,8 @@
  * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115),
  * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117) and every object edit
  * request to the model (`checkEditRequest`),
- * reads `open`'s refinement with `sessionCalls`, `sessionMaintenance` and `sessionExplainFormat`, the latter two against
+ * reads `open`'s refinement with `sessionCalls`, against the manifest's calls composed (`composeCalls`),
+ * `sessionMaintenance` and `sessionExplainFormat`, the latter two against
  * the maintenance and the explain formats of the engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
  * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
  * the host core's order, throwing a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a
@@ -69,14 +70,19 @@
  */
 import type {
   AgentCuratedReading,
-  Calls,
   Caution,
   KeyScanShape,
   MonitoringPanels,
   ProviderManifest,
 } from "../manifest/manifest-types.generated";
 import { absentReading } from "../manifest/absent-readings";
-import { type ComposedObjectModel, composeObjectModel } from "../manifest/compose";
+import {
+  type ComposedCalls,
+  type ComposedObjectModel,
+  composeCalls,
+  composeMaintenance,
+  composeObjectModel,
+} from "../manifest/compose";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
 import { checkOpenCautions } from "../calls/cautions";
@@ -202,7 +208,7 @@ const SERVICES: readonly string[] = Object.freeze([
  */
 interface HostSession {
   readonly id: string;
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   readonly readOnlyStatements: boolean;
   readonly maintenance: EngineMaintenance;
   readonly monitoring: MonitoringPanels;
@@ -210,14 +216,12 @@ interface HostSession {
   readonly objectModel?: ComposedObjectModel;
 }
 
-/** The maintenance each engine of `manifest` declares, by its id: the two maintenance members of its facets. */
+/**
+ * The maintenance each engine of `manifest` declares, by its id: the two maintenance members of its facets, composed
+ * (`composeMaintenance`).
+ */
 function engineMaintenance(manifest: ProviderManifest): ReadonlyMap<string, EngineMaintenance> {
-  return new Map(
-    manifest.engines.map((engine) => [
-      engine.id,
-      { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
-    ]),
-  );
+  return new Map(manifest.engines.map((engine) => [engine.id, composeMaintenance(engine.facets)]));
 }
 
 /** The monitoring panels each engine of `manifest` declares, by its id. */
@@ -412,7 +416,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
   const definitionRefusals = checkProviderModule(module);
   if (definitionRefusals.length > 0) throw new ProviderDefinitionError(definitionRefusals);
   const manifest = module.manifest as ProviderManifest;
-  const declared = sessionCalls(manifest.calls, undefined);
+  const declared = sessionCalls(composeCalls(manifest.calls), undefined);
   const engines = engineMaintenance(manifest);
   const panels = enginePanels(manifest);
   const objectModels = engineObjectModels(manifest);

@@ -90,8 +90,8 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type {
   AgentCuratedReading,
-  Calls,
   Caution,
+  ComposedCalls,
   MetadataOnlyOperation,
   ComposedObjectModel,
   MonitoringPanels,
@@ -133,7 +133,11 @@ export interface ContractSession
 
 /** What the package's manifest declares for the engine the session opens as. */
 export interface DeclaredSession {
-  readonly calls: Calls;
+  /**
+   * The package's calls, composed with each member they may leave out at its absent reading (`composeCalls`, where
+   * src/lib/db/server-catalog-compose.ts builds the declared session).
+   */
+  readonly calls: ComposedCalls;
   readonly maintenance: EngineMaintenance;
   readonly panels: MonitoringPanels;
   /**
@@ -279,7 +283,7 @@ function narrowed(
 function bindSession(
   impl: ProviderImpl<unknown>,
   handle: unknown,
-  calls: Calls,
+  calls: ComposedCalls,
   maintenance: EngineMaintenance,
   panels: MonitoringPanels,
   objectModel: ComposedObjectModel | undefined,

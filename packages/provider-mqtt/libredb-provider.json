@@ -115,10 +115,7 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "objects": {
         "containerLevels": [],
@@ -150,10 +147,7 @@
         "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "mqttread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "mqttread"
       },
       "statementLanguageData": {
         "name": "mqttread",

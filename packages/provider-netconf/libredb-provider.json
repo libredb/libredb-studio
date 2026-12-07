@@ -111,17 +111,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "netconfrpc",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "netconfrpc"
       },
       "statementLanguageData": {
         "name": "netconfrpc",

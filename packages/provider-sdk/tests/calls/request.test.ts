@@ -58,12 +58,12 @@ import {
 } from "@libredb/provider-sdk/calls";
 import {
   type AgentCuratedReading,
-  type Calls,
+  type ComposedCalls,
   type ComposedObjectModel,
   composeObjectModel,
   type KeyScanShape,
+  type ComposedMaintenanceSpec,
   type MaintenanceOperation,
-  type MaintenanceSpec,
   type MonitoringPanels,
   type ObjectKind,
   type ObjectModel,
@@ -71,7 +71,7 @@ import {
 import { plantedReading } from "../helpers/planted-reading";
 
 /** The calls of a package that honours nothing and offers no facet. */
-const NOTHING: Calls = {
+const NOTHING: ComposedCalls = {
   console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
   objects: { tree: "not-offered", source: "not-offered" },
   maintenance: { run: "not-offered", preview: "not-offered" },
@@ -79,7 +79,7 @@ const NOTHING: Calls = {
 };
 
 /** The calls of a package that honours every field and offers every facet. */
-const EVERYTHING: Calls = {
+const EVERYTHING: ComposedCalls = {
   console: {
     execute: { honours: ["params", "offset", "readOnly"] },
     cancel: "offered",
@@ -134,7 +134,7 @@ describe("checkExecuteRequest", () => {
   test("a plan request is sent only to a session whose execute honours plan", () => {
     const planned: ExecuteRequest = { ...unlimited, plan: true };
     const PLAN: CallRefusal = { rule: "request-field-not-honoured", pointer: "/plan", name: "plan" };
-    const honoursPlan: Calls = { ...NOTHING, console: { ...NOTHING.console, execute: { honours: ["plan"] } } };
+    const honoursPlan: ComposedCalls = { ...NOTHING, console: { ...NOTHING.console, execute: { honours: ["plan"] } } };
 
     expect(checkExecuteRequest(NOTHING, planned)).toEqual([PLAN]);
     expect(checkExecuteRequest(NOTHING, { ...planned, params: [1] })).toEqual([PARAMS, PLAN]);
@@ -370,7 +370,7 @@ describe("checkTestConnectionFacet", () => {
       'The session does not offer the facet "testConnection.check" at "/testConnection/check", so the call was not made.',
     );
     // A session that offers it is called.
-    const checking: Calls = { ...EVERYTHING, testConnection: { check: "offered" } };
+    const checking: ComposedCalls = { ...EVERYTHING, testConnection: { check: "offered" } };
     expect(checkTestConnectionFacet(checking, "check")).toEqual([]);
     expect(checkTestConnectionFacet(sessionCalls(checking, undefined), "check")).toEqual([]);
   });
@@ -984,7 +984,7 @@ describe("checkKeyScanRequest", () => {
 
   test("objects.keyScan left out of the calls is not offered, and a session that offers it is called", () => {
     const keyScan: CallRefusal = { rule: "facet-not-offered", pointer: "/objects/keyScan", name: "objects.keyScan" };
-    const walking: Calls = { ...EVERYTHING, objects: { ...EVERYTHING.objects, keyScan: "offered" } };
+    const walking: ComposedCalls = { ...EVERYTHING, objects: { ...EVERYTHING.objects, keyScan: "offered" } };
 
     expect(checkObjectsFacet(EVERYTHING, "keyScan")).toEqual([keyScan]);
     expect(checkObjectsFacet(sessionCalls(EVERYTHING, undefined), "keyScan")).toEqual([keyScan]);
@@ -993,13 +993,13 @@ describe("checkKeyScanRequest", () => {
   });
 });
 
-/** One maintenance spec, placed as given, with every other member as the declaration writes an unstated one. */
+/** One session's maintenance spec, composed, placed as given, with every other member at its none. */
 function specOf(
   operation: MaintenanceOperation,
   perEntity: boolean,
   global: boolean,
   preview = false,
-): MaintenanceSpec {
+): ComposedMaintenanceSpec {
   return {
     operation,
     label: operation,
@@ -1212,7 +1212,7 @@ describe("checkAgentFacet and checkAgentReadingRequest", () => {
     expect(checkAgentFacet(sessionCalls(EVERYTHING, undefined), "reading")).toEqual([refused]);
     expect(checkAgentFacet({ ...EVERYTHING, agent: { reading: "not-offered" } }, "reading")).toEqual([refused]);
     // A session that offers it is called, and no refinement withdraws it.
-    const reading: Calls = { ...EVERYTHING, agent: { reading: "offered" } };
+    const reading: ComposedCalls = { ...EVERYTHING, agent: { reading: "offered" } };
     expect(checkAgentFacet(reading, "reading")).toEqual([]);
     expect(sessionCalls(reading, undefined).agent).toEqual({ reading: "offered" });
     expect(Object.isFrozen(sessionCalls(reading, undefined).agent)).toBe(true);

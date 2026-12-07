@@ -139,7 +139,7 @@ describe("the manifest", () => {
         .filter(([, offer]) => offer === "offered")
         .map(([id]) => id),
     ).toEqual(["overview"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(legacyCapabilities.supportsMaintenance).toBe(false);
     expect(legacyCapabilities.supportsTransactions).toBe(false);
     expect(legacyCapabilities.supportsResultPagination).toBe(true);

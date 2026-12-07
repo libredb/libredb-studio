@@ -2,10 +2,21 @@
  * An engine's declared object model composed once (`composeObjectModel` in packages/provider-sdk/src/manifest/compose.ts,
  * exported from `@libredb/provider-sdk/manifest`): each fact the declaration may leave out, its row actions, whether a
  * bare table name needs a container, each kind's group and the containers its agent walk reads besides the default, is
- * read at its none where the model leaves it out and as stated where it states it (#3247).
+ * read at its none where the model leaves it out and as stated where it states it (#3247). An engine's maintenance is
+ * composed there too (`composeMaintenance`): its two lists, and each spec's placements, title and description, at their
+ * none where the facets leave them out (#3252). A package's calls are composed there too (`composeCalls`): the request
+ * fields its console execute honours, none where execute leaves them out (#3252).
  */
 import { describe, expect, test } from "bun:test";
-import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
+import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
+import {
+  type Calls,
+  composeCalls,
+  composeMaintenance,
+  composeObjectModel,
+  type Facets,
+  type ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
 function kind(id: string, rest: Partial<ObjectModel["objectKinds"][number]> = {}): ObjectModel["objectKinds"][number] {
@@ -96,5 +107,96 @@ describe("the composed object model", () => {
     expect(composed.objectKinds.map(({ group: stated }) => stated)).toEqual([group]);
     expect(composed.agentWalkScope?.alsoWalk).toEqual([["main"]]);
     expect(composeObjectModel(model({ agentWalkScope: null })).agentWalkScope).toBeNull();
+  });
+});
+
+describe("the composed maintenance", () => {
+  /** Facets offering no monitoring panel, then `rest`. */
+  const facets = (rest: Partial<Facets> = {}): Facets => ({
+    monitoring: {
+      overview: "not-offered",
+      performance: "not-offered",
+      slowQueries: "not-offered",
+      activeSessions: "not-offered",
+      tables: "not-offered",
+      indexes: "not-offered",
+      storage: "not-offered",
+    },
+    ...rest,
+  });
+
+  test("facets that leave the maintenance lists out compose two empty lists, and a spec that leaves its placements and description out composes neither placement and no description", () => {
+    expect(composeMaintenance(facets())).toEqual({ maintenance: [], maintenanceSpecs: [] });
+
+    const kill = { operation: "kill", label: "Kill", confirmation: null, preview: false, kinds: null } as const;
+    const composed = composeMaintenance(facets({ maintenance: ["kill"], maintenanceSpecs: [kill] }));
+
+    expect(composed).toEqual({
+      maintenance: ["kill"],
+      maintenanceSpecs: [{ ...kill, perEntity: false, global: false, title: null, description: null }],
+    });
+    expect(Object.isFrozen(composed)).toBe(true);
+    expect(Object.isFrozen(composed.maintenance)).toBe(true);
+    expect(Object.isFrozen(composed.maintenanceSpecs)).toBe(true);
+    expect(Object.isFrozen(composed.maintenanceSpecs[0])).toBe(true);
+  });
+
+  test("a spec that states its placements, title and description composes each as stated", () => {
+    const compact = {
+      operation: "compact",
+      label: "Compact",
+      perEntity: true,
+      global: true,
+      title: "Compact Revisions",
+      description: "Discards every revision older than the current one.",
+      confirmation: null,
+      preview: false,
+      kinds: ["table"],
+    } as const;
+
+    expect(composeMaintenance(facets({ maintenance: ["compact"], maintenanceSpecs: [compact] }))).toEqual({
+      maintenance: ["compact"],
+      maintenanceSpecs: [compact],
+    });
+  });
+});
+
+describe("the composed calls", () => {
+  /** Calls offering every console facet but transaction and no other facet, whose execute states `execute`. */
+  const calls = (execute: Calls["console"]["execute"]): Calls => ({
+    console: { execute, cancel: "offered", endScope: "offered", transaction: "not-offered" },
+    objects: { tree: "not-offered", source: "not-offered" },
+    maintenance: { run: "not-offered", preview: "not-offered" },
+    monitoring: { panel: "not-offered", poolStats: "not-offered" },
+  });
+
+  test("an execute that leaves its honours out composes honouring no request field, and a session of it is refused a later page, a read-only execute and a plan", () => {
+    const composed = composeCalls(calls({}));
+
+    expect(composed).toEqual({ ...calls({}), console: { ...calls({}).console, execute: { honours: [] } } });
+    expect(Object.isFrozen(composed.console.execute)).toBe(true);
+    const session = sessionCalls(composed, undefined);
+    const request = {
+      statement: "SELECT 1",
+      page: { limit: 500, offset: 500 },
+      readOnly: { budget: { maxRows: 200, maxBytes: 262144 } },
+      plan: true,
+    } as const;
+    expect(checkExecuteRequest(session, request).map(({ pointer }) => pointer)).toEqual([
+      "/page/offset",
+      "/readOnly",
+      "/plan",
+    ]);
+  });
+
+  test("an execute that states its honours and sessions composes both as stated, in the schema's order", () => {
+    const composed = composeCalls(calls({ honours: ["offset", "readOnly"], sessions: ["editor", "readOnly"] }));
+
+    expect(composed.console.execute).toEqual({ honours: ["offset", "readOnly"], sessions: ["editor", "readOnly"] });
+    expect(Object.keys(composed.console)).toEqual(["execute", "cancel", "endScope", "transaction"]);
+    expect(composeCalls(calls({ sessions: ["editor"] })).console.execute).toEqual({
+      honours: [],
+      sessions: ["editor"],
+    });
   });
 });

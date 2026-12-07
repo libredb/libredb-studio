@@ -129,7 +129,7 @@ function statedReading(data: NonNullable<StatementLanguageData>): AgentCuratedRe
 /** The engine edit that states `data` and requests its language. */
 const statesLanguage =
   (data: NonNullable<StatementLanguageData>) => (engine: Record<string, Record<string, unknown>>) => {
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+    engine.agent = { statementLanguage: data.name };
     withStatementLanguageData(engine as never, data);
   };
 const packageOf = (name: string, engine: string, data: NonNullable<StatementLanguageData>): SessionPackage => ({

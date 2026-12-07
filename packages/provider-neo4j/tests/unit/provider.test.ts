@@ -126,7 +126,8 @@ describe("getCapabilities", () => {
   });
 
   test("no flag is left to the base class's SQL defaults", () => {
-    expect(ENGINE.facets.maintenance).toEqual([]);
+    // The engine offers no maintenance, so its manifest leaves the list out (#3252).
+    expect(ENGINE.facets).not.toHaveProperty("maintenance");
     expect(ENGINE.objects.declaresForeignKeys).toBe(false);
     expect(ENGINE.objects.tablesAreDerivedGroupings).toBe(false);
   });

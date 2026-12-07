@@ -18,7 +18,7 @@ import {
   type SocketEgress,
   type SourceRequest,
 } from "@libredb/provider-sdk/calls";
-import { type Calls, type ComposedObjectModel, composeObjectModel } from "@libredb/provider-sdk/manifest";
+import { type ComposedCalls, type ComposedObjectModel, composeObjectModel } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { objectSource, sourceModel } from "@/lib/api/object-source";
 import type { CallEnd, SessionTarget } from "@/lib/api/session-target";
@@ -52,7 +52,7 @@ const ROUTE = "object-source-test";
 const marker = (): string => randomUUID();
 
 /** A session's calls with `objects.source` offered unless told otherwise. */
-function callsOf(source = true): Calls {
+function callsOf(source = true): ComposedCalls {
   return {
     console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
     objects: { tree: "not-offered", source: source ? "offered" : "not-offered" },

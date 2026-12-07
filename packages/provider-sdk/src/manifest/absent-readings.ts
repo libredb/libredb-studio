@@ -1,6 +1,7 @@
 /**
  * The value each optional manifest member's absence reads as: one table from a member's path, in the isolation
- * ratchet's form (names joined by `.`, `[]` after a list's name, rooted at `engines[]`), to its absent reading, so the
+ * ratchet's form (names joined by `.`, `[]` after a list's name, rooted at `engines[]` for a member of an engine and at
+ * the manifest for a member of the package, such as `calls.console.execute.honours`), to its absent reading, so the
  * SDK and Studio read every left-out member the same way.
  *
  * Every composer of a segment, in the SDK and in Studio, reads an authored optional member as
@@ -17,8 +18,20 @@ const NONE: readonly never[] = Object.freeze([]);
 
 /** Each optional member's absent reading, by the member's path. Frozen. */
 export const ABSENT_READINGS = Object.freeze({
+  "calls.console.execute.honours": NONE,
+  "engines[].agent.overlay": null,
+  "engines[].agent.overlay.dialect": null,
+  "engines[].agent.overlay.dialect.catalogRead.commandShaped": false,
+  "engines[].agent.overlay.dialect.catalogRead.declaredSchema": null,
+  "engines[].agent.overlay.dialect.catalogRead.mapRows": null,
   "engines[].agent.overlay.dialect.catalogRead.retry": null,
+  "engines[].agent.overlay.dialect.planEstimate": null,
+  "engines[].agent.overlay.dialect.profileComposition": null,
   "engines[].agent.overlay.dialect.profileComposition.uncountableType": null,
+  "engines[].agent.overlay.dialect.statistics": null,
+  "engines[].agent.overlay.dialect.statistics.limitNote": null,
+  "engines[].agent.overlay.dialect.statistics.probe": null,
+  "engines[].agent.statementLanguage": null,
   "engines[].cautions": NONE,
   "engines[].cautions[].values": NONE,
   "engines[].connection.agentCredential": null,
@@ -82,6 +95,13 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].editor.language.tokenizerData.wordLists": NONE,
   "engines[].editor.withholdsColumnProfile": false,
   "engines[].editor.withholdsSchemaDiagram": false,
+  "engines[].facets.agentReadings": NONE,
+  "engines[].facets.maintenance": NONE,
+  "engines[].facets.maintenanceSpecs": NONE,
+  "engines[].facets.maintenanceSpecs[].description": null,
+  "engines[].facets.maintenanceSpecs[].global": false,
+  "engines[].facets.maintenanceSpecs[].perEntity": false,
+  "engines[].facets.maintenanceSpecs[].title": null,
   "engines[].objects.agentWalkScope.alsoWalk": NONE,
   "engines[].objects.agentWalkScope.whenNoDefault": null,
   "engines[].objects.keyScan": null,

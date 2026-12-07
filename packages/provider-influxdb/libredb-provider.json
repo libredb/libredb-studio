@@ -113,17 +113,12 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
       },
       "agent": {
-        "statementLanguage": "influxql",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "influxql"
       },
       "statementLanguageData": {
         "name": "influxql",
@@ -1733,8 +1728,6 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
@@ -1749,17 +1742,12 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
               "prefix": "EXPLAIN"
             },
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

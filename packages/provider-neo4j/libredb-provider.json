@@ -84,8 +84,6 @@
           "indexes": "offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "sessions",
           "table-stats",
@@ -94,10 +92,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "cypher",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "cypher"
       },
       "statementLanguageData": {
         "name": "cypher",

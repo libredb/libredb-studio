@@ -77,8 +77,8 @@ describe("InfluxDB 3's agent overlay", () => {
 
   test("the estimating plan is the legacy prefix, and no profile, statistics or capture is composed", () => {
     expect(dialect.planEstimate).toEqual(golden.planEstimate as never);
-    expect(dialect.profileComposition).toBeNull();
-    expect(dialect.statistics).toBeNull();
+    expect(dialect).not.toHaveProperty("profileComposition");
+    expect(dialect).not.toHaveProperty("statistics");
     expect(dialect.catalogCapture).toBeNull();
   });
 

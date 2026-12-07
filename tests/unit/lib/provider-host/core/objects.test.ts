@@ -29,7 +29,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import {
-  type Calls,
+  type ComposedCalls,
   type ComposedObjectModel,
   composeObjectModel,
   type KeyScanShape,
@@ -44,7 +44,7 @@ const HOUR = 3_600_000;
 const marker = (): string => randomUUID();
 
 /** A session's calls, with `objects.tree` offered unless told otherwise. */
-function callsOf(tree = true): Calls {
+function callsOf(tree = true): ComposedCalls {
   return {
     console: {
       execute: { honours: [] },
@@ -515,7 +515,7 @@ describe("treeCall", () => {
 });
 
 /** A session's calls with `objects.source` offered unless told otherwise, and the tree not offered. */
-function sourceCallsOf(source = true): Calls {
+function sourceCallsOf(source = true): ComposedCalls {
   const calls = callsOf(false);
   return { ...calls, objects: { tree: "not-offered", source: source ? "offered" : "not-offered" } };
 }

@@ -12,9 +12,7 @@
   },
   "calls": {
     "console": {
-      "execute": {
-        "honours": []
-      },
+      "execute": {},
       "cancel": "not-offered",
       "endScope": "not-offered",
       "transaction": "not-offered"
@@ -97,15 +95,10 @@
           "indexes": "not-offered",
           "storage": "offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": ["table-stats", "storage"]
       },
       "agent": {
-        "statementLanguage": "kafkaread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "kafkaread"
       },
       "statementLanguageData": null,
       "editor": {

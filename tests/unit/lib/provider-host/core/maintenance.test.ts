@@ -19,7 +19,7 @@ import {
   type MaintenanceRunAnswer,
   type MaintenanceRunRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, ComposedMaintenanceSpec } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import {
   type MaintenancePreviewRecord,
@@ -33,7 +33,7 @@ const HOUR = 3_600_000;
 const marker = (): string => randomUUID();
 
 /** A session's calls, with both maintenance facets offered unless told otherwise. */
-function callsOf(run = true, preview = true): Calls {
+function callsOf(run = true, preview = true): ComposedCalls {
   return {
     console: {
       execute: { honours: [] },
@@ -47,7 +47,7 @@ function callsOf(run = true, preview = true): Calls {
   };
 }
 
-function specOf(operation: MaintenanceSpec["operation"], perEntity: boolean, global: boolean, preview = false) {
+function specOf(operation: ComposedMaintenanceSpec["operation"], perEntity: boolean, global: boolean, preview = false) {
   return {
     operation,
     label: operation,
@@ -58,7 +58,7 @@ function specOf(operation: MaintenanceSpec["operation"], perEntity: boolean, glo
     confirmation: null,
     preview,
     kinds: null,
-  } satisfies MaintenanceSpec;
+  } satisfies ComposedMaintenanceSpec;
 }
 
 /** A maintenance with vacuum over the whole database only, kill on neither placement and release previewed on a row. */

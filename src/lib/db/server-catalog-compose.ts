@@ -95,6 +95,9 @@ import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import {
   type AgentCuratedReading,
   type Calls,
+  type ComposedCalls,
+  composeCalls,
+  composeMaintenance,
   composeObjectModel,
   type EngineDeclaration,
   type ProviderManifest,
@@ -308,8 +311,9 @@ function packageProfileOffer(
 }
 
 /**
- * The offers of an engine of a package whose calls are `calls`: a read-only statement session where its console execute
- * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an SSH tunnel where `tunnelGranted`, the engine's
+ * The offers of an engine of a package whose composed calls are `calls` (`composeCalls`): a read-only statement session
+ * where its console execute honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an execute that leaves its
+ * honours out honouring none, an SSH tunnel where `tunnelGranted`, the engine's
  * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
  * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
  * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, the
@@ -327,7 +331,7 @@ function packageProfileOffer(
  * object.
  */
 function packageOffers(
-  calls: Calls,
+  calls: ComposedCalls,
   tunnelGranted: boolean,
   testCautions: boolean,
   hostPaged: boolean,
@@ -894,6 +898,8 @@ export function composeServerCatalog(
   for (const claim of claims) {
     const { pkg, engine } = claim;
     const { id } = engine;
+    // The package's calls composed once for the engine: its declared session and its record's offers read them.
+    const calls = composeCalls(pkg.manifest.calls);
     const fields = tables.fields[id];
     // Read once: the engine's register row, the record's grants under it, its tunnel offer, which follows the tunnel
     // grant, and its host files offer, which follows the row's review of the host path fields the grant names.
@@ -927,8 +933,8 @@ export function composeServerCatalog(
       id,
       explainFormats,
       grants,
-      executeServesEditor(pkg.manifest.calls),
-      pkg.manifest.calls.console.execute.honours.includes("plan"),
+      executeServesEditor(calls),
+      calls.console.execute.honours.includes("plan"),
     );
     if (plan.withheld !== null) {
       logger.warn(PLAN_NOT_OFFERED, {
@@ -940,10 +946,12 @@ export function composeServerCatalog(
     }
     // Read once: whether a key tab's statement runs in the numbered database its walk names, and whether a stated one
     // is withheld for the connection's local file.
-    const database = packageDatabaseOffer(pkg.manifest.calls, engine.objects, grants);
+    const database = packageDatabaseOffer(calls, engine.objects, grants);
     if (database.withheld) {
       logger.warn(DATABASE_NOT_OFFERED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
+    // The engine's maintenance composed once: the session's declared maintenance and the record's list read it.
+    const maintenance = composeMaintenance(engine.facets);
     const source: EngineRecord["source"] = Object.freeze({
       name: pkg.name,
       version: pkg.version,
@@ -959,11 +967,8 @@ export function composeServerCatalog(
         // What the host core checks each call of the engine's sessions against
         // (src/lib/provider-host/core/contract-session.ts).
         session: Object.freeze({
-          calls: pkg.manifest.calls,
-          maintenance: Object.freeze({
-            maintenance: engine.facets.maintenance,
-            maintenanceSpecs: engine.facets.maintenanceSpecs,
-          }),
+          calls,
+          maintenance,
           panels: engine.facets.monitoring,
           ...(engine.objects === undefined ? {} : { objectModel: composeObjectModel(engine.objects) }),
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
@@ -1045,8 +1050,8 @@ export function composeServerCatalog(
         statementLanguageData: engine.statementLanguageData,
         // Neither explain value is the restrictive one, so the gate reads a package's statements under both (S-8).
         explainReading: "either",
-        // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
-        maintenance: engine.facets.maintenance,
+        // The composed list, the one the session's declared maintenance above holds by reference.
+        maintenance: maintenance.maintenance,
         // The state directory its manifest states, only where Studio's own distribution ships the package; any other
         // package that states one is refused at every open by the grants above.
         stateDirectory:
@@ -1058,15 +1063,15 @@ export function composeServerCatalog(
         // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).
         presentation: engine.presentation ?? null,
         offers: packageOffers(
-          pkg.manifest.calls,
+          calls,
           grants.sshTunnel === null,
           // Test Connection's cautions: the declared ones its open names (clause C-120), or its package's check.
-          engine.cautions !== undefined || pkg.manifest.calls.testConnection?.check === "offered",
+          engine.cautions !== undefined || calls.testConnection?.check === "offered",
           paging !== null,
           plan.offered,
           packageProfileOffer(
             engine.editor.language.queryLanguage,
-            executeServesEditor(pkg.manifest.calls),
+            executeServesEditor(calls),
             engine.editor.withholdsColumnProfile,
             engine.editor.dialect === null ? null : dialectEntryOf(engine.editor.dialect),
           ),

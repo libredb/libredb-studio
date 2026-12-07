@@ -205,8 +205,6 @@
             "label": "Vacuum Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -216,8 +214,6 @@
             "label": "Analyze Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -225,10 +221,7 @@
           {
             "operation": "optimize",
             "label": "Checkpoint Database",
-            "perEntity": false,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -251,17 +244,12 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
               "prefix": "EXPLAIN (FORMAT JSON)"
             },
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

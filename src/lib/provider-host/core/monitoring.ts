@@ -51,7 +51,7 @@ import {
   type MonitoringPanelRequest,
   type PoolStats,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MonitoringPanels } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MonitoringPanels } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -68,7 +68,7 @@ import {
  * panel and pool statistics functions with the handle already bound.
  */
 export interface MonitoringSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   readonly panels: MonitoringPanels;
   panel?(request: MonitoringPanelRequest, ctx: CallContext): Promise<MonitoringPanelAnswer>;
   poolStats?(ctx: CallContext): Promise<PoolStats>;

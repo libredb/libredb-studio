@@ -16,6 +16,16 @@
  * kind, in Studio's host core and in the SDK's testing kit alike; Studio's capabilities of a record and the agent's view
  * of an engine read it too. The client catalog keeps the model as the declaration states it.
  *
+ * An engine's maintenance is composed here too (`composeMaintenance`): its maintenance list and its specs, none where
+ * the facets leave them out, and for each spec its placements, false where it does not place the operation there, and
+ * its title and description, null where it states none. A session's maintenance is the composed one, so the session's
+ * maintenance checks (`checkMaintenanceRunRequest`, `checkMaintenancePreviewRequest`, `sessionMaintenance`) and Studio's
+ * reading of it read no authored spec.
+ *
+ * A package's calls are composed here too (`composeCalls`): the request fields its console execute honours, none where
+ * execute leaves them out. A session's calls are the composed ones, so the session's request checks
+ * (`checkExecuteRequest`, `checkRefinement`, `sessionCalls`) and Studio's offers read no authored execute.
+ *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
  * the same composed kinds a session holds, without the validator in its bundle.
@@ -24,8 +34,15 @@ import { absentReading } from "./absent-readings";
 import type {
   AgentWalkScope,
   AgentWalkWhenNoDefault,
+  Calls,
+  ConsoleCalls,
+  ExecuteCall,
+  ExecuteRequestField,
+  Facets,
   KindGroup,
   KindRowAction,
+  MaintenanceOperation,
+  MaintenanceSpec,
   MonacoLanguageId,
   ObjectKind,
   ObjectKindId,
@@ -111,5 +128,81 @@ export function composeObjectModel(model: ObjectModel): ComposedObjectModel {
               agentWalkScope.whenNoDefault ?? absentReading("engines[].objects.agentWalkScope.whenNoDefault"),
           }),
     maskedNameKinds: maskedNameKinds ?? absentReading("engines[].objects.maskedNameKinds"),
+  });
+}
+
+/** A declared maintenance spec with its placements, title and description composed at their none where it leaves them out. */
+export interface ComposedMaintenanceSpec
+  extends Omit<MaintenanceSpec, "perEntity" | "global" | "title" | "description"> {
+  readonly perEntity: boolean;
+  readonly global: boolean;
+  readonly title: string | null;
+  readonly description: string | null;
+}
+
+/** An engine's declared maintenance, its list and its specs, each composed at its none where the facets leave it out. */
+export interface ComposedMaintenance {
+  readonly maintenance: readonly MaintenanceOperation[];
+  readonly maintenanceSpecs: readonly ComposedMaintenanceSpec[];
+}
+
+/**
+ * `spec`, a maintenance spec an engine declares, with each member it may leave out composed at its none, every member
+ * in the schema's order. Frozen.
+ */
+function composeMaintenanceSpec(spec: MaintenanceSpec): ComposedMaintenanceSpec {
+  return Object.freeze({
+    operation: spec.operation,
+    label: spec.label,
+    perEntity: spec.perEntity ?? absentReading("engines[].facets.maintenanceSpecs[].perEntity"),
+    global: spec.global ?? absentReading("engines[].facets.maintenanceSpecs[].global"),
+    title: spec.title ?? absentReading("engines[].facets.maintenanceSpecs[].title"),
+    description: spec.description ?? absentReading("engines[].facets.maintenanceSpecs[].description"),
+    confirmation: spec.confirmation,
+    preview: spec.preview,
+    kinds: spec.kinds,
+  });
+}
+
+/** The maintenance `facets`, an engine's declared facets, offers, with each member it may leave out composed. Frozen. */
+export function composeMaintenance(facets: Facets): ComposedMaintenance {
+  const specs = facets.maintenanceSpecs ?? absentReading("engines[].facets.maintenanceSpecs");
+  return Object.freeze({
+    maintenance: Object.freeze([...(facets.maintenance ?? absentReading("engines[].facets.maintenance"))]),
+    maintenanceSpecs: Object.freeze(specs.map((spec) => composeMaintenanceSpec(spec))),
+  });
+}
+
+/** A console execute with the request fields it honours composed at none where it leaves them out. */
+export interface ComposedExecuteCall extends Omit<ExecuteCall, "honours"> {
+  readonly honours: readonly ExecuteRequestField[];
+}
+
+/** The console's calls with their execute composed (`ComposedExecuteCall`). */
+export interface ComposedConsoleCalls extends Omit<ConsoleCalls, "execute"> {
+  readonly execute: ComposedExecuteCall;
+}
+
+/** A package's calls with each member they may leave out composed: the request fields its console execute honours. */
+export interface ComposedCalls extends Omit<Calls, "console"> {
+  readonly console: ComposedConsoleCalls;
+}
+
+/**
+ * `calls`, a package's declared calls, with each member they may leave out composed at its none: the request fields its
+ * console execute honours, none where execute leaves them out. Its console and execute are new frozen objects, every
+ * member in the schema's order; every other segment is the declared one.
+ */
+export function composeCalls(calls: Calls): ComposedCalls {
+  const { execute } = calls.console;
+  return Object.freeze({
+    ...calls,
+    console: Object.freeze({
+      ...calls.console,
+      execute: Object.freeze({
+        honours: Object.freeze([...(execute.honours ?? absentReading("calls.console.execute.honours"))]),
+        ...(execute.sessions === undefined ? {} : { sessions: execute.sessions }),
+      }),
+    }),
   });
 }

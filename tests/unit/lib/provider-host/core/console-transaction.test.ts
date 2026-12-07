@@ -26,7 +26,7 @@ import {
   type TransactionRequest,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   consoleCalls,
@@ -46,7 +46,7 @@ const HOUR = 3_600_000;
 const marker = (): string => randomUUID();
 
 /** A session's calls, with `console.transaction` offered unless told otherwise. */
-function callsOf(transaction = true): Calls {
+function callsOf(transaction = true): ComposedCalls {
   return {
     console: {
       execute: { honours: ["params", "offset"] },
@@ -83,7 +83,10 @@ function portsOf() {
 /** A session whose transaction answers what `answer` gives, recording each call. */
 function sessionOf(
   answer: (request: TransactionRequest, ctx: CallContext) => Promise<unknown>,
-  options: { readonly calls?: Calls; readonly execute?: (request: ExecuteRequest) => Promise<ExecuteAnswer> } = {},
+  options: {
+    readonly calls?: ComposedCalls;
+    readonly execute?: (request: ExecuteRequest) => Promise<ExecuteAnswer>;
+  } = {},
 ) {
   const transactions: { readonly request: TransactionRequest; readonly ctx: CallContext }[] = [];
   const called = Promise.withResolvers<void>();
