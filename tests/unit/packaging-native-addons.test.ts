@@ -11,10 +11,15 @@
  * tests', and
  * tests/integration/packaging-native-addons.test.ts packs, keeps, requires and loads the real packages on the running
  * platform.
+ *
+ * The release builds the payload on darwin, the arm64 runners and Windows only at a tag, so the dispatch-only
+ * payload-rehearsal.yml runs the release's own build and smoke steps there without a tag and publishes nothing; its
+ * tests below hold it to the release's steps.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -88,6 +93,7 @@ const SCANNED: readonly ScannedPart[] = [
   { file: "scripts/build-standalone-payload.sh" },
   { file: "scripts/build-desktop-appimage.sh" },
   { file: ".github/workflows/release-artifacts.yml", from: "\n  windows-package:\n", to: "\n  publish:\n" },
+  { file: ".github/workflows/payload-rehearsal.yml" },
 ];
 
 /** A scanned part's lines, each with its line number in the whole file. */
@@ -207,5 +213,111 @@ describe("the payload builder and the AppImage builder", () => {
 
     expect(job).toContain("\n  desktop-appimage:\n");
     expect(job).toContain("uses: ./.github/actions/bun-install");
+  });
+});
+
+interface WorkflowStep {
+  readonly name?: string;
+  readonly uses?: string;
+  readonly run?: string;
+  readonly with?: Readonly<Record<string, unknown>>;
+  readonly env?: Readonly<Record<string, unknown>>;
+}
+
+interface WorkflowJob {
+  readonly "runs-on"?: string;
+  readonly strategy?: unknown;
+  readonly defaults?: unknown;
+  readonly permissions?: unknown;
+  readonly steps: readonly WorkflowStep[];
+}
+
+interface Workflow {
+  readonly on: Readonly<Record<string, unknown>>;
+  readonly permissions?: unknown;
+  readonly jobs: Readonly<Record<string, WorkflowJob>>;
+}
+
+function readWorkflow(file: string): Workflow {
+  return parseYaml(readRepoFile(`.github/workflows/${file}`)) as Workflow;
+}
+
+/** A job of a workflow, or a thrown error naming it, so a renamed job fails here by name. */
+function jobOf(workflow: Workflow, file: string, id: string): WorkflowJob {
+  const job = workflow.jobs[id];
+  if (job === undefined) throw new Error(`${file} has no job ${id}`);
+  return job;
+}
+
+/** The one line of a run script holding `text`, trimmed. */
+function lineHolding(run: string | undefined, text: string): string {
+  const lines = (run ?? "").split("\n").filter((line) => line.includes(text));
+  if (lines.length !== 1) throw new Error(`expected one line holding ${text}, found ${lines.length}`);
+  return (lines[0] as string).trim();
+}
+
+describe("the payload rehearsal", () => {
+  const FILE = "payload-rehearsal.yml";
+  const release = readWorkflow("release-artifacts.yml");
+  const releaseBuild = jobOf(release, "release-artifacts.yml", "build");
+  const releaseWindows = jobOf(release, "release-artifacts.yml", "windows-package");
+
+  test("runs only when dispatched, reads the repository and publishes nothing", () => {
+    const rehearsal = readWorkflow(FILE);
+    expect(Object.keys(rehearsal.on)).toEqual(["workflow_dispatch"]);
+    expect(rehearsal.permissions).toEqual({ contents: "read" });
+    expect(Object.keys(rehearsal.jobs).sort()).toEqual(["build", "windows"]);
+    for (const job of Object.values(rehearsal.jobs)) {
+      expect(job.permissions).toBeUndefined();
+      for (const step of job.steps) {
+        expect(step.uses ?? "").not.toMatch(/upload-artifact|release|login|docker/);
+        expect(step.run ?? "").not.toMatch(/\bgh\s|\bnpm publish\b|\bdocker\b|--clobber/);
+      }
+    }
+    expect(readRepoFile(`.github/workflows/${FILE}`)).not.toContain("secrets.");
+  });
+
+  test("builds and smokes the payload on the release's four build targets with the release's own steps", () => {
+    const build = jobOf(readWorkflow(FILE), FILE, "build");
+    expect(build.strategy).toEqual(releaseBuild.strategy);
+    expect(build["runs-on"]).toBe(releaseBuild["runs-on"] as string);
+    // The release's steps, without the upload: the rehearsal keeps nothing.
+    expect(build.steps).toEqual(
+      releaseBuild.steps.filter((step) => !(step.uses ?? "").startsWith("actions/upload-artifact@")),
+    );
+    expect(build.steps.map((step) => step.run)).toContain("bash scripts/build-standalone-payload.sh dist --smoke");
+  });
+
+  test("the Windows leg builds the payload zip and runs the release's load probe on it with the bundled node.exe", () => {
+    const windows = jobOf(readWorkflow(FILE), FILE, "windows");
+    expect(windows["runs-on"]).toBe(releaseWindows["runs-on"] as string);
+    expect(windows.defaults).toEqual(releaseWindows.defaults);
+    // The release's steps up to the payload build; the launcher's Go steps and the re-pack load no native file.
+    const shared = [
+      "Checkout code",
+      "Setup Node.js",
+      "Setup Bun",
+      "Install dependencies",
+      "Build the standalone payload zip",
+    ];
+    expect(windows.steps.slice(0, shared.length)).toEqual(
+      shared.map((name) => releaseWindows.steps.find((step) => step.name === name) as WorkflowStep),
+    );
+    expect(windows.steps.length).toBe(shared.length + 1);
+
+    const releaseSmoke = releaseWindows.steps.find(
+      (step) => step.name === "Smoke test the final zip via libredb-studio.exe",
+    )?.run;
+    const smoke = windows.steps[shared.length]?.run ?? "";
+    // The zip is the one the build wrote, named from package.json as the build script names it.
+    expect(smoke).toContain(`VERSION=$(node -p "require('./package.json').version")`);
+    expect(smoke).toContain('-xf "dist/libredb-studio-standalone-${VERSION}-win32-x64.zip" -C "$SMOKE_DIR"');
+    // The release's bundled runtime, which the probe loads each addon with, as the release's smoke does.
+    expect(smoke).toContain('bash packaging/windows/fetch-node.sh "$SMOKE_DIR"');
+    const storageProbe = lineHolding(releaseSmoke, "db driver probe ok");
+    const nativeProbe = lineHolding(releaseSmoke, "probe-native-addons.mjs");
+    expect(smoke).toContain(storageProbe);
+    expect(smoke).toContain(nativeProbe);
+    expect(smoke.indexOf("fetch-node.sh")).toBeLessThan(smoke.indexOf(nativeProbe));
   });
 });

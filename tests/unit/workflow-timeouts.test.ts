@@ -20,6 +20,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   "npm-publish.yml": { validate: 25, publish: 15, "dispatch-smoke": 5 },
   "npx-engine-smoke.yml": { "npx-smoke": 30 },
   "operator-release.yml": { "build-and-push": 30, "submit-catalogs": 30 },
+  "payload-rehearsal.yml": { build: 20, windows: 30 },
   "release-artifacts.yml": {
     guard: 5,
     channels: 10,
