@@ -174,6 +174,33 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     ).toBeUndefined();
   });
 
+  // The probe of `engines[].connection.dialog.absentValues` in the isolation ratchet's STAMPED_MEMBERS: at its none,
+  // an empty list, an absent controlling field meets no condition, so the open check skips the required secret.
+  test("a required secret under a field condition is refused blank where the condition's absent value meets it, and passes where no absent value is stated", () => {
+    const sentence = `Enter the password (${randomUUID()}).`;
+    const conditioned: FieldRuleSpec = {
+      connectionFields: ["authMethod", "password"],
+      fieldRules: { password: { required: sentence } },
+      fieldShownWhen: { password: { field: "authMethod", equals: "password" } },
+    };
+    const stating: FieldRuleSpec = { ...conditioned, fieldDefaults: { authMethod: "password" } };
+    expect(requiredSecretOf(stating, {})).toBe(sentence);
+    expect(requiredSecretOf(conditioned, {})).toBeUndefined();
+  });
+
+  // The probe of `engines[].connection.fieldRules[].charRange` in the isolation ratchet's STAMPED_MEMBERS: at its none,
+  // null, no length is refused.
+  test("a character range refuses a value shorter than its minimum, and a field with no range admits it", () => {
+    const sentence = `User is 3 to 16 characters (${randomUUID()}).`;
+    const ranged: FieldRuleSpec = {
+      connectionFields: ["user"],
+      fieldRules: { user: { required: "Enter the user.", charRange: { min: 3, max: 16, sentence } } },
+    };
+    const unranged: FieldRuleSpec = { ...ranged, fieldRules: { user: { required: "Enter the user." } } };
+    expect(connectionFieldRefusal(ranged, { user: "ab" })).toBe(sentence);
+    expect(connectionFieldRefusal(unranged, { user: "ab" })).toBeUndefined();
+  });
+
   test("the agent credential stands in for user and password in the form the record's grants take, complete or not at all", () => {
     const agentUser = `agent-${randomUUID()}`;
     const agentPassword = randomUUID();

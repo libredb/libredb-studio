@@ -373,6 +373,14 @@ describe('containerNameSpelling "engine"', () => {
     expect(quoteObjectPath(["lake", "c1", "t"], BACKTICK, spelled)).toBe("`lake`.`c1`.`t`");
   });
 
+  // The probe of `engines[].objects.containerNameSpelling` in the isolation ratchet's STAMPED_MEMBERS: its none, null,
+  // is itself a reading (every segment a raw name), so Studio writes another address under it.
+  test("a container the engine spells itself is written as its parts, and one with no spelling is quoted whole", () => {
+    const unspelled = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, unspelled)).toBe("`lake`.`a.b`.`t`");
+  });
+
   test("a quoted part keeps its dots, and a doubled backtick stays one character of the name", () => {
     expect(quoteObjectPath(["lake", "`x.y`", "t"], BACKTICK, spelled)).toBe("`lake`.`x.y`.`t`");
     expect(quoteObjectPath(["lake", "a.`b``c`", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b``c`.`t`");

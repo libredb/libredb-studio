@@ -14,6 +14,7 @@ import {
   declaredFieldStarts,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
+import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { withDialogFacts } from "../../../helpers/package-catalog";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -136,6 +137,26 @@ describe("connectionFormOf", () => {
       "acmeform declares a connection form entry for agentReadRoots, which Studio's connection dialog does not draw.",
     );
   });
+
+  // The probe of `engines[].connection.dialog.order` in the isolation ratchet's STAMPED_MEMBERS: null and an empty
+  // list are two spellings of one reading, so the member fails the rule's one-spelling test and stays required.
+  test("a dialog order stated as null and one stated as an empty list both draw the fields in the engine's own order", () => {
+    const drawnUnder = (order: readonly string[] | null) => {
+      const engine = plantedClientCatalog(["acmeform"], [], {
+        acmeform: (planted) => {
+          withDialogFacts(planted);
+          (planted.connection.dialog as { order: readonly string[] | null }).order = order;
+        },
+      }).client.engines.find(({ id }) => id === "acmeform");
+      if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
+      return connectionFormLayout(composeServedForm(engine), {}).body;
+    };
+    const ownOrder = drawnUnder(null);
+    expect(drawnUnder([])).toEqual(ownOrder);
+    // The control: an order that names a field draws it first, so the two spellings above did not draw it by chance.
+    expect(drawnUnder(["saslMechanism"])).not.toEqual(ownOrder);
+    expect(drawnUnder(["saslMechanism"])[0]).toEqual({ kind: "field", field: "saslMechanism" });
+  });
 });
 
 describe("a field an engine declares for itself", () => {
@@ -219,6 +240,28 @@ describe("a field an engine declares for itself", () => {
       viewNote: "",
       planNote: "",
     });
+  });
+
+  // The probe of `engines[].connection.declaredFields[].dialog.control.offerNone` in the isolation ratchet's
+  // STAMPED_MEMBERS: at its none, false, the dialog holds a choice before the user picks one.
+  test("a select that offers no None choice starts at a value the user did not pick, and one that offers it starts empty", () => {
+    const select = (offerNone: boolean) => ({
+      slot: "body" as const,
+      save: "always" as const,
+      label: "Region",
+      placeholder: "",
+      control: { kind: "select" as const, offerNone },
+    });
+    const regions = [
+      { value: "eu", label: "Europe" },
+      { value: "us", label: "United States" },
+    ];
+    expect(
+      declaredFieldStarts({
+        declaredFields: { noNone: select(false), offersNone: select(true) },
+        fieldOptions: { noNone: regions, offersNone: regions },
+      }),
+    ).toEqual({ noNone: "eu", offersNone: "" });
   });
 });
 

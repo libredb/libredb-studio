@@ -240,6 +240,23 @@ describe("resolveUpdateTarget", () => {
       expect(table("SELECT coalesce(a, b) AS s, id FROM users")).toBe("users");
     });
 
+    // The probe of `engines[].sqlText.updateTarget.extraQueryOpeners` in the isolation ratchet's STAMPED_MEMBERS: at
+    // its none, an empty list, a word that opens a query on the engine reads as a name, and the refusal is skipped.
+    test("a query opener the engine adds reads as a second query and is refused, and reads as a word where the engine adds none", () => {
+      const opening = sqlTextOf(
+        plantedSqlEngine({
+          edit: (planted) => {
+            (planted.sqlText.updateTarget as { extraQueryOpeners: string[] }).extraQueryOpeners = ["SUMMARIZE"];
+          },
+        }).engine,
+      );
+      const plain = sqlTextOf(plantedSqlEngine().engine);
+      if (opening === null || plain === null) throw new Error("the planted engine serves no SQL text");
+      const statement = "SELECT p.id, (SUMMARIZE orders) AS n FROM products p";
+      expect(resolveWithRow(statement, opening).kind).toBe("refused");
+      expect(resolveWithRow(statement, plain)).toEqual({ kind: "table", table: "products" });
+    });
+
     test("refuses a subquery in the SELECT LIST, which supplies a column of its own", () => {
       // Measured on PostgreSQL 16: the grid's `note` column came from `orders`, the reader
       // answered `products`, and editing that cell overwrote `products.note` with a value

@@ -242,6 +242,19 @@ describe("class and frames of a declared field", () => {
     expect(await connectionFingerprint(connection, fields)).toBe(createHash("sha256").update(framed).digest("hex"));
   });
 
+  // The probe of `engines[].connection.declaredFields[].fingerprint` in the isolation ratchet's STAMPED_MEMBERS: at its
+  // none, false, a field is not framed, so an edit plan sealed for one server would verify on another.
+  test("a declared field marked as fingerprint frames the fingerprint, so two servers differing only in it digest differently, and an unmarked one does not", async () => {
+    const fields = roles().fingerprintFields;
+    expect(await connectionFingerprint(withFields({ brokerLane: "a" }), fields)).not.toBe(
+      await connectionFingerprint(withFields({ brokerLane: "b" }), fields),
+    );
+    // routeNote is granted public, so only its unmarked declaration keeps it out of the frame.
+    expect(await connectionFingerprint(withFields({ routeNote: "a" }), fields)).toBe(
+      await connectionFingerprint(withFields({ routeNote: "b" }), fields),
+    );
+  });
+
   test("two connections differing only in a fingerprint field get different provider cache keys", async () => {
     const plain = await providerCacheKey(base);
     expect(await providerCacheKey(withFields({ brokerPort: "5672" }))).not.toBe(plain);

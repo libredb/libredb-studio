@@ -870,6 +870,20 @@ describe("record capabilities", () => {
     expect(declaredObjectModel(claiming({ declaresForeignKeys: false }))).toStrictEqual(PLANTED_BARE_MODEL);
   });
 
+  // The probe of `engines[].objects.maskedNameKinds` in the isolation ratchet's STAMPED_MEMBERS: at its none, an empty
+  // list, no kind's names are masked, the permissive claim.
+  test("a model that masks a kind's names declares machine redaction for it, and one that masks none declares none", () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const answerOf = (id: string) => {
+      const planted = plantedRecord(catalog, id);
+      return recordCapabilities(planted, declaredSessionModel(planted), servedPackage(planted).session);
+    };
+    expect(PLANTED_RICH_MODEL.maskedNameKinds).toEqual(["recipe"]);
+    expect(answerOf(PLANTED_CAPABILITY_ENGINES.modelled).machineRedaction).toEqual({ maskedNameKinds: ["recipe"] });
+    expect(PLANTED_BARE_MODEL.maskedNameKinds).toEqual([]);
+    expect(Object.hasOwn(answerOf(PLANTED_CAPABILITY_ENGINES.bare), "machineRedaction")).toBe(false);
+  });
+
   test("a package engine's maintenance controls are its session's declared maintenance, offered only where its package offers the run", () => {
     const catalog = plantedCapabilitiesCatalog();
     const planted = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.maintained);

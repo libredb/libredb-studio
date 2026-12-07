@@ -758,8 +758,26 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: UNCLASSIFIED_STAMPED,
   },
   { member: "engines[].agent.overlay.grounding", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.planning.relations", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.agentCredential.supersededBy", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].agent.overlay.planning.relations",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/lib/agent/package-sql-overlay.test.ts",
+      test: "a package's declared planning rules are its run's grounding over the family's, composed once per record, and read only under its language grant",
+    },
+    reason:
+      "Its none, false, is a claim against the family's true, so a member left out would read as a positive value.",
+  },
+  {
+    member: "engines[].connection.agentCredential.supersededBy",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/seed/types.test.ts",
+      test: "refuses an agent credential beside a field the provider signs in with in preference, and not without it",
+    },
+    reason:
+      "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
+  },
   {
     member: "engines[].connection.connectionString.paste.catchAll",
     fails: "unclassified",
@@ -771,7 +789,15 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: UNCLASSIFIED_STAMPED,
   },
   { member: "engines[].connection.connectionString.urlTls", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.credentialWarnings[].access", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.credentialWarnings[].access",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/db/credential-warnings.test.ts",
+      test: "a jwt entry warns of an access it names that the token holds, and an entry naming no access warns of none",
+    },
+    reason: "At its none, an empty list, a credential caution is withheld.",
+  },
   {
     member: "engines[].connection.declaredFields[].dialog.control.numeric",
     fails: "unclassified",
@@ -779,64 +805,230 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   },
   {
     member: "engines[].connection.declaredFields[].dialog.control.offerNone",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/db/connection-form-of.test.ts",
+      test: "a select that offers no None choice starts at a value the user did not pick, and one that offers it starts empty",
+    },
+    reason: "At its none, false, the dialog starts and saves a value the user did not choose.",
   },
-  { member: "engines[].connection.declaredFields[].fingerprint", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.absentValues", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.order", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.declaredFields[].fingerprint",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/declared-field-roles.test.ts",
+      test: "a declared field marked as fingerprint frames the fingerprint, so two servers differing only in it digest differently, and an unmarked one does not",
+    },
+    reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
+  },
+  {
+    member: "engines[].connection.dialog.absentValues",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/db/connection-field-rules.test.ts",
+      test: "a required secret under a field condition is refused blank where the condition's absent value meets it, and passes where no absent value is stated",
+    },
+    reason: "At its none, an empty list, the open check skips its required-secret refusal.",
+  },
+  {
+    member: "engines[].connection.dialog.order",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/lib/db/connection-form-of.test.ts",
+      test: "a dialog order stated as null and one stated as an empty list both draw the fields in the engine's own order",
+    },
+    reason: "A stated null and an empty list both keep the dialog's own order, two spellings of one none.",
+  },
   { member: "engines[].connection.dialog.shownWhen", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.fieldRules[].charRange", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.fieldRules[].charRange",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/db/connection-field-rules.test.ts",
+      test: "a character range refuses a value shorter than its minimum, and a field with no range admits it",
+    },
+    reason: "At its none, null, a length refusal is skipped.",
+  },
   { member: "engines[].connection.fieldRules[].check", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].connection.hostHint", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].connection.hostIdentity", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.hostPathFields", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.hostPathFields",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "a record that offers host files is handed the files core admitted for its host path fields, and never their raw values",
+    },
+    reason: "At its none, an empty list, the reserved-path refusal is skipped and the raw path is handed over.",
+  },
   { member: "engines[].connection.import", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.readsTrustMaterial", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.readsTrustMaterial",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "trust material is read only for a declaration that reads it, and egress is core's decision",
+    },
+    reason: "At its none, false, an unreadable trust file is not refused.",
+  },
   { member: "engines[].connection.seedOnly.projectionRefusal", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.serverLevel", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.consentDeadline", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.serverLevel",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/claim-grants.test.ts",
+      test: "a server level request is read per gate: at governance admission the field its request names, or no field where it requests none and its row grants the level or no row exists; at the choice of database the requested record only where its row grants it: request %p, record %p",
+    },
+    reason: "At its none, null, governance admission skips its server level refusal.",
+  },
+  {
+    member: "engines[].editor.consentDeadline",
+    fails: "direction",
+    probe: {
+      file: "tests/components/agent/ConsentCard.test.tsx",
+      test: "an engine whose entry states no deadline is not told one, and neither is an unresolved one",
+    },
+    reason:
+      "At its none, null, the consent card states only the shared terms, a bound that is false for an engine that kills a long read.",
+  },
   {
     member: "engines[].editor.dialect.generators.select.objectMember",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators-dialect-templates.test.ts",
+      test: "a request template with no object member writes a request that names no object",
+    },
+    reason:
+      "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
   },
   {
     member: "engines[].editor.dialect.generators.table.objectMember",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators-dialect-templates.test.ts",
+      test: "a request template with no object member writes a request that names no object",
+    },
+    reason:
+      "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
   },
-  { member: "engines[].editor.dialect.historyMask", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.dialect.historyMask",
+    fails: "direction",
+    probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
+    reason: "At its none, null, query history keeps credentials unmasked.",
+  },
   { member: "engines[].editor.dialect.offersColumnProfiling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].kinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].preview", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].title", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].facets.maintenanceSpecs[].kinds",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/db/maintenance-entity-operations.test.ts",
+      test: "an operation that names its kinds is listed for a row of those kinds, and for a caller that names no kind",
+    },
+    reason: "Its none, null, means every relation kind, so a member left out would offer more.",
+  },
+  {
+    member: "engines[].facets.maintenanceSpecs[].preview",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/maintenance-entity-operations.test.ts",
+      test: "a typed target and a preview travel with the answer, each on its own",
+    },
+    reason: "At its none, false, a per-row operation is sent on one click, skipping the preview's confirmation.",
+  },
+  {
+    member: "engines[].facets.maintenanceSpecs[].title",
+    fails: "direction",
+    probe: {
+      file: "tests/components/admin/OperationsTab.test.tsx",
+      test: "a whole-database operation with no title is drawn on Studio's own card, and its stated description is not drawn",
+    },
+    reason: "At its none, null, Studio draws its own card and drops the engine's warning text.",
+  },
   {
     member: "engines[].migrationDdl.modifyColumn.restate.removeDroppedDefault",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/schema-diff/declared-column-statements.test.ts",
+      test: "an engine whose restated change removes nothing writes one statement for a dropped default",
+    },
+    reason: "At its none, null, a migration silently keeps a dropped default.",
   },
   { member: "engines[].objects.agentWalkScope.alsoWalk", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.agentWalkScope.whenNoDefault.skip",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/container-walk.test.ts",
+      test: "no deepest default and one parent default reads that parent's children in walk order, minus the skipped",
+    },
+    reason: "At its none, an empty list, the agent's walk reads more containers.",
   },
-  { member: "engines[].objects.containerNameSpelling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.maskedNameKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.containerNameSpelling",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/lib/query-generators.test.ts",
+      test: "a container the engine spells itself is written as its parts, and one with no spelling is quoted whole",
+    },
+    reason:
+      "Its none, null, is the reading that every segment is a raw name, and Studio writes another address under it.",
+  },
+  {
+    member: "engines[].objects.maskedNameKinds",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/record-capabilities.test.ts",
+      test: "a model that masks a kind's names declares machine redaction for it, and one that masks none declares none",
+    },
+    reason: "At its none, an empty list, the masking claim is the permissive one.",
+  },
   { member: "engines[].objects.objectKinds[].group", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].machineNames", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.objectKinds[].machineNames",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/object-kinds.test.ts",
+      test: "only an explicit withheld keeps a kind's names off machine surfaces",
+    },
+    reason: "At its none, null, a kind's names reach machine surfaces unmasked.",
+  },
   { member: "engines[].objects.rowActions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].objects.tablesNeedContainer", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].sqlGenerators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlStatements.previewTimeWindow", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlStatements.previewTimeWindow",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators.test.ts",
+      test: "a capability set without previewTimeWindow is unchanged",
+    },
+    reason: "At its none, null, Studio writes its shared unwindowed preview, which the engine answers silently.",
+  },
   {
     member: "engines[].sqlText.updateTarget.dashCommentNeedsSeparator",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/sql/update-target.test.ts",
+      test: "refuses a dash run that is only a comment on some engines",
+    },
+    reason: "At its none, false, Studio reads a dash run as a comment and skips a refusal.",
   },
-  { member: "engines[].sqlText.updateTarget.extraQueryOpeners", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlText.updateTarget.extraSetOperators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlText.updateTarget.extraQueryOpeners",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/sql/update-target.test.ts",
+      test: "a query opener the engine adds reads as a second query and is refused, and reads as a word where the engine adds none",
+    },
+    reason: "At its none, an empty list, a refusal is skipped.",
+  },
+  {
+    member: "engines[].sqlText.updateTarget.extraSetOperators",
+    fails: "direction",
+    probe: { file: "tests/unit/sql/update-target.test.ts", test: "refuses a set operation" },
+    reason: "At its none, an empty list, a refusal is skipped.",
+  },
   { member: "engines[].sqlText.updateTarget.selectListHeads", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].sqlWriting.export.columnWriters", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].sqlWriting.export.createTableKey", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
@@ -848,11 +1040,23 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   },
   {
     member: "engines[].sqlWriting.forms.createTable.autoIncrement.sequence",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/components/CreateTableModal.test.tsx",
+      test: "duckdb creates the sequence its default reads, ahead of the table",
+    },
+    reason: "At its none, false, the form writes a key the engine accepts with no generated value.",
   },
   { member: "engines[].sqlWriting.insertDocuments", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.temporalLiteral.date", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlWriting.temporalLiteral.date",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/sql-writing/compose.test.ts",
+      test: "a temporal literal stated as data writes a text of its kind's ISO shape through its template, and answers none for any other",
+    },
+    reason: "At its none, null, a date is quoted plainly, which a session setting can misread.",
+  },
 ];
 
 /** The claims' reason: each is read at its restrictive value, so a member left out would read as the loose one. */
