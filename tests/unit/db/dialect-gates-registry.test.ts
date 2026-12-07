@@ -97,6 +97,14 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(false);
   });
 
+  test("a SQL engine whose rows are objects is offered the count, and one whose tables are derived groupings is not", () => {
+    // false, the none value, is the permissive reading: the count is offered, with or without a dialect row.
+    const objects = makeCaps({ queryLanguage: "sql", tablesAreDerivedGroupings: false });
+    const groupings = makeCaps({ queryLanguage: "sql", tablesAreDerivedGroupings: true });
+    expect([offersCountQuery(objects, null), offersCountQuery(objects, OFFERS_EVERYTHING)]).toEqual([true, true]);
+    expect([offersCountQuery(groupings, null), offersCountQuery(groupings, OFFERS_EVERYTHING)]).toEqual([false, false]);
+  });
+
   test("the row passed decides code and the count, whatever dialect the capabilities name", () => {
     // The same capabilities, naming one dialect, answer each crafted row as the row says, and no profile beside JSON.
     const caps = makeCaps({ queryDialect: "libredb" });
