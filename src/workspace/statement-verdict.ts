@@ -22,6 +22,16 @@ import type { StatementVerdict, TypedConfirmation } from "@/lib/editor/statement
 /** The sentence an answer of no verdict form is refused in. */
 export const UNREADABLE_VERDICT_ANSWER = "This host answered no verdict this workspace can read.";
 
+/** The sentence a verdict that failed with no sentence of its own (a rejection with no `Error` message) is drawn in. */
+export const VERDICT_READER_FAILED = "This host's verdict reader failed without a sentence.";
+
+/**
+ * Why a run whose verdict landed ran nothing: the connection the verdict was asked for is no longer the open one,
+ * because the host's list closed or replaced it while the verdict was awaited.
+ */
+export const VERDICT_ELSEWHERE_SENTENCE =
+  "This statement was not run: the connection it was sent for is no longer the open one. Open the connection it is meant for and run it again.";
+
 /** A text of 1 to `max` UTF-16 code units, as `String.length` counts them. */
 function boundedText(value: unknown, max: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= max;

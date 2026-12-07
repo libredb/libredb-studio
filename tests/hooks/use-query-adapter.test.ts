@@ -2,11 +2,21 @@ import "../setup-dom";
 import "../helpers/mock-sonner";
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import type { StatementVerdict, TypedConfirmation } from "@/lib/editor/statement-analysis";
+import {
+  UNREADABLE_VERDICT_ANSWER,
+  VERDICT_ELSEWHERE_SENTENCE,
+  VERDICT_READER_FAILED,
+} from "@/workspace/statement-verdict";
+import { confirmationCatalog, DROP_CONFIRMATION } from "../helpers/planted-confirmation-readers";
 
 import {
   CONFIRMED_ELSEWHERE_SENTENCE,
@@ -1922,4 +1932,404 @@ describe("a planted package engine's connection", () => {
     expect(params.onQueryExecute).toHaveBeenCalledTimes(1);
     expect(params.onQueryExecute).toHaveBeenCalledWith("conn-planted", "SELECT 1");
   });
+});
+
+// =============================================================================
+// The host's verdict on a statement of an engine whose package reads its confirmation
+// =============================================================================
+//
+// The browser holds no package code, so the row it compiles for such an engine asks about every statement. A host that
+// passes `onStatementVerdict` is asked once at Run, and the adapter refuses, asks with the verdict's typed ask, or runs
+// as the verdict says; a failed or unreadable verdict runs nothing. A host that passes none keeps one click on every
+// statement, and an engine whose statements the browser reads never asks the host.
+describe("the host's statement verdict on an engine whose package reads its confirmation", () => {
+  /** The browser never calls a package's confirmation reader, so the planted one only says so. */
+  const browserNeverReads = (() => {
+    throw new Error("the browser never calls a package's confirmation reader");
+  }) as ProviderFunction;
+  /** The page's catalog serving the planted engine's entry alone, with no declared text bound and with one of 16. */
+  const unbounded = confirmationCatalog("acmeworkspaceverdict", browserNeverReads).entry;
+  const bounded = confirmationCatalog("acmeworkspaceverdictbounded", browserNeverReads, {
+    confirmation: { ...DROP_CONFIRMATION, maxTextBytes: 16 },
+  }).entry;
+  const catalogOf = (entry: typeof unbounded): ClientCatalog => ({ engines: [entry], unavailable: [] });
+
+  const REFUSAL = `Send one statement per run (${randomUUID()}).`;
+  const TYPED: TypedConfirmation = { type: "text", expected: "items" };
+  const REFUSED = "get a\nget b";
+  const ASKED = "drop items";
+  const ADMITTED = "get items";
+
+  /** The verdict the planted reader's text answers: refuse a second line, ask a `drop`, run anything else. */
+  function verdictOf(statement: string): StatementVerdict {
+    if (statement.includes("\n")) return { decision: "refuse", refusal: REFUSAL };
+    if (statement.startsWith("drop")) return { decision: "confirm", unreadable: false, typedConfirmation: TYPED };
+    return { decision: "run" };
+  }
+
+  /** A verdict that settles when the case says, and the calls it received. */
+  function deferredVerdict() {
+    const settles: ((answer: unknown) => void)[] = [];
+    const verdict = mock<(connectionId: string, statement: string) => Promise<StatementVerdict>>(
+      () =>
+        new Promise<StatementVerdict>((resolve) => {
+          settles.push(resolve as (answer: unknown) => void);
+        }),
+    );
+    return { verdict, settle: (index: number, answer: unknown) => settles[index]?.(answer) };
+  }
+
+  /**
+   * The adapter on `connection` (a connection of `entry`'s engine by default), its one tab `tab`, the host's verdict
+   * `verdict` (none where it is undefined), in the catalog serving `entry`; every statement the safety dialog held is
+   * recorded across renders, and a rerender hands another open connection.
+   */
+  function mount(
+    options: {
+      verdict?: (connectionId: string, statement: string) => unknown;
+      entry?: typeof unbounded;
+      catalog?: ClientCatalog;
+      connection?: DatabaseConnection;
+      tab?: QueryTab;
+      onQueryExecute?: ReturnType<typeof mock>;
+    } = {},
+  ) {
+    const entry = options.entry ?? unbounded;
+    const connection =
+      options.connection ?? makeConnection({ id: "conn-verdict", type: entry.id as DatabaseConnection["type"] });
+    const { tabs, setTabs } = createMutableTabs([options.tab ?? makeTab({ query: "" })]);
+    const onQueryExecute = options.onQueryExecute ?? mock(() => Promise.resolve(makeQueryResult()));
+    const params = makeHookParams({
+      activeConnection: connection,
+      tabs,
+      currentTab: tabs[0],
+      setTabs,
+      onQueryExecute,
+      ...(options.verdict === undefined ? {} : { onStatementVerdict: options.verdict }),
+    });
+    const dialogs: (string | null)[] = [];
+    const hook = renderHook(
+      ({ activeConnection }: { activeConnection: DatabaseConnection | null }) => {
+        const adapter = useQueryAdapter({ ...params, activeConnection } as never);
+        dialogs.push(adapter.safetyCheckQuery);
+        return adapter;
+      },
+      {
+        catalog: options.catalog ?? catalogOf(entry),
+        initialProps: { activeConnection: connection as DatabaseConnection | null },
+      },
+    );
+    return { ...hook, tabs, onQueryExecute, dialogs, connection };
+  }
+
+  beforeEach(() => {
+    mockToastError.mockClear();
+  });
+
+  test("a verdict of refuse refuses the statement before any dialog and before the host is called, in the verdict's sentence", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const { result, tabs, onQueryExecute, dialogs, connection } = mount({ verdict });
+
+    await act(async () => {
+      await result.current.executeQuery(REFUSED);
+    });
+
+    expect(verdict.mock.calls).toEqual([[connection.id, REFUSED]]);
+    expect(onQueryExecute).not.toHaveBeenCalled();
+    expect(dialogs.every((dialog) => dialog === null)).toBe(true);
+    expect(tabs[0].runError).toBe(REFUSAL);
+    expect(tabs[0].result).toBeNull();
+    expect(tabs[0].isExecuting).toBe(false);
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", { description: REFUSAL });
+  });
+
+  test("a verdict of run calls the host with no dialog", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const { result, tabs, onQueryExecute, dialogs, connection } = mount({ verdict });
+
+    await act(async () => {
+      await result.current.executeQuery(ADMITTED);
+    });
+
+    expect(verdict).toHaveBeenCalledTimes(1);
+    expect(onQueryExecute.mock.calls).toEqual([[connection.id, ADMITTED]]);
+    expect(dialogs.every((dialog) => dialog === null)).toBe(true);
+    expect(tabs[0].result?.rows).toEqual(makeQueryResult().rows);
+    expect(tabs[0].resultQuery).toBe(ADMITTED);
+    expect(tabs[0].isExecuting).toBe(false);
+  });
+
+  test("a verdict of confirm opens the dialog with its typed ask, and Proceed calls the host once without asking again", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const { result, tabs, onQueryExecute, connection } = mount({ verdict });
+
+    await act(async () => {
+      await result.current.executeQuery(ASKED);
+    });
+
+    expect(result.current.safetyCheckQuery).toBe(ASKED);
+    expect(result.current.safetyCheckTypedConfirmation).toEqual(TYPED);
+    expect(onQueryExecute).not.toHaveBeenCalled();
+    expect(tabs[0].isExecuting).toBe(false);
+
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+
+    expect(onQueryExecute.mock.calls).toEqual([[connection.id, ASKED]]);
+    expect(verdict).toHaveBeenCalledTimes(1);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(tabs[0].resultQuery).toBe(ASKED);
+  });
+
+  test("the verdict is asked once at Run, with the open connection's id and the statement, and never on Proceed, a later page or an unlimited run", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const paged = makeTab({
+      query: ADMITTED,
+      resultQuery: ADMITTED,
+      result: {
+        rows: [{ id: 1 }],
+        fields: ["id"],
+        rowCount: 1,
+        executionTime: 1,
+        pagination: { limit: 1, offset: 0, hasMore: true, totalReturned: 1, wasLimited: true },
+      },
+    });
+    const { result, onQueryExecute, connection } = mount({ verdict, tab: paged });
+
+    await act(async () => {
+      await result.current.executeQuery(ADMITTED, undefined, false, { limit: 50 });
+    });
+    expect(verdict.mock.calls).toEqual([[connection.id, ADMITTED]]);
+    expect(onQueryExecute.mock.calls).toEqual([[connection.id, ADMITTED, { limit: 50 }]]);
+
+    await act(async () => {
+      await result.current.executeQuery(ASKED);
+    });
+    expect(verdict.mock.calls).toEqual([
+      [connection.id, ADMITTED],
+      [connection.id, ASKED],
+    ]);
+
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+    await act(async () => {
+      result.current.handleLoadMore();
+    });
+    await act(async () => {
+      result.current.setPendingUnlimitedQuery({ query: ADMITTED, tabId: "tab-1" });
+    });
+    await act(async () => {
+      result.current.handleUnlimitedQuery();
+    });
+
+    expect(onQueryExecute.mock.calls).toEqual([
+      [connection.id, ADMITTED, { limit: 50 }],
+      [connection.id, ASKED],
+      [connection.id, ADMITTED, { limit: 1, offset: 1 }],
+      [connection.id, ADMITTED, { unlimited: true }],
+    ]);
+    expect(verdict).toHaveBeenCalledTimes(2);
+  });
+
+  const failure = randomUUID();
+  /** Each failing verdict: its case, the prop, and the sentence the tab says. */
+  const failingVerdicts: readonly (readonly [string, () => unknown, string])[] = [
+    ["rejects with an Error", () => Promise.reject(new Error(failure)), failure],
+    ["rejects with no Error", () => Promise.reject(), VERDICT_READER_FAILED],
+    [
+      "throws before returning",
+      () => {
+        throw new Error(failure);
+      },
+      failure,
+    ],
+    ["answers undefined", () => Promise.resolve(undefined), UNREADABLE_VERDICT_ANSWER],
+    ["answers another decision", () => Promise.resolve({ decision: "ok" }), UNREADABLE_VERDICT_ANSWER],
+    ["answers no promise", () => undefined, UNREADABLE_VERDICT_ANSWER],
+    ["answers a refusal with no sentence", () => Promise.resolve({ decision: "refuse" }), UNREADABLE_VERDICT_ANSWER],
+    [
+      "answers an empty expected value",
+      () =>
+        Promise.resolve({ decision: "confirm", unreadable: false, typedConfirmation: { type: "text", expected: "" } }),
+      UNREADABLE_VERDICT_ANSWER,
+    ],
+  ];
+  test.each(failingVerdicts)(
+    "a verdict that rejects, throws, answers no promise or answers another form runs nothing and says why on the tab: %s",
+    async (_case, answer, sentence) => {
+      const verdict = mock(answer as (connectionId: string, statement: string) => unknown);
+      const { result, tabs, onQueryExecute, dialogs } = mount({ verdict });
+
+      await act(async () => {
+        await result.current.executeQuery(ADMITTED);
+      });
+
+      expect(verdict).toHaveBeenCalledTimes(1);
+      expect(onQueryExecute).not.toHaveBeenCalled();
+      expect(dialogs.every((dialog) => dialog === null)).toBe(true);
+      expect(tabs[0].runError).toBe(sentence);
+      expect(tabs[0].result).toBeNull();
+      expect(tabs[0].isExecuting).toBe(false);
+    },
+  );
+
+  test("with no verdict every statement of such an engine asks one click and nothing typed", async () => {
+    const { result, onQueryExecute } = mount();
+
+    for (const statement of [REFUSED, ASKED, ADMITTED]) {
+      // oxlint-disable-next-line no-await-in-loop -- one statement at a time, each on the dialog the one before withdrew.
+      await act(async () => {
+        await result.current.executeQuery(statement);
+      });
+      expect(result.current.safetyCheckQuery).toBe(statement);
+      expect(result.current.safetyCheckTypedConfirmation).toBeUndefined();
+      act(() => {
+        result.current.setSafetyCheckQuery(null);
+      });
+    }
+    expect(onQueryExecute).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose statements the browser reads never calls the verdict", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const onQueryExecute = mock<(connectionId: string, sql: string) => Promise<WorkspaceQueryResult>>(() =>
+      Promise.resolve(makeQueryResult()),
+    );
+    const params = makeHookParams({
+      activeConnection: makeConnection({ id: "conn-sql" }),
+      onQueryExecute,
+      onStatementVerdict: verdict,
+    });
+    // The published catalog's SQL engine, whose row the browser reads as the server does.
+    const published = renderHook(() => useQueryAdapter(params as never));
+
+    await act(async () => {
+      await published.result.current.executeQuery("SELECT 1");
+    });
+    expect(onQueryExecute.mock.calls).toEqual([["conn-sql", "SELECT 1"]]);
+
+    await act(async () => {
+      await published.result.current.executeQuery("DROP TABLE users");
+    });
+    expect(published.result.current.safetyCheckQuery).toBe("DROP TABLE users");
+    expect(published.result.current.safetyCheckTypedConfirmation).toBeUndefined();
+    expect(onQueryExecute).toHaveBeenCalledTimes(1);
+    expect(verdict).not.toHaveBeenCalled();
+  });
+
+  test("Cancel while the verdict is awaited runs nothing, and a newer run on the tab disowns an older verdict", async () => {
+    const cancelled = deferredVerdict();
+    const first = mount({ verdict: cancelled.verdict });
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = first.result.current.executeQuery(ADMITTED);
+    });
+    act(() => {
+      first.result.current.cancelQuery();
+    });
+    await act(async () => {
+      cancelled.settle(0, { decision: "run" });
+      await pending;
+    });
+    expect(first.onQueryExecute).not.toHaveBeenCalled();
+    expect(first.tabs[0].isExecuting).toBe(false);
+    expect(first.tabs[0].runError).toBeUndefined();
+
+    const overtaken = deferredVerdict();
+    const second = mount({ verdict: overtaken.verdict });
+    let older: Promise<void> = Promise.resolve();
+    act(() => {
+      older = second.result.current.executeQuery(ASKED);
+    });
+    let newer: Promise<void> = Promise.resolve();
+    act(() => {
+      newer = second.result.current.executeQuery(ADMITTED);
+    });
+    await act(async () => {
+      overtaken.settle(1, { decision: "run" });
+      await newer;
+    });
+    await act(async () => {
+      overtaken.settle(0, { decision: "confirm", unreadable: false, typedConfirmation: TYPED });
+      await older;
+    });
+    expect(second.onQueryExecute.mock.calls).toEqual([[second.connection.id, ADMITTED]]);
+    expect(second.dialogs.every((dialog) => dialog === null)).toBe(true);
+    expect(second.tabs[0].resultQuery).toBe(ADMITTED);
+  });
+
+  test("a text over the declared byte bound is refused in the browser and the verdict is not asked", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const { result, tabs, onQueryExecute } = mount({ verdict, entry: bounded });
+    const over = "x".repeat(17);
+
+    await act(async () => {
+      await result.current.executeQuery(over);
+    });
+
+    expect(verdict).not.toHaveBeenCalled();
+    expect(onQueryExecute).not.toHaveBeenCalled();
+    expect(tabs[0].runError).toBe(consoleTextOverLimit(over, 16) as string);
+  });
+
+  test("the tab is shown executing while the verdict is awaited", async () => {
+    const { verdict, settle } = deferredVerdict();
+    const { result, tabs, onQueryExecute } = mount({
+      verdict,
+      tab: makeTab({ query: "", runError: "an earlier failure" }),
+    });
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.executeQuery(ADMITTED);
+    });
+
+    expect(verdict).toHaveBeenCalledTimes(1);
+    expect(tabs[0].isExecuting).toBe(true);
+    expect(tabs[0].runError).toBeUndefined();
+    expect(onQueryExecute).not.toHaveBeenCalled();
+
+    await act(async () => {
+      settle(0, { decision: "run" });
+      await pending;
+    });
+    expect(onQueryExecute).toHaveBeenCalledTimes(1);
+    expect(tabs[0].isExecuting).toBe(false);
+  });
+
+  /** The connection the host's list leaves open while the verdict is awaited: another one, or none. */
+  const nextConnections: readonly (readonly [string, () => DatabaseConnection | null])[] = [
+    [
+      "replaced",
+      () => makeConnection({ id: "conn-other", name: "Other", type: unbounded.id as DatabaseConnection["type"] }),
+    ],
+    ["closed", () => null],
+  ];
+  test.each(nextConnections)(
+    "a verdict that lands after the host's list closed or replaced the open connection runs nothing and says why on the tab: %s",
+    async (_case, next) => {
+      for (const answer of [
+        { decision: "run" },
+        { decision: "confirm", unreadable: false, typedConfirmation: TYPED },
+      ]) {
+        const { verdict, settle } = deferredVerdict();
+        const { result, tabs, onQueryExecute, dialogs, rerender } = mount({ verdict });
+        let pending: Promise<void> = Promise.resolve();
+        act(() => {
+          pending = result.current.executeQuery(ADMITTED);
+        });
+        rerender({ activeConnection: next() });
+        // oxlint-disable-next-line no-await-in-loop -- one verdict at a time, each case reading its own mount.
+        await act(async () => {
+          settle(0, answer);
+          await pending;
+        });
+        expect(onQueryExecute).not.toHaveBeenCalled();
+        expect(dialogs.every((dialog) => dialog === null)).toBe(true);
+        expect(tabs[0].runError).toBe(VERDICT_ELSEWHERE_SENTENCE);
+        expect(tabs[0].isExecuting).toBe(false);
+      }
+    },
+  );
 });
