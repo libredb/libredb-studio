@@ -2,11 +2,12 @@
  * The Kubernetes discovery contract (docs/SEED_CONNECTIONS.md, "Platform discovery (Kubernetes)"): one row per
  * supported kind, the connection id rule, and the seed connection each exported database becomes.
  *
- * The same rows live as data in three places that must agree: here, in the exporter (`CONTRACT` in
- * docker/discover-kubernetes.mjs, which a unit test holds to this table), and in the Rancher extension, which builds
- * the link that opens a connection from the resource alone. The golden fixture
- * (tests/fixtures/kubernetes-discovery-golden.json) pins the three sides together, and the extension copies it from a
- * released tag.
+ * The same rows live as data in four places that must agree: here, in the exporter (`CONTRACT` in
+ * docker/discover-kubernetes.mjs, which a unit test holds to this table), in the resource kinds the provider packages'
+ * manifests declare (`resourceDiscovery`, which tests/unit/seed/resource-discovery-declared.test.ts holds to both
+ * tables), and in the Rancher extension, which builds the link that opens a connection from the resource alone. The
+ * golden fixture (tests/fixtures/kubernetes-discovery-golden.json) pins this table, the exporter and the extension
+ * together, and the extension copies it from a released tag.
  *
  * Every connection is built here with its access fields forced in code: managed, the admin role, its row's TLS mode
  * (required on every PostgreSQL row), no MCP opt-in, no read-only mode, no connection string. Nothing in the export can
