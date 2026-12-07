@@ -67,7 +67,8 @@
     "createTableIdentifierBytes": "The byte bound the Create Table form holds a table or column name to before it writes the statement; legacy: the provider's getCapabilities maxIdentifierBytes, answered by POST /api/db/provider-meta.",
     "agentCatalogRetry": "The agent's catalog read retried in another form when the engine refuses the first; legacy: the retry of the engine's agent overlay dialect under src/lib/agent/languages/."
 ,
-    "storedAgentCards": "How a stored agent run's recommendation card reads in the timeline and in a resumed run's prior progress after an upgrade; legacy: Studio's own card arms in src/components/agent/timeline.ts and src/lib/agent/investigation.ts."
+    "storedAgentCards": "How a stored agent run's recommendation card reads in the timeline and in a resumed run's prior progress after an upgrade; legacy: Studio's own card arms in src/components/agent/timeline.ts and src/lib/agent/investigation.ts.",
+    "libraryConfirmationVerdict": "What the published library's embedded workspace does with a statement of the engine's language before its host runs it: what it refuses unasked, what it runs unasked and what it asks the person to type; legacy: the language's DestructiveVocabulary row read in the browser by the workspace's query adapter and its safety dialog, src/workspace/hooks/use-query-adapter.ts."
   },
   "gaps": [
     {
@@ -1973,6 +1974,132 @@
         "file": "packages/provider-postgres/tests/unit/overlay.test.ts",
         "test": "the catalog read retries once without the extension ownership tests when the server lacks pg_depend or pg_extension"
       }
+    },
+    {
+      "id": "etcd/libraryConfirmationVerdict",
+      "engine": "etcd",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#2937",
+      "foundIn": "#3135",
+      "legacy": "ETCD_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/keyvalue/etcd/destructive.ts@19b49e9c9, read in the browser by the published library's workspace (its query adapter and its safety dialog): a put, a del and a lease revoke asked, a range delete and a lease revoke asked the person to type the prefix, start key or lease id, or the connection's name with every target (etcdTypedConfirmation), a text the provider's parser refuses named nothing and reached the host with no dialog, to be refused there, and a statement that named no write reached the host with no dialog.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/libraryConfirmationVerdict",
+      "engine": "firestore",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#3149",
+      "foundIn": "#3135",
+      "legacy": "FIRESTORE_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/document/firestore/destructive.ts@e2f35740b, read in the browser by the published library's workspace (its query adapter and its safety dialog): a statement the console guard refuses (a write, a second statement, the modular API) or one over the console's 64 KiB bound was refused on the tab with the guard's sentence before the host was called, nothing asked, and a statement the guard admits reached the host with no dialog.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "influxdb/libraryConfirmationVerdict",
+      "engine": "influxdb",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#3078",
+      "foundIn": "#3135",
+      "legacy": "INFLUXDB_DESTRUCTIVE_VOCABULARY in src/lib/languages/influxql/destructive.ts@0e59cecd0, read in the browser by the published library's workspace (its query adapter and its safety dialog): an InfluxQL statement the read policy refuses (a write, INTO, a second statement, a lexical fault) or one over the row's byte bound was refused on the tab with the policy's sentence before the host was called, nothing asked, and a statement the policy admits reached the host with no dialog.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "kubernetes/libraryConfirmationVerdict",
+      "engine": "kubernetes",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#3080",
+      "foundIn": "#3135",
+      "legacy": "KUBERNETES_DESTRUCTIVE_VOCABULARY in src/lib/languages/kubectl/destructive.ts@0ebdf19d0, read in the browser by the published library's workspace (its query adapter and its safety dialog): a kubectl line the console's parser refuses (a write, exec or a tunnel, a connection flag, a flag outside v1) or one over the row's byte bound was refused on the tab with the parser's sentence before the host was called, nothing asked, and a line the parser admits reached the host with no dialog.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "libredb/libraryConfirmationVerdict",
+      "engine": "libredb",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#3182",
+      "foundIn": "#3135",
+      "legacy": "src/lib/db/engine-declarations/libredb.json@27e534c14 declared no statement language row (statementLanguageData null) and readsSqlText true, so the published library's workspace read a LibreDB statement in the browser as SQL text under its reviewed grammar (isDangerousQuery): nothing was refused before the host was called, nothing asked anything typed, a statement the SQL reading found no write and no unreadable run in reached the host with no dialog, and any other asked one click.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mongodb/libraryConfirmationVerdict",
+      "engine": "mongodb",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#3142",
+      "foundIn": "#3135",
+      "legacy": "MONGODB_DESTRUCTIVE_VOCABULARY in src/lib/languages/mongo/destructive.ts@0803e31b0, read in the browser by the published library's workspace (its query adapter and its safety dialog), beside the SQL reading its decidesAlone false kept: nothing was refused before the host was called, nothing asked anything typed, a deleteOne, deleteMany, updateOne, updateMany or an aggregate with a top-level $out or $merge stage asked one click, as did a text that is no JSON document with a string operation, and an operation outside that list reached the host with no dialog unless the SQL reading found a write in its text.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "oxia/libraryConfirmationVerdict",
+      "engine": "oxia",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#2936",
+      "foundIn": "#3135",
+      "legacy": "OXIA_DESTRUCTIVE_VOCABULARY in src/lib/languages/oxiacli/destructive.ts@56e22a764, read in the browser by the published library's workspace (its query adapter and its safety dialog): a command the guard refuses (a write or stream verb, a key under __oxia/, a refused flag) or one over the row's byte bound was refused on the tab with the guard's sentence before the host was called, nothing asked, and a command the guard admits reached the host with no dialog.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "redis/libraryConfirmationVerdict",
+      "engine": "redis",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#2938",
+      "foundIn": "#3135",
+      "legacy": "REDIS_DESTRUCTIVE_VOCABULARY in src/lib/languages/rediscli/destructive.ts@7bb89f0f0, read in the browser by the published library's workspace (its query adapter and its safety dialog), beside the SQL reading its decidesAlone false kept: a second command line or an unreadable text (an unclosed quote) was refused on the tab with redisRefusal's sentence before the host was called, a command the row names (DEL, FLUSHALL and the other writes of REDIS_DESTRUCTIVE_COMMANDS) asked one click with nothing typed, and any other command reached the host with no dialog unless the SQL reading found a write in its text.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "s3/libraryConfirmationVerdict",
+      "engine": "s3",
+      "surface": "libraryConfirmationVerdict",
+      "kind": "found",
+      "openedBy": "#3079",
+      "foundIn": "#3135",
+      "legacy": "S3_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/objectstore/s3/destructive.ts@99045ca7a, read in the browser by the published library's workspace (its query adapter and its safety dialog): a command the console parser refuses (a write command, an unknown flag, a bucket or key the console cannot address) or one over the row's byte bound was refused on the tab with the parser's sentence before the host was called, nothing asked, and a command the parser admits reached the host with no dialog.",
+      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "closingItem": "m18a-35 (#3140)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
     }
   ],
   "answerChanges": [
