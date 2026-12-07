@@ -72,6 +72,7 @@ const EDITOR_KEYS = [
   "explainFormat",
   "fenceAliases",
   "language",
+  "offersSchemaDiagram",
   "queryDialect",
   "queryLanguage",
   "tabEditor",
@@ -316,6 +317,34 @@ describe("client engine facts", () => {
     );
     expect(none.client.monitoring).toEqual(servedPackage(none).session.panels);
     expect(Object.values(none.client.monitoring).filter((state) => state === "offered")).toEqual([]);
+  });
+
+  test("an engine's client facts offer the schema diagram unless its declaration withholds it", () => {
+    const manifests = {
+      offering: admittedManifest("acmeclientdiagram"),
+      withholding: admittedManifest("acmeclientnodiagram", (engine) => {
+        engine.editor.withholdsSchemaDiagram = true;
+      }),
+    };
+    const catalog = composeServerCatalog(
+      [
+        admittedFor("acme-client-diagram", manifests.offering),
+        admittedFor("acme-client-nodiagram", manifests.withholding),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    for (const [id, manifest, offered] of [
+      ["acmeclientdiagram", manifests.offering, true],
+      ["acmeclientnodiagram", manifests.withholding, false],
+    ] as const) {
+      const record = recordOf(catalog, id);
+      const declaration = manifest.engines[0] as ClientDeclaration;
+      expect([id, record.client.editor.offersSchemaDiagram]).toEqual([id, offered]);
+      expect(record.client).toStrictEqual(projectClientFacts([declaration])[id]);
+    }
+    // Vacuity: only the edit tells the two declarations apart here.
+    expect("withholdsSchemaDiagram" in manifests.offering.engines[0].editor).toBe(false);
   });
 
   test("the client facts hold no grammar, no claim request and no language part but the confirmation part", () => {

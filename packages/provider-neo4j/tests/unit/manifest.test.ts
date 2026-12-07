@@ -65,6 +65,13 @@ describe("the manifest", () => {
     expect(typeof checkCypherRead).toBe("function");
   });
 
+  test("the engine withholds Studio's schema diagram, whose tables and inferred edges a graph does not have", () => {
+    // The diagram draws objects as tables and infers an edge from a column named like another table's `_id`; a graph's
+    // relationship types are not tables and its edges are data, not columns, so the heuristic would invent edges and
+    // draw none of the real ones (Neo4j spec, SR20).
+    expect(engine?.editor.withholdsSchemaDiagram).toBe(true);
+  });
+
   test("each grant equals the legacy register row, the reasons restated over the package's modules", () => {
     const stated = engine?.grants;
     if (stated === undefined || engine?.statementLanguageData == null) {

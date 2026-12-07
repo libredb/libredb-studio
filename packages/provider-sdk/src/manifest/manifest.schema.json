@@ -4145,6 +4145,10 @@
           "description": "Present where the engine withholds Studio's column profile from its SQL tables, because a profile's full-column scans cost what a click should not; absent where its query language's rule decides.",
           "const": true
         },
+        "withholdsSchemaDiagram": {
+          "description": "Present where the engine withholds Studio's schema diagram, which draws its objects as tables and infers a relation from a column named after another table, because its objects are no such tables; absent where Studio offers the diagram wherever it offers the engine's object tree.",
+          "const": true
+        },
         "implicitCommit": {
           "$ref": "#/$defs/implicitCommit"
         }

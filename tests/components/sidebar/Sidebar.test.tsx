@@ -144,12 +144,15 @@ mock.module("@radix-ui/react-scroll-area", () => {
 });
 
 import { describe, test, expect, afterEach } from "bun:test";
-import { render, fireEvent, cleanup, act } from "@testing-library/react";
+import { fireEvent, cleanup, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
 import { mockPostgresConnection, mockMySQLConnection } from "../../fixtures/connections";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import type { DatabaseConnection } from "@/lib/types";
 import { connectionPulseTitle } from "@/hooks/use-connection-pulse";
 
 // ---- Load the component under test AFTER all mock.module registrations ----
@@ -617,17 +620,40 @@ describe("Sidebar", () => {
     }
   });
 
-  test("no ERD button on a connection declaring Cypher, whose relationship types are no tables (SR20)", () => {
-    const cypher = {
-      capabilities: { ...oneLevel, queryLanguage: "cypher" },
-    } as unknown as ProviderMetadata;
-    const { container, unmount } = render(<Sidebar {...createDefaultProps({ metadata: cypher })} />);
-    expect(container.querySelector('[title="Show ERD Diagram"]')).toBeNull();
-    unmount();
-
-    // The control: the same connection while its capabilities have not answered keeps the button.
-    const pending = render(<Sidebar {...createDefaultProps({ metadata: null })} />);
-    expect(pending.container.querySelector('[title="Show ERD Diagram"]')).not.toBeNull();
+  test("no ERD button for an engine whose catalog entry withholds the schema diagram, answered capabilities or not, and an engine that states nothing keeps it", () => {
+    const { client: catalog } = plantedClientCatalog(["acmediagramwithheld", "acmediagramoffered"], [], {
+      acmediagramwithheld: (engine) => {
+        engine.editor.withholdsSchemaDiagram = true;
+      },
+    });
+    const withheld = {
+      ...mockPostgresConnection,
+      id: "w-1",
+      type: "acmediagramwithheld",
+    } as unknown as DatabaseConnection;
+    const offered = {
+      ...mockPostgresConnection,
+      id: "o-1",
+      type: "acmediagramoffered",
+    } as unknown as DatabaseConnection;
+    for (const [connection, shown] of [
+      [withheld, false],
+      [offered, true],
+    ] as const) {
+      for (const metadata of [{ capabilities: oneLevel } as ProviderMetadata, null]) {
+        const { container, unmount } = render(
+          <Sidebar {...createDefaultProps({ connections: [connection], activeConnection: connection, metadata })} />,
+          { catalog },
+        );
+        const button = container.querySelector('[title="Show ERD Diagram"]');
+        expect([connection.type, metadata === null, button !== null]).toEqual([
+          connection.type,
+          metadata === null,
+          shown,
+        ]);
+        unmount();
+      }
+    }
   });
 
   test("clicking ERD button calls onShowDiagram", () => {

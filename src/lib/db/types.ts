@@ -635,23 +635,22 @@ export function offersObjectTree(capabilities: ProviderCapabilities | undefined)
  * Whether the schema diagram (ERD) may be offered for this engine, asked by every entry point that opens
  * it: the sidebar button and the command palette item, in both shells.
  *
- * Never where the session offers no object tree (`offersObjectTree`): the diagram draws the object list, which Studio
- * never reads for such an engine.
+ * `editor` is the engine's catalog entry's editor facts (`client.editor`), read first: an engine whose manifest states
+ * `editor.withholdsSchemaDiagram` is never offered the diagram, before its capabilities answer and whatever they
+ * answer. The diagram draws objects as tables and infers a relation from a column named after another table, so an
+ * engine whose objects are no such tables withholds it, with its reason written in its own package.
  *
- * The diagram draws objects as tables and infers an edge from a column named like another table's
- * `_id`. A graph's relationship types are not tables and its edges are data, not columns, so on a
- * `"cypher"` connection the heuristic would invent edges and draw none of the real ones (Neo4j spec, SR20).
- * Every other language keeps the diagram it always had where the tree is offered, and so does a
- * connection whose capabilities have not answered yet: the entry point was offered before this gate
- * existed, and only a declared Cypher is known not to fit it.
+ * Otherwise never where the session offers no object tree (`offersObjectTree`): the diagram draws the object list,
+ * which Studio never reads for such an engine. An engine that states nothing keeps the diagram wherever the tree is
+ * offered, and so does a connection whose capabilities have not answered yet: the entry point was offered before this
+ * gate existed.
  */
-export function offersSchemaDiagram(capabilities: ProviderCapabilities | undefined): boolean {
-  if (!offersObjectTree(capabilities)) return false;
-  // InfluxDB spec 6.3: a measurement's columns are the union of the tag and field keys its points happened to carry,
-  // read with two SHOW statements per measurement, so a diagram would cost two requests per box to draw a schema the
-  // engine never declares, with no relation between boxes.
-  if (capabilities?.queryLanguage === "influxql") return false;
-  return capabilities?.queryLanguage !== "cypher";
+export function offersSchemaDiagram(
+  capabilities: ProviderCapabilities | undefined,
+  editor: { readonly offersSchemaDiagram: boolean },
+): boolean {
+  if (!editor.offersSchemaDiagram) return false;
+  return offersObjectTree(capabilities);
 }
 
 // ============================================================================

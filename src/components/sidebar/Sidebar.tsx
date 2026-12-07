@@ -4,6 +4,8 @@ import React from "react";
 import { DatabaseConnection } from "@/lib/types";
 import { keyScanShape, offersObjectTree, offersSchemaDiagram, type DatabaseObject } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { connectionPulseTitle, type ConnectionPulse } from "@/hooks/use-connection-pulse";
 import { Plus, Zap, Layers, LoaderCircle, CircleAlert, RefreshCw } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -224,6 +226,7 @@ export const Sidebar = React.memo(function Sidebar({
 }: SidebarProps) {
   const appVersion = getAppVersion();
   const notChecked = connectionPulse === "not-checked";
+  const engineCatalog = useEngineCatalog();
   /**
    * The reading of the connection the READER CHOSE, and the connection they chose it on, or null
    * while they have chosen nothing.
@@ -438,16 +441,20 @@ export const Sidebar = React.memo(function Sidebar({
               <RefreshCw strokeWidth={1.5} aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-          {/* Not on a Cypher connection: its relationship types are no tables (SR20). */}
-          {activeConnection && offersSchemaDiagram(metadata?.capabilities) && (
-            <button
-              className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-              onClick={onShowDiagram}
-              title="Show ERD Diagram"
-            >
-              <Layers strokeWidth={1.5} className="w-3.5 h-3.5" />
-            </button>
-          )}
+          {/* Not for an engine whose catalog entry withholds the diagram, nor where the session offers no tree. */}
+          {activeConnection &&
+            offersSchemaDiagram(
+              metadata?.capabilities,
+              servedEngine(engineCatalog, activeConnection.type).client.editor,
+            ) && (
+              <button
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                onClick={onShowDiagram}
+                title="Show ERD Diagram"
+              >
+                <Layers strokeWidth={1.5} className="w-3.5 h-3.5" />
+              </button>
+            )}
           {onAddConnection && (
             <button
               className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"

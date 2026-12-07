@@ -493,6 +493,7 @@ describe("the manifest schema", () => {
       "implicitCommit",
       "schemaRefresh",
       "withholdsColumnProfile",
+      "withholdsSchemaDiagram",
     ]);
     expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
     expect(optional("editorCompletion")).toEqual(["commandLine", "positions"]);

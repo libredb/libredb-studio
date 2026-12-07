@@ -1618,7 +1618,8 @@
               }
             ]
           }
-        }
+        },
+        "withholdsSchemaDiagram": true
       },
       "sqlText": {
         "readsSqlText": false,
