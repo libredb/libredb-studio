@@ -18,7 +18,9 @@ import {
   assessProvenance,
   extractArchive,
   extractionCommand,
+  LAUNCH_DIRECTORY_VARIABLE,
   LauncherUsageError,
+  launchDirectoryEnv,
   MALLOC_TUNABLES_VARIABLE,
   MANUAL_SIGNAL_HANDLING_VARIABLE,
   mallocTunablesEnv,
@@ -38,11 +40,13 @@ import {
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
+import { LAUNCH_DIRECTORY_VARIABLE as HOST_LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
 import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 import { howItFailed } from "../helpers/spawn-outcome";
+import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "launcher-utils-test-"));
 /*
@@ -57,6 +61,30 @@ const TAR = resolveUnixTool("tar");
 afterAll(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
+
+/** The text of every `.ts` and `.tsx` file under `dir`. */
+function sourceTexts(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...sourceTexts(full));
+    else if (/\.tsx?$/.test(entry.name)) out.push(fs.readFileSync(full, "utf8"));
+  }
+  return out;
+}
+
+/** Every variable a provider package of the repository declares as a path (`runtime.env[].path`). */
+function declaredPathVariables(): Set<string> {
+  const root = path.resolve(import.meta.dir, "../..");
+  const names = new Set<string>();
+  for (const directory of providerPackageDirectories(root)) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, directory, "libredb-provider.json"), "utf8")) as {
+      readonly runtime?: { readonly env?: readonly { readonly name: string; readonly path?: true }[] };
+    };
+    for (const variable of manifest.runtime?.env ?? []) if (variable.path === true) names.add(variable.name);
+  }
+  return names;
+}
 
 describe("artifactName", () => {
   test("maps every supported platform-arch pair to the release tarball name", () => {
@@ -634,6 +662,15 @@ describe("resolvePathVariables", () => {
     expect(resolvePathVariables({ [name]: "./data/x" }, cwd)[name]).toBe(path.join(cwd, "data", "x"));
   });
 
+  test("every variable the launcher resolves is one Studio's own source reads", () => {
+    // A variable only a provider package reads is the package's: its manifest declares it as a path
+    // (`runtime.env[].path`) and the host resolves it against the launch directory, so the launcher names none.
+    // NODE_EXTRA_CA_CERTS, which Node reads when server.js starts, is read by src/lib/db/trust-material.ts too.
+    const sources = sourceTexts(path.resolve(import.meta.dir, "../../src"));
+    const unread = PATH_VARIABLES.filter((name) => !sources.some((text) => new RegExp(`\\b${name}\\b`).test(text)));
+    expect(unread).toEqual([]);
+  });
+
   test("resolves a bare relative name, not only one starting with ./", () => {
     expect(resolvePathVariables({ SEED_CONFIG_PATH: "seed.yaml" }, cwd).SEED_CONFIG_PATH).toBe(
       path.join(cwd, "seed.yaml"),
@@ -733,9 +770,9 @@ describe("resolvePathVariables", () => {
 
   /*
     The guard that keeps the list honest: a new *_PATH, *_DIR or *_FILE variable documented in
-    .env.example must be classified here, either resolved (PATH_VARIABLES) or left alone with a
-    reason (URL_PATH_VARIABLES, OTHER_PROGRAM_PATH_VARIABLES), so it cannot silently keep the old
-    cwd-relative behaviour.
+    .env.example must be classified here, either resolved (PATH_VARIABLES, or declared as a path by a
+    provider package's manifest and resolved by the host) or left alone with a reason (URL_PATH_VARIABLES,
+    OTHER_PROGRAM_PATH_VARIABLES), so it cannot silently keep the old cwd-relative behaviour.
   */
   test("every *_PATH, *_DIR or *_FILE variable in .env.example is classified", () => {
     const example = fs.readFileSync(path.resolve(import.meta.dir, "../../.env.example"), "utf8");
@@ -743,10 +780,17 @@ describe("resolvePathVariables", () => {
     // The control: the pattern does find the variables this fix was written for.
     expect(documented).toContain("SEED_CONFIG_PATH");
     expect(documented).toContain("BASE_PATH");
+    // A variable a provider package's manifest declares as a path is resolved by the host against the launch
+    // directory the launcher states, so it is classified by that declaration, read from the manifests.
+    const declaredAsPath = declaredPathVariables();
+    expect(
+      documented.filter((name) => declaredAsPath.has(name) && !PATH_VARIABLES.includes(name)).length,
+    ).toBeGreaterThan(0);
     const classified = new Set([
       ...PATH_VARIABLES,
       ...Object.keys(URL_PATH_VARIABLES),
       ...Object.keys(OTHER_PROGRAM_PATH_VARIABLES),
+      ...declaredAsPath,
     ]);
     // A sample's path override is classified by its name's form.
     const byForm = documented.filter((name) => LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.test(name));
@@ -771,6 +815,17 @@ describe("bundledProvidersEnv", () => {
     expect(bundledProvidersEnv(path.join("rel-home", "payload"))).toEqual({
       LIBREDB_BUNDLED_PROVIDERS_DIR: path.resolve("rel-home", "payload", "providers"),
     });
+  });
+});
+
+describe("launchDirectoryEnv", () => {
+  test("the launcher's and the host's names of that variable are one", () => {
+    expect(LAUNCH_DIRECTORY_VARIABLE).toBe(HOST_LAUNCH_DIRECTORY_VARIABLE);
+  });
+
+  test("names the directory the launcher was run from", () => {
+    const cwd = path.join(tempDir, "invoked-from");
+    expect(launchDirectoryEnv(cwd)).toEqual({ [LAUNCH_DIRECTORY_VARIABLE]: cwd });
   });
 });
 
@@ -1094,7 +1149,13 @@ describe("launcher MCP URL", () => {
  * point into the cache and seed connections were silently skipped.
  */
 describe("launcher path variables", () => {
-  test("resolves a relative path against the directory the launcher was run from", () => {
+  /** Runs bin/studio.js from a fresh directory with `overrides`; the stub payload prints what it was given. */
+  function launchFrom(overrides: Record<string, string>): {
+    exitCode: number;
+    stdout: string;
+    stderr: string;
+    invokedFrom: string;
+  } {
     const node = Bun.which("node");
     expect(node).not.toBeNull();
     const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
@@ -1108,7 +1169,8 @@ describe("launcher path variables", () => {
     fs.mkdirSync(payload, { recursive: true });
     fs.writeFileSync(
       path.join(payload, "server.js"),
-      'console.log("SEED=" + process.env.SEED_CONFIG_PATH); console.log("BASE=" + process.env.BASE_PATH);',
+      'console.log("SEED=" + process.env.SEED_CONFIG_PATH); console.log("BASE=" + process.env.BASE_PATH); ' +
+        `console.log("LAUNCH=" + process.env.${LAUNCH_DIRECTORY_VARIABLE});`,
     );
     const preload = path.join(home, "home-fixture.mjs");
     fs.writeFileSync(
@@ -1117,19 +1179,37 @@ describe("launcher path variables", () => {
         `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`,
     );
     const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME"]) delete env[name];
-    Object.assign(env, { SEED_CONFIG_PATH: "./seed-connections.yaml", BASE_PATH: "/tools/libredb" });
+    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", LAUNCH_DIRECTORY_VARIABLE])
+      delete env[name];
+    Object.assign(env, overrides);
     const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
       cwd: invokedFrom,
       env,
       stdout: "pipe",
       stderr: "pipe",
     });
-    expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
-    const output = run.stdout.toString();
+    return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString(), invokedFrom };
+  }
+
+  test("resolves a relative path against the directory the launcher was run from", () => {
+    const { exitCode, stdout, stderr, invokedFrom } = launchFrom({
+      SEED_CONFIG_PATH: "./seed-connections.yaml",
+      BASE_PATH: "/tools/libredb",
+    });
+    expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
     // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
-    expect(output).toContain(`SEED=${path.join(fs.realpathSync(invokedFrom), "seed-connections.yaml")}\n`);
-    expect(output).toContain("BASE=/tools/libredb\n");
+    expect(stdout).toContain(`SEED=${path.join(fs.realpathSync(invokedFrom), "seed-connections.yaml")}\n`);
+    expect(stdout).toContain("BASE=/tools/libredb\n");
+  });
+
+  test("the launcher states the directory it was run from, whatever the caller set", () => {
+    const callers: Record<string, string>[] = [{}, { [LAUNCH_DIRECTORY_VARIABLE]: path.join(tempDir, "caller-set") }];
+    for (const overrides of callers) {
+      const { exitCode, stdout, stderr, invokedFrom } = launchFrom(overrides);
+      expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
+      // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+      expect(stdout).toContain(`LAUNCH=${fs.realpathSync(invokedFrom)}\n`);
+    }
   });
 });
 

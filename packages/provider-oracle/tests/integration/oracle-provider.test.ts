@@ -61,7 +61,7 @@ import {
 import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
 import type oracledb from "oracledb";
 import { composeMaintenance } from "@libredb/provider-sdk/compose";
-import type { Facets } from "@libredb/provider-sdk/manifest";
+import type { EnvDeclaration, Facets } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { AGENT_PRINCIPAL_STATEMENTS } from "../../src/agent-read";
 import { ConnectionError, DatabaseConfigError, ExecutionProfileError, OracleError, QueryError } from "../../src/errors";
@@ -3979,7 +3979,9 @@ describe("OracleProvider", () => {
       const { id: _id, name: _name, type: _type, ...fields } = baseConfig;
       return new session.OracleSession(
         openContext(fields as ConnectionFieldValues, {
-          env: envReader(manifestJson.runtime.env, (name) => (name === "ORACLE_CLIENT_LIB_DIR" ? libDir : undefined)),
+          env: envReader(manifestJson.runtime.env as readonly EnvDeclaration[], (name) =>
+            name === "ORACLE_CLIENT_LIB_DIR" ? libDir : undefined,
+          ),
         }),
         ORACLE_TEST_GRAMMAR,
       );

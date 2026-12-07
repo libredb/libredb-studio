@@ -15,6 +15,7 @@
  * user the check admits.
  */
 import { mock } from "bun:test";
+import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import {
   type CallContext,
   type ConnectionFieldValues,
@@ -252,7 +253,7 @@ export function callContext(deadlineMs = 60_000): CallContext {
     deadline: Date.now() + deadlineMs,
     signal: AbortSignal.timeout(deadlineMs),
     // The environment the manifest declares, none of it set: Thin mode.
-    env: envReader(manifest.runtime.env, () => undefined),
+    env: envReader(manifest.runtime.env as readonly EnvDeclaration[], () => undefined),
   };
 }
 

@@ -183,6 +183,12 @@ describe("the manifest", () => {
     for (const variable of env) expect([variable.name, variable.purpose.length > 0]).toEqual([variable.name, true]);
   });
 
+  test("the credential file variable is the one declared as a path, so Studio hands the package an absolute one", () => {
+    expect(
+      (manifest.runtime.env ?? []).filter((variable) => variable.path === true).map((variable) => variable.name),
+    ).toEqual(["GOOGLE_APPLICATION_CREDENTIALS"]);
+  });
+
   test("the presentation draws the legacy picker's mark in cyan, and the compatibility names the service measured on 2026-10-13", () => {
     // `BigQueryIcon` in src/components/icons/db-icons.tsx and the `text-hue-cyan-alt` of its row in
     // src/lib/db-ui-config.ts at 99045ca7a; the legacy provider overrode no label.

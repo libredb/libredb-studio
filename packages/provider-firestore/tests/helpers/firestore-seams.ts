@@ -14,6 +14,7 @@
  * already aborted, as the real sleep does; it never waits, so an abort during a sleep cannot be staged through it.
  */
 import { envReader } from "@libredb/provider-sdk/calls";
+import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import type { TextRequest, TextResponse, TextTransport, TextTransportOptions } from "@libredb/provider-sdk/net";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import type { FirestoreSeams, LaneKind } from "../../src/seams";
@@ -94,7 +95,7 @@ export function fakeSeams(options: FakeSeamsOptions = {}): FakeFirestoreSeams {
   let clock = options.now ?? FIXED_NOW;
   const answer: FirestoreAnswer = options.answer ?? (() => jsonAnswer({}));
   const values: Readonly<Record<string, string>> = Object.freeze({ ...options.env });
-  const env = envReader(manifest.runtime.env, (name) => {
+  const env = envReader(manifest.runtime.env as readonly EnvDeclaration[], (name) => {
     envReads.push(name);
     return Object.hasOwn(values, name) ? values[name] : undefined;
   });

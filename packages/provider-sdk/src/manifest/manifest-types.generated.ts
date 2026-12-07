@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "741e58495e62a8dfe85de2b0c274fd506dfc654b71fa1d7b8cd01d5117f54d85";
+export const MANIFEST_SCHEMA_SHA256 = "576b2eb8d903dec1e188ee979459237b545e7437effcce116273512e69af5d16";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -98,6 +98,8 @@ export type TargetLibc = "glibc" | "musl";
 export interface EnvDeclaration {
   readonly name: string;
   readonly purpose: string;
+  /** Stated where the variable's value is a filesystem path: Studio hands the package an absolute path, resolving a relative value against the directory Studio was started from where its launcher states one. Left out for a variable of any other kind. */
+  readonly path?: true;
 }
 
 /** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered. */

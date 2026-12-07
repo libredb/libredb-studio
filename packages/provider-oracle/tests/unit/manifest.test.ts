@@ -43,6 +43,14 @@ describe("the manifest", () => {
     expect(linux.map((target) => target.libc)).toEqual(linux.map(() => "glibc"));
   });
 
+  test("the Instant Client directory is the one variable declared as a path, so Studio hands the package an absolute one", () => {
+    // Under the npx launcher the server runs from the payload cache; the host resolves a relative value of a declared
+    // path against the directory the launcher was run from (runtime.env[].path).
+    expect(
+      (manifest.runtime.env ?? []).filter((variable) => variable.path === true).map((variable) => variable.name),
+    ).toEqual(["ORACLE_CLIENT_LIB_DIR"]);
+  });
+
   test("completions quote a name that is not upper case or that Oracle reserves, and read a quoted qualifier back", () => {
     // Oracle folds a bare name to upper case and reads a nonquoted identifier as a letter then letters, digits, _, $ and
     // #; the words are the Oracle SQL Reserved Words of the Oracle Database SQL Language Reference, COLUMN_VALUE and
