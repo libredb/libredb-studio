@@ -3,9 +3,9 @@
  * them, the `RequestSigner` the SDK's byte transport (`@libredb/provider-sdk/net`) calls once per request, at send
  * time.
  *
- * The functions are those of Studio's core SigV4 module (src/lib/db/auth/aws/sigv4.ts at d839b9ab4) that the legacy S3
- * provider signed with: the canonical request, the string to sign, the derived key and the `Authorization` value, with
- * no service's path normalisation. The canonical request is the method, the canonical URI, the canonical query,
+ * The functions were copied from Studio core's former signer at d839b9ab4, which the legacy S3 provider signed with:
+ * the canonical request, the string to sign, the derived key and the `Authorization` value, with no service's path
+ * normalisation. The canonical request is the method, the canonical URI, the canonical query,
  * `name:value\n` per sorted header, the signed header list and the payload hash, joined by "\n"; the string to sign is
  * `AWS4-HMAC-SHA256`, the date, the scope and the hex SHA-256 of the canonical request; the key is HMAC("AWS4" +
  * secret, date), then region, service and `aws4_request`.

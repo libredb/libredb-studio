@@ -6,8 +6,8 @@
  * canonical query its pairs encoded by `rfc3986Encode` and sorted by `canonicalQueryOf`, as the signer sorts the query
  * a request sends. The key pair in the file is AWS's published documentation example, not a credential.
  *
- * Beside the vectors, the helpers' own titles of core's SigV4 tests (tests/unit/db/auth/aws/sigv4.test.ts at
- * d839b9ab4), ported for the package's copy with generated keys.
+ * Beside the vectors, the helpers' own titles of Studio core's former SigV4 tests at d839b9ab4, ported for the
+ * package's copy with generated keys.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
