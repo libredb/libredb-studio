@@ -93,8 +93,8 @@
  *   owned alike (`PackageOpenRequest.pool`; docs/providers/CONTRACT.md, clause C-66).
  * - `deadline` and `signal`: the caller's, the deadline being the open's start plus the engine's connect budget
  *   (`packageConnectBudget`).
- * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
- *   beside `socketEgress`.
+ * - `env`: the package's declared environment (`packageEnvironment`), a variable declared as a path resolved against the
+ *   directory Studio was started from, which every later call of the session gets too, beside `socketEgress`.
  * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
  *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
  * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`): Test
@@ -132,6 +132,7 @@ import {
   type WithLiteralSeedFile,
   type WithTunnelFarEnd,
 } from "@/lib/types";
+import { declaredPathValue, launchDirectory } from "./launch-directory";
 import { recordSocketEgressRefusal } from "./socket-egress-refusals";
 
 /** What `packageOpenContext` builds an open context from. */
@@ -173,10 +174,19 @@ export function packageConnectBudget(engine: EngineRecord): number {
 
 /**
  * The package's declared environment: a reader that answers a name its manifest declares in `runtime.env` with what
- * Studio's process reads for it, and refuses any other name by name without reading it (clause M-22).
+ * Studio's process reads for it, and refuses any other name by name without reading it (clause M-22). A name declared
+ * as a path (`path`) is answered by `declaredPathValue` in ./launch-directory: a relative value resolved against the
+ * directory Studio was started from where its launcher stated one, and the value as set otherwise.
+ *
+ * @throws {DatabaseConfigError} From a read of a name declared as a path, when the launch directory is stated and is
+ *   not absolute.
  */
 export function packageEnvironment(manifest: ProviderManifest): EnvReader {
-  return envReader(manifest.runtime.env, (name) => process.env[name]);
+  const declared = manifest.runtime.env;
+  const paths = new Set((declared ?? []).filter((declaration) => declaration.path === true).map(({ name }) => name));
+  return envReader(declared, (name) =>
+    paths.has(name) ? declaredPathValue(process.env[name], launchDirectory()) : process.env[name],
+  );
 }
 
 /**

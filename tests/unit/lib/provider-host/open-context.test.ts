@@ -39,6 +39,7 @@ import {
   packageEnvironment,
   packageOpenContext,
 } from "@/lib/provider-host/open-context";
+import { LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
 import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
 import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -465,6 +466,91 @@ describe("the open context of a provider package's engine", () => {
       expect({ execution, policy: policy(execution) }).toEqual({
         execution,
         policy: { readOnly: false, sendsStatements: false, refuseWrites: false },
+      });
+    }
+  });
+});
+
+describe("a declared path variable the environment reader hands a package", () => {
+  // Paths are built with node:path for the running platform, so a value relative on one platform is relative on all
+  // three ("ic" and "relative-dir" carry no root or drive), and the launch directory is the scratch's absolute root.
+  const ENV_PATH = `ACME_OC_PATH_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+  const ENV_PLAIN = `ACME_OC_PLAIN_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+  const launchBefore = process.env[LAUNCH_DIRECTORY_VARIABLE];
+  const manifest = admittedManifest("acmeocpath");
+  const declared = {
+    ...manifest,
+    runtime: {
+      ...manifest.runtime,
+      env: [
+        { name: ENV_PATH, purpose: "a test", path: true as const },
+        { name: ENV_PLAIN, purpose: "a test" },
+      ],
+    },
+  };
+  const launchDirectory = scratch.directory;
+
+  /** Runs `body` with the launch directory set to `value`, or unset where it is undefined, and restores it after. */
+  function withLaunchDirectory(value: string | undefined, body: () => void): void {
+    if (value === undefined) delete process.env[LAUNCH_DIRECTORY_VARIABLE];
+    else process.env[LAUNCH_DIRECTORY_VARIABLE] = value;
+    try {
+      body();
+    } finally {
+      if (launchBefore === undefined) delete process.env[LAUNCH_DIRECTORY_VARIABLE];
+      else process.env[LAUNCH_DIRECTORY_VARIABLE] = launchBefore;
+    }
+  }
+
+  afterAll(() => {
+    delete process.env[ENV_PATH];
+    delete process.env[ENV_PLAIN];
+  });
+
+  test("a declared path variable's relative value is handed resolved against the launch directory", () => {
+    const relative = path.join("ic", randomUUID());
+    process.env[ENV_PATH] = relative;
+    withLaunchDirectory(launchDirectory, () => {
+      expect(packageEnvironment(declared).get(ENV_PATH)).toBe(path.resolve(launchDirectory, relative));
+    });
+  });
+
+  test("an absolute value, a blank value and a variable not declared as a path are handed as set", () => {
+    withLaunchDirectory(launchDirectory, () => {
+      const env = packageEnvironment(declared);
+      const absolute = path.join(scratch.directory, randomUUID());
+      for (const value of [absolute, "", "   "]) {
+        process.env[ENV_PATH] = value;
+        expect({ value, handed: env.get(ENV_PATH) }).toEqual({ value, handed: value });
+      }
+      delete process.env[ENV_PATH];
+      expect(env.get(ENV_PATH)).toBeUndefined();
+      const relative = path.join("ic", randomUUID());
+      process.env[ENV_PLAIN] = relative;
+      expect(env.get(ENV_PLAIN)).toBe(relative);
+    });
+  });
+
+  test("with no launch directory a relative value is handed as set", () => {
+    const relative = path.join("ic", randomUUID());
+    process.env[ENV_PATH] = relative;
+    withLaunchDirectory(undefined, () => {
+      expect(packageEnvironment(declared).get(ENV_PATH)).toBe(relative);
+    });
+  });
+
+  test("a launch directory that is not absolute is refused by name", () => {
+    process.env[ENV_PATH] = path.join("ic", randomUUID());
+    for (const value of ["relative-dir", ""]) {
+      withLaunchDirectory(value, () => {
+        let thrown: unknown;
+        try {
+          packageEnvironment(declared).get(ENV_PATH);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(DatabaseConfigError);
+        expect((thrown as Error).message).toContain(LAUNCH_DIRECTORY_VARIABLE);
       });
     }
   });
