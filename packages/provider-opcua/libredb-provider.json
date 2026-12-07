@@ -710,10 +710,8 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": true,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
@@ -730,8 +728,6 @@
             "supersededBy": []
           },
           "statementLanguage": "opcuaread",
-          "agentReadings": [],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "Its tree lists no node, so a second session would only take one more of the server's sessions at its open.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -739,7 +735,6 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
           "languageSha256": "485e2973915be2ee43512f8712bb3022631105905be5611e73a278d4d1385d17",
@@ -764,8 +759,7 @@
               "field": "clientPrivateKeyPath",
               "class": "identity"
             }
-          ],
-          "metadataEndpoint": false
+          ]
         },
         "reasons": {
           "connectionFieldClasses": "The security mode names the channel protection the credential travels under, the thumbprint is the public fingerprint of the server's certificate, the policy URI, published by the server, names the channel's cryptography, and the two paths name files on Studio's host and hold no key material: none is a credential, and each was stored identity before OPC UA declared it for itself, so every stored record keeps the digest its sealed values were bound to.",

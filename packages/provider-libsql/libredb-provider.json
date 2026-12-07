@@ -531,16 +531,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": "token",
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -554,8 +551,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -563,12 +558,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7"
         },
         "reasons": {
           "agentCredentialForm": "The agent's bearer token for the database, sent instead of the connection's own.",

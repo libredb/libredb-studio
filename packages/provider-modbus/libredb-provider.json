@@ -647,27 +647,21 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
           "maskingExemptColumns": {
             "column": "^address$",
             "reason": "The PDU register number this row answered for, not a postal address, so it is shown as it was read."
           },
-          "exposable": false,
-          "statementRead": false,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
-          "agentCredential": null,
           "statementLanguage": "modbusread",
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "Its tree is the connection's register map, so a second session would only dial a device that may serve one client at a time.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -675,7 +669,6 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
           "languageSha256": "67a2814128be7328f733cdd5f1de3e1ae8e36ba6ac2de1fea2a61997b29de75a",
@@ -684,8 +677,7 @@
               "field": "registerMap",
               "class": "public"
             }
-          ],
-          "metadataEndpoint": false
+          ]
         },
         "reasons": {
           "connectionFieldClasses": "The register map names the points a read decodes and holds no credential, since Modbus TCP defines no authentication, and it was stored public before Modbus declared it for itself, so every stored record reads as before.",

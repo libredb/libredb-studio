@@ -21,7 +21,7 @@ import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readProvidersLock } from "@/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
-import { packageRow } from "../../helpers/package-catalog";
+import { manifestGrants, packageRow } from "../../helpers/package-catalog";
 import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-session-fixture";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import {
@@ -263,7 +263,7 @@ describe("the library's stage step", () => {
       edit: (engine) => {
         const key = { name: "@acme/provider-stagedgrant", version: "1.0.0", digest: "" };
         const { grants } = packageRow(key, "acmestagedgrant", { agentExecution: true });
-        (engine as Record<string, unknown>).grants = { grants };
+        (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
       },
     };
     // The planted root holds no grants file: the grant is the manifest's, keyed by nothing committed.

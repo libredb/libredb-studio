@@ -469,16 +469,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
           "agentCredential": {
@@ -494,20 +491,13 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "9f932fb5721eef5ad94b9db7d0030ca874a7314ac78faf6863410295120f6e5a",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "9f932fb5721eef5ad94b9db7d0030ca874a7314ac78faf6863410295120f6e5a"
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user whose only roles are query_select on named scopes of the bucket, checked at open and again before every statement on a server proven to enforce it, and a fence that sends one SELECT (packages/provider-couchbase/src/agent-boundary.ts).",

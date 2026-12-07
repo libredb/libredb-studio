@@ -12,7 +12,8 @@
  *   `languageSha256`, with the repository's key command, `bun run providers:key -- --dir <artifact directory>`. A
  *   package row is never in the committed register; it comes from one place, decided by the directory the package is
  *   admitted from (clause M-84): for a package of Studio's bundled providers directory, each engine's `grants` member
- *   in its own manifest, which boot keys by the verified lock entry's name, version and digest and which
+ *   in its own manifest, composed by the provider SDK with each member it leaves out written at its none before this
+ *   reader reads the row, which boot keys by the verified lock entry's name, version and digest and which
  *   tests/unit/db/register-package-row-census.test.ts holds to the digests of the manifest's own grammar and language
  *   data; for an operator's package, its providers lock entry's `grants`, which the lock command writes from an
  *   operator's grants file;

@@ -1851,16 +1851,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1874,20 +1871,15 @@
             "index-stats",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "3d69e092baed8e471be9239e027218c711873f5abbdc414d281ea6f091cfaf51",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "3d69e092baed8e471be9239e027218c711873f5abbdc414d281ea6f091cfaf51"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: this version of the provider refuses every write before it is sent, offers no object edit and no maintenance operation, so a connection marked read-only keeps the promise.",

@@ -1343,16 +1343,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1368,8 +1365,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -1377,12 +1372,8 @@
             "reader": "redactionReader"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "b5d40b380d883e934e8b9d4b5d2d64cd8ad4c78a584ee0dc68553c9b34d41d7e",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "b5d40b380d883e934e8b9d4b5d2d64cd8ad4c78a584ee0dc68553c9b34d41d7e"
         },
         "reasons": {
           "agentExecution": "This engine has no read-only session: the connection's user is the boundary, proven, when a connection that sends statements opens, by the server's own account of its privileges and by a write the server must refuse, with the provider's command reader in front of the engine and `maxTimeMS` plus Studio's kill of a read's session as its deadline.",

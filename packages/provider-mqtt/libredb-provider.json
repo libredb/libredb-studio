@@ -674,16 +674,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -691,8 +688,6 @@
             "supersededBy": []
           },
           "statementLanguage": "mqttread",
-          "agentReadings": [],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "Its tree reads nothing from the broker, so a second session would only cost one more broker read at its open.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -700,12 +695,9 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "ae0c0d5699d00c7ac35f1db4752fb0745ef6aacdb016029a234a9c2246fa3b8f",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "ae0c0d5699d00c7ac35f1db4752fb0745ef6aacdb016029a234a9c2246fa3b8f"
         },
         "reasons": {
           "writeReach": "Structural rather than a mode: the encoder has no function that writes a PUBLISH, so there is no write to enforce against. The valve repeats the check on the bytes.",

@@ -577,16 +577,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -598,8 +595,6 @@
             "table-stats",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -607,12 +602,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "8429210aae423fdb11fb3a568e213787516e390645627a586f349d4b43ca12cb",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "8429210aae423fdb11fb3a568e213787516e390645627a586f349d4b43ca12cb"
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user checked before every statement, on the statement's own connection, to hold nothing but CONNECT and SELECT (packages/provider-db2/src/agent-read.ts).",

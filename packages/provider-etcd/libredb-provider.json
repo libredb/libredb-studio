@@ -1456,16 +1456,13 @@
           "writeReach": "guarded",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1477,20 +1474,15 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "fe292e5c02fd6c6fd5124aef697ebc0df991437840862c3663ee839fd890b96c",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "fe292e5c02fd6c6fd5124aef697ebc0df991437840862c3663ee839fd890b96c"
         },
         "reasons": {
           "writeReach": "The first engine that keeps the mode (#1089 E6): the package refuses every write command, value edit and maintenance operation before any request while the mode holds (src/write-policy.ts).",

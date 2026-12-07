@@ -36,7 +36,7 @@ describe("the manifest", () => {
   test("the grants equal the legacy register row", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
-    expect(engine?.grants).toEqual({
+    expect(composeEngineGrant(engine?.grants as EngineGrant)).toEqual({
       grants: {
         ...legacyRow.grants,
         ...engineDigests(engine as NonNullable<typeof engine>),

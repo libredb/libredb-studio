@@ -158,10 +158,11 @@
  *   in `Measurement.stamped`, so it fails the working tree test and `--write`.
  * - Never-converted segments: `NEVER_CONVERTED_SEGMENTS`, a closed list of parts of the engine declaration, each with
  *   its reason, whose stamped required members need no `STAMPED_MEMBERS` entry, since each segment is held by its own
- *   review: a required member of the grant review record is never converted to optional, and a member of the SQL
- *   grammar, the statement language data or the console data is part of the text a grant's digest reviews, so a member
- *   added or converted there restates every grant's digest in a commit a reviewer reads. A member is under a segment
- *   when it equals it or continues it with `.`, `[]` or `{}`.
+ *   review: a member a grant may leave out is read at its none, and each grant member still required has a none that
+ *   loosens what the row grants, or no restrictive value; and a member of the SQL grammar, the statement language data
+ *   or the console data is part of the text a grant's digest reviews, so a member added or converted there restates
+ *   every grant's digest in a commit a reviewer reads. A member is under a segment when it equals it or continues it
+ *   with `.`, `[]` or `{}`.
  *   A segment that is no member the contract member walk reaches is stale and fails.
  * - Stamped member entries: `STAMPED_MEMBERS`, a closed list of reviewed verdicts `{ member, fails, probe, reason }`,
  *   sorted by member. `fails` names the test of the rule the member fails (`one spelling`, `direction` or `history`),
@@ -1214,7 +1215,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "a SQL redaction keeps a name in the name quote its engine states, and masks it as a literal under a name quote of null",
     },
     reason:
-      "Its none, null, is how the never-converted grant record and the register spell a SQL redaction with no name quote, and the claim is compared with that record by ===, so a member left out would spell one redaction two ways.",
+      "Its none, null, is how the grant record and the register spell a SQL redaction with no name quote, and the claim is compared with that record by ===, so a member left out would spell one redaction two ways.",
   },
   {
     member: "engines[].sqlText.updateTarget.dashCommentNeedsSeparator",
@@ -1343,14 +1344,15 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
 /**
  * The never-converted segments, matching a member equal to the segment or under it (`<segment>.`, `<segment>[]`,
  * `<segment>{}`): a required member stamped there needs no entry, since each segment is held by its own review. A
- * required member of the grant review record is never converted to optional; a stamped required member under one of
- * the three digest-pinned segments needs no entry, since a member added or converted there restates every grant's
+ * member a grant may leave out is read at its none, and each grant member still required has a none that loosens what
+ * the row grants, or no restrictive value; a stamped required member under one of the three digest-pinned segments needs no entry, since a member added or converted there restates every grant's
  * digest in a commit a reviewer reads.
  */
 export const NEVER_CONVERTED_SEGMENTS: readonly NeverConvertedSegment[] = [
   {
     segment: "engines[].grants",
-    reason: "the grant review record, where a line a reviewer did not write must not exist",
+    reason:
+      "the grant review record: a member a grant may leave out is read at its none, and each member still required has a none that loosens what the row grants, or no restrictive value",
   },
   {
     segment: "engines[].sqlText.grammar",

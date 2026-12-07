@@ -1,10 +1,11 @@
 /**
  * A first-party package's grants (docs/providers/CONTRACT.md, clause M-84): a package of Studio's bundled providers
  * directory states each engine's grant in its own manifest, as the engine's `grants` member, in the grant register's
- * row form (the manifest schema's `engineGrant`, held equal to the register's form by
- * tests/unit/db/manifest-grant-form.test.ts). `manifestGrantRows(key, manifest)` answers each engine of `manifest`
- * that states `grants`, in the manifest's order, as the register's package row of `key`, built from the grant the SDK
- * composes (`composeEngineGrant`), every member in the register's order, so boot hands those rows to the register
+ * row form but for the members a grant may leave out where it grants nothing for them (the manifest schema's
+ * `engineGrant`, held to the register's form by tests/unit/db/manifest-grant-form.test.ts). `manifestGrantRows(key,
+ * manifest)` answers each engine of `manifest` that states `grants`, in the manifest's order, as the register's package
+ * row of `key`, built from the grant the SDK composes (`composeEngineGrant`), every member in the register's order and
+ * each member left out written at its absent reading, so boot hands those rows to the register
  * (`withPackageRows`), which reads them by its schema and code rules like any other row. No other module of src
  * reads a member of an authored grant.
  *

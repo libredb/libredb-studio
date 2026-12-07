@@ -1912,16 +1912,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": "dedicated-user",
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": true,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1932,20 +1929,15 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the package's client (src/client.ts) sends only GET and HEAD.",

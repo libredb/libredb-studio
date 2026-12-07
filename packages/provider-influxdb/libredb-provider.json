@@ -1531,16 +1531,12 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
-          "statementRead": false,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1551,20 +1547,15 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "b0b6ec5ef96728e2e332e13a2946fb7cf5eca99894a9c7a31a627f1dc9d410ba",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "b0b6ec5ef96728e2e332e13a2946fb7cf5eca99894a9c7a31a627f1dc9d410ba"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: on 1.x and 2.x the package's InfluxQL read policy (`src/policy.ts`) is the only boundary between a Studio user and `DROP DATABASE`, so it refuses every statement that is not one `SELECT`, `SHOW` or `EXPLAIN` before any request; the route table reaches no write endpoint.",
@@ -1994,16 +1985,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": "token",
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -2014,8 +2002,6 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -2023,12 +2009,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "5dc186b00d7ec9853685df3a85df9334d867971d81d1c4d08149208aceaf3b18",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "5dc186b00d7ec9853685df3a85df9334d867971d81d1c4d08149208aceaf3b18"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the closed route table reaches no write, configure, token, cache or plugin endpoint, the SQL policy refuses every statement that does not lead with a read keyword before any request, and the 3.12 planner refuses every write besides.",

@@ -33,7 +33,7 @@ import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 import type { WorkspaceQueryResult } from "@/workspace/types";
 import { agentRailOfRecords } from "../helpers/bundled-agent-registry";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { admittedManifest, declaredLanguageSha256, packageRow } from "../helpers/package-catalog";
+import { admittedManifest, declaredLanguageSha256, manifestGrants, packageRow } from "../helpers/package-catalog";
 import {
   composedSessionPackage,
   declaredGrammarSha256,
@@ -74,7 +74,7 @@ const READER: SessionPackage = {
       decidesAlone: true,
       readsSqlText: false,
     });
-    (engine as Record<string, unknown>).grants = { grants };
+    (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
   },
 };
 

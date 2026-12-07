@@ -575,24 +575,19 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
-          "agentCredential": null,
           "statementLanguage": "snmpget",
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "Its tree is the bundled catalog, so a second session would only probe the agent once more at its open.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -600,12 +595,9 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "07a546c312b75a18132afbf00cf25f49b85b596eb018b3ad9c9435a481a8ba3e",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "07a546c312b75a18132afbf00cf25f49b85b596eb018b3ad9c9435a481a8ba3e"
         },
         "reasons": {
           "writeReach": "Structural rather than a mode: the statement grammar holds four read commands (get, next, walk, table), and the valve refuses a Set PDU on every datagram it can read (`src/valve.ts`).",

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "576b2eb8d903dec1e188ee979459237b545e7437effcce116273512e69af5d16";
+export const MANIFEST_SCHEMA_SHA256 = "b57157e8a22cacf84028098c6876335ca4da17e0766506e970dbb45d18991116";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -167,7 +167,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution or a confirmation only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list. A required member of the grants is never converted to optional. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution or a confirmation only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -330,13 +330,13 @@ export interface CautionValue {
   readonly kind: "count";
 }
 
-/** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
+/** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form but for the members it may leave out: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
 export interface EngineGrant {
   readonly grants: GrantClaims;
   readonly reasons?: GrantReasons;
 }
 
-/** What the row grants: one member per claim, each in its claim's vocabulary, and every member required, so no grant is left out by omission. */
+/** What the row grants: one member per claim, each in its claim's vocabulary. A member the grant leaves out is read at its none, the value under which the row grants nothing for it, written before the grant register reads the row; every other member is required. */
 export interface GrantClaims {
   /** The write reach granted: open, guarded while the connection is read-only, or none. */
   readonly writeReach: "open" | "guarded" | "none";
@@ -344,60 +344,60 @@ export interface GrantClaims {
   readonly readsFileAccessPosture: boolean;
   /** The sentence a connection is refused with when the caller's file access is denied, or null where the provider confines file access itself. */
   readonly deniedFileAccessRefusal: string | null;
-  /** Whether the engine keeps one handle per database file in the process. */
-  readonly singleWriterFile: boolean;
+  /** Whether the engine keeps one handle per database file in the process: true, left out where it does not. */
+  readonly singleWriterFile?: true;
   /** Whether agent mode and MCP read the engine only beneath the read roots a seed declares. */
   readonly readRootsRequired: boolean;
   /** The form of the agent credential the engine signs an agent in with, or null for a user and a password. */
   readonly agentCredentialForm: "token" | "service-account-key" | "dedicated-user" | "none" | null;
-  /** The column pattern masking passes over and why, or null where masking exempts no column. */
-  readonly maskingExemptColumns: GrantMaskingExemptColumns;
-  /** Whether a seed connection of the engine may be exposed to MCP clients. */
-  readonly exposable: boolean;
-  /** Whether an MCP client may run a statement on the engine. */
-  readonly statementRead: boolean;
+  /** The column pattern masking passes over and why, left out where masking exempts no column. */
+  readonly maskingExemptColumns?: GrantMaskingExemptColumns;
+  /** Whether a seed connection of the engine may be exposed to MCP clients: true, left out where none may. */
+  readonly exposable?: true;
+  /** Whether an MCP client may run a statement on the engine: true, left out where none may. */
+  readonly statementRead?: true;
   /** Whether reading the engine's schema for an MCP client changes state the engine keeps, though it writes no data. */
   readonly metadataReadChangesState: boolean;
   /** Whether MCP reads the engine only under an agent credential of the seed's own, never under the connection's login. */
   readonly agentCredentialRequired: boolean;
   /** Whether a connection of the engine opens a file on Studio's own host rather than reach a server. */
   readonly opensLocalFile: boolean;
-  /** The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret. */
-  readonly hostPathFields: readonly string[];
+  /** The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret; left out where the row grants none. */
+  readonly hostPathFields?: readonly string[];
   /** Whether a connection that names no database reaches the whole server. */
   readonly serverLevelWithoutDatabase: boolean;
   /** The sentence a connection with an SSH tunnel is refused with, or null where the engine takes one. */
   readonly sshTunnel: string | null;
-  /** The agent credential a seed of the engine may carry, or null where it carries none. */
-  readonly agentCredential: GrantAgentCredential;
-  /** The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, or null where it sends none. */
-  readonly statementLanguage: string | null;
-  /** The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them. */
-  readonly agentReadings: readonly GrantAgentReading[];
-  /** Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well. */
-  readonly catalogReadCommandShaped: boolean;
-  /** Why the engine's connections serve their object tree from one session, the editor's, or null where a tree read may run on a session of its own. */
-  readonly servesOneSession: string | null;
-  /** Whether agent mode executes statements on the engine. */
-  readonly agentExecution: boolean;
+  /** The agent credential a seed of the engine may carry, left out where it carries none. */
+  readonly agentCredential?: GrantAgentCredential;
+  /** The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, left out where it sends none. */
+  readonly statementLanguage?: string;
+  /** The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them, left out where it is offered none. */
+  readonly agentReadings?: readonly GrantAgentReading[];
+  /** Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well; true, left out where it may not. */
+  readonly catalogReadCommandShaped?: true;
+  /** Why the engine's connections serve their object tree from one session, the editor's, left out where a tree read may run on a session of its own. */
+  readonly servesOneSession?: string;
+  /** Whether agent mode executes statements on the engine: true, left out where it executes none. */
+  readonly agentExecution?: true;
   /** Whether the client receives the engine's own words through core's scrub, or only Studio's sentence naming their code. */
   readonly ownWords: "scrubbed" | "code-only";
   /** How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has the engine's command reader answer the text kept: Studio's own for a legacy row, and for a package row the function the package's table exports by the name its sqlText.redaction.reader states. */
   readonly redaction: GrantRedaction;
   /** Whether the confirmation gate reads the engine's statement text as SQL, granted false only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
   readonly readsSqlText: boolean;
-  /** The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names. */
-  readonly confirmExemptForms: readonly GrantKeywordSequence[];
-  /** Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
-  readonly decidesAlone: boolean;
+  /** The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names, left out where no sequence is exempt. */
+  readonly confirmExemptForms?: readonly GrantKeywordSequence[];
+  /** Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names: true, left out where it is not. */
+  readonly decidesAlone?: true;
   /** The SHA-256, in lower-case hex, of the canonical text of the grammar LibreDB reviewed the engine's SQL text claims with: the grammar as JSON with no white space, every object's members in ascending code-unit order and every list in its own order. Null where the row reviews no grammar, so every SQL text claim is read at its restrictive value, but readsSqlText and decidesAlone for an engine that states no SQL text, which the row grants under languageSha256 alone. */
   readonly grammarSha256: string | null;
-  /** The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states. */
-  readonly languageSha256: string | null;
-  /** The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret. */
-  readonly connectionFieldClasses: readonly GrantConnectionFieldClass[];
-  /** Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. False, the restrictive value, hands none. */
-  readonly metadataEndpoint: boolean;
+  /** The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; left out where the row reviewed the engine as stating none, so the row reviews no statement language data. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states. */
+  readonly languageSha256?: string;
+  /** The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record; left out where the row grants none. A declared field this list does not name, or names with another class than its declaration, is stored as secret. */
+  readonly connectionFieldClasses?: readonly GrantConnectionFieldClass[];
+  /** Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. True, left out where it hands none, the restrictive value. */
+  readonly metadataEndpoint?: true;
 }
 
 /** One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity. */
@@ -440,17 +440,17 @@ export interface GrantReasons {
   readonly metadataEndpoint?: GrantText;
 }
 
-export type GrantMaskingExemptColumns = {
+export interface GrantMaskingExemptColumns {
   readonly column: GrantText;
   readonly reason: GrantText;
-} | null;
+}
 
-export type GrantAgentCredential = {
+export interface GrantAgentCredential {
   /** pair is a user and a password, dedicated-pair the same with a user other than the connection's own, and secret a password alone. */
   readonly form: "pair" | "dedicated-pair" | "secret";
   /** The connection fields the provider signs in with in preference to a user and a password. */
   readonly supersededBy: readonly GrantText[];
-} | null;
+}
 
 export type GrantAgentReading = "sessions" | "slow-queries" | "table-stats" | "index-stats" | "storage" | "health";
 

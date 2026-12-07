@@ -930,6 +930,38 @@ describe("the manifest schema", () => {
     for (const prefix of pinned) expect(readings.some(([member]) => member.startsWith(prefix))).toBe(true);
   });
 
+  test("an absent reading under a grant is null, false or an empty list", () => {
+    // A grant member a manifest leaves out is read at its none, the value under which the row grants nothing for it,
+    // so no reading of a left-out member grants what no reviewer wrote (#3253).
+    const readings = Object.entries(ABSENT_READINGS).filter(([member]) => member.startsWith("engines[].grants."));
+    const isNone = (reading: unknown) =>
+      reading === null || reading === false || (Array.isArray(reading) && reading.length === 0);
+
+    expect(readings.filter(([, reading]) => !isNone(reading))).toEqual([]);
+    expect(readings.map(([member]) => member).sort()).toEqual(
+      [
+        "singleWriterFile",
+        "maskingExemptColumns",
+        "exposable",
+        "statementRead",
+        "hostPathFields",
+        "agentCredential",
+        "statementLanguage",
+        "agentReadings",
+        "catalogReadCommandShaped",
+        "servesOneSession",
+        "agentExecution",
+        "confirmExemptForms",
+        "decidesAlone",
+        "languageSha256",
+        "connectionFieldClasses",
+        "metadataEndpoint",
+      ]
+        .map((member) => `engines[].grants.grants.${member}`)
+        .sort(),
+    );
+  });
+
   test("the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id", () => {
     const defs = (SCHEMA as { $defs: Record<string, Record<string, unknown>> }).$defs;
     const names = ["explainFormat", "queryDialect", "queryLanguage", "monacoLanguageId", "formatterLanguage"];

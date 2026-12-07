@@ -25,6 +25,8 @@ import {
   AGENT_WORKFLOW_TOOLS,
   type AgentCuratedReading,
   type AgentRecommendationCard,
+  type AbsentReadingMember,
+  absentReading,
   agentToolsNamedIn,
   compileManifestValidator,
   type ManifestRefusal,
@@ -79,39 +81,65 @@ const NATIVE = {
   nodeApi: 8,
 };
 
-/** A grant of every claim an engine's `grants.grants` names, each in its claim's vocabulary. */
+/**
+ * A grant of every claim an engine's `grants.grants` names, each in its claim's vocabulary: each member a grant may
+ * leave out at a value that grants something, since its none stated is refused as default-stated (#3253).
+ */
 const EVERY_CLAIM = {
   writeReach: "none",
   readsFileAccessPosture: true,
   deniedFileAccessRefusal: null,
-  singleWriterFile: false,
+  singleWriterFile: true,
   readRootsRequired: true,
   agentCredentialForm: null,
-  maskingExemptColumns: null,
-  exposable: false,
-  statementRead: false,
+  maskingExemptColumns: { column: "^acme_id$", reason: "An opaque id names no person." },
+  exposable: true,
+  statementRead: true,
   metadataReadChangesState: true,
   agentCredentialRequired: true,
   opensLocalFile: true,
-  hostPathFields: [],
+  hostPathFields: ["acmeCertificatePath"],
   serverLevelWithoutDatabase: true,
   sshTunnel: null,
-  agentCredential: null,
-  statementLanguage: null,
-  agentReadings: [],
-  catalogReadCommandShaped: false,
-  servesOneSession: null,
-  agentExecution: false,
+  agentCredential: { form: "pair", supersededBy: [] },
+  statementLanguage: "acmeql",
+  agentReadings: ["sessions"],
+  catalogReadCommandShaped: true,
+  servesOneSession: "The tree reads the editor's session.",
+  agentExecution: true,
   ownWords: "code-only",
   redaction: { kind: "none" },
   readsSqlText: true,
-  confirmExemptForms: [],
-  decidesAlone: false,
+  confirmExemptForms: [["DROP", "SNAPSHOT"]],
+  decidesAlone: true,
   grammarSha256: null,
-  languageSha256: null,
-  connectionFieldClasses: [],
-  metadataEndpoint: false,
+  languageSha256: "b".repeat(64),
+  connectionFieldClasses: [{ field: "acmeCertificatePath", class: "identity" }],
+  metadataEndpoint: true,
 };
+
+/**
+ * The members of an engine's `grants.grants` a grant may leave out where it grants nothing for them, each read at its
+ * absent reading (#3253); every other member is required.
+ */
+const GRANT_MEMBERS_LEFT_OUT = [
+  "singleWriterFile",
+  "maskingExemptColumns",
+  "exposable",
+  "statementRead",
+  "hostPathFields",
+  "agentCredential",
+  "statementLanguage",
+  "agentReadings",
+  "catalogReadCommandShaped",
+  "servesOneSession",
+  "agentExecution",
+  "confirmExemptForms",
+  "decidesAlone",
+  "languageSha256",
+  "connectionFieldClasses",
+  "metadataEndpoint",
+] as const;
 
 /** The connection of the fixture's one engine. */
 const connectionOf = (m: Json): Json => m.engines[0].connection;
@@ -3557,7 +3585,7 @@ describe("schema refusals", () => {
     ]);
   });
 
-  test("an engine's grants member is optional, and where present it is the register's grants form", () => {
+  test("an engine's grants member is optional, and where present it states the register's grant members but for those it may leave out", () => {
     const at = "/engines/0/grants";
     const granting = (change: (grant: Json) => void = () => {}) =>
       manifest((m) => {
@@ -3567,7 +3595,7 @@ describe("schema refusals", () => {
       });
     const reasoned = granting((grant) => (grant.reasons = { writeReach: randomUUID(), agentExecution: randomUUID() }));
     const unknownClaim = granting((grant) => (grant.grants.writesEverything = true));
-    const missingClaim = granting((grant) => delete grant.grants.agentExecution);
+    const missingClaim = granting((grant) => delete grant.grants.readsSqlText);
     const unknownReason = granting((grant) => (grant.reasons = { writesEverything: randomUUID() }));
     const noClaims = manifest((m) => (m.engines[0].grants = { reasons: {} }));
     const marker = randomUUID();
@@ -3576,6 +3604,11 @@ describe("schema refusals", () => {
       grant.reasons = { writeReach: marker };
     });
     const engineOf = (m: Json): Json => m.engines[0];
+    const leftOut: readonly string[] = GRANT_MEMBERS_LEFT_OUT;
+    const kept = Object.keys(EVERY_CLAIM).filter((member) => !leftOut.includes(member));
+    const keptAlone = granting((grant) => {
+      for (const member of leftOut) delete grant.grants[member];
+    });
 
     expect("grants" in engineOf(manifest())).toBe(false);
     expect(refusalsFor(manifest())).toEqual([]);
@@ -3583,10 +3616,23 @@ describe("schema refusals", () => {
     expect(validator.validateEngine(engineOf(granting())).admitted).toBe(true);
     expect(refusalsFor(reasoned)).toEqual([]);
     expect(refusalsFor(unknownClaim)).toEqual([refusal("unknown-key", `${at}/grants`, "writesEverything")]);
-    expect(refusalsFor(missingClaim)).toEqual([refusal("missing-key", `${at}/grants`, "agentExecution")]);
+    expect(refusalsFor(missingClaim)).toEqual([refusal("missing-key", `${at}/grants`, "readsSqlText")]);
     expect(refusalsFor(unknownReason)).toEqual([refusal("unknown-key", `${at}/reasons`, "writesEverything")]);
     expect(refusalsFor(noClaims)).toEqual([refusal("missing-key", at, "grants")]);
     expect(refusalsFor(outsideEnum)).toEqual([refusal("value-not-allowed", `${at}/grants/writeReach`)]);
+    // A grant of the fourteen members it may not leave out alone is admitted, and each of them left out is missing.
+    expect(kept).toHaveLength(14);
+    expect(refusalsFor(keptAlone)).toEqual([]);
+    expect(
+      kept.map((member) => [
+        member,
+        refusalsFor(
+          granting((grant) => {
+            for (const absent of [...leftOut, member]) delete grant.grants[absent];
+          }),
+        ),
+      ]),
+    ).toEqual(kept.map((member) => [member, [refusal("missing-key", `${at}/grants`, member)]]));
     const text = JSON.stringify([unknownClaim, missingClaim, unknownReason, noClaims, outsideEnum].map(refusalsFor));
     expect(text).not.toContain("everywhere");
     expect(text).not.toContain(marker);
@@ -14755,4 +14801,29 @@ describe("the optional facts of the safeguards", () => {
       refusal("missing-key", SAFEGUARDS, "metadataOnly"),
     ]);
   });
+});
+
+describe("the optional facts of the grant", () => {
+  const AT = "/engines/0/grants/grants";
+  /** The fixture's engine with a grant of `EVERY_CLAIM`, changed by `change`. */
+  const granting = (change: (grants: Json) => void) =>
+    manifest((m) => {
+      const grants: Json = structuredClone(EVERY_CLAIM);
+      change(grants);
+      m.engines[0].grants = { grants };
+    });
+
+  // Each member a grant may leave out where it grants nothing for it (#3253): absence is the member's only spelling of
+  // none, read at its absent reading, and its none stated is refused as default-stated.
+  test.each(GRANT_MEMBERS_LEFT_OUT)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member) => {
+      const none = absentReading(`engines[].grants.grants.${member}` as AbsentReadingMember);
+
+      expect(refusalsFor(granting((grants) => delete grants[member]))).toEqual([]);
+      expect(refusalsFor(granting((grants) => (grants[member] = structuredClone(none))))).toEqual([
+        refusal("default-stated", `${AT}/${member}`),
+      ]);
+    },
+  );
 });

@@ -12,6 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
+import { ABSENT_READINGS, type AbsentReadingMember } from "@libredb/provider-sdk/absent-readings";
 import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
 import type {
   DeclaredFieldDialog,
@@ -401,6 +402,21 @@ export function packageRow(
     engine,
     grants: { ...RESTRICTIVE_ROW, ...grants },
   };
+}
+
+/**
+ * `grants`, a register row's grants, as a first-party manifest states them: each member a grant may leave out is left
+ * out where it holds its absent reading, its one spelling there, since a manifest stating that reading is refused as
+ * default-stated, and every other member as the row states it (#3253).
+ */
+export function manifestGrants(grants: RegisterGrants): Record<string, unknown> {
+  const table: Readonly<Record<string, unknown>> = ABSENT_READINGS;
+  return Object.fromEntries(
+    Object.entries(grants).filter(([member, value]) => {
+      const reading = `engines[].grants.grants.${member}` as AbsentReadingMember;
+      return !Object.hasOwn(table, reading) || JSON.stringify(table[reading]) !== JSON.stringify(value);
+    }),
+  );
 }
 
 /**

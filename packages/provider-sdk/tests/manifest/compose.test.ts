@@ -15,6 +15,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
 import {
+  type AbsentReadingMember,
+  absentReading,
   type AgentRequestRefusedNames,
   type Calls,
   composeCalls,
@@ -423,11 +425,58 @@ describe("the composed grant", () => {
     expect(REGISTER_ORDER).toHaveLength(30);
     const reasons = { exposable: "Reviewed for MCP." };
     const composed = composeEngineGrant({ grants: GRANTS, reasons });
-    expect(composed).toEqual({ grants: GRANTS, reasons });
+    expect(composed as unknown).toEqual({ grants: GRANTS, reasons });
     expect(Object.keys(composed.grants)).toEqual(REGISTER_ORDER);
     expect(Object.keys(composed)).toEqual(["grants", "reasons"]);
     const noNotes = composeEngineGrant({ grants: GRANTS });
-    expect(noNotes).toEqual({ grants: GRANTS });
+    expect(noNotes as unknown).toEqual({ grants: GRANTS });
     expect(Object.keys(noNotes)).toEqual(["grants"]);
+  });
+
+  test("a grant that leaves a member out composes it at its absent reading, and one that states it composes it as stated", () => {
+    // The sixteen members a grant may leave out where it grants nothing for them (#3253).
+    const leftOut = [
+      "singleWriterFile",
+      "maskingExemptColumns",
+      "exposable",
+      "statementRead",
+      "hostPathFields",
+      "agentCredential",
+      "statementLanguage",
+      "agentReadings",
+      "catalogReadCommandShaped",
+      "servesOneSession",
+      "agentExecution",
+      "confirmExemptForms",
+      "decidesAlone",
+      "languageSha256",
+      "connectionFieldClasses",
+      "metadataEndpoint",
+    ] as const;
+    const reading = (member: (typeof leftOut)[number]) =>
+      absentReading(`engines[].grants.grants.${member}` as AbsentReadingMember);
+    const kept = Object.fromEntries(
+      Object.entries(GRANTS).filter(([member]) => !(leftOut as readonly string[]).includes(member)),
+    ) as GrantClaims;
+    const bare = composeEngineGrant({ grants: kept });
+
+    expect(Object.keys(bare.grants)).toEqual(REGISTER_ORDER);
+    // Each left-out member is written, never undefined: the grant register reads every member of a row.
+    expect(leftOut.filter((member) => bare.grants[member] === undefined)).toEqual([]);
+    expect(leftOut.map((member): unknown[] => [member, bare.grants[member]])).toEqual(
+      leftOut.map((member) => [member, reading(member)]),
+    );
+    for (const member of REGISTER_ORDER.filter((name) => !(leftOut as readonly string[]).includes(name))) {
+      expect([member, bare.grants[member as keyof GrantClaims] as unknown]).toEqual([
+        member,
+        GRANTS[member as keyof GrantClaims],
+      ]);
+    }
+    for (const member of leftOut) {
+      const stating = composeEngineGrant({ grants: { ...kept, [member]: GRANTS[member] } }).grants;
+      expect([member, stating[member] as unknown]).toEqual([member, GRANTS[member]]);
+      expect(Object.keys(stating)).toEqual(REGISTER_ORDER);
+      expect(leftOut.filter((other) => other !== member && stating[other] !== reading(other))).toEqual([]);
+    }
   });
 });

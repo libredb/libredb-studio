@@ -40,9 +40,16 @@
  * one.
  *
  * An engine's grant is composed here too (`composeEngineGrant`): every member of its grants written in the grant
- * register's row order, and its review notes as stated, none where it states none. Studio builds a first-party
- * package's register row from the composed grant (src/lib/provider-host/manifest-grants.ts), so the register reads the
- * row a reviewer wrote, member for member, and reads no authored grant.
+ * register's row order, each member a grant may leave out at its none where it leaves it out, the value under which
+ * the row grants nothing for it: whether the engine keeps one handle per file, may be exposed to MCP clients, may have
+ * a statement run by one, may have its catalog read admitted as a command, has agent statements executed, has its
+ * vocabulary decide alone or is handed a metadata endpoint, false where it states none of these; its exempt masking
+ * column, seed agent credential, statement language, one-session reason and language digest, null where it states
+ * none, a language digest left out reviewing no statement language data; and its host path fields, agent readings,
+ * exempt forms and field classes, none where it states none; and its review notes as stated, none where it states
+ * none. Studio builds a first-party package's register row from the composed grant
+ * (src/lib/provider-host/manifest-grants.ts), so the register reads every member of the row and reads no authored
+ * grant.
  *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
@@ -511,8 +518,8 @@ export interface ComposedEngineGrant {
 /**
  * `grant`, the grant an engine's manifest states, composed: one object of every grant member in the order of the
  * schema's `grantClaims`, which is the grant register's row order, so a member the schema gains and this function
- * does not write fails the typecheck here; and its review notes as stated, left out where it states none. Frozen; each
- * member's value is the stated one, by reference.
+ * does not write fails the typecheck here, each member the grant leaves out at its absent reading; and its review
+ * notes as stated, left out where it states none. Frozen; each stated member's value is the stated one, by reference.
  */
 export function composeEngineGrant(grant: EngineGrant): ComposedEngineGrant {
   const { grants, reasons } = grant;
@@ -520,33 +527,35 @@ export function composeEngineGrant(grant: EngineGrant): ComposedEngineGrant {
     writeReach: grants.writeReach,
     readsFileAccessPosture: grants.readsFileAccessPosture,
     deniedFileAccessRefusal: grants.deniedFileAccessRefusal,
-    singleWriterFile: grants.singleWriterFile,
+    singleWriterFile: grants.singleWriterFile ?? absentReading("engines[].grants.grants.singleWriterFile"),
     readRootsRequired: grants.readRootsRequired,
     agentCredentialForm: grants.agentCredentialForm,
-    maskingExemptColumns: grants.maskingExemptColumns,
-    exposable: grants.exposable,
-    statementRead: grants.statementRead,
+    maskingExemptColumns: grants.maskingExemptColumns ?? absentReading("engines[].grants.grants.maskingExemptColumns"),
+    exposable: grants.exposable ?? absentReading("engines[].grants.grants.exposable"),
+    statementRead: grants.statementRead ?? absentReading("engines[].grants.grants.statementRead"),
     metadataReadChangesState: grants.metadataReadChangesState,
     agentCredentialRequired: grants.agentCredentialRequired,
     opensLocalFile: grants.opensLocalFile,
-    hostPathFields: grants.hostPathFields,
+    hostPathFields: grants.hostPathFields ?? absentReading("engines[].grants.grants.hostPathFields"),
     serverLevelWithoutDatabase: grants.serverLevelWithoutDatabase,
     sshTunnel: grants.sshTunnel,
-    agentCredential: grants.agentCredential,
-    statementLanguage: grants.statementLanguage,
-    agentReadings: grants.agentReadings,
-    catalogReadCommandShaped: grants.catalogReadCommandShaped,
-    servesOneSession: grants.servesOneSession,
-    agentExecution: grants.agentExecution,
+    agentCredential: grants.agentCredential ?? absentReading("engines[].grants.grants.agentCredential"),
+    statementLanguage: grants.statementLanguage ?? absentReading("engines[].grants.grants.statementLanguage"),
+    agentReadings: grants.agentReadings ?? absentReading("engines[].grants.grants.agentReadings"),
+    catalogReadCommandShaped:
+      grants.catalogReadCommandShaped ?? absentReading("engines[].grants.grants.catalogReadCommandShaped"),
+    servesOneSession: grants.servesOneSession ?? absentReading("engines[].grants.grants.servesOneSession"),
+    agentExecution: grants.agentExecution ?? absentReading("engines[].grants.grants.agentExecution"),
     ownWords: grants.ownWords,
     redaction: grants.redaction,
     readsSqlText: grants.readsSqlText,
-    confirmExemptForms: grants.confirmExemptForms,
-    decidesAlone: grants.decidesAlone,
+    confirmExemptForms: grants.confirmExemptForms ?? absentReading("engines[].grants.grants.confirmExemptForms"),
+    decidesAlone: grants.decidesAlone ?? absentReading("engines[].grants.grants.decidesAlone"),
     grammarSha256: grants.grammarSha256,
-    languageSha256: grants.languageSha256,
-    connectionFieldClasses: grants.connectionFieldClasses,
-    metadataEndpoint: grants.metadataEndpoint,
+    languageSha256: grants.languageSha256 ?? absentReading("engines[].grants.grants.languageSha256"),
+    connectionFieldClasses:
+      grants.connectionFieldClasses ?? absentReading("engines[].grants.grants.connectionFieldClasses"),
+    metadataEndpoint: grants.metadataEndpoint ?? absentReading("engines[].grants.grants.metadataEndpoint"),
   });
   return Object.freeze(reasons === undefined ? { grants: composed } : { grants: composed, reasons });
 }
