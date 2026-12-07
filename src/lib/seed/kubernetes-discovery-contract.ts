@@ -130,9 +130,11 @@ const DNS_LABEL_MAX_CHARS = 63;
  * A Service's fully qualified name with the trailing dot, `<service>.<namespace>.svc.<clusterDomain>.`: discovered
  * hosts are fully qualified names with a trailing dot, so the pod's DNS search path never applies. The resource name
  * the Service is named after must be a single label, and the host a DNS name: at most 253 characters without its
- * trailing dot, each label 1 to 63. A refusal names the field, never the value.
+ * trailing dot, each label 1 to 63. A refusal names the field, never the value. Exported so a connection a declared
+ * resource kind's function answers (`readResourceConnection` in ./resource-discovery-kinds.ts) is held to the same
+ * host rule while this table's rows stand beside the declared kinds (tests/unit/seed/resource-discovery-kinds.test.ts).
  */
-function serviceHost(
+export function serviceHost(
   resourceName: string,
   service: string,
   namespace: string,
