@@ -66,7 +66,8 @@
  * migration DDL row. The segment holds no claim, and no migration DDL fact is shared between
  * engines, so nothing is refused across the set but a second declaration of one id.
  *
- * The claim requests answer, per engine, its whole `policy` and `mcp` segments and its five connection claims,
+ * The claim requests answer, per engine, its `policy` and `mcp` claims, each claim the declaration leaves out read at
+ * its absent reading (`policyClaims`, `mcpClaims`), and its five connection claims,
  * `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevel` and `agentCredential`, as the
  * declaration states them, each member its own property, an agent credential form in the declaration's vocabulary,
  * `pair` included, a masking exemption as its column pattern and reason, a tunnel offered or refused with its sentence,
@@ -276,7 +277,8 @@ export interface AgentClaims {
 export type AuthoredAgent = NonNullable<EngineDeclaration["agent"]>;
 
 /**
- * One engine's claim requests as its declaration authors them: its `policy` and `mcp` segments, its connection claims
+ * One engine's claim requests as its declaration authors them, composed: its `policy` and `mcp` claims, each one the
+ * declaration leaves out at its absent reading, its connection claims
  * and its agent mode claims, every member a claim Studio grants only through its grant reader,
  * src/lib/db/claim-grants.ts.
  */
@@ -867,7 +869,8 @@ function agentClaims(agent: AuthoredAgent | undefined): AgentClaims {
 
 /**
  * The policy claims `policy` requests, each claim the segment leaves out read at its absent reading (`absentReading`):
- * its restrictive value, or, for the denied file access refusal and the masking exemption, null (`ComposedPolicyClaims`).
+ * its restrictive value, false for the single-writer claim, and null for the denied file access refusal and the masking
+ * exemption (`ComposedPolicyClaims`).
  */
 function policyClaims(policy: PolicyClaims): ComposedPolicyClaims {
   return {
@@ -897,8 +900,9 @@ function mcpClaims(mcp: McpClaims): ComposedMcpClaims {
 
 /**
  * The policy, MCP, connection and agent mode claim requests of `declarations`, each entry the declaration's `policy`
- * and `mcp` segments composed (`policyClaims`, `mcpClaims`), its connection claims, its agent readings, and its agent claims composed (`agentClaims`), members
- * every declaration authors, in its own member order at every level. No other member is read: the authored
+ * and `mcp` segments composed (`policyClaims`, `mcpClaims`), each claim it leaves out at its absent reading, its
+ * connection claims, its agent readings, and its agent claims composed (`agentClaims`), every member in the composer's
+ * order. No other member is read: the authored
  * `safeguards`, which no gate reads, included.
  *
  * @throws {Error} When two declarations state the same `id`, naming it.

@@ -6,7 +6,10 @@
  *
  * A claim is a request, never a fact Studio believes as declared (clause M-52). So each claim is granted as the more
  * restrictive of the engine's request and the row of Studio's record, and at the claim's restrictive value (clause
- * M-53) where the record holds no row, one rule per claim shape:
+ * M-53) where the record holds no row, one rule per claim shape. A policy or MCP claim a declaration leaves out is
+ * requested at its absent reading, composed by the claim projection (`projectClaimRequests` in
+ * ./engine-catalog/projection): its restrictive value, false for `singleWriterFile`, and null for the denied file
+ * access refusal and the masking exemption, so this module never reads a claim left out:
  * - `writeReach`, ordered `open`, `guarded`, `none` from the most restrictive: the more restrictive of the two, `open`
  *   where no row exists. An engine's `readOnlyEnforced` is true exactly where the granted write reach is not `open`.
  * - `readsFileAccessPosture`, `readRootsRequired`, `metadataReadChangesState` and `agentCredentialRequired`,
@@ -16,7 +19,8 @@
  *   credential form is `none`, which refuses every agent acquisition, is closed to MCP whatever its exposure request
  *   and row (clause M-55).
  * - `deniedFileAccessRefusal`, restrictive as a refusal: a request that refuses keeps its own sentence, a request of
- *   null takes the row's refusal, and takes `UNGRANTED_DENIED_FILE_ACCESS_SENTENCE`, core's own, where no row exists.
+ *   null, which a declaration that leaves the refusal out requests, takes the row's refusal, and takes
+ *   `UNGRANTED_DENIED_FILE_ACCESS_SENTENCE`, core's own, where no row exists.
  * - `singleWriterFile`, where neither value is restrictive, since a second read-write handle on a single-writer file
  *   and one handle shared between users both overreach: the row where the request equals it, false where no row exists;
  *   any other request leaves the engine refused at every open with `UNGRANTED_SINGLE_WRITER_FILE_SENTENCE`, which the

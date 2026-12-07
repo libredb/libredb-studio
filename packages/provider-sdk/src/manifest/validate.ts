@@ -1386,8 +1386,8 @@ function matchesWholeNames(source: string): boolean {
 }
 
 /**
- * The rules of an engine's masking exemption the schema cannot state, at pointers under `at`: its column pattern
- * compiles with no flag, the way Studio's masking compiles it, and, where it compiles, matches whole column names only.
+ * The rules of an engine's masking exemption the schema cannot state, at pointers under `at`, none where the engine
+ * leaves the exemption out (null, its absent reading): its column pattern compiles with no flag, the way Studio's masking compiles it, and, where it compiles, matches whole column names only.
  */
 function maskingExemptionRefusals(exemption: MaskingExemption | null, at: string): SchemaRefusal[] {
   if (exemption === null) return [];
@@ -1411,7 +1411,8 @@ const SEED_FORM_OF_REQUEST: Readonly<Record<Exclude<AgentCredentialFormClaim, "n
 
 /**
  * The rules of one engine's policy and MCP claims the schema cannot state, at pointers under `at`. Each checks a
- * request, never the value Studio grants it: a statement read only on an engine exposed to MCP, an agent credential
+ * request, never the value Studio grants it, a claim the engine leaves out read at its absent reading
+ * (`absentReading`): a statement read only on an engine exposed to MCP, an agent credential
  * required only of an engine whose seeds take one, a seed agent credential only in the form the agent credential form
  * request names unless that request is `none`, a denied file access refusal only on an engine that reads the
  * file-access posture, and a masking exemption only of whole column names, in a pattern that compiles.
@@ -1459,8 +1460,9 @@ function summaryOf(paths: WritePaths): WriteReachClaim {
 /**
  * The rules of one engine's safeguards the schema cannot state, at pointers under `at`. The write reach claim is the
  * summary of the write paths, so the request and its evidence are one statement; an absent editor path names its
- * proof, a proof left out naming none; the inline edit refusal's type pattern compiles with no flag, the way the inline editor compiles it; and the
- * metadata-only answer names each operation once, and each column once within its operation, the later repeat refused.
+ * proof, a proof left out naming none; the inline edit refusal, where the engine states one, has a type pattern that
+ * compiles with no flag, the way the inline editor compiles it; and the metadata-only answer names each operation once,
+ * and each column once within its operation, the later repeat refused.
  */
 function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
