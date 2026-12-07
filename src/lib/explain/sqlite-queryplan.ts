@@ -1,6 +1,6 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { type AccessTally, type AgentPlanSummary, accessOf } from "./plan-access";
-import type { ExplainAgentReading, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainAgentReading, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 interface QueryPlanRow {
   id: number;
@@ -87,13 +87,13 @@ export const sqliteQueryplanStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows;
   },
-  toRenderModel(raw) {
+  toPlan(raw) {
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isQueryPlanRow)) return null;
-    const nodes = new Map<number, ExplainTreeNode>();
+    const nodes = new Map<number, PlanNodeDraft>();
     for (const row of raw) {
       nodes.set(row.id, { label: row.detail, children: [] });
     }
-    const root: ExplainTreeNode = { label: "Query Plan", children: [] };
+    const root: PlanNodeDraft = { label: "Query Plan", children: [] };
     const attached = new Set<number>();
     for (const row of raw) {
       const node = nodes.get(row.id);
@@ -107,12 +107,12 @@ export const sqliteQueryplanStrategy: ExplainStrategy = {
       }
       attached.add(row.id);
     }
-    return { kind: "tree", root, raw };
+    return { root, raw };
   },
   agentReading: AGENT_READING,
 };
 
-function isAncestor(candidate: ExplainTreeNode, of: ExplainTreeNode): boolean {
+function isAncestor(candidate: PlanNodeDraft, of: PlanNodeDraft): boolean {
   if (candidate === of) return true;
   return candidate.children.some((child) => isAncestor(child, of));
 }

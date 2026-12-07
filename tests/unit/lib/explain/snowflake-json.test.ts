@@ -152,9 +152,8 @@ describe("reading the plan", () => {
   });
 
   test("renders the root with the three stats and the operations tree (a root naming no parent)", () => {
-    const model = snowflakeJsonStrategy.toRenderModel(PLAN);
+    const model = snowflakeJsonStrategy.toPlan(PLAN);
     expect(model).toEqual({
-      kind: "tree",
       raw: PLAN,
       root: {
         label: "Snowflake plan",
@@ -183,9 +182,7 @@ describe("reading the plan", () => {
   });
 
   test("resolves through the registry from the stored value", () => {
-    expect(resolveExplainPlan({ format: "snowflake-json", raw: PLAN })).toEqual(
-      snowflakeJsonStrategy.toRenderModel(PLAN),
-    );
+    expect(resolveExplainPlan({ format: "snowflake-json", raw: PLAN })).toEqual(snowflakeJsonStrategy.toPlan(PLAN));
   });
 
   test("a root that names parent -1, as a live plan does, is drawn with the operations under it", () => {
@@ -238,9 +235,9 @@ describe("reading the plan", () => {
         ],
       ],
     };
-    const model = snowflakeJsonStrategy.toRenderModel(raw);
-    expect(model?.kind).toBe("tree");
-    const root = model?.kind === "tree" ? model.root : null;
+    const model = snowflakeJsonStrategy.toPlan(raw);
+    expect(model?.root).toBeTruthy();
+    const root = model?.root ?? null;
     expect(root?.children.map((node) => node.label)).toEqual(["Sort"]);
     const join = root?.children[0].children[0].children[0];
     expect(join?.label).toBe("InnerJoin");
@@ -261,8 +258,8 @@ describe("reading the plan", () => {
       ),
     ) as { content: string };
     const plan = snowflakeJsonStrategy.extractPlan({ rows: [{ content }] });
-    const model = snowflakeJsonStrategy.toRenderModel(plan);
-    const root = model?.kind === "tree" ? model.root : null;
+    const model = snowflakeJsonStrategy.toPlan(plan);
+    const root = model?.root ?? null;
     expect(root?.detail).toBe("1 of 1 partitions assigned, 6,656 bytes assigned");
     expect(root?.children.map((node) => [node.label, node.detail])).toEqual([["Limit", "rowCount: 100001"]]);
     const scan = root?.children[0].children[0];
@@ -276,11 +273,8 @@ describe("reading the plan", () => {
       GlobalStats: { partitionsTotal: 1, partitionsAssigned: 1, bytesAssigned: 10 },
       Operations: [[{ id: 0, operation: "Result" }], [{ id: 0, operation: "Insert" }]],
     };
-    const model = snowflakeJsonStrategy.toRenderModel(plan);
-    expect(model?.kind === "tree" ? model.root.children.map((child) => child.label) : null).toEqual([
-      "Step 1",
-      "Step 2",
-    ]);
+    const model = snowflakeJsonStrategy.toPlan(plan);
+    expect(model?.root ? model.root.children.map((child) => child.label) : null).toEqual(["Step 1", "Step 2"]);
   });
 
   test("a cycle in parentOperators is drawn once and never loops", () => {
@@ -293,21 +287,21 @@ describe("reading the plan", () => {
         ],
       ],
     };
-    const model = snowflakeJsonStrategy.toRenderModel(plan);
-    expect(model?.kind).toBe("tree");
+    const model = snowflakeJsonStrategy.toPlan(plan);
+    expect(model?.root).toBeTruthy();
     expect(JSON.stringify(model).match(/"label":"B"/g)?.length).toBe(1);
   });
 
   test("a foreign shape renders nothing", () => {
-    expect(snowflakeJsonStrategy.toRenderModel(null)).toBeNull();
-    expect(snowflakeJsonStrategy.toRenderModel({})).toBeNull();
-    expect(snowflakeJsonStrategy.toRenderModel({ Operations: "x" })).toBeNull();
-    expect(snowflakeJsonStrategy.toRenderModel({ Operations: [[{ id: 0 }]] })).toBeNull();
+    expect(snowflakeJsonStrategy.toPlan(null)).toBeNull();
+    expect(snowflakeJsonStrategy.toPlan({})).toBeNull();
+    expect(snowflakeJsonStrategy.toPlan({ Operations: "x" })).toBeNull();
+    expect(snowflakeJsonStrategy.toPlan({ Operations: [[{ id: 0 }]] })).toBeNull();
   });
 
   test("stats missing from GlobalStats are left out of the root", () => {
-    const model = snowflakeJsonStrategy.toRenderModel({ Operations: [[{ id: 0, operation: "Result" }]] });
-    expect(model?.kind === "tree" ? model.root.detail : "x").toBeUndefined();
+    const model = snowflakeJsonStrategy.toPlan({ Operations: [[{ id: 0, operation: "Result" }]] });
+    expect(model?.root ? model.root.detail : "x").toBeUndefined();
   });
 });
 

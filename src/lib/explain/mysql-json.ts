@@ -1,7 +1,7 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { cellText, isRecord } from "./text-plan";
 import { mysqlTextStrategy } from "./mysql-text";
-import type { ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * `EXPLAIN FORMAT=JSON` on the servers whose connect probe accepts it (issue #1389).
@@ -91,10 +91,10 @@ function labelOf(key: string, record: Record<string, unknown>): string {
  * figures are this node's own. An array of objects becomes one child per element, and an element
  * that only wraps one object (`nested_loop: [{ table: {...} }]`) is that object under its own key.
  */
-function toNode(key: string, record: Record<string, unknown>, depth: number): ExplainTreeNode {
+function toNode(key: string, record: Record<string, unknown>, depth: number): PlanNodeDraft {
   if (depth >= MAX_PLAN_DEPTH) return { label: TRUNCATED_LABEL, children: [] };
   const costInfo = isRecord(record.cost_info) ? record.cost_info : {};
-  const node: ExplainTreeNode = { label: labelOf(key, record), children: [] };
+  const node: PlanNodeDraft = { label: labelOf(key, record), children: [] };
 
   const estRows = firstFigure(record, ROW_KEYS);
   const estCost = firstFigure({ ...costInfo, ...record }, COST_KEYS);
@@ -155,14 +155,14 @@ function planDocument(raw: unknown): Record<string, unknown> | null {
  * into them, so a plan printed into one cell still reads as lines. Drawn by `mysql-text`, which
  * reads exactly this shape for the servers that print a text plan.
  */
-function asText(raw: unknown): ExplainPlanInput | null {
+function asText(raw: unknown): Plan | null {
   if (!Array.isArray(raw) || !raw.every(isRecord)) return null;
   const lines = raw.flatMap((row) =>
     cellText(Object.values(row)[0])
       .split(/\r?\n/)
       .map((line) => ({ plan: line })),
   );
-  return mysqlTextStrategy.toRenderModel(lines);
+  return mysqlTextStrategy.toPlan(lines);
 }
 
 export const mysqlJsonStrategy: ExplainStrategy = {
@@ -172,16 +172,16 @@ export const mysqlJsonStrategy: ExplainStrategy = {
     if (classifySelectPrefix(sql) === null) return null;
     return `EXPLAIN FORMAT=JSON ${sql}`;
   },
-  // The rows ARE the plan: the JSON is the first column's cell, which `toRenderModel` reads, and
+  // The rows ARE the plan: the JSON is the first column's cell, which `toPlan` reads, and
   // the raw tab shows the rows as the server sent them.
   extractPlan(result) {
     return result.rows ?? [];
   },
-  toRenderModel(raw): ExplainPlanInput | null {
+  toPlan(raw): Plan | null {
     const document = planDocument(raw);
     const rootKey =
       document === null ? undefined : ["query_plan", "query_block"].find((key) => isRecord(document[key]));
     if (document === null || rootKey === undefined) return asText(raw);
-    return { kind: "tree", root: toNode(rootKey, document[rootKey] as Record<string, unknown>, 0), raw: document };
+    return { root: toNode(rootKey, document[rootKey] as Record<string, unknown>, 0), raw: document };
   },
 };

@@ -33,16 +33,17 @@ export const bigqueryDryRunStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows?.[0] ?? null;
   },
-  toRenderModel(raw) {
+  // The dry run's plan carries what it would process, as BigQuery words the amount, for the editor's live estimate.
+  toPlan(raw) {
     if (!isDryRunRow(raw)) return null;
     return {
-      kind: "tree",
       root: {
         label: `Dry run: ${raw.bytes_processed_human} would be processed`,
         detail: `${raw.bytes_processed.toLocaleString("en-US")} bytes`,
         children: [],
       },
       raw,
+      processed: raw.bytes_processed_human,
     };
   },
 };

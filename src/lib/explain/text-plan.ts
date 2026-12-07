@@ -1,4 +1,4 @@
-import type { ExplainTreeNode } from "./types";
+import type { PlanNodeDraft } from "./types";
 
 /**
  * What every engine that answers EXPLAIN as text has in common: indentation is the
@@ -23,7 +23,7 @@ export const INDENT = /^[\s│├└─]*/u;
 export interface PlanLine {
   readonly indent: number;
   readonly text: string;
-  readonly node: ExplainTreeNode;
+  readonly node: PlanNodeDraft;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,8 +39,8 @@ export function cellText(value: unknown): string {
  * Indentation is the only nesting these engines publish, so a stack turns it into a
  * tree: a line is a child of the nearest line above it that is less indented.
  */
-export function buildTree(lines: readonly PlanLine[]): ExplainTreeNode[] {
-  const roots: ExplainTreeNode[] = [];
+export function buildTree(lines: readonly PlanLine[]): PlanNodeDraft[] {
+  const roots: PlanNodeDraft[] = [];
   const stack: PlanLine[] = [];
   for (const line of lines) {
     while (stack.length > 0 && stack[stack.length - 1].indent >= line.indent) stack.pop();
@@ -61,6 +61,6 @@ export function buildTree(lines: readonly PlanLine[]): ExplainTreeNode[] {
  * `Target cluster` sections below it - so a synthetic root is the only honest way to
  * show all of them.
  */
-export function withRoot(roots: readonly ExplainTreeNode[]): ExplainTreeNode {
+export function withRoot(roots: readonly PlanNodeDraft[]): PlanNodeDraft {
   return roots.length === 1 ? roots[0] : { label: "EXPLAIN", children: [...roots] };
 }

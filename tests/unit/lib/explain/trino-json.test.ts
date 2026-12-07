@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { trinoJsonStrategy } from "@/lib/explain/trino-json";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -19,7 +19,7 @@ const HANDED_GRAMMAR = grammarDeclaring("trino-json");
  * Kept as TEXT rather than as an object literal because text is what the cell holds:
  * the envelope parse leaves this as a String and the plan needs a second parse, which
  * is the thing `extractPlan` exists to do. The shape is also the one that settled the
- * render model - TWO fragments, linked by a `RemoteSource` naming fragment 1, with the
+ * plan tree - TWO fragments, linked by a `RemoteSource` naming fragment 1, with the
  * scan in the second - and it carries the two hazards a hand-written fixture would
  * have missed: descriptor entries whose value is `""` or `"[]"` (Trino's own text
  * renderer drops those), and a cost that is the STRING "NaN" rather than a number.
@@ -192,17 +192,17 @@ function rowsFor(planText: string) {
   return { rows: [{ [COLUMN]: planText }] };
 }
 
-function treeOf(raw: unknown): ExplainTreeNode {
-  const model = trinoJsonStrategy.toRenderModel(raw);
-  if (model === null || model.kind !== "tree") throw new Error("expected a tree render model");
+function treeOf(raw: unknown): PlanNode {
+  const model = trinoJsonStrategy.toPlan(raw);
+  if (model === null || model.root === null) throw new Error("expected a tree plan");
   return model.root;
 }
 
-function labelsOf(node: ExplainTreeNode): string[] {
+function labelsOf(node: PlanNode): string[] {
   return [node.label, ...node.children.flatMap(labelsOf)];
 }
 
-function findNode(node: ExplainTreeNode, label: string): ExplainTreeNode | undefined {
+function findNode(node: PlanNode, label: string): PlanNode | undefined {
   if (node.label === label) return node;
   for (const child of node.children) {
     const hit = findNode(child, label);
@@ -281,7 +281,7 @@ describe("trinoJsonStrategy.extractPlan", () => {
   });
 });
 
-describe("trinoJsonStrategy.toRenderModel", () => {
+describe("trinoJsonStrategy.toPlan", () => {
   test("builds one subtree per fragment, in numeric order under a synthetic root", () => {
     const root = treeOf(trinoJsonStrategy.extractPlan(rowsFor(LIVE_COUNT_PLAN)));
 
@@ -343,9 +343,9 @@ describe("trinoJsonStrategy.toRenderModel", () => {
 
   test("keeps the raw value beside the tree, for the raw JSON and AI tabs", () => {
     const raw = trinoJsonStrategy.extractPlan(rowsFor(LIVE_SINGLE_FRAGMENT_PLAN));
-    const model = trinoJsonStrategy.toRenderModel(raw);
+    const model = trinoJsonStrategy.toPlan(raw);
 
-    expect(model).toMatchObject({ kind: "tree", raw });
+    expect(model).toMatchObject({ raw });
   });
 
   test("accepts the plan still unparsed, because an older tab may hold the cell text", () => {
@@ -353,11 +353,11 @@ describe("trinoJsonStrategy.toRenderModel", () => {
   });
 
   test("returns null for a shape that is not a Trino plan", () => {
-    expect(trinoJsonStrategy.toRenderModel(null)).toBeNull();
-    expect(trinoJsonStrategy.toRenderModel("not json")).toBeNull();
-    expect(trinoJsonStrategy.toRenderModel({})).toBeNull();
-    expect(trinoJsonStrategy.toRenderModel([{ name: "Output" }])).toBeNull();
-    expect(trinoJsonStrategy.toRenderModel({ "0": { id: "1" } })).toBeNull();
+    expect(trinoJsonStrategy.toPlan(null)).toBeNull();
+    expect(trinoJsonStrategy.toPlan("not json")).toBeNull();
+    expect(trinoJsonStrategy.toPlan({})).toBeNull();
+    expect(trinoJsonStrategy.toPlan([{ name: "Output" }])).toBeNull();
+    expect(trinoJsonStrategy.toPlan({ "0": { id: "1" } })).toBeNull();
   });
 
   test("gives up rather than unwrapping text forever", () => {
@@ -367,7 +367,7 @@ describe("trinoJsonStrategy.toRenderModel", () => {
     // looping over a payload that never resolves to an object.
     const nested = JSON.stringify(JSON.stringify(JSON.stringify(LIVE_SINGLE_FRAGMENT_PLAN)));
 
-    expect(trinoJsonStrategy.toRenderModel(nested)).toBeNull();
+    expect(trinoJsonStrategy.toPlan(nested)).toBeNull();
   });
 
   test("orders fragments numerically, not lexicographically", () => {

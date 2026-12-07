@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -152,10 +152,10 @@ function buildLabel(node: TrinoPlanNode): string {
  * its `Estimates: {…}` line with after the row count, and adding three costs of
  * different units together would produce a number the engine never claims.
  */
-function readMetrics(node: TrinoPlanNode): ExplainTreeNode["metrics"] {
+function readMetrics(node: TrinoPlanNode): PlanNodeDraft["metrics"] {
   const first = Array.isArray(node.estimates) ? node.estimates[0] : undefined;
   if (!isRecord(first)) return undefined;
-  const metrics: NonNullable<ExplainTreeNode["metrics"]> = {};
+  const metrics: NonNullable<PlanNodeDraft["metrics"]> = {};
   if (isFiniteNumber(first.outputRowCount)) metrics.estRows = first.outputRowCount;
   if (isFiniteNumber(first.cpuCost)) metrics.estCost = first.cpuCost;
   return Object.keys(metrics).length > 0 ? metrics : undefined;
@@ -172,10 +172,10 @@ function readDetail(node: TrinoPlanNode): string | undefined {
   return details.length > 0 ? details.join(" | ") : undefined;
 }
 
-function toTreeNode(node: TrinoPlanNode, depth: number): ExplainTreeNode {
+function toTreeNode(node: TrinoPlanNode, depth: number): PlanNodeDraft {
   if (depth >= MAX_PLAN_DEPTH) return { label: TRUNCATED_LABEL, children: [] };
   const children = Array.isArray(node.children) ? node.children.filter(isPlanNode) : [];
-  const tree: ExplainTreeNode = {
+  const tree: PlanNodeDraft = {
     label: buildLabel(node),
     children: children.map((child) => toTreeNode(child, depth + 1)),
   };
@@ -230,7 +230,7 @@ export const trinoJsonStrategy: ExplainStrategy = {
     if (typeof cell !== "string") return result.rows;
     return parseJsonText(cell) ?? cell;
   },
-  toRenderModel(raw) {
+  toPlan(raw) {
     const fragments = toFragments(raw);
     if (fragments === null) return null;
     const roots = fragments
@@ -241,6 +241,6 @@ export const trinoJsonStrategy: ExplainStrategy = {
     // Trino's own text plan does ("Fragment 0 [SINGLE]"). A synthetic root above them
     // is the only way to show several without pretending one is the parent of the rest.
     const root = roots.length === 1 ? roots[0] : { label: `${roots.length} fragments`, children: roots };
-    return { kind: "tree", root, raw };
+    return { root, raw };
   },
 };

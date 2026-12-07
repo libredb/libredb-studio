@@ -4,39 +4,75 @@ import type { AgentPlanSummary } from "./plan-access";
 
 export type ExplainMode = "estimate" | "analyze";
 
-export type ExplainPlanNode = {
-  Plan?: ExplainPlanNode;
-  "Node Type"?: string;
-  Strategy?: string;
-  "Actual Rows"?: number;
-  "Plan Rows"?: number;
-  "Actual Total Time"?: number;
-  "Total Cost"?: number;
-  "Shared Hit Blocks"?: number;
-  "Shared Read Blocks"?: number;
-  "Relation Name"?: string;
-  "Actual Loops"?: number;
-  Filter?: string;
-  "Index Name"?: string;
-  Plans?: ExplainPlanNode[];
-};
+/** How the costed view draws a step: its icon and its tint. */
+export type PlanNodeRole = "full-scan" | "index-scan" | "scan" | "join" | "sort" | "limit" | "aggregate" | "hash";
 
-export type ExplainPlanResult = {
-  Plan?: ExplainPlanNode;
-  "Execution Time"?: number;
-  "Planning Time"?: number;
-};
+interface PlanNodeMetrics {
+  readonly estRows?: number;
+  readonly estCost?: number;
+  readonly actualRows?: number;
+  readonly actualTimeMs?: number;
+}
 
-export interface ExplainTreeNode {
+/** One step of a plan: a step with none of the optional members is drawn as the tree view draws it. */
+export interface PlanNode {
+  readonly label: string;
+  /** What the step reads, drawn beside its label. */
+  readonly target?: string;
+  readonly detail?: string;
+  readonly role?: PlanNodeRole;
+  readonly metrics?: PlanNodeMetrics;
+  readonly filter?: string;
+  readonly index?: string;
+  readonly cacheHits?: number;
+  readonly diskReads?: number;
+  readonly children: readonly PlanNode[];
+}
+
+/**
+ * A step of a plan while a reader builds it, before the plan is answered: the members of {@link PlanNode} a tree reader
+ * sets, each still open to setting, and its children still open to appending to. A finished draft is a `PlanNode`.
+ */
+export interface PlanNodeDraft {
   label: string;
   detail?: string;
   metrics?: { estRows?: number; estCost?: number; actualRows?: number; actualTimeMs?: number };
-  children: ExplainTreeNode[];
+  children: PlanNodeDraft[];
 }
 
-export type ExplainPlanInput =
-  | { kind: "postgres-json"; plan: ExplainPlanResult[] }
-  | { kind: "tree"; root: ExplainTreeNode; raw: unknown };
+interface PlanFinding {
+  readonly severity: "critical" | "warning" | "info";
+  readonly title: string;
+  readonly description: string;
+}
+
+interface PlanInsight {
+  readonly label: string;
+  readonly value: string;
+  readonly status: "good" | "warning" | "critical";
+}
+
+/** What a plan that reports costs or measurements adds: its presence selects the costed view. */
+export interface PlanCosting {
+  readonly executed: boolean;
+  readonly plannedRows: number;
+  readonly executionTimeMs: number;
+  readonly totalRows: number;
+  readonly totalCost: number;
+  readonly findings: readonly PlanFinding[];
+  readonly insights: readonly PlanInsight[];
+}
+
+/** One plan as every format answers it, whatever engine produced it: the one shape the plan view draws. */
+export interface Plan {
+  /** The plan's root step; null only beside `costing`, for a plan whose steps the renderer could not read. */
+  readonly root: PlanNode | null;
+  /** What the raw tab shows and the AI tab reads: a text as written, any other value as JSON. */
+  readonly raw: unknown;
+  readonly costing?: PlanCosting;
+  /** What the statement would process when run, as the engine words the amount. */
+  readonly processed?: string;
+}
 
 export interface StoredExplainPlan {
   format: ExplainFormat;
@@ -110,8 +146,8 @@ export interface ExplainStrategy {
   declineReason?(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null;
   /** Maps a raw /api/db/query result to the value stored on QueryTab.explainPlan. Never throws. */
   extractPlan(result: { rows?: Array<Record<string, unknown>> }): unknown;
-  /** Maps the stored raw value to the VisualExplain render model. Never throws; null on foreign shapes. */
-  toRenderModel(raw: unknown): ExplainPlanInput | null;
+  /** Maps the stored raw value to the neutral plan the plan view draws. Never throws; null on foreign shapes. */
+  toPlan(raw: unknown): Plan | null;
   /** The agent's reading of this format's estimating plan, once verified; absent reads as unverified. */
   readonly agentReading?: ExplainAgentReading;
 }

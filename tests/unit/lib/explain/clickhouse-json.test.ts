@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { clickhouseJsonStrategy } from "@/lib/explain/clickhouse-json";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -139,28 +139,28 @@ function explainResult(plan: unknown): { rows: Array<Record<string, unknown>> } 
   return { rows: [{ explain: JSON.stringify(plan) }] };
 }
 
-function treeRoot(raw: unknown): ExplainTreeNode {
-  const model = clickhouseJsonStrategy.toRenderModel(raw);
-  expect(model?.kind).toBe("tree");
-  return (model as { root: ExplainTreeNode }).root;
+function treeRoot(raw: unknown): PlanNode {
+  const model = clickhouseJsonStrategy.toPlan(raw);
+  expect(model?.root).toBeTruthy();
+  return (model as { root: PlanNode }).root;
 }
 
 /** Follows first children down from the root, collecting every label on the way. */
-function spineLabels(root: ExplainTreeNode): string[] {
+function spineLabels(root: PlanNode): string[] {
   const labels: string[] = [];
-  for (let node: ExplainTreeNode | undefined = root; node !== undefined; node = node.children[0]) {
+  for (let node: PlanNode | undefined = root; node !== undefined; node = node.children[0]) {
     labels.push(node.label);
   }
   return labels;
 }
 
-function readFromMergeTree(raw: unknown): ExplainTreeNode {
+function readFromMergeTree(raw: unknown): PlanNode {
   const node = spineNode(treeRoot(raw), 5);
   expect(node.label).toBe("ReadFromMergeTree: demo.users");
   return node;
 }
 
-function spineNode(root: ExplainTreeNode, depth: number): ExplainTreeNode {
+function spineNode(root: PlanNode, depth: number): PlanNode {
   let node = root;
   for (let step = 0; step < depth; step++) {
     node = node.children[0];
@@ -317,10 +317,10 @@ describe("clickhouseJsonStrategy", () => {
     expect(clickhouseJsonStrategy.extractPlan({})).toBeUndefined();
   });
 
-  test("toRenderModel walks the nested Plans arrays down to the table read", () => {
-    const model = clickhouseJsonStrategy.toRenderModel(LIVE_PLAN);
-    expect(model).toEqual({ kind: "tree", root: expect.anything(), raw: LIVE_PLAN });
-    expect(spineLabels((model as { root: ExplainTreeNode }).root)).toEqual([
+  test("toPlan walks the nested Plans arrays down to the table read", () => {
+    const model = clickhouseJsonStrategy.toPlan(LIVE_PLAN);
+    expect(model).toEqual({ root: expect.anything(), raw: LIVE_PLAN });
+    expect(spineLabels((model as { root: PlanNode }).root)).toEqual([
       "Expression: Project names",
       "Limit: preliminary LIMIT",
       "Sorting: Sorting for ORDER BY",
@@ -331,18 +331,18 @@ describe("clickhouseJsonStrategy", () => {
     ]);
   });
 
-  test("toRenderModel renders end to end from what extractPlan stored", () => {
+  test("toPlan renders end to end from what extractPlan stored", () => {
     const root = treeRoot(clickhouseJsonStrategy.extractPlan(explainResult(LIVE_PLAN)));
     expect(root.label).toBe("Expression: Project names");
   });
 
   // A plan stored before extractPlan parsed it - or read back from an older tab -
   // is still the unparsed cell text, so the render boundary parses too.
-  test("toRenderModel accepts the unparsed cell text as well as the parsed array", () => {
+  test("toPlan accepts the unparsed cell text as well as the parsed array", () => {
     expect(treeRoot(JSON.stringify(LIVE_PLAN)).label).toBe("Expression: Project names");
   });
 
-  test("toRenderModel surfaces every Indexes entry as a child of the read node", () => {
+  test("toPlan surfaces every Indexes entry as a child of the read node", () => {
     const children = treeRoot(planWithIndexes(LIVE_INDEXES)).children;
     expect(children.map((child) => child.label)).toEqual([
       "Index Min-Max: parts 3/3, granules 3/3",
@@ -354,13 +354,13 @@ describe("clickhouseJsonStrategy", () => {
     expect(children[3].children).toEqual([]);
   });
 
-  test("toRenderModel puts the index condition and search algorithm in detail", () => {
+  test("toPlan puts the index condition and search algorithm in detail", () => {
     expect(readFromMergeTree(LIVE_PLAN).children[0].detail).toBe(
       "condition: (id in [2, +Inf)) | search: binary search",
     );
   });
 
-  test("toRenderModel keeps plan children ahead of index children", () => {
+  test("toPlan keeps plan children ahead of index children", () => {
     const root = treeRoot([
       {
         Plan: {
@@ -373,7 +373,7 @@ describe("clickhouseJsonStrategy", () => {
     expect(root.children.map((child) => child.label)).toEqual(["ReadFromSystemNumbers", "Index PrimaryKey"]);
   });
 
-  test("toRenderModel degrades an index entry that omits type, keys or counts", () => {
+  test("toPlan degrades an index entry that omits type, keys or counts", () => {
     const children = treeRoot(
       planWithIndexes([
         {},
@@ -389,12 +389,12 @@ describe("clickhouseJsonStrategy", () => {
     expect(children.map((child) => child.detail)).toEqual([undefined, undefined, undefined]);
   });
 
-  test("toRenderModel treats a node without Plans as a leaf", () => {
+  test("toPlan treats a node without Plans as a leaf", () => {
     const root = treeRoot([{ Plan: { "Node Type": "ReadFromStorage", Description: "SystemOne" } }]);
     expect(root).toEqual({ label: "ReadFromStorage: SystemOne", children: [] });
   });
 
-  test("toRenderModel ignores Plans and Indexes values that are not the expected shape", () => {
+  test("toPlan ignores Plans and Indexes values that are not the expected shape", () => {
     expect(treeRoot([{ Plan: { "Node Type": "Union", Plans: "none", Indexes: "none" } }]).children).toEqual([]);
     expect(
       treeRoot([{ Plan: { "Node Type": "Union", Plans: [{ nope: 1 }, { "Node Type": "Limit" }], Indexes: [7] } }])
@@ -402,7 +402,7 @@ describe("clickhouseJsonStrategy", () => {
     ).toEqual([{ label: "Limit", children: [] }]);
   });
 
-  test("toRenderModel omits the description suffix when the node has none", () => {
+  test("toPlan omits the description suffix when the node has none", () => {
     const root = treeRoot(LIVE_JOIN_PLAN);
     expect(root.label).toBe("Expression");
     expect(root.children[0].label).toBe("Join: JOIN FillRightFirst");
@@ -413,31 +413,29 @@ describe("clickhouseJsonStrategy", () => {
     expect(treeRoot([{ Plan: { "Node Type": "Limit", Description: "" } }]).label).toBe("Limit");
   });
 
-  test("toRenderModel accepts the plan node at every wrapper depth the server or storage may present", () => {
+  test("toPlan accepts the plan node at every wrapper depth the server or storage may present", () => {
     const node = { "Node Type": "Limit" };
     expect(treeRoot(node).label).toBe("Limit");
     expect(treeRoot({ Plan: node }).label).toBe("Limit");
     expect(treeRoot([{ Plan: node }]).label).toBe("Limit");
   });
 
-  test("toRenderModel rejects shapes that are not ClickHouse plans", () => {
-    expect(clickhouseJsonStrategy.toRenderModel(null)).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel(undefined)).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel(7)).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel([])).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel({})).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel([{ Plan: {} }])).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel({ "Node Type": 7 })).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel([{ id: 3, parent: 0, detail: "SCAN users" }])).toBeNull();
+  test("toPlan rejects shapes that are not ClickHouse plans", () => {
+    expect(clickhouseJsonStrategy.toPlan(null)).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan(undefined)).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan(7)).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan([])).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan({})).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan([{ Plan: {} }])).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan({ "Node Type": 7 })).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan([{ id: 3, parent: 0, detail: "SCAN users" }])).toBeNull();
   });
 
-  test("toRenderModel rejects cell text that is not JSON", () => {
-    expect(clickhouseJsonStrategy.toRenderModel("[{ oops")).toBeNull();
-    expect(clickhouseJsonStrategy.toRenderModel("")).toBeNull();
+  test("toPlan rejects cell text that is not JSON", () => {
+    expect(clickhouseJsonStrategy.toPlan("[{ oops")).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan("")).toBeNull();
     // Unwrapping is depth-bounded so a pathological wrapper chain cannot loop.
-    expect(
-      clickhouseJsonStrategy.toRenderModel([{ Plan: [{ Plan: [{ Plan: { "Node Type": "Limit" } }] }] }]),
-    ).toBeNull();
+    expect(clickhouseJsonStrategy.toPlan([{ Plan: [{ Plan: [{ Plan: { "Node Type": "Limit" } }] }] }])).toBeNull();
   });
 
   // Both live-verified accepted through this exact prefix, and ClickHouse's EXPLAIN describes without running,

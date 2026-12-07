@@ -3,7 +3,7 @@ import { readSqlSpan, type SqlSpan } from "@/lib/sql/spans";
 import { readSqlWord } from "@/lib/sql/words";
 import { classifySelectPrefix } from "./select-prefix";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import type { ExplainMode, ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainMode, type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -351,7 +351,7 @@ function toPlanLines(texts: readonly string[]): PlanLine[] {
       continue;
     }
 
-    const node: ExplainTreeNode = { label, children: [] };
+    const node: PlanNodeDraft = { label, children: [] };
     const entry: PendingNode = { line: { indent, text, node }, details: [] };
     pending.push(entry);
     open.push(entry);
@@ -377,13 +377,13 @@ export const databendTextStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
-  toRenderModel(raw): ExplainPlanInput | null {
+  toPlan(raw): Plan | null {
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
     // Shape-driven, as mysql-text: the first column is the plan text whatever it is
     // called, and a blank line would be an empty box in the tree.
     const texts = raw.map((row) => cellText(Object.values(row)[0])).filter((text) => text.trim() !== "");
     if (texts.length === 0) return null;
     // The raw tab shows the plan as Databend printed it, every line verbatim.
-    return { kind: "tree", root: withRoot(buildTree(toPlanLines(texts))), raw: texts.join("\n") };
+    return { root: withRoot(buildTree(toPlanLines(texts))), raw: texts.join("\n") };
   },
 };

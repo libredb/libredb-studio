@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -178,7 +178,7 @@ function buildLabel(node: DuckDBPlanNode): string {
  * The value is a STRING (`"5"`), so it is read out and checked rather than assigned
  * across: a non-numeric one is dropped instead of rendering NaN.
  */
-function readMetrics(node: DuckDBPlanNode): ExplainTreeNode["metrics"] {
+function readMetrics(node: DuckDBPlanNode): PlanNodeDraft["metrics"] {
   const info = node.extra_info;
   if (!isRecord(info)) return undefined;
   const text = readInfoValue(info[CARDINALITY_KEY]);
@@ -187,10 +187,10 @@ function readMetrics(node: DuckDBPlanNode): ExplainTreeNode["metrics"] {
   return Number.isFinite(estRows) ? { estRows } : undefined;
 }
 
-function toTreeNode(node: DuckDBPlanNode, depth: number): ExplainTreeNode {
+function toTreeNode(node: DuckDBPlanNode, depth: number): PlanNodeDraft {
   if (depth >= MAX_PLAN_DEPTH) return { label: TRUNCATED_LABEL, children: [] };
   const children = Array.isArray(node.children) ? node.children.filter(isPlanNode) : [];
-  const tree: ExplainTreeNode = {
+  const tree: PlanNodeDraft = {
     label: buildLabel(node),
     children: children.map((child) => toTreeNode(child, depth + 1)),
   };
@@ -223,7 +223,7 @@ export const duckdbJsonStrategy: ExplainStrategy = {
     if (typeof cell !== "string") return result.rows;
     return parseJsonText(cell) ?? cell;
   },
-  toRenderModel(raw) {
+  toPlan(raw) {
     const roots = toRoots(raw);
     if (roots === null) return null;
     const trees = roots.map((node) => toTreeNode(node, 0));
@@ -231,6 +231,6 @@ export const duckdbJsonStrategy: ExplainStrategy = {
     // synthetic parent is only for the array shape the wire allows: naming it is the
     // only way to show several roots without pretending one is the parent of the rest.
     const root = trees.length === 1 ? trees[0] : { label: `${trees.length} plans`, children: trees };
-    return { kind: "tree", root, raw };
+    return { root, raw };
   },
 };

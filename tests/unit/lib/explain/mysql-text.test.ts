@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { mysqlTextStrategy } from "@/lib/explain/mysql-text";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 
 /** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
@@ -95,8 +95,8 @@ const STARROCKS_SELECT1_ROWS = [
   { "Explain String": "         NULL" },
 ];
 
-function rootOf(model: unknown): ExplainTreeNode {
-  return (model as { root: ExplainTreeNode }).root;
+function rootOf(model: unknown): PlanNode {
+  return (model as { root: PlanNode }).root;
 }
 
 describe("mysqlTextStrategy", () => {
@@ -126,17 +126,17 @@ describe("mysqlTextStrategy", () => {
     expect(mysqlTextStrategy.extractPlan({})).toEqual([]);
   });
 
-  test("toRenderModel rejects foreign shapes", () => {
-    expect(mysqlTextStrategy.toRenderModel(null)).toBeNull();
-    expect(mysqlTextStrategy.toRenderModel("EXPLAIN")).toBeNull();
-    expect(mysqlTextStrategy.toRenderModel([])).toBeNull();
-    expect(mysqlTextStrategy.toRenderModel(["a line"])).toBeNull();
-    expect(mysqlTextStrategy.toRenderModel([{}])).toBeNull();
+  test("toPlan rejects foreign shapes", () => {
+    expect(mysqlTextStrategy.toPlan(null)).toBeNull();
+    expect(mysqlTextStrategy.toPlan("EXPLAIN")).toBeNull();
+    expect(mysqlTextStrategy.toPlan([])).toBeNull();
+    expect(mysqlTextStrategy.toPlan(["a line"])).toBeNull();
+    expect(mysqlTextStrategy.toPlan([{}])).toBeNull();
   });
 
   test("TiDB join fixture nests by indentation and reads estRows", () => {
-    const model = mysqlTextStrategy.toRenderModel(TIDB_JOIN_ROWS);
-    expect(model?.kind).toBe("tree");
+    const model = mysqlTextStrategy.toPlan(TIDB_JOIN_ROWS);
+    expect(model?.root).toBeTruthy();
     const root = rootOf(model);
     expect(root.label).toBe("Sort_10");
     expect(root.metrics).toEqual({ estRows: 4162.5 });
@@ -149,14 +149,14 @@ describe("mysqlTextStrategy", () => {
   });
 
   test("TiDB raw text joins every column with two spaces, one line per row", () => {
-    const model = mysqlTextStrategy.toRenderModel(TIDB_JOIN_ROWS);
+    const model = mysqlTextStrategy.toPlan(TIDB_JOIN_ROWS);
     const lines = (model as { raw: string }).raw.split("\n");
     expect(lines).toHaveLength(10);
     expect(lines[0]).toBe("Sort_10  4162.50  root    Column#6:desc");
   });
 
   test("StarRocks fixture drops blank rows and synthesises an EXPLAIN root", () => {
-    const model = mysqlTextStrategy.toRenderModel(STARROCKS_SELECT1_ROWS);
+    const model = mysqlTextStrategy.toPlan(STARROCKS_SELECT1_ROWS);
     const root = rootOf(model);
     // Two lines sit at indent 0 (EXECUTE IN FE, PLAN FRAGMENT 0), so neither can be
     // the root of the other.
@@ -172,7 +172,7 @@ describe("mysqlTextStrategy", () => {
   });
 
   test("a non-numeric estRows column produces no metrics", () => {
-    const model = mysqlTextStrategy.toRenderModel([{ id: "Sort_1", estRows: "n/a" }]);
+    const model = mysqlTextStrategy.toPlan([{ id: "Sort_1", estRows: "n/a" }]);
     expect(rootOf(model).metrics).toBeUndefined();
     expect(rootOf(model).detail).toBe("estRows: n/a");
   });
@@ -181,15 +181,13 @@ describe("mysqlTextStrategy", () => {
     // Number("") is 0 and Number.isFinite(0) is true, so a row whose estRows cell the
     // engine left blank used to render as "~0 rows": a figure nobody measured, which is
     // the class the absence rule (#477) exists to keep off the screen.
-    expect(rootOf(mysqlTextStrategy.toRenderModel([{ id: "Sort_1", estRows: "" }])).metrics).toBeUndefined();
-    expect(rootOf(mysqlTextStrategy.toRenderModel([{ id: "Sort_1", estRows: null }])).metrics).toBeUndefined();
-    expect(rootOf(mysqlTextStrategy.toRenderModel([{ id: "Sort_1", estRows: "   " }])).metrics).toBeUndefined();
+    expect(rootOf(mysqlTextStrategy.toPlan([{ id: "Sort_1", estRows: "" }])).metrics).toBeUndefined();
+    expect(rootOf(mysqlTextStrategy.toPlan([{ id: "Sort_1", estRows: null }])).metrics).toBeUndefined();
+    expect(rootOf(mysqlTextStrategy.toPlan([{ id: "Sort_1", estRows: "   " }])).metrics).toBeUndefined();
   });
 
   test("a null cell is neither detail nor a line break", () => {
-    const model = mysqlTextStrategy.toRenderModel([
-      { "Explain String(Nereids Planner)": "PLAN FRAGMENT 0", extra: null },
-    ]);
+    const model = mysqlTextStrategy.toPlan([{ "Explain String(Nereids Planner)": "PLAN FRAGMENT 0", extra: null }]);
     expect(rootOf(model).label).toBe("PLAN FRAGMENT 0");
     expect(rootOf(model).detail).toBeUndefined();
   });

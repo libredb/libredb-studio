@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { sqliteQueryplanStrategy } from "@/lib/explain/sqlite-queryplan";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -41,31 +41,31 @@ describe("sqliteQueryplanStrategy", () => {
     expect(sqliteQueryplanStrategy.extractPlan({})).toBeUndefined();
   });
 
-  test("toRenderModel builds a parent-pointer tree under a synthetic root", () => {
-    const model = sqliteQueryplanStrategy.toRenderModel(ROWS);
-    expect(model?.kind).toBe("tree");
-    const root = (model as { root: ExplainTreeNode }).root;
+  test("toPlan builds a parent-pointer tree under a synthetic root", () => {
+    const model = sqliteQueryplanStrategy.toPlan(ROWS);
+    expect(model?.root).toBeTruthy();
+    const root = (model as { root: PlanNode }).root;
     expect(root.label).toBe("Query Plan");
     expect(root.children.map((c) => c.label)).toEqual(["SCAN employee", "USE TEMP B-TREE FOR ORDER BY"]);
     expect(root.children[0].children[0].label).toBe("USING INDEX idx_dept");
     expect(root.children[0].children[0].metrics).toBeUndefined();
   });
 
-  test("toRenderModel attaches orphaned parents to the root and survives cycles", () => {
+  test("toPlan attaches orphaned parents to the root and survives cycles", () => {
     const orphan = [{ id: 5, parent: 99, notused: 0, detail: "ORPHAN" }];
-    expect(sqliteQueryplanStrategy.toRenderModel(orphan)?.kind).toBe("tree");
+    expect(sqliteQueryplanStrategy.toPlan(orphan)?.root).toBeTruthy();
     const cyc = [
       { id: 1, parent: 2, notused: 0, detail: "A" },
       { id: 2, parent: 1, notused: 0, detail: "B" },
     ];
-    const model = sqliteQueryplanStrategy.toRenderModel(cyc);
-    expect(model?.kind).toBe("tree"); // must terminate, not recurse forever
+    const model = sqliteQueryplanStrategy.toPlan(cyc);
+    expect(model?.root).toBeTruthy(); // must terminate, not recurse forever
   });
 
-  test("toRenderModel rejects foreign shapes", () => {
-    expect(sqliteQueryplanStrategy.toRenderModel(null)).toBeNull();
-    expect(sqliteQueryplanStrategy.toRenderModel([])).toBeNull();
-    expect(sqliteQueryplanStrategy.toRenderModel([{ nope: 1 }])).toBeNull();
+  test("toPlan rejects foreign shapes", () => {
+    expect(sqliteQueryplanStrategy.toPlan(null)).toBeNull();
+    expect(sqliteQueryplanStrategy.toPlan([])).toBeNull();
+    expect(sqliteQueryplanStrategy.toPlan([{ nope: 1 }])).toBeNull();
   });
 
   // Both live-verified accepted through this exact prefix, and EXPLAIN QUERY PLAN describes without running,

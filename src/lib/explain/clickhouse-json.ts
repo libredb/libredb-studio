@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * `FORMAT <Name>` where nothing but a `SETTINGS` clause or a semicolon follows it.
@@ -138,18 +138,18 @@ function buildIndexDetail(entry: Record<string, unknown>): string | undefined {
  * reports up to four entries (Min-Max, Partition, PrimaryKey and each skip index) and
  * each deserves its own line.
  */
-function collectIndexNodes(node: ClickHousePlanNode): ExplainTreeNode[] {
+function collectIndexNodes(node: ClickHousePlanNode): PlanNodeDraft[] {
   const indexes = node.Indexes;
   if (!Array.isArray(indexes)) return [];
   return indexes.filter(isRecord).map((entry) => {
-    const indexNode: ExplainTreeNode = { label: buildIndexLabel(entry), children: [] };
+    const indexNode: PlanNodeDraft = { label: buildIndexLabel(entry), children: [] };
     const detail = buildIndexDetail(entry);
     if (detail !== undefined) indexNode.detail = detail;
     return indexNode;
   });
 }
 
-function toTreeNode(node: ClickHousePlanNode): ExplainTreeNode {
+function toTreeNode(node: ClickHousePlanNode): PlanNodeDraft {
   const plans = node.Plans;
   const children = Array.isArray(plans) ? plans.filter(isPlanNode).map(toTreeNode) : [];
   return { label: buildLabel(node), children: [...children, ...collectIndexNodes(node)] };
@@ -189,9 +189,9 @@ export const clickhouseJsonStrategy: ExplainStrategy = {
     if (typeof cell !== "string") return result.rows;
     return parseJsonText(cell) ?? cell;
   },
-  toRenderModel(raw) {
+  toPlan(raw) {
     const root = toPlanRoot(raw);
     if (!root) return null;
-    return { kind: "tree", root: toTreeNode(root), raw };
+    return { root: toTreeNode(root), raw };
   },
 };

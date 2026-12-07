@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { duckdbJsonStrategy } from "@/lib/explain/duckdb-json";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -106,7 +106,7 @@ const LIVE_TRIVIAL_PLAN = `[
  * connection.
  *
  * The strategy never BUILDS that statement (see buildSql), so this payload can only
- * reach `toRenderModel` from a stored tab or an agent hydration. It is a record with
+ * reach `toPlan` from a stored tab or an agent hydration. It is a record with
  * no `name`, so it must answer null rather than render a one-node tree labelled after
  * an error.
  */
@@ -121,17 +121,17 @@ function rowsFor(planText: unknown) {
   return { rows: [{ explain_key: "physical_plan", [COLUMN]: planText }] };
 }
 
-function treeOf(raw: unknown): ExplainTreeNode {
-  const model = duckdbJsonStrategy.toRenderModel(raw);
-  if (model === null || model.kind !== "tree") throw new Error("expected a tree render model");
+function treeOf(raw: unknown): PlanNode {
+  const model = duckdbJsonStrategy.toPlan(raw);
+  if (model === null || model.root === null) throw new Error("expected a tree plan");
   return model.root;
 }
 
-function labelsOf(node: ExplainTreeNode): string[] {
+function labelsOf(node: PlanNode): string[] {
   return [node.label, ...node.children.flatMap(labelsOf)];
 }
 
-function findNode(node: ExplainTreeNode, label: string): ExplainTreeNode | undefined {
+function findNode(node: PlanNode, label: string): PlanNode | undefined {
   if (node.label === label) return node;
   for (const child of node.children) {
     const hit = findNode(child, label);
@@ -204,7 +204,7 @@ describe("duckdbJsonStrategy.extractPlan", () => {
   });
 });
 
-describe("duckdbJsonStrategy.toRenderModel", () => {
+describe("duckdbJsonStrategy.toPlan", () => {
   test("takes the single root out of the array DuckDB wraps the plan in", () => {
     // Measured: the parsed cell is an ARRAY, and it held exactly one node on all six
     // statements probed - a bare SELECT, a UNION ALL, two scalar subqueries, a
@@ -268,7 +268,7 @@ describe("duckdbJsonStrategy.toRenderModel", () => {
   test("keeps the raw value beside the tree, for the raw JSON and AI tabs", () => {
     const raw = duckdbJsonStrategy.extractPlan(rowsFor(LIVE_TRIVIAL_PLAN));
 
-    expect(duckdbJsonStrategy.toRenderModel(raw)).toMatchObject({ kind: "tree", raw });
+    expect(duckdbJsonStrategy.toPlan(raw)).toMatchObject({ raw });
   });
 
   test("accepts the plan still unparsed, because an older tab may hold the cell text", () => {
@@ -299,17 +299,17 @@ describe("duckdbJsonStrategy.toRenderModel", () => {
     // `{"result":"error"}` is a real measured response of
     // `EXPLAIN (ANALYZE, FORMAT JSON)`. It is a record with no `name`, so it is not a
     // plan, and the honest answer is no tree rather than a node labelled after it.
-    expect(duckdbJsonStrategy.toRenderModel(LIVE_ANALYZE_ERROR)).toBeNull();
-    expect(duckdbJsonStrategy.toRenderModel(JSON.parse(LIVE_ANALYZE_ERROR))).toBeNull();
+    expect(duckdbJsonStrategy.toPlan(LIVE_ANALYZE_ERROR)).toBeNull();
+    expect(duckdbJsonStrategy.toPlan(JSON.parse(LIVE_ANALYZE_ERROR))).toBeNull();
   });
 
   test("returns null for a shape that is not a DuckDB plan", () => {
-    expect(duckdbJsonStrategy.toRenderModel(null)).toBeNull();
-    expect(duckdbJsonStrategy.toRenderModel("not json")).toBeNull();
-    expect(duckdbJsonStrategy.toRenderModel({})).toBeNull();
-    expect(duckdbJsonStrategy.toRenderModel([])).toBeNull();
-    expect(duckdbJsonStrategy.toRenderModel([{ operator: "SEQ_SCAN" }])).toBeNull();
-    expect(duckdbJsonStrategy.toRenderModel(42)).toBeNull();
+    expect(duckdbJsonStrategy.toPlan(null)).toBeNull();
+    expect(duckdbJsonStrategy.toPlan("not json")).toBeNull();
+    expect(duckdbJsonStrategy.toPlan({})).toBeNull();
+    expect(duckdbJsonStrategy.toPlan([])).toBeNull();
+    expect(duckdbJsonStrategy.toPlan([{ operator: "SEQ_SCAN" }])).toBeNull();
+    expect(duckdbJsonStrategy.toPlan(42)).toBeNull();
   });
 
   test("gives up rather than unwrapping text forever", () => {
@@ -319,7 +319,7 @@ describe("duckdbJsonStrategy.toRenderModel", () => {
     // looping over a payload that never resolves.
     const nested = JSON.stringify(JSON.stringify(JSON.stringify(LIVE_TRIVIAL_PLAN)));
 
-    expect(duckdbJsonStrategy.toRenderModel(nested)).toBeNull();
+    expect(duckdbJsonStrategy.toPlan(nested)).toBeNull();
   });
 
   test("stops at a nesting ceiling rather than following a plan that never ends", () => {

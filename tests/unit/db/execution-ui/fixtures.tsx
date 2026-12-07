@@ -11,8 +11,9 @@ import {
 import userEvent from "@testing-library/user-event";
 
 import { ConsentCard } from "@/components/agent/ConsentCard";
-import { type ExplainPlanResult, VisualExplain } from "@/components/VisualExplain";
+import { VisualExplain } from "@/components/VisualExplain";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import type { Plan } from "@/lib/explain/types";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
@@ -170,34 +171,26 @@ function consentLine(engine: string | undefined, autoExecute: boolean): string {
   }
 }
 
-const samplePlan: ExplainPlanResult[] = [
-  {
-    Plan: {
-      "Node Type": "Seq Scan",
-      "Relation Name": "users",
-      "Actual Rows": 15000,
-      "Plan Rows": 100,
-      "Actual Total Time": 42.5,
-      "Total Cost": 120,
-      "Shared Hit Blocks": 80,
-      "Shared Read Blocks": 5,
-      Filter: "status = active",
-      Plans: [
-        {
-          "Node Type": "Index Scan",
-          "Relation Name": "orders",
-          "Actual Rows": 200,
-          "Plan Rows": 200,
-          "Actual Total Time": 1.2,
-          "Total Cost": 10,
-          "Index Name": "idx_orders_user_id",
-        },
-      ],
-    },
-    "Execution Time": 42.5,
-    "Planning Time": 0.8,
+/** A costed plan of one step: the AI tab sends whatever plan it is handed, and only the engine hint is read here. */
+const samplePlan: Plan = {
+  root: {
+    label: "Seq Scan",
+    target: "users",
+    role: "full-scan",
+    metrics: { estRows: 100, estCost: 120 },
+    children: [],
   },
-];
+  raw: [{ Plan: { "Node Type": "Seq Scan", "Relation Name": "users" } }],
+  costing: {
+    executed: false,
+    plannedRows: 100,
+    executionTimeMs: 0,
+    totalRows: 0,
+    totalCost: 120,
+    findings: [],
+    insights: [],
+  },
+};
 
 function mockFetchStream(body: string) {
   const encoder = new TextEncoder();

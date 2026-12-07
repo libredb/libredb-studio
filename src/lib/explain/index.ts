@@ -1,5 +1,5 @@
 import type { ExplainFormat } from "@/lib/db/types";
-import type { ExplainPlanInput, ExplainStrategy, StoredExplainPlan } from "./types";
+import type { ExplainStrategy, Plan, StoredExplainPlan } from "./types";
 import { postgresJsonStrategy } from "./postgres-json";
 import { postgresTextAnalyzeStrategy, postgresTextStrategy } from "./postgres-text";
 import { mysqlJsonStrategy } from "./mysql-json";
@@ -17,7 +17,6 @@ import { sparkTextStrategy } from "./spark-text";
 import { planRowsStrategy } from "./plan-rows";
 
 export type { ExplainMode, ExplainStrategy } from "./types";
-export type { ExplainPlanInput } from "./types";
 
 // Exhaustive by construction: adding an ExplainFormat member without a
 // registry entry is a compile error.
@@ -58,9 +57,12 @@ function isStoredExplainPlan(value: unknown): value is StoredExplainPlan {
   return typeof format === "string" && Object.hasOwn(registry, format);
 }
 
-/** Render boundary: QueryTab.explainPlan (unknown) -> tagged render model. Tolerates legacy raw postgres arrays. */
-export function resolveExplainPlan(value: unknown): ExplainPlanInput | null {
-  if (isStoredExplainPlan(value)) return registry[value.format].toRenderModel(value.raw);
-  if (Array.isArray(value)) return postgresJsonStrategy.toRenderModel(value);
+/**
+ * Render boundary: QueryTab.explainPlan (unknown) -> the neutral plan the plan view draws, or null. Tolerates legacy raw
+ * postgres arrays, read as the postgres-json format's stored value.
+ */
+export function resolveExplainPlan(value: unknown): Plan | null {
+  if (isStoredExplainPlan(value)) return registry[value.format].toPlan(value.raw);
+  if (Array.isArray(value)) return postgresJsonStrategy.toPlan(value);
   return null;
 }
