@@ -13,7 +13,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   "azure-marketplace-package.yml": { package: 10 },
   "caprover-fork.yml": { validate: 15, push: 15 },
   "claude-plugin-mirror.yml": { sync: 10 },
-  "codeql.yml": { analyze: 15 },
+  "codeql.yml": { analyze: 30 },
   "do-packer-build.yml": { build: 30 },
   "flatpak-smoke.yml": { appimage: 30, flatpak: 20 },
   "integration-check.yml": { "integration-rules": 10 },
