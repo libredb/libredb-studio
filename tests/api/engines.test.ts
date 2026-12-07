@@ -148,9 +148,9 @@ function markedKeyword(): string {
 function languageManifest(data: NonNullable<StatementLanguageData>): ProviderManifest {
   return admittedManifest("acmecatlang", (engine: EditableEngine) => {
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
     // An agent part is admitted only for the language the engine's agent segment speaks.
     engine.agent = { statementLanguage: data.name };
     withStatementLanguageData(engine, data);

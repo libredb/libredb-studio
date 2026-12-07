@@ -184,9 +184,9 @@ const READ_ONLY_ONLY_PACKAGE: SessionPackage = {
   edit: (engine) => {
     withStatementLanguageData(engine);
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   },
 };
 /** A package like REVIEWED_PACKAGE whose engine states that Studio writes its pages (clause S-25). */
@@ -223,9 +223,9 @@ const NOSQL_PACKAGE: SessionPackage = {
   edit: (engine) => {
     withStatementLanguageData(engine);
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   },
 };
 

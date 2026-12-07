@@ -292,9 +292,9 @@ describe("served client catalog", () => {
     const unreviewedManifest = admittedManifest("acmecatformsnorow", withForm);
     const silentManifest = admittedManifest("acmecatnosqltext", (engine) => {
       const members = engine as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     });
     const sqlText = reviewedManifest.engines[0]?.sqlText;
     if (sqlText === null || sqlText === undefined) throw new Error("the fixture manifest states no SQL text");

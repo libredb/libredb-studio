@@ -76,9 +76,9 @@ export interface PlantedGateCatalog {
 function languageManifest(id: string): ProviderManifest {
   return admittedManifest(id, (engine: EditableEngine) => {
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
     withStatementLanguageData(engine);
   });
 }

@@ -135,13 +135,14 @@ describe("unheldNamePointers", () => {
     ).toEqual(["/editor/explainFormatAlternatives/0", "/editor/explainFormatAlternatives/2"]);
   });
 
-  test("an engine whose sqlText is null states no formatter language", () => {
+  test("an engine that leaves its sqlText out states no formatter language", () => {
     const unheld = engine((draft) => {
       draft.explainFormat = "unheld-plan";
       draft.formatterLanguage = "unheldformat";
     });
+    const leaving: NamingEngine = { editor: unheld.editor };
 
-    expect(unheldNamePointers({ ...unheld, sqlText: null }, HELD)).toEqual(["/editor/explainFormat"]);
+    expect(unheldNamePointers(leaving, HELD)).toEqual(["/editor/explainFormat"]);
     expect(unheldNamePointers(unheld, HELD)).toEqual(["/editor/explainFormat", "/sqlText/grammar/formatterLanguage"]);
   });
 

@@ -900,17 +900,17 @@ function endingPatternRefusal(source: string, flags: string, pointer: string): S
  * The rules of an engine's clause patterns the schema cannot state, at pointers under `at`: each trailing limit
  * clause's source and each unpaged ending's source compiles with its flags and holds no group `portablePattern`
  * refuses (`clausePatternRefusal`), and each unpaged ending's closing `$` is unescaped (`endingPatternRefusal`). An
- * engine whose `sqlText` is null states no clause, so none is refused.
+ * engine that leaves its `sqlText` out states no clause, so none is refused.
  */
 function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  if (engine.sqlText === null) return [];
-  const clauses = engine.sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
+  const sqlText = engine.sqlText ?? absentReading("engines[].sqlText");
+  if (sqlText === null) return [];
+  const clauses = sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
     clausePatternRefusal(source, flags, `${at}/sqlText/grammar/trailingLimitClauses/${index}/source`),
   );
-  const endings = (
-    engine.sqlText.paging?.unpagedEndings ?? absentReading("engines[].sqlText.paging.unpagedEndings")
-  ).flatMap(({ source, flags }, index) =>
-    endingPatternRefusal(source, flags, `${at}/sqlText/paging/unpagedEndings/${index}/source`),
+  const endings = (sqlText.paging?.unpagedEndings ?? absentReading("engines[].sqlText.paging.unpagedEndings")).flatMap(
+    ({ source, flags }, index) =>
+      endingPatternRefusal(source, flags, `${at}/sqlText/paging/unpagedEndings/${index}/source`),
   );
   return [...clauses, ...endings];
 }
@@ -920,8 +920,8 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
  * name pattern compiles with no flag, holds no group `portablePattern` refuses and closes with an unescaped `$`
  * (`endingPatternRefusal`), and an engine that offers names quoted by data reads a quoted qualifier back by data
  * (`completion-quoting-unread`), so a name it offers quoted completes its columns after the dot; a reading left out
- * reads as none. An engine whose `sqlText` is null, or whose segment quoting is null, states none of these, so none is
- * refused.
+ * reads as none. An engine that leaves its `sqlText` out, or whose segment quoting is null, states none of these, so
+ * none is refused.
  */
 function completionQuotingRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const completion = engine.sqlText?.completion;
@@ -1010,23 +1010,25 @@ function capturingGroups(pattern: RegExp): number {
  * spellings, the later refused. The kinds are read in the schema's order, whatever order the declaration writes them in.
  * Its composite literal forms are held by `compositeLiteralRefusals`. A temporal literal stated as data states a
  * template for at least one kind, since data stating neither says what null says, so "writes every date and timestamp
- * as quoted text" has one spelling. An engine whose `sqlWriting` is null states none of these facts, so none is refused.
+ * as quoted text" has one spelling. An engine that leaves its `sqlWriting` out states none of these facts, so none is
+ * refused.
  */
 function sqlWritingRuleRefusals(
   engine: EngineDeclaration,
   at: string,
   vocabularies: FieldVocabularies,
 ): SchemaRefusal[] {
-  if (engine.sqlWriting === null) return [];
+  const writing = engine.sqlWriting ?? absentReading("engines[].sqlWriting");
+  if (writing === null) return [];
   const refusals: SchemaRefusal[] = [];
-  const { temporalLiteral } = engine.sqlWriting;
+  const { temporalLiteral } = writing;
   if (typeof temporalLiteral === "object" && temporalLiteral !== null) {
     if (temporalLiteral.date === null && temporalLiteral.timestamp === null) {
       refusals.push(schemaRefusal("temporal-literal-empty", `${at}/sqlWriting/temporalLiteral`));
     }
   }
   const base = `${at}/sqlWriting/export`;
-  const { bareSpelling, typeVocabulary } = engine.sqlWriting.export;
+  const { bareSpelling, typeVocabulary } = writing.export;
   for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
     const { source, flags } = typeVocabulary[member];
     const pattern = compiled(source, flags);
@@ -1050,7 +1052,7 @@ function sqlWritingRuleRefusals(
     if (spelled.has(name)) refusals.push(schemaRefusal("type-name-duplicate", `${base}/bareSpelling/${index}/name`));
     spelled.add(name);
   });
-  const { compositeLiterals } = engine.sqlWriting.export;
+  const { compositeLiterals } = writing.export;
   if (compositeLiterals !== undefined) {
     refusals.push(...compositeLiteralRefusals(compositeLiterals, `${base}/compositeLiterals`));
   }
@@ -1689,7 +1691,9 @@ function agentDialectRefusals(
     return dialect === null ? [] : [schemaRefusal("agent-dialect-unspoken", `${pointer}/dialect`)];
   }
   if (dialect === null) return [schemaRefusal("agent-dialect-missing", `${pointer}/dialect`)];
-  if (engine.sqlWriting === null) return [schemaRefusal("agent-dialect-without-sql-writing", `${pointer}/dialect`)];
+  if ((engine.sqlWriting ?? absentReading("engines[].sqlWriting")) === null) {
+    return [schemaRefusal("agent-dialect-without-sql-writing", `${pointer}/dialect`)];
+  }
   return sqlDialectRefusals(dialect, `${pointer}/dialect`);
 }
 
@@ -3170,7 +3174,7 @@ interface MigrationDdlSlotValue {
  * migration DDL or the refused form. `columnDef` is a name or its own-clause default kinds, never a declined change.
  */
 function migrationDdlSlots(engine: EngineDeclaration): MigrationDdlSlotValue[] {
-  const ddl = engine.migrationDdl;
+  const ddl = engine.migrationDdl ?? absentReading("engines[].migrationDdl");
   if (ddl === null || ddl.tableDdl === "refused") return [];
   const { createTable } = ddl;
   const createSlots: MigrationDdlSlotValue[] =
@@ -3208,11 +3212,11 @@ const SQL_WRITING_VOCABULARY: readonly string[] = Object.freeze(Object.values(SH
 
 /**
  * The names `engine` states at the SQL writing slots a package's engine may name a function of its own at (the SDK's
- * `PACKAGE_SQL_WRITING_SLOTS`), each with its path under `sqlWriting`; none where its SQL writing is null or a slot is
- * null or left out. No shared name is listed at any of those slots, so every name there is the package's own.
+ * `PACKAGE_SQL_WRITING_SLOTS`), each with its path under `sqlWriting`; none where it leaves its SQL writing out or a
+ * slot is null or left out. No shared name is listed at any of those slots, so every name there is the package's own.
  */
 function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, string])[] {
-  const writing = engine.sqlWriting;
+  const writing = engine.sqlWriting ?? absentReading("engines[].sqlWriting");
   if (writing === null) return [];
   const createTableKey = writing.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   const named: (readonly [string, string | null])[] = [
@@ -3235,8 +3239,9 @@ function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, s
  */
 function migrationDdlRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  const ddl = engine.migrationDdl;
-  if (ddl?.tableDdl === "written" && engine.sqlWriting === null) {
+  const ddl = engine.migrationDdl ?? absentReading("engines[].migrationDdl");
+  const writing = engine.sqlWriting ?? absentReading("engines[].sqlWriting");
+  if (ddl?.tableDdl === "written" && writing === null) {
     refusals.push(schemaRefusal("migration-ddl-without-sql-writing", `${at}/migrationDdl`));
   }
   for (const { slot, path, value } of migrationDdlSlots(engine)) {

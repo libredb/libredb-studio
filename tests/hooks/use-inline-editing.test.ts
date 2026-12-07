@@ -1210,8 +1210,8 @@ describe("useInlineEditing", () => {
     test("an engine whose entry states no SQL writing is refused the apply by name", async () => {
       const { catalog, engine } = plantedSqlEngine({
         edit: (declared) => {
-          (declared as Record<string, unknown>).sqlWriting = null;
-          (declared as Record<string, unknown>).migrationDdl = null;
+          delete (declared as Record<string, unknown>).sqlWriting;
+          delete (declared as Record<string, unknown>).migrationDdl;
         },
       });
       const { result } = renderHook(

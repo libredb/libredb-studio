@@ -83,8 +83,8 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const id = plantedEngineId();
     const { client } = plantedClientCatalog([id], [], {
       [id]: (engine) => {
-        (engine as Record<string, unknown>).sqlWriting = null;
-        (engine as Record<string, unknown>).migrationDdl = null;
+        delete (engine as Record<string, unknown>).sqlWriting;
+        delete (engine as Record<string, unknown>).migrationDdl;
       },
     });
     const engine = servedOf(client.engines, id);

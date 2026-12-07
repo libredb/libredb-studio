@@ -32,11 +32,11 @@
  * each item of `engines`, by its `engine`, into that engine's grant, its `grammarSha256` and `languageSha256` into the
  * grant's `grants`.
  * The engines are in code-unit order of their ids. An engine's `grammarSha256` is the digest of its
- * `sqlText.grammar`, null where its `sqlText` is null; its `languageSha256` the digest of its `statementLanguageData`,
- * and of the console it states as data beside it, null where the data is null: both from the SDK's `engineDigests`
- * (`@libredb/provider-sdk/digests`), over the manifest as validated, whose functions the server catalog's composer
- * calls through Studio's src/lib/db/grammar-digest.ts and src/lib/db/language-digest.ts, so the command, Studio and a
- * package author's own script answer one digest from one function.
+ * `sqlText.grammar`, null where it leaves its `sqlText` out; its `languageSha256` the digest of its
+ * `statementLanguageData`, and of the console it states as data beside it, null where it leaves the data out: both
+ * from the SDK's `engineDigests` (`@libredb/provider-sdk/digests`), over the manifest as validated, whose functions the
+ * server catalog's composer calls through Studio's src/lib/db/grammar-digest.ts and src/lib/db/language-digest.ts, so
+ * the command, Studio and a package author's own script answer one digest from one function.
  *
  * The directory must be absolute, as the lock command's: `bun run` runs the script from the repository root. Any other
  * argument prints the usage; exit 2.

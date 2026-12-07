@@ -149,13 +149,13 @@ function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<
   });
 }
 
-/** The planted engine whose `sqlText` is null, with no SQL writing or migration DDL. */
+/** The planted engine that leaves its `sqlText`, its SQL writing and its migration DDL out. */
 function noSqlManifest(): ProviderManifest {
   return admittedManifest("acmeclientnosql", (engine) => {
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   });
 }
 
@@ -269,8 +269,8 @@ describe("client engine facts", () => {
     expect(recordOf(catalog, "acmeclientnosql").client).toStrictEqual(
       projectClientFacts([manifests.nosql.engines[0] as ClientDeclaration], heldPlanOffer).acmeclientnosql,
     );
-    // The SQL writing the declaration states, each function as its name, and null where it states none.
-    expect(plain.sqlWriting).toStrictEqual(manifests.plain.engines[0].sqlWriting);
+    // The SQL writing the declaration states, each function as its name, and null where it leaves it out.
+    expect(plain.sqlWriting).toStrictEqual(manifests.plain.engines[0].sqlWriting ?? null);
     expect(plain.sqlWriting).not.toBeNull();
     expect(recordOf(catalog, "acmeclientnosql").client.sqlWriting).toBeNull();
   });
@@ -289,15 +289,25 @@ describe("client engine facts", () => {
     const { catalog, manifests } = plantedCatalog(plantedTexts(), acmereadData("acmeclientql"));
     const composed = composeServerCatalog([admittedFor("acme-client-ddl", declining)], [], STUDIO_GRANT_REGISTER);
     const served = recordOf(composed, "acmeclientddl").client.migrationDdl;
-    expect(served).toStrictEqual(declining.engines[0].migrationDdl);
+    expect(served).toStrictEqual(declining.engines[0].migrationDdl ?? null);
     expect(served?.tableDdl === "written" && served.modifyColumn).toEqual(decline);
     expect(served?.tableDdl === "written" && served.columnDef).toBe("columnDefStandard");
     expect(served).not.toBe(declining.engines[0].migrationDdl);
     expect(unfrozen(served)).toEqual([]);
     expect(recordOf(catalog, "acmeclientplain").client.migrationDdl).toStrictEqual(
-      manifests.plain.engines[0].migrationDdl,
+      manifests.plain.engines[0].migrationDdl ?? null,
     );
     expect(recordOf(catalog, "acmeclientnosql").client.migrationDdl).toBeNull();
+  });
+
+  test("an engine that leaves its SQL writing and its migration DDL out serves none of either", () => {
+    const declaration = noSqlManifest().engines[0] as ClientDeclaration;
+    expect(Object.hasOwn(declaration, "sqlWriting")).toBe(false);
+    expect(Object.hasOwn(declaration, "migrationDdl")).toBe(false);
+
+    const entry = projectClientFacts([declaration], heldPlanOffer).acmeclientnosql;
+    expect(entry?.sqlWriting).toBeNull();
+    expect(entry?.migrationDdl).toBeNull();
   });
 
   test("an engine's served monitoring panels are the panels its package's session reads", () => {

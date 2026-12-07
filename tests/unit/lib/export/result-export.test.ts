@@ -1213,8 +1213,8 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
     const edits = none
       ? {
           [id]: (engine: object) => {
-            (engine as Record<string, unknown>).sqlWriting = null;
-            (engine as Record<string, unknown>).migrationDdl = null;
+            delete (engine as Record<string, unknown>).sqlWriting;
+            delete (engine as Record<string, unknown>).migrationDdl;
           },
         }
       : {};

@@ -65,7 +65,7 @@ describe("an engine's migration DDL from its catalog entry", () => {
     const id = plantedEngineId();
     const { client } = plantedClientCatalog([id], [], {
       [id]: (engine) => {
-        (engine as Record<string, unknown>).migrationDdl = null;
+        delete (engine as Record<string, unknown>).migrationDdl;
       },
     });
     const engine = servedOf(client.engines, id);

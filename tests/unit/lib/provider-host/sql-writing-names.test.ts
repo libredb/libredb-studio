@@ -64,9 +64,9 @@ const PACKAGE_OWN: readonly string[] = [
 
 describe("unsharedSqlWritingPointers", () => {
   test("an SQL writing name outside Studio's shared functions is answered by its slot's pointer, in member order, and a shared name or null by none", () => {
-    // The minimal manifest names shared functions and null only, and an engine stating no SQL writing names nothing.
+    // The minimal manifest names shared functions and null only, and an engine leaving its SQL writing out names nothing.
     expect(unsharedSqlWritingPointers(engine())).toEqual([]);
-    expect(unsharedSqlWritingPointers({ sqlWriting: null })).toEqual([]);
+    expect(unsharedSqlWritingPointers({})).toEqual([]);
     // Every vocabulary name at its own slot is admitted.
     let shared = 0;
     for (const [slot, names] of Object.entries(SHARED_SQL_WRITING_FUNCTIONS) as [string, readonly string[]][]) {

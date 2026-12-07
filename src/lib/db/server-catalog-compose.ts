@@ -52,9 +52,9 @@
  * of `register`, the row keyed by its package's name, version and
  * digest, or with none where the register holds none, so each claim is granted at its restrictive value, its SQL text
  * claims with the digest of the grammar it declares (`declaredSqlTextRequest`), so a row grants them only for the
- * grammar it reviewed, or, for an engine whose `sqlText` is null, with the restrictive request, which holds no digest,
- * so no row reviews a grammar for it and its record holds no statement grammar (a row reviewing no grammar may still
- * grant it `readsSqlText: false` and `decidesAlone` under its language data), and its statement language and the
+ * grammar it reviewed, or, for an engine that leaves its `sqlText` out, with the restrictive request, which holds no
+ * digest, so no row reviews a grammar for it and its record holds no statement grammar (a row reviewing no grammar may
+ * still grant it `readsSqlText: false` and `decidesAlone` under its language data), and its statement language and the
  * claims that loosen the confirmation gate with the digest of the statement language data it declares
  * (`declaredLanguageDataRequest`), so a row grants them only for the data it reviewed, compiles its statement language
  * row from that data, composed once by the SDK (`composeStatementLanguageData`: none where it leaves it out), with
@@ -117,6 +117,7 @@ import {
   type SqlTextRequest,
 } from "./claim-grants";
 import { composeConnection, composeFormEntry, composeStringEntry } from "./connection-compose";
+import { composeSqlSegments } from "./sql-segments-compose";
 import { packageFieldRules } from "./connection-form";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
@@ -785,7 +786,7 @@ export function moduleMcpToolConflicts(
 }
 
 /**
- * The SQL text request of an engine whose `sqlText` is null: the restrictive value of every SQL text claim and no
+ * The SQL text request of an engine that leaves its `sqlText` out: the restrictive value of every SQL text claim and no
  * grammar digest, so no register row reviews a grammar of it and the grant reader grants the redaction and the exempt
  * forms at their restrictive values whatever the row holds; `readsSqlText` and `decidesAlone` it grants as a row that
  * reviews no grammar grants them, under the statement language data the engine states and the row reviewed alone, and
@@ -803,16 +804,17 @@ const NO_SQL_TEXT_REQUEST: SqlTextRequest = Object.freeze({
  * and redaction as declared, none of the exempt forms where its grammar leaves them out, and the digest of the grammar
  * it declares, computed here on the server
  * (./grammar-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes a grammar; or
- * `NO_SQL_TEXT_REQUEST` where its `sqlText` is null.
+ * `NO_SQL_TEXT_REQUEST` where it leaves its `sqlText` out (`composeSqlSegments` in ./sql-segments-compose).
  */
 export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextRequest {
-  if (engine.sqlText === null) return NO_SQL_TEXT_REQUEST;
+  const { sqlText } = composeSqlSegments(engine);
+  if (sqlText === null) return NO_SQL_TEXT_REQUEST;
   return {
-    readsSqlText: engine.sqlText.readsSqlText,
+    readsSqlText: sqlText.readsSqlText,
     confirmExemptForms:
-      engine.sqlText.grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
-    redaction: engine.sqlText.redaction,
-    grammarSha256: grammarSha256(engine.sqlText.grammar),
+      sqlText.grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
+    redaction: sqlText.redaction,
+    grammarSha256: grammarSha256(sqlText.grammar),
   };
 }
 
@@ -911,19 +913,22 @@ export function composeServerCatalog(
     const grants = grantsUnderRow(claim, row);
     // The engine's connection with each member its declaration may leave out composed, read once.
     const connection = composeConnection(engine.connection);
+    // The engine's SQL text, SQL writing and migration DDL, each composed at its none where the declaration leaves it
+    // out, read once.
+    const { sqlText, sqlWriting } = composeSqlSegments(engine);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
     // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
     // clause S-8). An engine that states no SQL text has none (clause S-3).
-    const statementGrammar = engine.sqlText === null ? null : grammarFromFacts(engine.sqlText.grammar);
+    const statementGrammar = sqlText === null ? null : grammarFromFacts(sqlText.grammar);
     // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
-    const paging = composeHostPaging(engine.sqlText?.paging, statementGrammar, grants);
-    if (engine.sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
+    const paging = composeHostPaging(sqlText?.paging, statementGrammar, grants);
+    if (sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
       logger.warn(PAGING_NOT_HONOURED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
     // Read once: the words run_read_query says about the engine, which hold only under a grammar a register row
     // reviewed and whose text Studio reads as SQL, and only where Studio writes its pages or its session writes its own.
-    const readQueryForms = composeReadQueryForms(engine.sqlText?.readQueryForms, paging, grants);
-    if (engine.sqlText?.readQueryForms !== undefined && readQueryForms === null) {
+    const readQueryForms = composeReadQueryForms(sqlText?.readQueryForms, paging, grants);
+    if (sqlText?.readQueryForms !== undefined && readQueryForms === null) {
       logger.warn(READ_QUERY_FORMS_NOT_SERVED, {
         route: COMPOSE_ROUTE,
         package: `${pkg.name} ${pkg.version}`,
@@ -1020,13 +1025,13 @@ export function composeServerCatalog(
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
         // the browser where the grants above say a register row reviewed its grammar (clause C-116).
         sqlText:
-          engine.sqlText === null
+          sqlText === null
             ? null
             : Object.freeze({
-                readsSqlText: engine.sqlText.readsSqlText,
-                grammar: engine.sqlText.grammar,
-                updateTarget: engine.sqlText.updateTarget,
-                completion: engine.sqlText.completion,
+                readsSqlText: sqlText.readsSqlText,
+                grammar: sqlText.grammar,
+                updateTarget: sqlText.updateTarget,
+                completion: sqlText.completion,
               }),
         // That Studio writes the engine's pages, under the grammar above and only where the grants above say a register row
         // reviewed it and read its text as SQL (clause S-25).
@@ -1042,7 +1047,7 @@ export function composeServerCatalog(
         sqlStatements: engine.sqlStatements ?? null,
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
-        sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
+        sqlWriting: sqlWriting === null ? null : composeSharedSqlWriting(engine.id, sqlWriting),
         // The row compiled from the statement language data the declaration states, beside the console it states as
         // data and with the package's confirmation reader bound above, which the gate counts only as the grants above
         // grant it, under the digest that covers all three.

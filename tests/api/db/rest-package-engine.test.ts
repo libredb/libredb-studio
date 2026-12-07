@@ -128,9 +128,9 @@ beforeAll(async () => {
         edit: (engine) => {
           withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -139,9 +139,9 @@ beforeAll(async () => {
         edit: (engine) => {
           withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -165,9 +165,9 @@ beforeAll(async () => {
             confirmation: { ...ACME_LANGUAGE_DATA.confirmation, maxTextBytes: null },
           });
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -185,9 +185,9 @@ beforeAll(async () => {
         edit: (engine) => {
           withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {

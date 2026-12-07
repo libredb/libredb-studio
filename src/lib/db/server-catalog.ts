@@ -428,7 +428,7 @@ export interface EngineRecord {
    * (`sqlText.grammar`), composed once by `grammarFromFacts` (./sql-grammar), which the confirmation gate reads with
    * the claims that loosen it its record grants for the grammar its register row reviewed, every statement asked where
    * no row reviewed it (`statementAsks` in src/lib/sql/dangerous-query.ts); null for a package whose
-   * declaration states `sqlText` as null, which no register row can review, so the gate asks about every statement,
+   * declaration leaves `sqlText` out, which no register row can review, so the gate asks about every statement,
    * unless its grants grant `readsSqlText: false` and its statement language row decides alone, which its row alone
    * then answers, and the query event log keeps none of its text. The query event builder reads a statement and its
    * error text under it too
@@ -493,7 +493,7 @@ export interface EngineRecord {
   /**
    * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): composed once from its declaration's
    * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names; null for a
-   * package whose declaration states `sqlWriting` as null.
+   * package whose declaration leaves `sqlWriting` out.
    * Agent mode's table profile quotes with its identifier writer, and a package dialect's composers are handed its
    * literal writer; the other readers that read SQL writing by type move to it with the engine catalog.
    */

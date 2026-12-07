@@ -101,14 +101,14 @@ function packageEngine(
 ): EngineRecord {
   const manifest = admittedManifest(id, edit);
   const pkg = admittedFor(`${id}-package`, manifest);
-  const { sqlText } = manifest.engines[0] as { sqlText: { grammar: unknown } | null };
+  const { sqlText } = manifest.engines[0] as { sqlText?: { grammar: unknown } };
   const register =
     grants === undefined
       ? STUDIO_GRANT_REGISTER
       : parseGrantRegister(
           [
             packageRow(pkg, id, {
-              grammarSha256: sqlText === null ? null : grammarSha256(sqlText.grammar),
+              grammarSha256: sqlText === undefined ? null : grammarSha256(sqlText.grammar),
               languageSha256: manifest.engines[0]?.statementLanguageData ? declaredLanguageSha256(manifest) : null,
               ...grants,
             }),
@@ -793,9 +793,9 @@ describe("the gate on an engine a provider package serves", () => {
     const requestShaped = (declaration: EditableEngine) => {
       withStatementLanguageData(declaration, data);
       const members = declaration as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     };
     const both = { readsSqlText: false, decidesAlone: true };
     const granted = packageEngine("acmegate", requestShaped, both);

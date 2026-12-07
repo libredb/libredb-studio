@@ -1156,7 +1156,6 @@ describe("schema refusals", () => {
       "/engines/0/editor/dialect/historyMask",
       "credentialFlags",
     ],
-    ["sqlText", (m: Json) => delete m.engines[0].sqlText, "/engines/0", "sqlText"],
     ...["readsSqlText", "grammar", "redaction", "updateTarget", "completion"].map(
       (member) => [`sqlText.${member}`, (m: Json) => delete sqlTextOf(m)[member], SQL_TEXT, member] as const,
     ),
@@ -1210,7 +1209,6 @@ describe("schema refusals", () => {
       `${SQL_TEXT}/completion`,
       "formatSegment",
     ],
-    ["sqlWriting", (m: Json) => delete m.engines[0].sqlWriting, "/engines/0", "sqlWriting"],
     ...missingRows("sqlWriting", sqlWritingOf, SQL_WRITING, [
       "escapeLiteral",
       "unescapeLiteral",
@@ -1284,7 +1282,6 @@ describe("schema refusals", () => {
       `${SQL_WRITING}/export/createTableKey`,
       ["note", "clause"],
     ),
-    ["migrationDdl", (m: Json) => delete m.engines[0].migrationDdl, "/engines/0", "migrationDdl"],
     ["editor.language", (m: Json) => delete editorOf(m).language, "/engines/0/editor", "language"],
     ...missingRows("editor.language", languageOf, LANGUAGE, ["queryLanguage", "monacoId", "accent"]),
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
@@ -2442,7 +2439,7 @@ describe("schema refusals", () => {
         refusals: [refusal("select-row-bound-unread", "/sqlStatements/selectRowBound")],
       });
       // An engine with no SQL text has no reader to step past it either.
-      expect(refusalsFor(stating(every(), (m) => (m.engines[0].sqlText = null)))).toEqual([
+      expect(refusalsFor(stating(every(), (m) => delete m.engines[0].sqlText))).toEqual([
         refusal("select-row-bound-unread", BOUND),
       ]);
       // Beside the clause it is admitted; the clause is a fact of the grammar, stated with any bound or none.
@@ -2659,10 +2656,10 @@ describe("schema refusals", () => {
       refusal("value-not-allowed", `${FORMS}/createTable/columnConstraints`),
       refusal("wrong-type", `${FORMS}/createTable/columnConstraints`),
     ]);
-    // An engine stating no SQL writing has no place to state the forms its writing would write,
+    // An engine that leaves its SQL writing out has no place to state the forms its writing would write,
     // and refuses table DDL, since it has no identifier quoting to write a migration with.
     const unwritten = manifest((m) => {
-      m.engines[0].sqlWriting = null;
+      delete m.engines[0].sqlWriting;
       m.engines[0].migrationDdl = refusedMigrationDdl();
     });
     expect(refusalsFor(unwritten)).toEqual([]);
@@ -3506,9 +3503,9 @@ describe("schema refusals", () => {
   });
 
   test("a written migration DDL beside no SQL writing is refused at the segment", () => {
-    const written = manifest((m) => (m.engines[0].sqlWriting = null));
+    const written = manifest((m) => delete m.engines[0].sqlWriting);
     const refused = manifest((m) => {
-      m.engines[0].sqlWriting = null;
+      delete m.engines[0].sqlWriting;
       m.engines[0].migrationDdl = refusedMigrationDdl();
     });
     expect(refusalsFor(written)).toEqual([refusal("migration-ddl-without-sql-writing", MIGRATION_DDL)]);
@@ -3560,25 +3557,22 @@ describe("schema refusals", () => {
     ]);
   });
 
-  test("an engine declaration may state sqlText, sqlWriting and migrationDdl as null", () => {
+  test("an engine declaration may leave out sqlText, sqlWriting and migrationDdl", () => {
     const members = ["sqlText", "sqlWriting", "migrationDdl"] as const;
-    const stating = (nullMembers: readonly string[]) =>
+    const leaving = (leftOut: readonly string[]) =>
       manifest((m) => {
-        for (const member of nullMembers) m.engines[0][member] = null;
+        for (const member of leftOut) delete m.engines[0][member];
       });
-    const all = stating(members);
+    const all = leaving(members);
 
     expect(refusalsFor(all)).toEqual([]);
     expect(validator.validateEngine(all.engines[0]).admitted).toBe(true);
-    // A written migration DDL quotes its names with the engine's SQL writing, so SQL writing goes null with it.
-    for (const nullMembers of [["sqlText"], ["migrationDdl"], ["sqlWriting", "migrationDdl"]]) {
-      const alone = stating(nullMembers);
+    // A written migration DDL quotes its names with the engine's SQL writing, so SQL writing leaves with it.
+    for (const leftOut of [["sqlText"], ["migrationDdl"], ["sqlWriting", "migrationDdl"]]) {
+      const alone = leaving(leftOut);
       expect(refusalsFor(alone)).toEqual([]);
       expect(validator.validateEngine(alone.engines[0]).admitted).toBe(true);
     }
-    expect(refusalsFor(manifest((m) => delete m.engines[0].sqlText))).toEqual([
-      refusal("missing-key", "/engines/0", "sqlText"),
-    ]);
     expect(refusalsFor(manifest((m) => (m.engines[0].sqlText = false)))).toEqual([refusal("wrong-type", SQL_TEXT)]);
     expect(refusalsFor(manifest((m) => (m.engines[0].sqlWriting = false)))).toEqual([
       refusal("wrong-type", SQL_WRITING),
@@ -7443,7 +7437,10 @@ describe("rules the schema cannot state", () => {
 
   test("a dialect beside no SQL writing is refused as agent-dialect-without-sql-writing", () => {
     // Migration DDL is stated only beside SQL writing too, so the case states none.
-    const changed = dialected((m) => Object.assign(m.engines[0], { sqlWriting: null, migrationDdl: null }));
+    const changed = dialected((m) => {
+      delete m.engines[0].sqlWriting;
+      delete m.engines[0].migrationDdl;
+    });
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-without-sql-writing", DIALECT)]);
     expect(refusalsFor(dialected(() => undefined))).toEqual([]);
@@ -13461,6 +13458,21 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
       (engine) => delete engine.sqlText.updateTarget.extraSetOperators,
       (engine) => (engine.sqlText.updateTarget.extraSetOperators = []),
     ],
+    // An engine with no SQL text, SQL writing or migration DDL leaves the segment out (#3253); a written migration
+    // stands only beside an SQL writing, so the SQL writing's rows leave the migration out with it.
+    ["sqlText", (engine) => delete engine.sqlText, (engine) => (engine.sqlText = null)],
+    [
+      "sqlWriting",
+      (engine) => {
+        delete engine.sqlWriting;
+        delete engine.migrationDdl;
+      },
+      (engine) => {
+        engine.sqlWriting = null;
+        delete engine.migrationDdl;
+      },
+    ],
+    ["migrationDdl", (engine) => delete engine.migrationDdl, (engine) => (engine.migrationDdl = null)],
   ];
 
   test.each(converted)(

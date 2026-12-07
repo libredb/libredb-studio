@@ -14,6 +14,7 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
 import {
   PACKAGE_SQL_WRITING_SLOTS,
   SHARED_SQL_WRITING_FUNCTIONS,
@@ -22,9 +23,9 @@ import {
 
 type SqlWriting = NonNullable<EngineDeclaration["sqlWriting"]>;
 
-/** The member of an engine declaration the check reads. */
+/** The member of an engine declaration the check reads, left out where the engine has no SQL writing. */
 export interface SqlWritingNaming {
-  readonly sqlWriting: EngineDeclaration["sqlWriting"];
+  readonly sqlWriting?: EngineDeclaration["sqlWriting"];
 }
 
 /**
@@ -54,12 +55,12 @@ const SLOT_NAMES: { readonly [S in SqlWritingSlot]: readonly [string, (writing: 
 
 /**
  * The JSON Pointer, relative to the engine, of every SQL writing name `engine` states that is none of Studio's shared
- * functions at its slot, in the manifest's member order; none for an engine whose `sqlWriting` is null, none for a slot
- * stated as null or left out, and none at a slot a package's engine may name a function of its own at
+ * functions at its slot, in the manifest's member order; none for an engine that leaves its `sqlWriting` out, none for
+ * a slot stated as null or left out, and none at a slot a package's engine may name a function of its own at
  * (`PACKAGE_SQL_WRITING_SLOTS`). A temporal literal is stated as templates or null, never named, so it is no slot.
  */
 export function unsharedSqlWritingPointers(engine: SqlWritingNaming): readonly string[] {
-  const writing = engine.sqlWriting;
+  const { sqlWriting: writing } = composeSqlSegments(engine);
   if (writing === null) return [];
   const ownAdmitted: readonly string[] = PACKAGE_SQL_WRITING_SLOTS;
   return (Object.keys(SLOT_NAMES) as SqlWritingSlot[]).flatMap((slot) => {

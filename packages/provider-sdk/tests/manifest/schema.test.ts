@@ -394,7 +394,7 @@ describe("the manifest schema", () => {
     ).toEqual([["too-many", `${at}/table/members`, undefined]]);
   });
 
-  test("the engine declaration's optional members are the object model, the agent and the members added after M-8's amendment", () => {
+  test("the engine declaration's optional members are the object model, the agent, the three SQL segments and the members added after M-8's amendment", () => {
     const declaration = (SCHEMA as { $defs: { engineDeclaration: { properties: object; required: string[] } } }).$defs
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
@@ -404,11 +404,14 @@ describe("the manifest schema", () => {
       "cautions",
       "discovery",
       "grants",
+      "migrationDdl",
       "objects",
       "presentation",
       "resourceDiscovery",
       "sample",
       "sqlStatements",
+      "sqlText",
+      "sqlWriting",
       "statementLanguageData",
     ]);
   });

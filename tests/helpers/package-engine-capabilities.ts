@@ -299,9 +299,9 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
       "acme-caps-nosql",
       admittedManifest(ids.nosql, (engine) => {
         const members = engine as Record<string, unknown>;
-        members.sqlText = null;
-        members.sqlWriting = null;
-        members.migrationDdl = null;
+        delete members.sqlText;
+        delete members.sqlWriting;
+        delete members.migrationDdl;
       }),
     ),
     admittedFor("acme-caps-cancel", callsManifest(ids.cancel, { console: { cancel: "offered" } })),

@@ -49,9 +49,9 @@ const NOSQL: SessionPackage = {
   edit: (engine) => {
     withStatementLanguageData(engine);
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   },
 };
 const PACKAGES = [REVIEWED, UNREVIEWED, NOSQL];

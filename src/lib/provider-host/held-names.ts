@@ -15,6 +15,7 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
 
 /** The names Studio holds for each member, each a frozen array. */
 export interface HeldNames {
@@ -45,16 +46,16 @@ export interface NamingEngine {
       "queryLanguage" | "monacoId" | "consoleData" | "tokenizerData" | "completionData"
     >;
   };
-  readonly sqlText: {
+  readonly sqlText?: {
     readonly grammar: Pick<NonNullable<EngineDeclaration["sqlText"]>["grammar"], "formatterLanguage">;
-  } | null;
+  };
 }
 
 /**
  * The JSON Pointer, relative to the engine, of every name `engine` states that `held` does not hold, in the manifest's
  * member order: the explain format only where it is stated, then each of its other explain formats, then the query
  * language, the Monaco language and the
- * formatter language, which an engine whose `sqlText` is null does not state. A Monaco language whose console or
+ * formatter language, which an engine that leaves its `sqlText` out does not state. A Monaco language whose console or
  * tokenizer the engine states as data (`editor.language.consoleData` or `tokenizerData`) is held by that data: the
  * editor draws it, and a console it completes and parses, from the data alone, so it names no code of Studio's. Such an
  * id is unheld where the installed editor registers it itself (`editorOwnLanguages`), since the browser's registration
@@ -66,7 +67,8 @@ export interface NamingEngine {
  */
 export function unheldNamePointers(engine: NamingEngine, held: HeldNames): readonly string[] {
   const { language } = engine.editor;
-  // Each member the engine leaves out is read at its absent reading (`absentReading`).
+  // Each member the engine leaves out is read at its absent reading (`absentReading`), its SQL text by its composer.
+  const { sqlText } = composeSqlSegments(engine);
   const explainFormat = engine.editor.explainFormat ?? absentReading("engines[].editor.explainFormat");
   const alternatives: readonly string[] =
     engine.editor.explainFormatAlternatives ?? absentReading("engines[].editor.explainFormatAlternatives");
@@ -80,7 +82,7 @@ export function unheldNamePointers(engine: NamingEngine, held: HeldNames): reado
     [language.queryLanguage, (name) => held.queryLanguages.includes(name), "/editor/language/queryLanguage"],
     [language.monacoId, (name) => monacoLanguageHeld(language, name, held), "/editor/language/monacoId"],
     [
-      engine.sqlText === null ? null : engine.sqlText.grammar.formatterLanguage,
+      sqlText === null ? null : sqlText.grammar.formatterLanguage,
       (name) => held.formatterLanguages.includes(name),
       "/sqlText/grammar/formatterLanguage",
     ],
