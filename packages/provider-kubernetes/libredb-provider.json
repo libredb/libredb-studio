@@ -87,7 +87,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "secret",
           "supersededBy": []
         },
         "dialog": {

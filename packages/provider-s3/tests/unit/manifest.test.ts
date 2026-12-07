@@ -11,7 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import { composeEngineGrant, seedAgentCredentialForm } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -104,9 +104,13 @@ describe("the manifest", () => {
   });
 
   test("the agent credential is a dedicated pair, required, and the grant takes a dedicated user", () => {
-    expect(engine?.connection.agentCredential).toEqual({ form: "dedicated-pair", supersededBy: [] });
+    // The seed credential states its superseding fields alone: its form is the one the form claim names.
+    expect(engine?.connection.agentCredential).toEqual({ supersededBy: [] });
     expect(engine?.mcp.agentCredentialRequired).toBe(true);
     expect(engine?.policy.agentCredentialForm).toBe("dedicated-user");
+    expect(seedAgentCredentialForm((engine as NonNullable<typeof engine>).policy.agentCredentialForm)).toBe(
+      "dedicated-pair",
+    );
     expect(engine?.grants?.grants.agentCredentialRequired).toBe(true);
     expect(engine?.grants?.grants.agentCredentialForm).toBe("dedicated-user");
     // The legacy capability said the same: an agent key equal to the connection's own is refused at open.

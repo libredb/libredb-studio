@@ -496,7 +496,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   engine.connection.sshTunnel = { offered: true };
   engine.connection.opensLocalFile = false;
   delete engine.connection.serverLevel;
-  engine.connection.agentCredential = { form: "pair", supersededBy: [] };
+  engine.connection.agentCredential = { supersededBy: [] };
   engine.facets = {
     ...engine.facets,
     monitoring: postgres.facets.monitoring,
@@ -1062,9 +1062,11 @@ export type PlantedAgentCredentialForm = "pair" | "token";
 /**
  * The declaration edit and the register row members of a planted engine that takes the seed's agent credential in
  * `form` (docs/providers/CONTRACT.md, clause M-58): `pair` takes an agent user and an agent password together (the
- * manifest's `connection.agentCredential` form `pair`, the grant's `agentCredentialForm` null), `token` takes an agent
- * token alone (form `secret`, the grant's `agentCredentialForm` `token`). The row requires no agent credential; a case
- * that needs more spreads its own members beside these.
+ * manifest's agent credential form claim `pair`, so its seed credential's form is `pair`, the grant's
+ * `agentCredentialForm` null), `token` takes an agent token alone (the claim `token`, so the seed form `secret`, the
+ * grant's `agentCredentialForm` `token`). The manifest states the seed credential's superseding fields only
+ * (`seedAgentCredentialForm`). The row requires no agent credential; a case that needs more spreads its own members
+ * beside these.
  */
 export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
   readonly edit: (engine: EditableEngine) => void;
@@ -1074,7 +1076,7 @@ export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
   const agentCredentialForm = form === "pair" ? null : "token";
   return {
     edit: (engine) => {
-      engine.connection.agentCredential = { form: agentCredential.form, supersededBy: [] };
+      engine.connection.agentCredential = { supersededBy: [] };
       engine.policy = { ...engine.policy, agentCredentialForm: agentCredentialForm ?? "pair" };
     },
     row: { agentCredentialForm, agentCredential, agentCredentialRequired: false },

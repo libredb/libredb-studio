@@ -51,12 +51,17 @@
  * (src/lib/provider-host/manifest-grants.ts), so the register reads every member of the row and reads no authored
  * grant.
  *
+ * The form of a seed agent credential is read here too (`seedAgentCredentialForm`): the form the engine's agent
+ * credential form claim names, null for a claim of none, which takes no agent credential. A manifest states the seed
+ * credential's superseding fields only, so Studio's claim requests and the validator read its form from this one map.
+ *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
  * the same composed kinds a session holds, without the validator in its bundle.
  */
 import { absentReading } from "./absent-readings";
 import type {
+  AgentCredentialFormClaim,
   AgentCuratedReading,
   AgentLanguageText,
   AgentMcpLeastTimeout,
@@ -558,4 +563,27 @@ export function composeEngineGrant(grant: EngineGrant): ComposedEngineGrant {
     metadataEndpoint: grants.metadataEndpoint ?? absentReading("engines[].grants.grants.metadataEndpoint"),
   });
   return Object.freeze(reasons === undefined ? { grants: composed } : { grants: composed, reasons });
+}
+
+/** The form of a seed agent credential, in the vocabulary of a grant's `agentCredential.form`. */
+export type SeedAgentCredentialForm = GrantAgentCredential["form"];
+
+/** The seed agent credential form each agent credential form claim takes, but none, which takes no agent credential. */
+const SEED_AGENT_CREDENTIAL_FORMS: Readonly<
+  Record<Exclude<AgentCredentialFormClaim, "none">, SeedAgentCredentialForm>
+> = Object.freeze({
+  pair: "pair",
+  "dedicated-user": "dedicated-pair",
+  token: "secret",
+  "service-account-key": "secret",
+});
+
+/**
+ * The form of the seed agent credential an engine whose agent credential form claim is `claim` takes: a user and a
+ * password (`pair`) for `pair`, a user other than the connection's own and its password (`dedicated-pair`) for
+ * `dedicated-user`, and a password alone (`secret`) for `token` and `service-account-key`; null for `none`, under which
+ * every agent acquisition is refused, so the engine's seeds take no agent credential.
+ */
+export function seedAgentCredentialForm(claim: AgentCredentialFormClaim): SeedAgentCredentialForm | null {
+  return claim === "none" ? null : SEED_AGENT_CREDENTIAL_FORMS[claim];
 }

@@ -975,6 +975,48 @@ describe("Studio's grant of each connection claim", () => {
     expect(grantOf(UNRECORDED, request({}, {}, { agentCredential: requested }), null).agentCredential).toBeNull();
   });
 
+  test("a declaration's seed agent credential request takes the form its form claim names", () => {
+    // The manifest states no seed form: the request's form is the one the agent credential form claim names
+    // (seedAgentCredentialForm), and the row grants it only where its own form is that one.
+    const forms = [
+      ["pair", "pair"],
+      ["dedicated-user", "dedicated-pair"],
+      ["token", "secret"],
+      ["service-account-key", "secret"],
+    ] as const;
+    for (const [claim, form] of forms) {
+      const id = `acmeseed${claim.replaceAll("-", "")}`;
+      const [declared] = admittedManifest(id, (engine) => {
+        engine.policy = { ...engine.policy, agentCredentialForm: claim };
+        engine.connection.agentCredential = { supersededBy: [] };
+      }).engines;
+      if (declared === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
+      const requested = projectClaimRequests([declared])[id].connection.agentCredential;
+      expect({ claim, requested }).toEqual({ claim, requested: { form, supersededBy: [] } });
+      const granting = rowWith(UNRECORDED, { agentCredential: { form, supersededBy: [] } });
+      const other = form === "secret" ? "pair" : "secret";
+      const refusing = rowWith(UNRECORDED, { agentCredential: { form: other, supersededBy: [] } });
+      const of = (row: RegisterRow) =>
+        grantOf(UNRECORDED, request({}, {}, { agentCredential: requested }), row).agentCredential;
+      expect({ claim, granted: of(granting) }).toEqual({ claim, granted: { form, supersededBy: [] } });
+      expect({ claim, granted: of(refusing) }).toEqual({ claim, granted: null });
+    }
+  });
+
+  test("a declaration that states a seed credential beside the form claim none is refused by name", () => {
+    // The validator refuses such a manifest (agent-credential-without-form), so a declaration that reaches the
+    // projection with one is a host defect, refused by name rather than read as no credential.
+    const [declared] = admittedManifest("acmeseednone", (engine) => {
+      engine.connection.agentCredential = { supersededBy: [] };
+    }).engines;
+    if (declared === undefined) throw new Error("the planted manifest of acmeseednone has no engine");
+    const beside = { ...declared, policy: { ...declared.policy, agentCredentialForm: "none" as const } };
+
+    expect(() => projectClaimRequests([beside])).toThrow(
+      "acmeseednone states a seed agent credential beside the agent credential form claim none, which takes no agent credential",
+    );
+  });
+
   test("a declaration that leaves its agent readings out requests none", () => {
     // The engine leaves the list out, an engine's only spelling of none (#3252), so a row granting a reading grants none.
     const [leftOut] = admittedManifest("acmenoreadings", (engine) => {

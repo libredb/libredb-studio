@@ -550,9 +550,10 @@ const DENIED_FILE_ACCESS_REFUSAL =
 
 /**
  * Every claim of the fixture's one engine at its restrictive value, the value under which every gate that reads the
- * claim refuses, withholds or keeps apart the most, on an engine that has an agent credential form, as Kafka's has, and
- * every write path open, the paths the write reach `open` is the summary of. A claim whose absence reads its
- * restrictive value is left out, its one spelling of that value (#3252).
+ * claim refuses, withholds or keeps apart the most, and every write path open, the paths the write reach `open` is the
+ * summary of; but the agent credential requirement, false, since the agent credential form request none takes no seed
+ * agent credential, so the engine states none and requires none. A claim whose absence reads its restrictive value is
+ * left out, its one spelling of that value (#3252).
  */
 function restrictiveClaims(m: Json): void {
   policyOf(m).writeReach = "open";
@@ -563,7 +564,10 @@ function restrictiveClaims(m: Json): void {
   }
   safeguardsOf(m).writePaths = openPaths();
   for (const claim of ["exposable", "statementRead", "metadataReadChangesState"]) delete mcpOf(m)[claim];
-  mcpOf(m).agentCredentialRequired = true;
+  // A form request of none takes no seed agent credential (agent-credential-without-form), so none is required of the
+  // engine either (agent-credential-form-missing): the two restrictive values do not stand together.
+  delete connectionOf(m).agentCredential;
+  mcpOf(m).agentCredentialRequired = false;
 }
 
 /** The agent segment of the fixture's one engine. */
@@ -7107,54 +7111,36 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("agent-credential-form-missing", `${MCP}/agentCredentialRequired`)]);
   });
 
-  test("a seed agent credential whose form is not the one the agent credential form request names is refused as agent-credential-seed-form-differs, a request of none excepted", () => {
-    const pairing = (seedForm: string | null, request: string): Json => {
+  test("an agent credential beside a form request of none is refused as agent-credential-without-form", () => {
+    // The seed credential's form is the one its form request names (seedAgentCredentialForm), so the manifest states
+    // no form of its own; a request of none takes no agent credential, so a credential stated beside it is refused.
+    const pairing = (seeded: boolean, request: string): Json => {
       const changed = kafkaManifest();
-      if (seedForm === null) delete connectionOf(changed).agentCredential;
-      else connectionOf(changed).agentCredential = { form: seedForm, supersededBy: [] };
+      if (seeded) connectionOf(changed).agentCredential = { supersededBy: [] };
+      else delete connectionOf(changed).agentCredential;
       policyOf(changed).agentCredentialForm = request;
       return changed;
     };
-    const differing: readonly [string, string][] = [
-      ["pair", "token"],
-      ["pair", "service-account-key"],
-      ["pair", "dedicated-user"],
-      ["secret", "pair"],
-      ["secret", "dedicated-user"],
-      ["dedicated-pair", "pair"],
-      ["dedicated-pair", "token"],
-    ];
-    const matching: readonly (readonly [string | null, string])[] = [
-      ["pair", "pair"],
-      ["dedicated-pair", "dedicated-user"],
-      ["secret", "token"],
-      ["secret", "service-account-key"],
-      ["pair", "none"],
-      ["secret", "none"],
-      ["dedicated-pair", "none"],
-      ...["pair", "token", "service-account-key", "dedicated-user", "none"].map((request) => [null, request] as const),
-    ];
 
-    for (const [seedForm, request] of differing) {
-      const changed = pairing(seedForm, request);
-      expect(refusalsFor(changed)).toEqual([
-        refusal("agent-credential-seed-form-differs", "/engines/0/connection/agentCredential/form"),
-      ]);
-      expect(validator.validateEngine(changed.engines[0])).toEqual({
-        admitted: false,
-        refusals: [refusal("agent-credential-seed-form-differs", "/connection/agentCredential/form")],
-      });
+    expect(refusalsFor(pairing(true, "none"))).toEqual([
+      refusal("agent-credential-without-form", "/engines/0/connection/agentCredential"),
+    ]);
+    expect(validator.validateEngine(pairing(true, "none").engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("agent-credential-without-form", "/connection/agentCredential")],
+    });
+    for (const request of ["pair", "token", "service-account-key", "dedicated-user", "none"]) {
+      for (const seeded of request === "none" ? [false] : [true, false]) {
+        expect({ seeded, request, refusals: refusalsFor(pairing(seeded, request)) }).toEqual({
+          seeded,
+          request,
+          refusals: [],
+        });
+      }
     }
-    for (const [seedForm, request] of matching) {
-      expect({ seedForm, request, refusals: refusalsFor(pairing(seedForm, request)) }).toEqual({
-        seedForm,
-        request,
-        refusals: [],
-      });
-    }
-    const sentence = refusalSentence(refusalsFor(pairing("pair", "token"))[0] as ManifestRefusal);
-    expect(sentence).toContain("/engines/0/connection/agentCredential/form");
-    for (const value of ["pair", "token"]) expect(sentence).not.toContain(` ${value}`);
+    expect(refusalSentence(refusalsFor(pairing(true, "none"))[0] as ManifestRefusal)).toBe(
+      "The seed agent credential at /engines/0/connection/agentCredential is stated for an engine whose agent credential form request is none, which takes no agent credential.",
+    );
   });
 
   test("read roots may be required of any engine", () => {
@@ -10662,10 +10648,10 @@ describe("one engine declaration", () => {
     });
 
     const seeded = kafkaManifest().engines[0] as Json;
-    seeded.policy.agentCredentialForm = "token";
+    seeded.policy.agentCredentialForm = "none";
     expect(validator.validateEngine(seeded)).toEqual({
       admitted: false,
-      refusals: [refusal("agent-credential-seed-form-differs", "/connection/agentCredential/form")],
+      refusals: [refusal("agent-credential-without-form", "/connection/agentCredential")],
     });
   });
 
@@ -10883,15 +10869,12 @@ describe("refusals carry no value", () => {
     for (const item of ruledRefusals) expect(refusalSentence(item)).not.toContain(sentence);
 
     const formed = kafkaManifest();
-    policyOf(formed).agentCredentialForm = "service-account-key";
+    policyOf(formed).agentCredentialForm = "none";
+    connectionOf(formed).agentCredential = { supersededBy: ["password"] };
     const formRefusals = refusalsFor(formed);
 
-    expect(formRefusals).toEqual([
-      refusal("agent-credential-seed-form-differs", "/engines/0/connection/agentCredential/form"),
-    ]);
-    for (const item of formRefusals) {
-      for (const value of ["service-account-key", " pair"]) expect(refusalSentence(item)).not.toContain(value);
-    }
+    expect(formRefusals).toEqual([refusal("agent-credential-without-form", "/engines/0/connection/agentCredential")]);
+    for (const item of formRefusals) expect(refusalSentence(item)).not.toContain('"password"');
 
     const name = randomUUID()
       .replaceAll("-", "")
@@ -14088,6 +14071,15 @@ describe("the optional facts of the connection", () => {
     );
 
     expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${CONNECTION}/seedOnly`, "projectionRefusal")]);
+  });
+
+  test("a manifest stating connection/agentCredential/form is refused as an unknown key", () => {
+    // The seed credential's form is read from the agent credential form request (seedAgentCredentialForm), the one
+    // statement of it, so a form stated beside the request is a second statement and is refused.
+    const stated = manifest((m) => (connectionOf(m).agentCredential = { form: "pair", supersededBy: [] }));
+
+    expect(policyOf(stated).agentCredentialForm).toBe("pair");
+    expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${CONNECTION}/agentCredential`, "form")]);
   });
 });
 

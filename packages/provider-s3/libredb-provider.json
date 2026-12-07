@@ -64,7 +64,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "dedicated-pair",
           "supersededBy": []
         },
         "dialog": {

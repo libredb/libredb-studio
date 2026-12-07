@@ -58,11 +58,12 @@ export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "re
 
 /**
  * An admitted declaration's connection as the server's readers take it, each member required: the fields the engine
- * declares for itself, none where it declares none; its seed-only row, its agent credential and its server level, null
- * where it states none; whether its dialog offers a connection string box, false where it offers none; whether its
- * provider is handed the operator's trust material, false where it is handed none; the fields it refuses by name and
- * the credentials it warns about, none where it states none; and its connect budget, null where it takes the host's
- * default.
+ * declares for itself, none where it declares none; its seed-only row, its seed agent credential as the declaration
+ * states it, the fields that supersede it, with no form of its own (the claim requests take the form the agent
+ * credential form claim names, `projectClaimRequests`), and its server level, null where it states none; whether its
+ * dialog offers a connection string box, false where it offers none; whether its provider is handed the operator's
+ * trust material, false where it is handed none; the fields it refuses by name and the credentials it warns about,
+ * none where it states none; and its connect budget, null where it takes the host's default.
  */
 export interface ComposedConnection {
   readonly declaredFields: readonly ComposedDeclaredField[];

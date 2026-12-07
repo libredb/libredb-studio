@@ -28,6 +28,7 @@ import {
   type GrantClaims,
   type ObjectModel,
   type StatementLanguageData,
+  seedAgentCredentialForm,
 } from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
@@ -478,5 +479,23 @@ describe("the composed grant", () => {
       expect(Object.keys(stating)).toEqual(REGISTER_ORDER);
       expect(leftOut.filter((other) => other !== member && stating[other] !== reading(other))).toEqual([]);
     }
+  });
+});
+
+describe("the seed agent credential form", () => {
+  test("each agent credential form claim names its seed form, and none names no form", () => {
+    const claims = JSON.parse(
+      readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"), "utf8"),
+    ).$defs.agentCredentialFormClaim.enum;
+
+    expect(
+      claims.map((claim: Parameters<typeof seedAgentCredentialForm>[0]) => [claim, seedAgentCredentialForm(claim)]),
+    ).toEqual([
+      ["pair", "pair"],
+      ["token", "secret"],
+      ["service-account-key", "secret"],
+      ["dedicated-user", "dedicated-pair"],
+      ["none", null],
+    ]);
   });
 });

@@ -405,7 +405,7 @@ describe("mcpStatementEngines", () => {
       ...plant,
       declare: (engine) => {
         engine.policy = { ...engine.policy, agentCredentialForm: "pair" };
-        engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
+        engine.connection = { ...engine.connection, agentCredential: { supersededBy: [] } };
         engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
       },
       row: {

@@ -14,7 +14,8 @@
  * and a package's calls composed the same way (`composeCalls`) are the calls a session holds. An engine's statement
  * language data composed the same way (`composeStatementLanguageData`) is the data Studio's catalogs and the SDK's
  * testing kit read, none where the engine leaves it out. An engine's grant composed the same way (`composeEngineGrant`)
- * is the grant Studio builds a first-party package's register row from. The digests a grant
+ * is the grant Studio builds a first-party package's register row from. The form of a seed agent credential, the one its
+ * engine's agent credential form claim names (`seedAgentCredentialForm`), is exported the same way. The digests a grant
  * register row keys an engine's claims by, of its SQL grammar and of its statement language data (`engineDigests`,
  * `grammarSha256`, `engineLanguageSha256`), are exported here and from their own subpath,
  * `@libredb/provider-sdk/digests`, through which Studio's server and a package author's script compute them.
@@ -51,6 +52,8 @@ export {
   composeMaintenance,
   composeObjectModel,
   composeStatementLanguageData,
+  type SeedAgentCredentialForm,
+  seedAgentCredentialForm,
 } from "./compose";
 export {
   canonicalGrammarText,

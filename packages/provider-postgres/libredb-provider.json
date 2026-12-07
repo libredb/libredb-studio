@@ -85,7 +85,6 @@
           "labelPlural": "Databases"
         },
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         }
       },

@@ -71,7 +71,7 @@
  * `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevel` and `agentCredential`, as the
  * declaration states them, each member its own property, an agent credential form in the declaration's vocabulary,
  * `pair` included, a masking exemption as its column pattern and reason, a tunnel offered or refused with its sentence,
- * a server level as its field and the words of its level, or null, and a seed agent credential as its form and the fields that supersede it, or null, and its three agent mode claims,
+ * a server level as its field and the words of its level, or null, and a seed agent credential as the form its agent credential form claim names and the fields that supersede it, or null, and its three agent mode claims,
  * `facets.agentReadings`, `agent.statementLanguage` and `agent.overlay.dialect.catalogRead.commandShaped`, the curated
  * readings it asks agent mode to offer, none where it leaves the list out, the statement language it asks agent mode to send, or null where it leaves the language out, and whether its
  * catalog read is a command, carried as `agent.catalogReadCommandShaped` and false where it leaves the overlay, its
@@ -109,7 +109,12 @@
  * A loader that admits a provider package at run time projects its set through these functions.
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
-import { type ComposedStatementLanguageData, composeStatementLanguageData } from "@libredb/provider-sdk/compose";
+import {
+  type ComposedStatementLanguageData,
+  composeStatementLanguageData,
+  type SeedAgentCredentialForm,
+  seedAgentCredentialForm,
+} from "@libredb/provider-sdk/compose";
 import type {
   ConsoleData,
   EditorCompletion,
@@ -245,12 +250,22 @@ export interface ComposedMcpClaims {
 }
 
 /**
- * The connection claims a declaration authors, in the declaration's own member order: its server level and its agent
- * credential composed (`composeConnection`), each null where it states none.
+ * A seed agent credential as a declaration requests it: the form its agent credential form claim names
+ * (`seedAgentCredentialForm`), which the manifest does not state, and the fields the declaration states supersede it.
+ */
+export interface SeedAgentCredentialRequest {
+  readonly form: SeedAgentCredentialForm;
+  readonly supersededBy: NonNullable<ComposedConnection["agentCredential"]>["supersededBy"];
+}
+
+/**
+ * The connection claims a declaration authors, in the declaration's own member order: its server level composed
+ * (`composeConnection`) and its seed agent credential request (`SeedAgentCredentialRequest`), each null where it states
+ * none.
  */
 export type ConnectionClaims = Pick<Connection, "sshTunnel" | "hostPathFields" | "opensLocalFile"> & {
   readonly serverLevel: ComposedConnection["serverLevel"];
-  readonly agentCredential: ComposedConnection["agentCredential"];
+  readonly agentCredential: SeedAgentCredentialRequest | null;
 };
 
 /**
@@ -900,17 +915,43 @@ function mcpClaims(mcp: McpClaims): ComposedMcpClaims {
 }
 
 /**
+ * The seed agent credential `id` requests: `credential`, the one its declaration states, in the form its agent
+ * credential form claim `claim` names (`seedAgentCredentialForm`).
+ *
+ * @throws {Error} Naming the engine, for a claim of none, which takes no agent credential: the manifest validator
+ * refuses a seed agent credential beside it (`agent-credential-without-form`), so reaching here is a host defect.
+ */
+function seedAgentCredentialRequest(
+  id: string,
+  claim: PolicyClaims["agentCredentialForm"],
+  credential: NonNullable<ComposedConnection["agentCredential"]>,
+): SeedAgentCredentialRequest {
+  const form = seedAgentCredentialForm(claim);
+  if (form === null) {
+    throw new Error(
+      `${id} states a seed agent credential beside the agent credential form claim none, which takes no agent credential: the manifest validator refuses such a declaration (agent-credential-without-form)`,
+    );
+  }
+  return { form, supersededBy: credential.supersededBy };
+}
+
+/**
  * The policy, MCP, connection and agent mode claim requests of `declarations`, each entry the declaration's `policy`
  * and `mcp` segments composed (`policyClaims`, `mcpClaims`), each claim it leaves out at its absent reading, its
  * connection claims, its agent readings, and its agent claims composed (`agentClaims`), every member in the composer's
- * order. No other member is read: the authored
+ * order, its seed agent credential request taking the form its agent credential form claim names
+ * (`seedAgentCredentialForm`). No other member is read: the authored
  * `safeguards`, which no gate reads, included.
  *
- * @throws {Error} When two declarations state the same `id`, naming it.
+ * @throws {Error} When two declarations state the same `id`, naming it; and, naming the engine, for a declaration that
+ * states a seed agent credential beside the agent credential form claim none, which the manifest validator refuses
+ * (`agent-credential-without-form`), so a host defect, never read as no credential.
  */
 export function projectClaimRequests(declarations: readonly AuthoredDeclaration[]): ClaimRequests {
-  return recordOf(inIdOrder(declarations), ({ policy, mcp, connection, facets, agent }) => {
-    const { serverLevel, agentCredential } = composeConnection(connection);
+  return recordOf(inIdOrder(declarations), ({ id, policy, mcp, connection, facets, agent }) => {
+    const { serverLevel, agentCredential: credential } = composeConnection(connection);
+    const agentCredential =
+      credential === null ? null : seedAgentCredentialRequest(id, policy.agentCredentialForm, credential);
     return frozenCopy<ClaimRequestEntry>({
       policy: policyClaims(policy),
       mcp: mcpClaims(mcp),

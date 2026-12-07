@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "b57157e8a22cacf84028098c6876335ca4da17e0766506e970dbb45d18991116";
+export const MANIFEST_SCHEMA_SHA256 = "4c6f00629b61c94e011a4897858aa7542fb500e2921fb99fa9f535120c8dedb5";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -777,15 +777,11 @@ export interface SshTunnelRefused {
   readonly refusal: string;
 }
 
-/** The agent credential a seed connection of the engine may carry; left out where it carries none. */
+/** The agent credential a seed connection of the engine may carry, in the form the engine's agent credential form claim names (policy.agentCredentialForm): a user and a password for pair, a user other than the connection's own and its password for dedicated-user, and a password alone for token and service-account-key; left out where it carries none, and refused beside a claim of none. */
 export interface AgentCredential {
-  readonly form: AgentCredentialForm;
   /** Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused. */
   readonly supersededBy: readonly FieldName[];
 }
-
-/** pair: a user and a password. dedicated-pair: a pair whose user differs from the connection's own. secret: a password alone. */
-export type AgentCredentialForm = "pair" | "dedicated-pair" | "secret";
 
 /** A connection field, from the contract's closed vocabulary. Its class is the contract's: each name is in exactly one of secretFieldName, identityFieldName and publicFieldName. */
 export type FieldName =

@@ -101,7 +101,7 @@ function installSecretBesideUser(): void {
     `acme-${PLANTED_FORM_ENGINE}`,
     admittedManifest(PLANTED_FORM_ENGINE, (engine) => {
       engine.policy = { ...engine.policy, agentCredentialForm: "token" };
-      engine.connection.agentCredential = { ...secret };
+      engine.connection.agentCredential = { supersededBy: [...secret.supersededBy] };
     }),
   );
   const row = packageRow(pkg, PLANTED_FORM_ENGINE, { agentCredentialForm: "token", agentCredential: secret });
@@ -121,7 +121,7 @@ function installSecretBesideUser(): void {
     `acme-${PLANTED_KEY_PAIR_ENGINE}`,
     admittedManifest(PLANTED_KEY_PAIR_ENGINE, (engine) => {
       withApiKeyPair(engine);
-      engine.connection.agentCredential = { form: superseded.form, supersededBy: [...superseded.supersededBy] };
+      engine.connection.agentCredential = { supersededBy: [...superseded.supersededBy] };
     }),
   );
   const keyPairRow = packageRow(keyPairPkg, PLANTED_KEY_PAIR_ENGINE, { agentCredential: superseded });

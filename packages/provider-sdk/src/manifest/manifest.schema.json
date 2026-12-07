@@ -2191,12 +2191,9 @@
       "additionalProperties": false
     },
     "agentCredential": {
-      "description": "The agent credential a seed connection of the engine may carry; left out where it carries none.",
+      "description": "The agent credential a seed connection of the engine may carry, in the form the engine's agent credential form claim names (policy.agentCredentialForm): a user and a password for pair, a user other than the connection's own and its password for dedicated-user, and a password alone for token and service-account-key; left out where it carries none, and refused beside a claim of none.",
       "type": "object",
       "properties": {
-        "form": {
-          "$ref": "#/$defs/agentCredentialForm"
-        },
         "supersededBy": {
           "description": "Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused.",
           "type": "array",
@@ -2206,13 +2203,8 @@
           "uniqueItems": true
         }
       },
-      "required": ["form", "supersededBy"],
+      "required": ["supersededBy"],
       "additionalProperties": false
-    },
-    "agentCredentialForm": {
-      "description": "pair: a user and a password. dedicated-pair: a pair whose user differs from the connection's own. secret: a password alone.",
-      "type": "string",
-      "enum": ["pair", "dedicated-pair", "secret"]
     },
     "fieldName": {
       "description": "A connection field, from the contract's closed vocabulary. Its class is the contract's: each name is in exactly one of secretFieldName, identityFieldName and publicFieldName.",
