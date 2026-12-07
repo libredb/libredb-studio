@@ -10,14 +10,14 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { type CallContext, envReader, type TestConnectionCheckAnswer } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { testConnectionCheckCall, type TestConnectionSession } from "@/lib/provider-host/core/test-connection";
 
 const HOUR = 3_600_000;
 const NO_ENV = envReader([], () => undefined);
 
 /** A session's calls, offering the check unless told otherwise, or leaving the segment out where `offer` is null. */
-function callsOf(offer: "offered" | "not-offered" | null = "offered"): Calls {
+function callsOf(offer: "offered" | "not-offered" | null = "offered"): ComposedCalls {
   return {
     console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
     objects: { tree: "not-offered", source: "not-offered" },
@@ -33,7 +33,7 @@ function contextOf(controller = new AbortController(), deadline = Date.now() + H
 }
 
 /** A session whose check is a promise the test settles, recording the context each call was given. */
-function fixture(calls: Calls = callsOf()) {
+function fixture(calls: ComposedCalls = callsOf()) {
   const contexts: CallContext[] = [];
   let settle!: { resolve: (answer: unknown) => void; reject: (error: unknown) => void };
   const session: TestConnectionSession = {

@@ -12,9 +12,7 @@
   },
   "calls": {
     "console": {
-      "execute": {
-        "honours": []
-      },
+      "execute": {},
       "cancel": "not-offered",
       "endScope": "not-offered",
       "transaction": "not-offered"

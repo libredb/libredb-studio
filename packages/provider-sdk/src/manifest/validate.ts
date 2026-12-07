@@ -473,15 +473,28 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
   return ordered(refusals);
 }
 
-/** A member of `ABSENT_READINGS` by the names of its path, below an engine of `engines`, with its absent reading. */
-const ABSENT_READING_PATHS: readonly (readonly [names: readonly string[], reading: null | false | readonly never[]])[] =
-  Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).map(
-    ([member, reading]) => {
-      const [engine, ...names] = member.split(".");
-      if (engine !== "engines[]") throw new Error(`the absent reading of ${member} is not a member of an engine`);
-      return [names, reading] as const;
+/** A member of `ABSENT_READINGS` by the names of its path, with its absent reading. */
+type AbsentReadingPath = readonly [names: readonly string[], reading: null | false | readonly never[]];
+
+/**
+ * The members of `ABSENT_READINGS` of an engine, those rooted at `engines[]`, each by the names of its path below the
+ * engine; or, for `"package"`, the members of the package, each by the names of its path below the manifest.
+ */
+function absentReadingPaths(owner: "engine" | "package"): readonly AbsentReadingPath[] {
+  return Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).flatMap(
+    ([member, reading]): AbsentReadingPath[] => {
+      const names = member.split(".");
+      const ofEngine = names[0] === "engines[]";
+      if (owner === "engine") return ofEngine ? [[names.slice(1), reading]] : [];
+      return ofEngine ? [] : [[names, reading]];
     },
   );
+}
+
+/** The members of `ABSENT_READINGS` of an engine (`absentReadingPaths`). */
+const ABSENT_READING_PATHS = absentReadingPaths("engine");
+/** The members of `ABSENT_READINGS` of the package (`absentReadingPaths`). */
+const PACKAGE_ABSENT_READING_PATHS = absentReadingPaths("package");
 
 /** Whether `value` is `reading`: every reading is null, false or an empty list, so this is their deep equality. */
 function isReading(value: unknown, reading: null | false | readonly never[]): boolean {
@@ -523,11 +536,17 @@ function defaultStatedRefusals(engine: unknown, at: string): SchemaRefusal[] {
   return ABSENT_READING_PATHS.flatMap(([names, reading]) => statedReadings(engine, names, at, reading));
 }
 
-/** The `default-stated` refusals of every engine of `manifest`, a value the envelope admitted (`defaultStatedRefusals`). */
+/**
+ * The `default-stated` refusals of `manifest`, a value the envelope admitted: those of the package's own members, then
+ * those of every engine (`defaultStatedRefusals`).
+ */
 function manifestDefaultStatedRefusals(manifest: unknown): SchemaRefusal[] {
+  const stated = PACKAGE_ABSENT_READING_PATHS.flatMap(([names, reading]) =>
+    statedReadings(manifest, names, "", reading),
+  );
   const engines = (manifest as { engines?: unknown }).engines;
-  if (!Array.isArray(engines)) return [];
-  return engines.flatMap((engine, index) => defaultStatedRefusals(engine, `/engines/${index}`));
+  if (!Array.isArray(engines)) return stated;
+  return [...stated, ...engines.flatMap((engine, index) => defaultStatedRefusals(engine, `/engines/${index}`))];
 }
 
 /**
@@ -3563,7 +3582,8 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       refusals.push(schemaRefusal("metadata-endpoint-env-undeclared", "/runtime/metadataEndpoint/hostEnv"));
     }
   }
-  const { honours, sessions } = manifest.calls.console.execute;
+  const { sessions } = manifest.calls.console.execute;
+  const honours = manifest.calls.console.execute.honours ?? absentReading("calls.console.execute.honours");
   if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
     refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
   }

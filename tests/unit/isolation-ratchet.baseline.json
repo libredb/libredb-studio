@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 162,
-    "contract.unclassifiedStampedMembers": 26,
+    "contract.unclassifiedStampedMembers": 25,
     "contract.smallestEngineMembers": 60,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
@@ -410,7 +410,6 @@
       "runtime.stateDirectory"
     ],
     "contract.unclassifiedStampedMemberNames": [
-      "calls.console.execute.honours",
       "engines[].migrationDdl.reasons",
       "engines[].migrationDdl.transactionWrapper",
       "engines[].sqlStatements.constantPredicate",

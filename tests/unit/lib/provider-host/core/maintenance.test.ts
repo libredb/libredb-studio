@@ -19,7 +19,7 @@ import {
   type MaintenanceRunAnswer,
   type MaintenanceRunRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, ComposedMaintenanceSpec } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, ComposedMaintenanceSpec } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import {
   type MaintenancePreviewRecord,
@@ -33,7 +33,7 @@ const HOUR = 3_600_000;
 const marker = (): string => randomUUID();
 
 /** A session's calls, with both maintenance facets offered unless told otherwise. */
-function callsOf(run = true, preview = true): Calls {
+function callsOf(run = true, preview = true): ComposedCalls {
   return {
     console: {
       execute: { honours: [] },

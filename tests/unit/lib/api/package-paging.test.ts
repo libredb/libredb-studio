@@ -21,7 +21,7 @@ import {
   PAGE_MAX_BYTES,
   rowsSource,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS, runEditorQuery } from "@/lib/api/editor-query";
 import { openProfileReads } from "@/lib/api/profile-reads";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
@@ -60,10 +60,10 @@ const HOST_PAGED = plantedSqlEngine({ edit: withHostPaging([KEEP_ENDING]) }).rec
 const COLUMNS: readonly Column[] = [{ name: "n", type: "int8" }];
 
 /** The calls of a session whose execute honours `honours` and nothing else, offering no facet. */
-function callsOf(honours: readonly string[]): Calls {
+function callsOf(honours: readonly string[]): ComposedCalls {
   return {
     console: {
-      execute: { honours: [...honours] } as Calls["console"]["execute"],
+      execute: { honours: [...honours] } as ComposedCalls["console"]["execute"],
       cancel: "not-offered",
       endScope: "not-offered",
       transaction: "not-offered",

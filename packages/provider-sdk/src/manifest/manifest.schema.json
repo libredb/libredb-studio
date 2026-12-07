@@ -232,7 +232,7 @@
       "additionalProperties": false
     },
     "calls": {
-      "description": "What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered.",
+      "description": "What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered.",
       "type": "object",
       "properties": {
         "console": {
@@ -352,11 +352,12 @@
       "type": "object",
       "properties": {
         "honours": {
-          "description": "The optional request fields execute honours; the host sends no other.",
+          "description": "The optional request fields execute honours; the host sends no other. Left out where execute honours none.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/executeRequestField"
           },
+          "minItems": 1,
           "uniqueItems": true
         },
         "sessions": {
@@ -369,7 +370,6 @@
           "uniqueItems": true
         }
       },
-      "required": ["honours"],
       "additionalProperties": false
     },
     "executeSession": {

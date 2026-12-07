@@ -863,6 +863,13 @@ describe("checkProviderModule", () => {
     expect(checkProviderModule(none)).toEqual([]);
   });
 
+  test("a manifest that leaves execute's honours out is read as honouring no request field", () => {
+    // The member is left out where execute honours none (#3252): the check reads its absence as the empty list.
+    const leftOut = record((r) => delete r.manifest.calls.console.execute.honours);
+
+    expect(checkProviderModule(leftOut)).toEqual([]);
+  });
+
   test("an honours list longer than the request fields is refused as manifest-unreadable at the list, and no item is read", () => {
     let reads = 0;
     const counted = (items: unknown[]): unknown[] =>

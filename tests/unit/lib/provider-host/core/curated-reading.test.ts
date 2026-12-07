@@ -11,7 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { type AgentReadingRequest, type CallContext, envReader } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { type AgentSession, agentReadingCall } from "@/lib/provider-host/core/curated-reading";
 import { acmereadReading } from "../../../../helpers/declared-agent-language";
 
@@ -19,7 +19,7 @@ const HOUR = 3_600_000;
 const NO_ENV = envReader([], () => undefined);
 
 /** A session's calls, offering the reading unless told otherwise, or leaving the segment out where `offer` is null. */
-function callsOf(offer: "offered" | "not-offered" | null = "offered"): Calls {
+function callsOf(offer: "offered" | "not-offered" | null = "offered"): ComposedCalls {
   return {
     console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
     objects: { tree: "not-offered", source: "not-offered" },

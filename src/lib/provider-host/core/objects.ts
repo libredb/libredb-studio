@@ -86,7 +86,7 @@ import {
   type TreeAnswerOf,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, ComposedObjectModel, KeyScanShape } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, ComposedObjectModel, KeyScanShape } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -103,7 +103,7 @@ import {
  * tree, source, key scan and edit functions with the handle already bound.
  */
 export interface ObjectsSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   /**
    * The engine's object model the session's tree, source, key scan and edit are read through; present where the session
    * offers `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`.

@@ -9,7 +9,7 @@ import {
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   callContext,
   cancelEditorRun,
@@ -1609,7 +1609,7 @@ describe("cancelEditorRun", () => {
 });
 
 /** A session's calls with `console.cancel` as `cancel` and nothing else beside the execute. */
-function cancelCallsOf(cancel: "offered" | "not-offered"): Calls {
+function cancelCallsOf(cancel: "offered" | "not-offered"): ComposedCalls {
   return {
     console: { execute: { honours: [] }, cancel, endScope: "not-offered", transaction: "not-offered" },
     objects: { tree: "not-offered", source: "not-offered" },

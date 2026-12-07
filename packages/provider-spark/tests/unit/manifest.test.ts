@@ -182,7 +182,7 @@ describe("the manifest", () => {
 
   test("the calls offer console execute, cancel and end scope, the tree and source, the overview panel, health and the Test Connection check", () => {
     expect(manifest.calls).toEqual({
-      console: { execute: { honours: [] }, cancel: "offered", endScope: "offered", transaction: "not-offered" },
+      console: { execute: {}, cancel: "offered", endScope: "offered", transaction: "not-offered" },
       objects: { tree: "offered", source: "offered", keyScan: "not-offered", edit: "not-offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },

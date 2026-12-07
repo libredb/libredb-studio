@@ -9128,8 +9128,13 @@ describe("the calls segment", () => {
     expect(refusalsFor(manifest((m) => delete m.calls.console.cancel))).toEqual([
       refusal("missing-key", "/calls/console", "cancel"),
     ]);
-    expect(refusalsFor(manifest((m) => delete m.calls.console.execute.honours))).toEqual([
-      refusal("missing-key", "/calls/console/execute", "honours"),
+  });
+
+  test("a manifest that leaves out execute's honours is admitted, and one stating its default is refused as default-stated", () => {
+    // Absence is the member's only spelling of honouring no request field (#3252).
+    expect(refusalsFor(manifest((m) => delete m.calls.console.execute.honours))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.console.execute.honours = [])))).toEqual([
+      refusal("default-stated", "/calls/console/execute/honours"),
     ]);
   });
 
@@ -9163,7 +9168,8 @@ describe("the calls segment", () => {
     const SESSIONS = "/calls/console/execute/sessions";
     const stating = (sessions: unknown, honours: readonly string[]) =>
       manifest((m) => {
-        m.calls.console.execute.honours = [...honours];
+        if (honours.length === 0) delete m.calls.console.execute.honours;
+        else m.calls.console.execute.honours = [...honours];
         m.calls.console.execute.sessions = sessions;
       });
     // The member is optional (M-8's amendment): the fixture, which writes none, is today's manifest.

@@ -163,14 +163,14 @@ function manifestRecord(
 }
 
 /**
- * The refusals of execute's `honours`: it must be a list of request fields, each listed once. A list longer than the
- * request fields cannot be one, so it is refused as `manifest-unreadable` by its length, before any item is read: a
- * sparse array's length bounds no loop over it.
+ * The refusals of execute's `honours`: it must be a list of request fields, each listed once, or left out, which reads
+ * as honouring none. A list longer than the request fields cannot be one, so it is refused as `manifest-unreadable` by
+ * its length, before any item is read: a sparse array's length bounds no loop over it.
  */
 function readHonours(execute: Fields, refusals: DefinitionRefusal[]): void {
   const pointer = "/manifest/calls/console/execute/honours";
   const read = own(execute, "honours", pointer, refusals);
-  if (read.kind === "accessor") return;
+  if (read.kind === "accessor" || read.kind === "absent") return;
   const honours = valueOf(read);
   if (!Array.isArray(honours) || honours.length > REQUEST_FIELDS.length) {
     refusals.push({ rule: "manifest-unreadable", pointer });

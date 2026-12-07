@@ -421,7 +421,8 @@ export function packageEngineSessions(
   const requests: ExecuteRequest[] = [];
   const served = record.source.package;
   if (served === null || served === undefined) throw new Error("the run's engine is a package's");
-  const { calls } = served.record.manifest;
+  // The package's calls as its declared session composes them, the calls the host core checks each request against.
+  const { calls } = served.session;
   const execute = async (request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> => {
     requests.push(request);
     return options.answer(request, ctx);

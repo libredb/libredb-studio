@@ -22,6 +22,10 @@
  * maintenance checks (`checkMaintenanceRunRequest`, `checkMaintenancePreviewRequest`, `sessionMaintenance`) and Studio's
  * reading of it read no authored spec.
  *
+ * A package's calls are composed here too (`composeCalls`): the request fields its console execute honours, none where
+ * execute leaves them out. A session's calls are the composed ones, so the session's request checks
+ * (`checkExecuteRequest`, `checkRefinement`, `sessionCalls`) and Studio's offers read no authored execute.
+ *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
  * the same composed kinds a session holds, without the validator in its bundle.
@@ -30,6 +34,10 @@ import { absentReading } from "./absent-readings";
 import type {
   AgentWalkScope,
   AgentWalkWhenNoDefault,
+  Calls,
+  ConsoleCalls,
+  ExecuteCall,
+  ExecuteRequestField,
   Facets,
   KindGroup,
   KindRowAction,
@@ -162,5 +170,39 @@ export function composeMaintenance(facets: Facets): ComposedMaintenance {
   return Object.freeze({
     maintenance: Object.freeze([...(facets.maintenance ?? absentReading("engines[].facets.maintenance"))]),
     maintenanceSpecs: Object.freeze(specs.map((spec) => composeMaintenanceSpec(spec))),
+  });
+}
+
+/** A console execute with the request fields it honours composed at none where it leaves them out. */
+export interface ComposedExecuteCall extends Omit<ExecuteCall, "honours"> {
+  readonly honours: readonly ExecuteRequestField[];
+}
+
+/** The console's calls with their execute composed (`ComposedExecuteCall`). */
+export interface ComposedConsoleCalls extends Omit<ConsoleCalls, "execute"> {
+  readonly execute: ComposedExecuteCall;
+}
+
+/** A package's calls with each member they may leave out composed: the request fields its console execute honours. */
+export interface ComposedCalls extends Omit<Calls, "console"> {
+  readonly console: ComposedConsoleCalls;
+}
+
+/**
+ * `calls`, a package's declared calls, with each member they may leave out composed at its none: the request fields its
+ * console execute honours, none where execute leaves them out. Its console and execute are new frozen objects, every
+ * member in the schema's order; every other segment is the declared one.
+ */
+export function composeCalls(calls: Calls): ComposedCalls {
+  const { execute } = calls.console;
+  return Object.freeze({
+    ...calls,
+    console: Object.freeze({
+      ...calls.console,
+      execute: Object.freeze({
+        honours: Object.freeze([...(execute.honours ?? absentReading("calls.console.execute.honours"))]),
+        ...(execute.sessions === undefined ? {} : { sessions: execute.sessions }),
+      }),
+    }),
   });
 }

@@ -13,7 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { sessionCalls } from "@libredb/provider-sdk/calls";
 import {
-  type Calls,
+  type ComposedCalls,
   type ComposedObjectModel,
   composeObjectModel,
   type SqlStatements,
@@ -1256,7 +1256,10 @@ describe("record capabilities", () => {
     const catalog = plantedCapabilitiesCatalog();
     const planted = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.noTree);
     const declared = servedPackage(planted).session;
-    const walkingCalls: Calls = { ...declared.calls, objects: { ...declared.calls.objects, keyScan: "offered" } };
+    const walkingCalls: ComposedCalls = {
+      ...declared.calls,
+      objects: { ...declared.calls.objects, keyScan: "offered" },
+    };
     const walking: SessionDeclaration = { calls: walkingCalls, maintenance: declared.maintenance };
     const shape = {
       defaultCount: 1_000,

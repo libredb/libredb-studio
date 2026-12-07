@@ -39,7 +39,7 @@ import {
   freezeContext,
   freezeData,
 } from "@libredb/provider-sdk/calls";
-import type { AgentCuratedReading, Calls } from "@libredb/provider-sdk/manifest";
+import type { AgentCuratedReading, ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -57,7 +57,7 @@ import {
  * reading function with the handle already bound, present exactly where its calls offer `agent.reading`.
  */
 export interface AgentSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   readonly readOnlyStatements: boolean;
   readonly readings: readonly AgentCuratedReading[];
   agentReading?(request: AgentReadingRequest, ctx: CallContext): Promise<AgentReadingAnswer>;

@@ -19,7 +19,7 @@ import {
   type TransactionAnswer,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS, executeDeadlineFor, runEditorQuery } from "@/lib/api/editor-query";
 import {
   beginInTransaction,
@@ -682,7 +682,7 @@ describe("the rollback after a credential change", () => {
 
 describe("the transaction facade on a provider package's session", () => {
   /** A session's calls: execute honouring `offset`, and the transaction facet. */
-  const CALLS: Calls = {
+  const CALLS: ComposedCalls = {
     console: {
       execute: { honours: ["offset"] },
       cancel: "not-offered",

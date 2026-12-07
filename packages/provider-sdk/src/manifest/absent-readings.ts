@@ -1,6 +1,7 @@
 /**
  * The value each optional manifest member's absence reads as: one table from a member's path, in the isolation
- * ratchet's form (names joined by `.`, `[]` after a list's name, rooted at `engines[]`), to its absent reading, so the
+ * ratchet's form (names joined by `.`, `[]` after a list's name, rooted at `engines[]` for a member of an engine and at
+ * the manifest for a member of the package, such as `calls.console.execute.honours`), to its absent reading, so the
  * SDK and Studio read every left-out member the same way.
  *
  * Every composer of a segment, in the SDK and in Studio, reads an authored optional member as
@@ -17,6 +18,7 @@ const NONE: readonly never[] = Object.freeze([]);
 
 /** Each optional member's absent reading, by the member's path. Frozen. */
 export const ABSENT_READINGS = Object.freeze({
+  "calls.console.execute.honours": NONE,
   "engines[].agent.overlay": null,
   "engines[].agent.overlay.dialect": null,
   "engines[].agent.overlay.dialect.catalogRead.commandShaped": false,

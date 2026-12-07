@@ -762,7 +762,6 @@ const UNCLASSIFIED_STAMPED =
  * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
  */
 export const STAMPED_MEMBERS: readonly StampedMember[] = [
-  { member: "calls.console.execute.honours", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].agent.overlay.dialect.catalogCapture",
     fails: "direction",

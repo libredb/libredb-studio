@@ -218,7 +218,7 @@ describe("the manifest", () => {
     // Connection's check answers the cautions the open found, which the legacy provider's connectWarnings answered.
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: [] },
+        execute: {},
         cancel: "offered",
         endScope: "not-offered",
         transaction: "not-offered",

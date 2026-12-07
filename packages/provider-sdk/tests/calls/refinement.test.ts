@@ -22,9 +22,9 @@ import {
   sessionExplainFormat,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, ComposedMaintenanceSpec, MaintenanceOperation } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, ComposedMaintenanceSpec, MaintenanceOperation } from "@libredb/provider-sdk/manifest";
 
-const DECLARED: Calls = Object.freeze({
+const DECLARED: ComposedCalls = Object.freeze({
   console: Object.freeze({
     execute: Object.freeze({ honours: Object.freeze(["params", "offset"] as const) }),
     cancel: "offered",
@@ -37,7 +37,7 @@ const DECLARED: Calls = Object.freeze({
 });
 
 /** Declared calls that honour only `params`. */
-const PARAMS_ONLY: Calls = { ...DECLARED, console: { ...DECLARED.console, execute: { honours: ["params"] } } };
+const PARAMS_ONLY: ComposedCalls = { ...DECLARED, console: { ...DECLARED.console, execute: { honours: ["params"] } } };
 
 function refused(rule: CallRefusal["rule"], pointer: string, name?: string): CallRefusal {
   return name === undefined ? { rule, pointer } : { rule, pointer, name };
@@ -119,7 +119,7 @@ describe("checkRefinement and sessionCalls", () => {
     expect(Object.isFrozen(calls.monitoring)).toBe(true);
     expect(DECLARED.console.cancel).toBe("offered");
     expect(DECLARED.console.execute.honours).toEqual(["params", "offset"]);
-    const unfrozen: Calls = {
+    const unfrozen: ComposedCalls = {
       console: { execute: { honours: ["params"] }, cancel: "offered", endScope: "offered", transaction: "offered" },
       objects: { tree: "offered", source: "offered" },
       maintenance: { run: "offered", preview: "not-offered" },
@@ -130,7 +130,10 @@ describe("checkRefinement and sessionCalls", () => {
     expect(Object.isFrozen(unfrozen.objects)).toBe(false);
     expect(Object.isFrozen(unfrozen.maintenance)).toBe(false);
     expect(Object.isFrozen(unfrozen.monitoring)).toBe(false);
-    const readOnly: Calls = { ...DECLARED, console: { ...DECLARED.console, execute: { honours: ["readOnly"] } } };
+    const readOnly: ComposedCalls = {
+      ...DECLARED,
+      console: { ...DECLARED.console, execute: { honours: ["readOnly"] } },
+    };
     const withdrawn = { calls: { console: { execute: { honours: [] } } } };
     expect(checkRefinement(readOnly, withdrawn)).toEqual([]);
     expect(sessionCalls(readOnly, withdrawn).console.execute.honours).toEqual([]);
@@ -158,7 +161,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw console.transaction, and never offer it where the manifest does not", () => {
-    const offering: Calls = { ...DECLARED, console: { ...DECLARED.console, transaction: "offered" } };
+    const offering: ComposedCalls = { ...DECLARED, console: { ...DECLARED.console, transaction: "offered" } };
     const withdraw = { calls: { console: { transaction: "not-offered" } } };
     const offer = { calls: { console: { transaction: "offered" } } };
     let reads = 0;
@@ -188,7 +191,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw objects.tree, and never offer it where the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, objects: { tree: "not-offered", source: "offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, objects: { tree: "not-offered", source: "offered" } };
     const withdraw = { calls: { objects: { tree: "not-offered" } } };
     const offer = { calls: { objects: { tree: "offered" } } };
     const both = { calls: { objects: { tree: "not-offered" }, console: { cancel: "not-offered" } } };
@@ -253,7 +256,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw objects.source, and never offer it where the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, objects: { tree: "offered", source: "not-offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, objects: { tree: "offered", source: "not-offered" } };
     const withdraw = { calls: { objects: { source: "not-offered" } } };
     const offer = { calls: { objects: { source: "offered" } } };
 
@@ -277,7 +280,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw objects.keyScan and never widen a manifest that leaves it out", () => {
-    const walking: Calls = { ...DECLARED, objects: { ...DECLARED.objects, keyScan: "offered" } };
+    const walking: ComposedCalls = { ...DECLARED, objects: { ...DECLARED.objects, keyScan: "offered" } };
     const withdraw = { calls: { objects: { keyScan: "not-offered" } } };
     const offer = { calls: { objects: { keyScan: "offered" } } };
 
@@ -306,7 +309,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement withdraws objects.edit and cannot add it", () => {
-    const editing: Calls = { ...DECLARED, objects: { ...DECLARED.objects, edit: "offered" } };
+    const editing: ComposedCalls = { ...DECLARED, objects: { ...DECLARED.objects, edit: "offered" } };
     const withdraw = { calls: { objects: { edit: "not-offered" } } };
     const offer = { calls: { objects: { edit: "offered" } } };
 
@@ -335,7 +338,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a session's calls carry the statement sessions the manifest states, which no refinement names", () => {
-    const readOnlyOnly: Calls = {
+    const readOnlyOnly: ComposedCalls = {
       ...DECLARED,
       console: { ...DECLARED.console, execute: { honours: ["params", "readOnly"], sessions: ["readOnly"] } },
     };
@@ -357,7 +360,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a session's calls carry the declared Test Connection segment, which no refinement names", () => {
-    const checking: Calls = { ...DECLARED, testConnection: { check: "offered" } };
+    const checking: ComposedCalls = { ...DECLARED, testConnection: { check: "offered" } };
     const calls = sessionCalls(checking, undefined);
 
     expect(calls.testConnection).toEqual({ check: "offered" });
@@ -382,7 +385,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw maintenance.run and maintenance.preview, and never offer one the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
     let reads = 0;
     const accessor = (key: string): object =>
       Object.defineProperty({}, key, {
@@ -429,7 +432,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw monitoring.panel and monitoring.poolStats, and never offer one the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, monitoring: { panel: "not-offered", poolStats: "not-offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, monitoring: { panel: "not-offered", poolStats: "not-offered" } };
     let reads = 0;
     const accessor = (key: string): object =>
       Object.defineProperty({}, key, {
@@ -485,7 +488,7 @@ describe("checkRefinement and sessionCalls", () => {
           return "params";
         },
       });
-    const cases: [Calls, unknown[]][] = [
+    const cases: [ComposedCalls, unknown[]][] = [
       [DECLARED, counted(["params", "offset", "params"])],
       [DECLARED, counted([7, 8, 9, 10])],
       [PARAMS_ONLY, ["params", "offset"]],

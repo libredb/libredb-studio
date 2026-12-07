@@ -31,7 +31,12 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
-import { composeMaintenance, type ObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import {
+  composeCalls,
+  composeMaintenance,
+  type ObjectModel,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import {
   clearProviderCache,
   createDatabaseProvider,
@@ -2366,7 +2371,7 @@ function expectMembersOffered(
   pkg: BundledPackage,
   declared: ProviderManifest["engines"][number],
 ): void {
-  const { calls } = pkg.manifest;
+  const calls = composeCalls(pkg.manifest.calls);
   const engine = servedEngineRecord(declared.id);
   expect(provider.getCapabilities()).toEqual(
     recordCapabilities(engine, declaredSessionModel(engine), { ...servedPackage(engine).session, calls }),
