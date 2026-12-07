@@ -1445,6 +1445,35 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(h.describeObjects).toHaveBeenCalledTimes(1);
   });
 
+  test("a dialect that states a catalog capture grounds through its composed reads on the read-only statement session, and one that states none leaves that session for the provider's inventory", async () => {
+    // The same planted dialect under both readings of `catalogCapture`: stated, its kinds are read as composed
+    // statements and its builder makes the inventory; at its none, null, no statement is sent and the capture asks for
+    // the read-only metadata session to walk the run's declared kind, whose tree this plant refuses, so the grounding is
+    // lost.
+    const stated = plantedSqlOverlay({ capture: { kinds: ["columns"], kindWords: [], build: () => new Map() } });
+    await withPlanted(stated.catalog, async () => {
+      const run = plantedOverlayRun(stated);
+      const capture = await captureContextSnapshot(run.context);
+
+      expect(capture.kind).toBe("captured");
+      expect(run.requests).toHaveLength(1);
+      expect(run.opened).toEqual({ metadataTree: 0, monitoring: 0, readOnlyStatements: 1, composedStatements: 0 });
+      expect(stated.calls.map(({ name }) => name)).toContain("captureBuild");
+    });
+
+    const none = plantedSqlOverlay();
+    await withPlanted(none.catalog, async () => {
+      const run = plantedOverlayRun(none, {
+        objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+      });
+      const capture = await captureContextSnapshot(run.context);
+
+      expect(capture.kind).toBe("unavailable");
+      expect(run.requests).toHaveLength(0);
+      expect(run.opened).toEqual({ metadataTree: 1, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 });
+    });
+  });
+
   test("the session opened is the read-only metadata one, for a run whose context names no statement language", async () => {
     // A capture on this path grounds on the read-only statement session only for an agent run of a
     // statement-sending workflow on an engine whose statement language is its own

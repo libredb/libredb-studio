@@ -765,7 +765,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   { member: "calls.console.execute.honours", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].agent.overlay", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].agent.overlay.dialect", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect.catalogCapture", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].agent.overlay.dialect.catalogCapture",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/agent/context-snapshot.test.ts",
+      test: "a dialect that states a catalog capture grounds through its composed reads on the read-only statement session, and one that states none leaves that session for the provider's inventory",
+    },
+    reason:
+      "At its none, null, the grounding read leaves the read-only statement session for the provider's inventory on the metadata session, silently.",
+  },
   {
     member: "engines[].agent.overlay.dialect.catalogRead.commandShaped",
     fails: "unclassified",
@@ -1005,7 +1014,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   { member: "engines[].facets.agentReadings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenance", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenanceSpecs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].confirmation", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].facets.maintenanceSpecs[].confirmation",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/maintenance-entity-operations.test.ts",
+      test: "a session's spec that states a confirmation asks for it at its control, and one that states none asks for no typed name",
+    },
+    reason:
+      "At its none, null, the typed confirmation is not asked: the card takes the plain one and a row is sent on its button.",
+  },
   { member: "engines[].facets.maintenanceSpecs[].description", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenanceSpecs[].global", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
