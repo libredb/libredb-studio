@@ -93,8 +93,8 @@ import type {
   Calls,
   Caution,
   MetadataOnlyOperation,
+  ComposedObjectModel,
   MonitoringPanels,
-  ObjectModel,
 } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
@@ -136,8 +136,12 @@ export interface DeclaredSession {
   readonly calls: Calls;
   readonly maintenance: EngineMaintenance;
   readonly panels: MonitoringPanels;
-  /** The engine's object model, absent where its declaration states none. */
-  readonly objectModel?: ObjectModel;
+  /**
+   * The engine's object model, composed with each member its declaration may leave out at its absent reading
+   * (`composeObjectModel`, where src/lib/db/server-catalog-compose.ts builds the declared session), absent where its
+   * declaration states none.
+   */
+  readonly objectModel?: ComposedObjectModel;
   /** The engine's metadata-only operations (`safeguards.metadataOnly`), absent where its declaration states null. */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
   /** The engine's declared cautions (`cautions`, clause M-93), absent where its declaration states none. */
@@ -263,8 +267,8 @@ function narrowed(
 /**
  * The session over `handle` of `impl`, with `calls`, `maintenance` and `panels` as narrowed for it: each member present
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
- * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree`,
- * `objects.source`, `objects.keyScan` or `objects.edit`, and `metadataOnly`, the declaration's, where it states some
+ * `objectModel`, the declared session's composed model, where the declaration states one and `calls` offers
+ * `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`, and `metadataOnly`, the declaration's, where it states some
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
  * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true, and `explainFormat` where
@@ -278,7 +282,7 @@ function bindSession(
   calls: Calls,
   maintenance: EngineMaintenance,
   panels: MonitoringPanels,
-  objectModel: ObjectModel | undefined,
+  objectModel: ComposedObjectModel | undefined,
   metadataOnly: readonly MetadataOnlyOperation[] | undefined,
   readOnlyStatements: boolean,
   readOnly: boolean,

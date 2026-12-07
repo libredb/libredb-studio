@@ -18,8 +18,8 @@ export const dynamic = "force-dynamic";
  * for exclusive file locks (SQLite / LibreDB) and network pools.
  *
  * The connection resolves for any engine the server serves (`resolveServedConnection`), a provider package's, which
- * answers its record's body, `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
- * where it states none, with the engine's server level above its levels where the connection serves catalog sessions
+ * answers its record's body, `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session holds,
+ * composed with each member its declaration leaves out at its absent reading (`composeObjectModel`), null where it states none, with the engine's server level above its levels where the connection serves catalog sessions
  * (`connectionObjectModel` in src/lib/db/catalog-scope.ts), and the capabilities `recordCapabilities` composes from its record,
  * that model and its session's declared calls and maintenance: its cancel, transaction and object tree offers and its
  * maintenance controls as the session states them, Format withheld from an SQL engine whose SQL text the browser is

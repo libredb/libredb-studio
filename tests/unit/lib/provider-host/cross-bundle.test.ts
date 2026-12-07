@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { TreeAnswer } from "@libredb/provider-sdk/calls";
+import { composeObjectModel } from "@libredb/provider-sdk/manifest";
 import { declaredObjectModel } from "../../../helpers/declared-object-model";
 
 const SOURCE = path.resolve(import.meta.dir, "..", "..", "..", "..", "src");
@@ -105,11 +106,16 @@ const TREE_CALLS = {
   monitoring: { panel: "not-offered", poolStats: "not-offered" },
 };
 
-/** An object model of one schema level and a table kind, built in the test process: plain data each bundle reads. */
-const OBJECT_MODEL = declaredObjectModel({
-  containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
-  objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-} as unknown as Parameters<typeof declaredObjectModel>[0]);
+/**
+ * An object model of one schema level and a table kind, composed as a session holds it, built in the test process:
+ * plain data each bundle reads.
+ */
+const OBJECT_MODEL = composeObjectModel(
+  declaredObjectModel({
+    containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
+    objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+  } as unknown as Parameters<typeof declaredObjectModel>[0]),
+);
 
 /**
  * A tree target of a provider package's session form whose tree function answers `answer` for a containers read, or

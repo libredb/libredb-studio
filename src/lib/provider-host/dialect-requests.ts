@@ -39,7 +39,6 @@ import {
   type ObjectReadRange,
 } from "@libredb/provider-sdk/calls";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
-import { composeObjectModel } from "@/lib/db/object-model-compose";
 import { GeneratorRefusedError, type ServerRequestForm } from "@/lib/db/query-generators";
 import { objectSegment } from "@/lib/db/query-generators/shared";
 import { declaredSessionModel, type EngineRecord } from "@/lib/db/server-catalog";
@@ -216,8 +215,8 @@ export function writePackageRequest(
 }
 
 /**
- * Whether the object model the package serving `engine` declares (`declaredSessionModel`), composed once
- * (`composeObjectModel`), holds a row action of id `actionId` for the object kind `kind`, as the row menu reads it
+ * Whether the object model the package serving `engine` declares, as its declared session holds it composed
+ * (`declaredSessionModel`), holds a row action of id `actionId` for the object kind `kind`, as the row menu reads it
  * (`rowActionsForKind`); false where the engine states no object model or its model leaves its row actions out, each
  * of which declares no row action. The model is composed rather than read through `rowActionsForKind`'s tolerance of
  * a missing list, which is there for an embedded host's unchecked capabilities, not for an admitted declaration.
@@ -226,7 +225,7 @@ export function writePackageRequest(
  */
 export function isDeclaredRowAction(engine: EngineRecord, kind: string, actionId: string): boolean {
   const model = declaredSessionModel(engine);
-  return model !== null && rowActionsForKind(composeObjectModel(model), kind).some(({ id }) => id === actionId);
+  return model !== null && rowActionsForKind(model, kind).some(({ id }) => id === actionId);
 }
 
 /**

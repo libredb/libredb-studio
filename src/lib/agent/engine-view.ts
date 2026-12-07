@@ -11,15 +11,15 @@
  *
  * Server tier: it reads the record's package, so no client module imports it.
  */
-import type {
-  EditorCompletionNameList,
-  EngineDeclaration,
-  ObjectModel,
-  PresentationLabels,
+import {
+  type ComposedObjectModel,
+  composeObjectModel,
+  type EditorCompletionNameList,
+  type EngineDeclaration,
+  type PresentationLabels,
 } from "@libredb/provider-sdk/manifest";
 import { heldQueryLanguage, recordCapabilities } from "@/lib/db/client-capabilities";
 import type { ObjectModelView } from "@/lib/db/object-kinds";
-import { type ComposedObjectModel, composeObjectModel } from "@/lib/db/object-model-compose";
 import { type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { quoteTypeId } from "@/lib/db/type-id";
@@ -96,7 +96,7 @@ export function agentEngineDeclarations(engine: EngineRecord): AgentEngineDeclar
       `The provider package ${engine.source.name} serving the engine ${quoteTypeId(engine.id)} declares no engine of that id: a host defect.`,
     );
   }
-  const model = declaration.objects;
+  const model = declaration.objects === undefined ? undefined : composeObjectModel(declaration.objects);
   const { supportsExplain, explainFormat, declaresForeignKeys } = recordCapabilities(
     engine,
     model ?? null,
@@ -105,7 +105,7 @@ export function agentEngineDeclarations(engine: EngineRecord): AgentEngineDeclar
   const addressSpelling = addressSpellingOf(engine, declaration);
   return {
     capabilities: {
-      ...(model === undefined ? {} : modelMembers(composeObjectModel(model))),
+      ...(model === undefined ? {} : modelMembers(model)),
       ...(addressSpelling === undefined ? {} : { addressSpelling }),
       queryLanguage: heldQueryLanguage(engine, declaration.editor.language.queryLanguage),
       supportsExplain,
@@ -173,7 +173,10 @@ function modelMembers(model: ComposedObjectModel): Omit<AgentEngineCapabilities,
  * The inventory's words of a package engine: the entity name `labels` states, where its presentation states labels,
  * else the words of the first relation kind `model` states, or "Object" where it states none.
  */
-function inventoryNoun(labels: PresentationLabels | undefined, model: ObjectModel | undefined): AgentEngineLabels {
+function inventoryNoun(
+  labels: PresentationLabels | undefined,
+  model: ComposedObjectModel | undefined,
+): AgentEngineLabels {
   if (labels !== undefined) return { entityName: labels.entityName, entityNamePlural: labels.entityNamePlural };
   const relation = model?.objectKinds.find((kind) => kind.role === "relation");
   return relation === undefined ? OBJECT_NOUN : { entityName: relation.label, entityNamePlural: relation.labelPlural };

@@ -28,7 +28,13 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, KeyScanShape, ObjectModel } from "@libredb/provider-sdk/manifest";
+import {
+  type Calls,
+  type ComposedObjectModel,
+  composeObjectModel,
+  type KeyScanShape,
+  type ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { editCall, keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
@@ -72,8 +78,11 @@ function kindOf(id: string): ObjectModel["objectKinds"][number] {
   };
 }
 
-/** A session's object model: one container level, addressed exactly, holding the kinds `table` and `view`. */
-function modelOf(): ObjectModel {
+/**
+ * An object model as a declaration states it: one container level, addressed exactly, holding the kinds `table` and
+ * `view`.
+ */
+function authoredModelOf(): ObjectModel {
   return {
     containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
     containerPathShapes: "exact",
@@ -85,6 +94,11 @@ function modelOf(): ObjectModel {
     schemaDiffScope: null,
     maskedNameKinds: [],
   };
+}
+
+/** A session's object model: `authoredModelOf`'s, composed as a declared session holds it. */
+function modelOf(): ComposedObjectModel {
+  return composeObjectModel(authoredModelOf());
 }
 
 function contextOf(controller = new AbortController(), deadline = Date.now() + HOUR): CallContext {
@@ -468,7 +482,10 @@ describe("treeCall", () => {
       const fx = sessionOf(async () => answer);
       const session: ObjectsSession = {
         ...fx.session,
-        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", whenNoDefault: null } },
+        objectModel: composeObjectModel({
+          ...authoredModelOf(),
+          agentWalkScope: { mode: "none", whenNoDefault: null },
+        }),
         withholdsInventory: true,
       };
       return { ...fx, session };
@@ -515,15 +532,15 @@ function sourceCallsOf(source = true): Calls {
  * A source model: one container level, the kind `routine` with source, the kind `item` without, and the kind `trigger`
  * with source and attached to `item`.
  */
-function sourceModelOf(): ObjectModel {
-  return {
-    ...modelOf(),
+function sourceModelOf(): ComposedObjectModel {
+  return composeObjectModel({
+    ...authoredModelOf(),
     objectKinds: [
       { ...kindOf("routine"), role: "routine", hasSource: true, sourceLanguage: "sql", hasColumns: false },
       kindOf("item"),
       { ...kindOf("trigger"), role: "attached", hasSource: true, sourceLanguage: "sql", attachedTo: "item" },
     ],
-  };
+  });
 }
 
 /** A readable part of `text`, complete and stored. */
@@ -823,10 +840,10 @@ describe("keyScanCall", () => {
       ...(options.model === false
         ? {}
         : {
-            objectModel: {
-              ...modelOf(),
+            objectModel: composeObjectModel({
+              ...authoredModelOf(),
               ...(options.shape === "none" ? {} : { keyScan: options.shape === undefined ? SHAPE : options.shape }),
-            },
+            }),
           }),
       keyScan: (request, ctx) => {
         reads.push({ request, ctx });
@@ -1130,7 +1147,9 @@ describe("editCall", () => {
         ...calls,
         objects: { ...calls.objects, source: "offered", edit: options.offered === false ? "not-offered" : "offered" },
       },
-      ...(options.model === false ? {} : { objectModel: { ...modelOf(), objectKinds: [kindOf("table"), routine] } }),
+      ...(options.model === false
+        ? {}
+        : { objectModel: composeObjectModel({ ...authoredModelOf(), objectKinds: [kindOf("table"), routine] }) }),
       edit: (request, ctx) => {
         reads.push({ request, ctx });
         called.resolve();

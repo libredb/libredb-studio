@@ -15,10 +15,12 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
+  ComposedObjectKind,
+  ComposedObjectModel,
+  ComposedWalkScope,
   ContainerLevel,
   KeyScanShape as DeclaredKeyScanShape,
   KindRowAction as DeclaredRowAction,
-  ObjectModel,
   SqlStatements,
   WritingForms,
 } from "@libredb/provider-sdk/manifest";
@@ -27,12 +29,6 @@ import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
-import {
-  type ComposedObjectKind,
-  type ComposedObjectModel,
-  type ComposedWalkScope,
-  composeObjectModel,
-} from "./object-model-compose";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
 import type {
   ContainerLevels,
@@ -68,7 +64,8 @@ const NOT_OFFERED = Object.freeze({
 
 /**
  * The capabilities of `engine`, a served record, composed from the record, `model`, the object model a session of the
- * engine declares (null where it declares none), and `session`, the calls and the maintenance a session of the engine
+ * engine declares, composed with each member the declaration may leave out at its absent reading (`composeObjectModel`
+ * in @libredb/provider-sdk/manifest; null where it declares none), and `session`, the calls and the maintenance a session of the engine
  * is declared to answer: provider-meta passes `declaredSessionModel(engine)`, the model its body's `objectModel`
  * answers, so the body states one model in two forms, and `servedPackage(engine).session`, the declared session the
  * host core checks each call against.
@@ -79,8 +76,8 @@ const NOT_OFFERED = Object.freeze({
  *   explain (`offers.explain`) and states a format.
  * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none
  *   (M-54).
- * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` composed once
- *   (`composeObjectModel` in ./object-model-compose), in the capability form, each member written where the model
+ * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model`, composed, in
+ *   the capability form, each member written where the model
  *   states a value other than the one its absence reads as (an empty list, false, null, `exact`), and left out
  *   otherwise; within a level, a kind, a row action and the walk scope the same, member by member, so the projection
  *   back into the declaration's form reads it as `model`.
@@ -149,7 +146,7 @@ const NOT_OFFERED = Object.freeze({
  */
 export function recordCapabilities(
   engine: EngineRecord,
-  model: ObjectModel | null,
+  model: ComposedObjectModel | null,
   session: Pick<DeclaredSession, "calls" | "maintenance">,
 ): ProviderCapabilities {
   const { calls } = session;
@@ -173,7 +170,7 @@ export function recordCapabilities(
     supportsQueryCancel: calls.console.cancel === "offered",
     supportsTransactions: calls.console.transaction === "offered",
     ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
-    ...(model === null ? {} : capabilityModel(engine, composeObjectModel(model))),
+    ...(model === null ? {} : capabilityModel(engine, model)),
   });
 }
 

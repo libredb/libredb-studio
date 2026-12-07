@@ -1,12 +1,11 @@
 /**
- * An engine's declared object model composed once (`composeObjectModel` in src/lib/db/object-model-compose.ts): each
- * fact the declaration may leave out, its row actions, whether a bare table name needs a container, each kind's group
- * and the containers its agent walk reads besides the default, is read at its none where the model leaves it out and
- * as stated where it states it (#3247).
+ * An engine's declared object model composed once (`composeObjectModel` in packages/provider-sdk/src/manifest/compose.ts,
+ * exported from `@libredb/provider-sdk/manifest`): each fact the declaration may leave out, its row actions, whether a
+ * bare table name needs a container, each kind's group and the containers its agent walk reads besides the default, is
+ * read at its none where the model leaves it out and as stated where it states it (#3247).
  */
 import { describe, expect, test } from "bun:test";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { composeObjectModel } from "@/lib/db/object-model-compose";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves its group out. */
 function kind(id: string, rest: Partial<ObjectModel["objectKinds"][number]> = {}): ObjectModel["objectKinds"][number] {

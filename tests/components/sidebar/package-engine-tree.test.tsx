@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { OBJECT_TREE_NOT_OFFERED_SENTENCE, OBJECT_TREE_NOT_OFFERED_TITLE } from "@/components/object-tree/not-offered";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { type Calls, composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { servedPackage } from "@/lib/db/server-catalog";
 import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";
@@ -150,7 +150,9 @@ function keyScanCapabilities(tree: boolean): ProviderCapabilities {
   const objects = { ...declared.objects, tree: tree ? "offered" : "not-offered", keyScan: "offered" } as const;
   const calls: Calls = { ...declared, objects };
   return JSON.parse(
-    JSON.stringify(recordCapabilities(planted, KEY_MODEL, { ...servedPackage(planted).session, calls })),
+    JSON.stringify(
+      recordCapabilities(planted, composeObjectModel(KEY_MODEL), { ...servedPackage(planted).session, calls }),
+    ),
   ) as ProviderCapabilities;
 }
 
@@ -176,7 +178,9 @@ function rootedCapabilities(): ProviderCapabilities {
   const declared = servedPackage(planted).session.calls;
   const calls: Calls = { ...declared, objects: { ...declared.objects, tree: "offered", keyScan: "offered" } };
   return JSON.parse(
-    JSON.stringify(recordCapabilities(planted, ROOTED_MODEL, { ...servedPackage(planted).session, calls })),
+    JSON.stringify(
+      recordCapabilities(planted, composeObjectModel(ROOTED_MODEL), { ...servedPackage(planted).session, calls }),
+    ),
   ) as ProviderCapabilities;
 }
 

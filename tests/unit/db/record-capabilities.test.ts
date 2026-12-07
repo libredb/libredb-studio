@@ -12,7 +12,12 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { sessionCalls } from "@libredb/provider-sdk/calls";
-import type { Calls, ObjectModel, SqlStatements } from "@libredb/provider-sdk/manifest";
+import {
+  type Calls,
+  type ComposedObjectModel,
+  composeObjectModel,
+  type SqlStatements,
+} from "@libredb/provider-sdk/manifest";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import {
   capabilityKeyScan,
@@ -259,7 +264,7 @@ const NO_CALLS = { ...NO_CONSOLE_CALLS, supportsObjectTree: false };
 const STATEMENTS = ["", "SELECT 1", "CREATE TABLE t (a int)", "DROP TABLE t", "alter table t add b int", "(?!)"];
 
 /** Each planted package record with the model its session declares and its session's declared calls and maintenance. */
-function plantedEngines(): [string, EngineRecord, ObjectModel | null, SessionDeclaration][] {
+function plantedEngines(): [string, EngineRecord, ComposedObjectModel | null, SessionDeclaration][] {
   const catalog = plantedCapabilitiesCatalog();
   return Object.values(PLANTED_CAPABILITY_ENGINES).map((id) => {
     const planted = plantedRecord(catalog, id);
@@ -1017,7 +1022,7 @@ describe("record capabilities", () => {
     const planted = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.bare);
     // The SDK admits the model, and the session declares it: the model is stated, not absent.
     const declared = declaredSessionModel(planted);
-    expect(declared).toStrictEqual(PLANTED_BARE_MODEL);
+    expect(declared).toStrictEqual(composeObjectModel(PLANTED_BARE_MODEL));
     expect(declared?.objectKinds).toEqual([]);
     const answer = recordCapabilities(planted, declared, servedPackage(planted).session);
     expect(Object.hasOwn(answer, "objectKinds")).toBe(false);
@@ -1068,7 +1073,7 @@ describe("record capabilities", () => {
     );
     const level = { id: "schema", label: "Acme level", labelPlural: "Acme levels" } as const;
     const threeLevels = { ...PLANTED_RICH_MODEL, containerLevels: [level, level, level] };
-    expect(() => recordCapabilities(plain, threeLevels, plainSession)).toThrow(
+    expect(() => recordCapabilities(plain, composeObjectModel(threeLevels), plainSession)).toThrow(
       'The engine "acmecapsplain" declares 3 container levels, more than the 2 LibreDB Studio\'s object tree draws, which admission refuses: a host defect.',
     );
     // A stated Create Table form listing no column type, which admission refuses (minItems 1), is refused by name
@@ -1242,13 +1247,19 @@ describe("record capabilities", () => {
       totalScope: "none",
     } as const;
 
-    const composed = recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: shape }, walking);
+    const composed = recordCapabilities(
+      planted,
+      composeObjectModel({ ...PLANTED_TREE_MODEL, keyScan: shape }),
+      walking,
+    );
     expect(composed.keyScan).toStrictEqual({ ...shape });
     expect(Object.isFrozen(composed.keyScan)).toBe(true);
     // The member is the only one the shape changes, and a model that leaves the shape out composes none.
     const { keyScan: _shape, ...rest } = composed;
-    expect(rest).toStrictEqual(recordCapabilities(planted, PLANTED_TREE_MODEL, walking));
-    expect(Object.hasOwn(recordCapabilities(planted, PLANTED_TREE_MODEL, walking), "keyScan")).toBe(false);
+    expect(rest).toStrictEqual(recordCapabilities(planted, composeObjectModel(PLANTED_TREE_MODEL), walking));
+    expect(Object.hasOwn(recordCapabilities(planted, composeObjectModel(PLANTED_TREE_MODEL), walking), "keyScan")).toBe(
+      false,
+    );
     // The legacy projection reads the model back without the walk, which stays its provider's.
     expect(declaredObjectModel(composed)).toStrictEqual(PLANTED_TREE_MODEL);
   });

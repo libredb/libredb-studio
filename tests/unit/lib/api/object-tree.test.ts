@@ -38,6 +38,7 @@ import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access"
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { composeObjectModel } from "@libredb/provider-sdk/manifest";
 import { declaredObjectModel } from "../../../helpers/declared-object-model";
 import type { DatabaseConnection } from "@/lib/types";
 import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
@@ -966,7 +967,7 @@ function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_
   const target: TreeTarget = {
     session: {
       calls: callsWith(tree),
-      objectModel: declaredObjectModel(providerOf().getCapabilities()),
+      objectModel: composeObjectModel(declaredObjectModel(providerOf().getCapabilities())),
       tree: async (request, ctx) => {
         calls.push({ request, ctx });
         return empty[request.action];

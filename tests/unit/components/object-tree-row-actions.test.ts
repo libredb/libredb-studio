@@ -8,7 +8,7 @@ import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { servedPackage } from "@/lib/db/server-catalog";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel, type ObjectKind, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import {
   PLANTED_CAPABILITY_ENGINES,
   plantedCapabilitiesCatalog,
@@ -851,7 +851,7 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
           levels,
         },
       };
-      const composed = recordCapabilities(record, model, servedPackage(record).session);
+      const composed = recordCapabilities(record, composeObjectModel(model), servedPackage(record).session);
       return JSON.parse(JSON.stringify(composed)) as ProviderCapabilities;
     };
     const name = randomUUID();

@@ -5,7 +5,7 @@ import {
   type TreeContainersAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { callContext, contextOn, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import { type BudgetGrant, budgetGrantEnd } from "@/lib/api/provider-monitoring";
 import { type CatalogRoute, catalogAddress, markedCall, type TreeTarget } from "@/lib/api/session-target";
@@ -104,7 +104,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * a host core tree call held to that model. The reads hold no `this`, so a caller may take one off the object.
  */
 export interface ObjectTree extends ContainerSource {
-  readonly objectModel: ObjectModel;
+  readonly objectModel: ComposedObjectModel;
   listContainers(parent?: readonly string[]): Promise<readonly Container[]>;
   countObjects(container: readonly string[]): Promise<Readonly<Record<string, KindCount>>>;
   listObjects(container: readonly string[], kind: string): Promise<readonly DatabaseObject[]>;
@@ -194,7 +194,7 @@ const BUILT_UNREAD = "The object tree was refused before any read, so no read wa
  *
  * @throws {Error} A host defect, when the session offers `objects.tree` and states no object model.
  */
-function offeredModel(target: TreeTarget, end: (record: RefusedRecord) => Error): ObjectModel {
+function offeredModel(target: TreeTarget, end: (record: RefusedRecord) => Error): ComposedObjectModel {
   const refusals = checkObjectsFacet(target.session.calls, "tree");
   if (refusals.length > 0) throw end({ kind: "refused", called: false, refusals });
   if (target.session.objectModel === undefined) {
@@ -350,7 +350,7 @@ function catalogReads(
  * The `ObjectTree` whose reads are `read`'s host core tree calls on a session stating `objectModel`: the model handed
  * through, and the containers read answering the containers alone.
  */
-function treeOf(objectModel: ObjectModel, read: TreeRead): ObjectTree {
+function treeOf(objectModel: ComposedObjectModel, read: TreeRead): ObjectTree {
   const { containers, ...reads } = treeReads(read);
   return {
     objectModel,
