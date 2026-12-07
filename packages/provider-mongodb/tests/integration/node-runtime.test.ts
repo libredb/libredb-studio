@@ -136,6 +136,7 @@ describe("the built bundle", () => {
             "mongodbTable",
             "pasteReader",
             "redactionReader",
+            "resourceConnection",
           ],
         });
       },

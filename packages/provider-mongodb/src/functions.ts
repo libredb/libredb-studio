@@ -9,7 +9,8 @@
  * states; and the check of mongo's recommendation card (`card.ts`) under `mongoIndexCardCheck`, the name its
  * `agent.card.check` states; and its container discovery function (`discovery.ts`) under `discoveredConnection`, the
  * name its `discovery.connection` states; and its inventory check (`inventory-check.ts`) under `inventoryCheck`, the
- * name its `agent.request.inventoryCheck` states. The SDK refuses a table holding a name the manifest states at no slot.
+ * name its `agent.request.inventoryCheck` states; and its resource discovery function (`resource-discovery.ts`) under
+ * `resourceConnection`, the name its `resourceDiscovery.connection` states. The SDK refuses a table holding a name the manifest states at no slot.
  * Studio's host calls a function of the table on its server, never through the record.
  */
 import { readMongoAgentRequest } from "./agent-request";
@@ -20,6 +21,7 @@ import { mongodbCount, mongodbSelect, mongodbTable } from "./generators";
 import { mongoInventoryCheck } from "./inventory-check";
 import { pasteReader } from "./paste";
 import { redactMongoCommand } from "./redaction";
+import { resourceConnection } from "./resource-discovery";
 
 export const MONGODB_FUNCTIONS = Object.freeze({
   mongodb: Object.freeze({
@@ -33,5 +35,6 @@ export const MONGODB_FUNCTIONS = Object.freeze({
     mongodbCount,
     discoveredConnection,
     inventoryCheck: mongoInventoryCheck,
+    resourceConnection,
   }),
 });
