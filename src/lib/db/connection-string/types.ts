@@ -35,18 +35,18 @@ export interface ParsedConnection {
   /**
    * TLS the scheme asked for, when the fields alone could not express it.
    *
-   * Set by every scheme that IS the transport - `https://` for ClickHouse,
-   * `couchbases://` - and by their plaintext twins, because a paste
+   * Set by every scheme that IS the transport - an `https://` URL for an HTTP engine, a
+   * TLS-suffixed scheme - and by their plaintext twins, because a paste
    * overwrites rather than merges. Dropping it leaves the form on its "disable"
    * default and the provider then speaks plaintext to a TLS port, which fails with a
    * bare "fetch failed" / "Connection is closed." and nothing pointing at the scheme.
    *
-   * `mongodb+srv://` is set too, to `verify-system`: the driver gets the URI verbatim and
+   * A DNS seed list scheme is set too, to `verify-system`: the driver gets the URI verbatim and
    * turns TLS on itself WITH chain verification, so that mode is a description of what
    * happens rather than an instruction. It was deliberately left UNSET while `require`
    * (rejectUnauthorized:false) was the only alternative, because the provider also sends
-   * an options object the driver prefers over the URI, and that would have stopped an
-   * Atlas certificate being verified. Couchbase used to be excused on the same
+   * an options object the driver prefers over the URI, and that would have stopped a
+   * hosted service's certificate being verified. Another engine used to be excused on the same
    * "the provider re-reads the scheme" grounds, which was simply untrue: its transport
    * is HTTP-only and derives http vs https from `config.ssl` alone.
    */
@@ -61,7 +61,7 @@ export interface ParsedConnection {
    */
   refusal?: string;
   /**
-   * Set with a refusal whose text may hold a secret, a Spark Connect token among them: the form clears the paste
+   * Set with a refusal whose text may hold a secret, a session token among them: the form clears the paste
    * box rather than keep the text there to be corrected, and switches to `type`, filling nothing, so the box the
    * sentence names is in view.
    */

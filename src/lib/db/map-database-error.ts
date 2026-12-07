@@ -73,9 +73,9 @@ function driverSqlstate(error: Error): string | undefined {
 }
 
 /**
- * SQLSTATEs of a refused privilege: `42501` insufficient_privilege (PostgreSQL's Appendix A, also Db2's SQL0551N) and
- * `42502` (Db2's SQL0552N). Class `28`, invalid authorization specification, is a refused credential: PostgreSQL's
- * `28000` and `28P01`, and the `28000` MySQL gives its 1045 and 1698.
+ * SQLSTATEs of a refused privilege: `42501` insufficient_privilege and `42502`, as servers that report SQLSTATEs
+ * answer them. Class `28`, invalid authorization specification, is a refused credential: `28000` and `28P01`, and the
+ * `28000` a server gives its own access-denied error numbers.
  */
 const PRIVILEGE_SQLSTATES = new Set(["42501", "42502"]);
 const CREDENTIAL_SQLSTATE_CLASS = "28";

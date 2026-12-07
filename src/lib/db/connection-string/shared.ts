@@ -18,20 +18,18 @@ export function mapTLSValue(param: RawParam, table: Readonly<Record<string, TLSM
 }
 
 /**
- * The boolean TLS spelling postgres's JDBC/Heroku `ssl=true` writes; MySQL's `ssl` / `useSSL`
- * (Connector/J's pre-`sslMode` switch) and MongoDB's `tls` / `ssl` were read here too until their
- * provider packages took them. A boolean has no opportunistic value, so unlike `sslmode` both ends
- * of it are mappable.
+ * The boolean TLS spelling a JDBC-style or platform-issued URL's `ssl=true` writes; the other engines' boolean
+ * spellings (an older connector's `useSSL`, a document engine's `tls`) were read here too until their provider
+ * packages took them. A boolean has no opportunistic value, so unlike `sslmode` both ends of it are mappable.
  *
  * THE RULE (D26): a boolean TLS spelling is mapped onto the mode that matches what the
  * engine's OWN driver does with it, and never onto a weaker one. `true` therefore maps to
- * `verify-system`, because that is what the drivers do: `pg` given `ssl=true` and mysql2 given
- * `ssl: {}` both connect with Node's default `rejectUnauthorized: true`, and the mongodb
- * driver reads `tls=true` as TLS with chain verification. `false` maps to `disable`, which is
- * the same rule read the other way.
+ * `verify-system`, because that is what the drivers do: each driver measured given its boolean
+ * connects with Node's default `rejectUnauthorized: true`, or reads it as TLS with chain
+ * verification. `false` maps to `disable`, which is the same rule read the other way.
  *
- * `require` used to be the answer for `true`, and was wrong in one direction while the mongodb
- * refusal was wrong in the other: `require` is `rejectUnauthorized: false` in every provider
+ * `require` used to be the answer for `true`, and was wrong in one direction while one
+ * engine's refusal was wrong in the other: `require` is `rejectUnauthorized: false` in every provider
  * that has the knob, so a paste that asked for a verified connection got an unverified one,
  * and there was no mode to map onto that did not also demand a CA PEM the user does not have.
  * `verify-system` (src/lib/types.ts) is that mode, so the rule above no longer has to trade
@@ -46,7 +44,7 @@ export function readBooleanTLS(param: RawParam): TLSIntent {
 
 /**
  * Percent-decode a component, keeping it verbatim when it is not a valid escape
- * sequence. Couchbase bucket names may legally contain a literal "%".
+ * sequence. A container name of some engines may legally contain a literal "%".
  */
 export function safeDecodeURIComponent(value: string): string {
   try {

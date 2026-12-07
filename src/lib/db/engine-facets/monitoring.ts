@@ -115,9 +115,9 @@ export function memberOf<P extends MonitoringPanel>(
  * requested panel's, or whose panel key is an accessor, fails that panel with a sentence naming it, a defect of the
  * session that answered it, and its member is laid in the payload by reference otherwise.
  *
- * Every panel is read independently, so one read failing costs only its own panel: StarRocks 3.3 has no
- * `information_schema.PROCESSLIST`, and its rejected session read used to discard the six panels it had answered
- * (measured 2026-08-24 on StarRocks 3.3 through the MySQL provider).
+ * Every panel is read independently, so one read failing costs only its own panel: one wire-compatible server has no
+ * session list table, and its rejected session read used to discard the six panels it had answered (measured
+ * 2026-08-24).
  *
  * It rejects only when at least one panel was read and every panel read rejected, which is what a dead connection
  * looks like. One distinct sentence rethrows the first rejection, in panel order, as raised: it is already a mapped

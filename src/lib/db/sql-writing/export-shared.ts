@@ -89,8 +89,8 @@ function jsonSafe(value: unknown, ancestors: readonly object[]): unknown {
  * (`src/workspace/StudioWorkspace.tsx`), where the rows are live JavaScript objects
  * the host passed in rather than a parsed HTTP response:
  *
- * 1. A `BigInt` anywhere inside a value — what `mysql2` with `supportBigNumbers`, a
- *    `bun:sqlite` with safe integers, or a Mongo `Long` can hand back. Written as its
+ * 1. A `BigInt` anywhere inside a value - what a driver with big-number support, an
+ *    embedded driver with safe integers, or a document driver's 64-bit integer can hand back. Written as its
  *    decimal digits in a string, which is lossless as text; a JSON number would not
  *    be past 2^53.
  * 2. A cycle. A document that references itself has no JSON form at all, so the cycle
@@ -125,8 +125,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && asBytes(value) === undefined;
 }
 
-/** A ClickHouse type split into its name and its top-level arguments: `Map(String, Int32)`. */
-export interface ClickHouseType {
+/** A declared type split into its name and its top-level arguments: `Map(String, Int32)`. */
+export interface ParsedTypeCall {
   name: string;
   args: string[];
 }
@@ -158,7 +158,7 @@ export function splitArguments(text: string): string[] {
 }
 
 /** `Name(args)` or `name<args>`, split into its name and its top-level arguments. */
-export function parseTypeCall(declared: string, open = "(", close = ")"): ClickHouseType {
+export function parseTypeCall(declared: string, open = "(", close = ")"): ParsedTypeCall {
   const text = declared.trim();
   const at = text.indexOf(open);
   if (at <= 0 || !text.endsWith(close) || !/^[A-Za-z0-9_ ]+$/.test(text.slice(0, at))) return { name: text, args: [] };
@@ -201,14 +201,14 @@ export function floatWord(value: unknown): NonFiniteWord | undefined {
 }
 
 /**
- * The type names with a space in them that a Trino `row(...)` field can be WITHOUT a field
+ * The type names with a space in them that a `row(...)` field can be WITHOUT a field
  * name, so `timestamp(3) with time zone` is not read as a field `timestamp(3)` of type
  * `with time zone`.
  */
 const MULTI_WORD_TYPE =
   /^((timestamp|time)(\(\d+\))? with(out)? time zone|double precision|interval (day to second|year to month))$/i;
 
-/** A `name type` field of a Trino `row(...)` or a DuckDB `STRUCT(...)`, its name unquoted. */
+/** A `name type` field of a `row(...)` or a `STRUCT(...)` type, its name unquoted. */
 export function namedField(arg: string): { name: string; type: string } | undefined {
   if (MULTI_WORD_TYPE.test(arg.trim())) return undefined;
   const match = /^("(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_]*)\s+(\S.*)$/.exec(arg);

@@ -4,8 +4,8 @@
  *
  * Every operation is a read: the bounded read, plan inspection, plan execution and
  * table profiling on SQL; the curated operational reading and the provider's schema
- * read, which name no statement at all; the kubectl read and the two curated
- * cluster readings on Kubernetes; and the statement read of each other language.
+ * read, which name no statement at all; the command-line read and the two curated
+ * cluster readings on a cluster API; and the statement read of each other language.
  * The set was pinned at THREE
  * by epic #325 and reopened by #330 T3, which is why the profile carries that
  * reversal in its own comment rather than arriving as though the number had never
@@ -73,7 +73,7 @@ export const sqlQueryReadDescriptor: RegistrableOperationDescriptor = {
  * relaxation. `supportsExplain` is the EDITOR's capability: it is what decides
  * whether the Explain button and tab are rendered and which strategy module in
  * `src/lib/explain` reads the result. The agent's plan path does not go through
- * any of that. `composed-sql.ts` says so in its own header: the editor's PostgreSQL
+ * any of that. `composed-sql.ts` says so in its own header: the editor's explain
  * strategy is deliberately not reused here, because it is chosen by a capability the
  * editor's provider measures and can emit the EXECUTING form. The agent composes its
  * own estimating form per dialect, and
@@ -81,11 +81,11 @@ export const sqlQueryReadDescriptor: RegistrableOperationDescriptor = {
  * (`UNSUPPORTED_DIALECT`) before this descriptor is ever resolved, so the real gate
  * was never this line.
  *
- * Keeping it here denied the one engine where the two facts differ: SQL Server has a
+ * Keeping it here denied the one engine where the two facts differ: that engine has a
  * verified estimating plan for the agent (`SET SHOWPLAN_ALL`, which the read-only
  * profile already compiles for every statement it admits) and no editor Explain, so
  * `supportsExplain` is honestly false while `inspect_plan` is honestly available.
- * Measured before the change: a `query-optimization` run on SQL Server had
+ * Measured before the change: a `query-optimization` run on that engine had
  * `inspect_plan` denied `CAPABILITY_UNSUPPORTED` and finished `unanswered` with
  * `no-plan-evidence`: the workflow could not complete on that engine at all.
  *
@@ -278,8 +278,8 @@ export const dbOperationsReadDescriptor: RegistrableOperationDescriptor = {
  *
  * The honest edge, stated rather than glossed, as `db.operations.read` states its
  * own: on the document engines the FIELD NAMES in the resulting inventory are
- * inferred from a sample of the user's own documents (MongoDB samples 100 per
- * collection; Couchbase's `INFER` does the same server-side). No value is kept — but
+ * inferred from a sample of the user's own documents (one engine's package samples 100 per
+ * collection; another's server does the same itself). No value is kept - but
  * the existence of a field is DERIVED FROM DATA, which is a different claim from
  * "read out of a catalog", and this is the only agent reading of which that is true.
  * An operator who does not want it can deny this one operation id in the audit stream

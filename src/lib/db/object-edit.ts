@@ -35,9 +35,9 @@ export const EDIT_CHARACTER_LIMIT = SDK_EDIT_CHARACTER_LIMIT;
  * CALLER MAY SUBMIT for one part, and it is `SOURCE_CHARACTER_LIMIT` by construction because a
  * readable part must be a submittable one. This bounds what THIS PRODUCT WILL SEND, which is the
  * caller's text PLUS whatever the provider wrapped around it, and the two are never equal on any
- * day-one engine: the PostgreSQL unit is the reader's text plus a `SET LOCAL`, a pre-block and a
+ * day-one engine: the guarded-batch unit is the reader's text plus a `SET LOCAL`, a pre-block and a
  * post-block. Setting them to one number refuses the route's OWN plan for any part within the
- * guard block's length of the read bound, and the PostgreSQL fixture's under-limit control sits at
+ * guard block's length of the read bound, and that engine's fixture's under-limit control sits at
  * about 975,134 characters, which is inside that distance.
  *
  * THE ARITHMETIC, done rather than asserted, and every number in it is measured:
@@ -49,7 +49,7 @@ export const EDIT_CHARACTER_LIMIT = SDK_EDIT_CHARACTER_LIMIT;
  *   worst case is 8,388,608 / 6 = 1,398,101 characters. A plan above that cannot be posted back
  *   at all.
  * - 1,200,000 therefore sits ABOVE `EDIT_CHARACTER_LIMIT` with 200,000 characters of headroom for
- *   provider framing, which is two orders of magnitude more than the PostgreSQL guard block needs,
+ *   provider framing, which is two orders of magnitude more than the guarded-batch guard block needs,
  *   and BELOW 1,398,101, so a plan this route issues always fits the body bound it will come back
  *   through.
  *
@@ -140,7 +140,7 @@ export function userTextOf(step: ObjectEditStep): string | undefined {
  * only honest answer for a position that is not in their text.
  *
  * 1-based because that is what `IMarkerData.startLineNumber` and `startColumn` take, while
- * `model.getPositionAt()` is 0-based and PostgreSQL's `position` is a 1-based CHARACTER offset
+ * `model.getPositionAt()` is 0-based and one engine's error `position` is a 1-based CHARACTER offset
  * that arrives as a STRING although `QueryError.position` is typed `number`. Callers pass a
  * 0-based offset into `step.text`, so a provider reading a 1-based engine position subtracts one
  * before calling.
@@ -169,10 +169,11 @@ export function userPositionOf(step: ObjectEditStep, sentOffset: number): Object
 /**
  * The ranges of the SENT text this product wrote rather than the reader (#789 Phase 3).
  *
- * The preview's diff shades these, because for PostgreSQL the FIRST thing in the diff on the most
- * common day-one kind is a generated guard block, and for Trino the statement differs from what
- * the reader typed by eleven characters they never wrote. Shading them is what lets the dialog say
- * the whole right side is what will be sent without claiming the reader wrote all of it.
+ * The preview's diff shades these, because for a guarded-batch engine the FIRST thing in the diff
+ * on the most common day-one kind is a generated guard block, and for a replace-in-place engine the
+ * statement differs from what the reader typed by eleven characters they never wrote. Shading them
+ * is what lets the dialog say the whole right side is what will be sent without claiming the reader
+ * wrote all of it.
  */
 export function providerRanges(step: ObjectEditStep): readonly { readonly start: number; readonly end: number }[] {
   const ranges: { readonly start: number; readonly end: number }[] = [];
@@ -189,7 +190,7 @@ export function providerRanges(step: ObjectEditStep): readonly { readonly start:
  * How many characters this plan will execute, which is what the route bounds (#789 Phase 3).
  *
  * The bound is `EDIT_PLAN_EXECUTABLE_LIMIT` and never `EDIT_CHARACTER_LIMIT`, and the difference
- * is not pedantic: a PostgreSQL unit is the reader's text plus a guard block, so a bound of
+ * is not pedantic: a guarded-batch unit is the reader's text plus a guard block, so a bound of
  * `SOURCE_CHARACTER_LIMIT` applied to the unit would refuse the route's OWN plan for any part
  * within the guard block's length of the read bound. A later `temp-name-test-create` sends the
  * reader's text twice, and this is the number that catches it at build rather than at a framework
@@ -201,8 +202,9 @@ export function providerRanges(step: ObjectEditStep): readonly { readonly start:
  */
 export function planExecutableLength(unit: ObjectEditUnit): number {
   if (unit.medium === "command") {
-    // The tokens after the payload are sent too (etcd's failure-branch read, etcd spec 4.5); the
-    // payload's label names it in the preview and is never sent, so it is not counted.
+    // The tokens after the payload are sent too (a key-value engine's failure-branch read, #1089,
+    // section 4.5); the payload's label names it in the preview and is never sent, so it is not
+    // counted.
     const tokens = [...unit.arguments, ...(unit.trailing ?? [])];
     return unit.name.length + tokens.reduce((total, token) => total + token.length, 0) + unit.payload.text.length;
   }
@@ -254,8 +256,9 @@ export function pinnedSessionValue(plan: ObjectEditPlan, setting: string): strin
 /**
  * SQLSTATEs whose complaint is an unresolved NAME, so a pinned `search_path` is the likely cause.
  *
- * Enumerated from PostgreSQL's own error-code table rather than from a fixture, per standing
- * ruling 5a: undefined_table, undefined_column, undefined_function, invalid_schema_name.
+ * Enumerated from the error-code table of the engine whose package pins a path, rather than from a
+ * fixture, per standing ruling 5a: undefined_table, undefined_column, undefined_function,
+ * invalid_schema_name.
  */
 const NAME_RESOLUTION_CODES: readonly string[] = Object.freeze(["42P01", "42703", "42883", "3F000"]);
 
@@ -263,12 +266,12 @@ const NAME_RESOLUTION_CODES: readonly string[] = Object.freeze(["42P01", "42703"
  * The one sentence OUR side owes when a pinned path is what refused the reader's text (#789,
  * ruling 2e).
  *
- * MEASURED on PostgreSQL 18.4: a `LANGUAGE sql` body and a `BEGIN ATOMIC` body are name-resolved
- * at CREATE time against the session `search_path`, a `LANGUAGE plpgsql` body is not, and
- * `pg_proc.proconfig` is NULL for a function that does not declare its own `SET search_path`, so
- * the path the object was created under cannot be recovered. Pinning is therefore deterministic
- * and it can refuse a previously-working cross-schema body. That refusal is deliberate, and this
- * is the sentence that makes it actionable instead of mysterious.
+ * MEASURED on the engine whose package pins a path: a `LANGUAGE sql` body and a `BEGIN ATOMIC` body
+ * are name-resolved at CREATE time against the session `search_path`, a procedural-language body is
+ * not, and the catalog's per-function settings are NULL for a function that does not declare its
+ * own `SET search_path`, so the path the object was created under cannot be recovered. Pinning is
+ * therefore deterministic and it can refuse a previously-working cross-schema body. That refusal is
+ * deliberate, and this is the sentence that makes it actionable instead of mysterious.
  *
  * `undefined` when the plan pinned no path, or when the engine's complaint is about something
  * else: attaching this to a syntax error would send the reader after the wrong cause.

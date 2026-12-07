@@ -214,7 +214,7 @@ export function activationRowActionForKind<A extends RowActionView>(
  * (#1089 3.4, 4.6).
  *
  * It is what the Keys panel's activation reads to open a key's Source tab instead of running a
- * generated read; Redis declares no such kind and keeps its generated read. It answers the FIRST
+ * generated read; a key-value engine that declares no such kind keeps its generated read. It answers the FIRST
  * such kind, and on a declaration admission takes that is the only one: the SDK's manifest validation refuses a
  * package's key-browser kind named as its walk's root kind, and the legacy fleet's source census refused a second, one
  * without `hasSource` and one on capabilities without `keyScan`, until LibreDB, the last legacy engine, moved into its
@@ -231,11 +231,11 @@ export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<
 export type ObjectPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
   code: string;
-  /** The message's opening subject, article included: "A PostgreSQL", "An Oracle". */
+  /** The message's opening subject, article included: the engine's display name after "A" or "An". */
   label: string;
   /**
-   * Whether a kind that declares `attachedTo` also admits the bare shape. MySQL and
-   * Oracle answer yes; every other engine requires the attached segment.
+   * Whether a kind that declares `attachedTo` also admits the bare shape. Two shipped
+   * engines answer yes; every other engine requires the attached segment.
    */
   attachedSegment: "required" | "optional";
 };
@@ -264,10 +264,9 @@ export function catalogOfPath(capabilities: ProviderCapabilities, path: readonly
  * Refuses a path no shape of this kind admits, naming every shape it does admit.
  *
  * Hoisted from nine provider-local copies (#978) that had drifted apart in more than the
- * signature. MySQL and Oracle read an attached kind by EITHER address, so they name both
- * shapes in the error and carry `attachedSegment: "optional"`; PostgreSQL, SQLite,
- * libSQL and Cassandra require the attached segment; ClickHouse, Redis and MongoDB
- * declare no attached kind, so the policy never fires for them. The engine descriptor
+ * signature. Two engines read an attached kind by EITHER address, so they name both
+ * shapes in the error and carry `attachedSegment: "optional"`; four require the attached
+ * segment; three declare no attached kind, so the policy never fires for them. The engine descriptor
  * keeps those behaviours exactly as they were, because a hoist that quietly picked one
  * would change what a bare-shaped path means on four engines.
  *
@@ -315,7 +314,7 @@ export function assertObjectPathShape(
  * SPEAKS: its opening words, and which field of a level spells a shape.
  *
  * A rule that only one engine's reads need stays in that engine's file, next to the reads it
- * protects, the way PostgreSQL's `containerSchema` refuses a declaration that names no `schema`
+ * protects, the way one package's `containerSchema` refuses a declaration that names no `schema`
  * level (#1092). A field here that only one engine would set is a sign that its rule belongs in
  * that engine.
  *
@@ -326,12 +325,12 @@ export function assertObjectPathShape(
 export type ContainerPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
   code: string;
-  /** The message's opening subject, article included: "A MySQL", "An Oracle". */
+  /** The message's opening subject, article included: the engine's display name after "A" or "An". */
   label: string;
   /**
    * Which field of a declared level spells the shape. `label` is the engine's own word for
-   * a person reading a refusal, which is what most engines print; `id` is what Trino and
-   * PostgreSQL print, because a declaration whose label is prose would otherwise describe
+   * a person reading a refusal, which is what most engines print; `id` is what two shipped
+   * engines print, because a declaration whose label is prose would otherwise describe
    * a shape no read accepts, since every read binds its segment by `id`. On both engines'
    * own declarations the two are the same word, so only a varied declaration shows it.
    * The HTTP route's refusal always spells by `label`, because it binds nothing (#1147).
@@ -378,8 +377,8 @@ export function acceptedContainerShapes(model: ObjectModelView): readonly (reado
  * The empty wording follows from the shapes, which is to say from the declared policy: over no
  * level, `exact` accepts the empty path alone and prints `empty`, and `prefixes` accepts nothing
  * and prints `nothing: this declaration carries no container level`. An empty join would read as a
- * formatting bug rather than as the fact it is, which is how SQL Server's copy came to print
- * `A SQL Server container path is , received [...]` (#1065).
+ * formatting bug rather than as the fact it is, which is how one engine's copy came to print
+ * `A <engine> container path is , received [...]` (#1065).
  */
 export function renderContainerShapes(
   shapes: readonly (readonly ContainerLevelSpec[])[],
@@ -427,9 +426,9 @@ export function assertContainerPathShape(
  * Deliberately NOT conjoined with any engine-wide flag, and the name says `kind` so a caller
  * cannot mistake the scope. The engine-wide `supportsInlineRowEdit` gates the results grid's
  * inline row editor (`canEditRows` in `src/components/Studio.tsx`), and folding it in here
- * would answer false for three engines that do take row writes: MongoDB, Couchbase and
- * Cassandra all answer `supportsInlineRowEdit` false from their provider packages: MongoDB's and Couchbase's manifests
- * state no SQL writing forms, and Cassandra's states its inline row edit not offered,
+ * would answer false for three engines that do take row writes: all three answer `supportsInlineRowEdit` false
+ * from their provider packages: two manifests state no SQL writing forms, and the third states its inline row edit
+ * not offered,
  * and #789 declares a kind that accepts a row write on
  * each of the three, so a conjunction would silently drop all three out of the import
  * target list.
@@ -468,7 +467,7 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  * these kinds when it asks the inventory route for objects, which is both a correctness fact
  * and a cost one: the flat readings hold relations and nothing else, so every routine,
  * trigger and event in a full answer is an object the join can never match and can only
- * CONTEST - measured on MySQL 26.7.0, where a table, a procedure and an event called `foo`
+ * CONTEST - measured on one shipped engine, where a table, a procedure and an event called `foo`
  * carry the identical address and the table therefore came back with no kind at all - and
  * asking for three kinds instead of seven is three listings per container instead of seven.
  * `tests/helpers/object-surface-conformance.ts` reads it to perform that same join, so the
@@ -479,7 +478,7 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  *
  * A KIND THE KEYS PANEL ENUMERATES IS NOT ONE OF THESE, for the same reason it is not in
  * `enumerableKinds`: every reader of this function LISTS what it names, and that kind is listed by
- * the Keys panel alone. Measured in a browser on OPC UA, where it was not excluded: connecting
+ * the Keys panel alone. Measured in a browser on an industrial engine, where it was not excluded: connecting
  * asked the inventory route for the `node` kind, the provider refused it by design ("nodes are
  * listed in the Keys panel, one level at a time"), and the reader's first screen after connecting
  * carried a red "Schema Error" toast quoting that sentence - a refusal drawn as a failure, on
@@ -487,8 +486,8 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  * kind: "nothing declared a kind whose rows this list renders, so there is nothing to ask for and
  * nothing to show. It is not reported as an error, because no reading failed."
  *
- * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: OPC UA's, from `["node"]`
- * to `[]`. MQTT's own kind declares `role: "config"` rather than `"relation"`, so it was never
+ * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: that industrial engine's, from
+ * `["node"]` to `[]`. A message engine's own kind declares `role: "config"` rather than `"relation"`, so it was never
  * among these and answers `[]` either way - what the two engines share is `enumerableKinds`, which
  * is the rule the sidebar and the tree read.
  */

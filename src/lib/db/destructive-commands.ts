@@ -20,7 +20,7 @@ import { rowRefusal, rowTextByteLimit, statedConsole, statementLanguageRow } fro
  * language data of its own and names no engine's commands, operations or readers. A row has the shape in
  * `./destructive-vocabulary.ts`.
  *
- * `isDangerousQuery` reads a statement's SQL keywords, and for MongoDB and Redis
+ * `isDangerousQuery` reads a statement's SQL keywords, and for a document or key-value engine
  * it had nothing to read: it returned false outright, so a `FLUSHALL`, a `DEL` and a
  * `deleteMany` ran with no confirmation at all while a `DELETE FROM` on any SQL
  * engine asked (S8). The vocabulary lives here rather than in the dialog for the

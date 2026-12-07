@@ -260,7 +260,7 @@ export class AuthenticationError extends DatabaseError {
 
 /**
  * Permission denied - the database accepted the credential and refused the statement for a privilege that credential
- * lacks, such as PostgreSQL's `permission denied for table orders`. Not an AuthenticationError, whose 401 tells the
+ * lacks, such as a server's `permission denied for table orders`. Not an AuthenticationError, whose 401 tells the
  * user to re-enter a password that is right; `mapDatabaseError` reads which of the two a refusal is from the driver's
  * code.
  */
@@ -408,7 +408,7 @@ export class RowBudgetRefusal extends QueryError {
 
 /**
  * A provider's refusal of a read whose answer held more bytes than the byte field of its `ReadOnlyStatementBudget`,
- * in `byteBudgetSentence`'s words or an engine's own words for the same budget (SQL Server's estimated plan). Kind
+ * in `byteBudgetSentence`'s words or an engine's own words for the same budget (an estimated plan's size). Kind
  * `byte-budget-refusal`; otherwise as `RowBudgetRefusal`, core raising its subclass `StudioByteBudgetRefusal`.
  */
 export class ByteBudgetRefusal extends QueryError {
@@ -436,7 +436,7 @@ export class TimeBudgetRefusal extends QueryError {
 
 /**
  * A provider's refusal of a value the server cut at the byte ceiling, which the byte budget cannot measure whole
- * (SQL Server's `MSSQL_CUT_VALUE_PREFIX`). Kind `cut-value-refusal`; otherwise as `RowBudgetRefusal`.
+ * (a package's own cut value prefix). Kind `cut-value-refusal`; otherwise as `RowBudgetRefusal`.
  */
 export class CutValueRefusal extends QueryError {
   constructor(message: string, provider?: string, query?: string) {
@@ -447,8 +447,8 @@ export class CutValueRefusal extends QueryError {
 }
 
 /**
- * A provider's refusal of a serialised result, one value the row budget cannot bound (SQL Server's FOR JSON or FOR
- * XML, `MSSQL_SERIALISED_PREFIX`). Kind `serialised-result-refusal`; otherwise as `RowBudgetRefusal`.
+ * A provider's refusal of a serialised result, one value the row budget cannot bound (a `FOR JSON` or `FOR XML` result,
+ * under a package's own serialised result prefix). Kind `serialised-result-refusal`; otherwise as `RowBudgetRefusal`.
  */
 export class SerialisedResultRefusal extends QueryError {
   constructor(message: string, provider?: string, query?: string) {
@@ -500,9 +500,9 @@ export class StudioTimeBudgetRefusal extends TimeBudgetRefusal {
 
 /**
  * What `beginTransaction()` raises when the server accepted the BEGIN and its own status
- * says no transaction is open, the providers that can read that status (PostgreSQL's
- * ReadyForQuery byte, MySQL's `SERVER_STATUS_IN_TRANS`) share it. Measured 2026-10-04 on
- * RisingWave 3.1.0: `BEGIN` answers success with the NOTICE "no transaction is actually
+ * says no transaction is open, the providers that can read that status (a wire protocol's
+ * ready-for-query status byte, or its in-transaction status flag) share it. Measured 2026-10-04 on
+ * one wire-compatible server: `BEGIN` answers success with the NOTICE "no transaction is actually
  * started" and ReadyForQuery `I`, and an INSERT and a DELETE run after it stayed applied
  * through the ROLLBACK that SANDBOX reported as "Changes auto-rolled back". Raised as a
  * `QueryError`, so the route answers 400 with this sentence and the UI shows it as is.
@@ -515,7 +515,7 @@ export const NO_TRANSACTION_OPENED =
  * (docs/GOVERNANCE.md#query-events), in the words every transaction provider package's session raises for a statement,
  * COMMIT or ROLLBACK sent while it holds no transaction: the transaction
  * engines moved into their provider packages, each raising its own copy of these words (`NO_ACTIVE_TRANSACTION` in
- * the errors module of packages/provider-db2, provider-mssql, provider-mysql, provider-oracle and provider-postgres).
+ * the errors module of each transaction provider package).
  * Raised as a `QueryError`, so the route answers 400 QUERY_ERROR with this sentence, and the editor's
  * `transactionGone()` reads exactly this sentence as "the transaction is gone" and leaves transaction mode. One
  * constant for the producer in core and the one reader, so the two can never drift apart.
@@ -602,7 +602,7 @@ export type ExecutionProfileDenyCode =
    * The role the profile would run as is missing a privilege the BOUNDARY ITSELF needs.
    *
    * The opposite of the code above, and its own because the two are repaired in opposite
-   * directions. SQL Server is where they came apart: its admission step asks the optimizer
+   * directions. One shipped engine is where they came apart: its admission step asks the optimizer
    * to compile a candidate without running it, which needs `SHOWPLAN`, so a principal that
    * is merely a reader cannot be admitted at all. Reported as `PROFILE_PRIVILEGES_TOO_BROAD`
    * it told an operator to narrow a principal that needed one more grant.
@@ -615,7 +615,7 @@ export type ExecutionProfileDenyCode =
    * Its own code, apart from both above, because neither of their repairs works here. No user is
    * held read-only on such a server, so narrowing the principal changes nothing, and neither does
    * granting it more; the repair is the server's configuration, the opposite of narrowing a user.
-   * MongoDB is where it came apart: on a server started without authorization, a user holding only
+   * A document engine is where it came apart: on a server started without authorization, a user holding only
    * the `read` role wrote with `insertOne` while its own privileges still read as read-only (issue
    * #1614). Reported as `PROFILE_PRIVILEGES_TOO_BROAD` it told an operator to narrow a user who was
    * already as narrow as a user can be.
@@ -646,7 +646,7 @@ export type ExecutionProfileDenyCode =
 /**
  * Raised when a provider cannot be vended under a requested execution profile.
  * It lives here, with the other database errors, rather than in the factory:
- * providers themselves raise it (SQLite refuses an in-memory target), and a
+ * providers themselves raise it (an embedded engine refuses an in-memory target), and a
  * provider must not have to import the factory to state why it fails closed.
  *
  * Kept a plain Error rather than a DatabaseError subclass for now — nothing

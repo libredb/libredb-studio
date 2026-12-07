@@ -41,31 +41,29 @@ export {
  * The declared types whose value is an INSTANT, matched on the type's own first word.
  *
  * Every driver here spells the type the way its engine's catalog does, so the set is the
- * union of those spellings and nothing else: `timestamp without time zone` and `timestamp
- * with time zone` (`pg`), `datetime`/`timestamp`/`date` (mysql2), `DATE` and `TIMESTAMP
- * WITH TIME ZONE` (oracledb, uppercase), `datetime2`/`smalldatetime`/`datetimeoffset`
- * (mssql), `DateTime64(6, 'UTC')` and `Date32` (ClickHouse), `timestamp(3) with time zone`
- * (Trino).
+ * union of those spellings and nothing else, each as one shipped engine's driver reports it:
+ * `timestamp without time zone` and `timestamp with time zone`, `datetime`/`timestamp`/`date`,
+ * `DATE` and `TIMESTAMP WITH TIME ZONE` (uppercase), `datetime2`/`smalldatetime`/`datetimeoffset`,
+ * `DateTime64(6, 'UTC')` and `Date32`, and `timestamp(3) with time zone`.
  *
- * The SQLite and libsql spellings — `DATE`, `DATETIME`, `TIMESTAMP` — are in this set too,
- * and are read only on the dialects where they mean an instant. SQLite's declaration and
- * libSQL's package manifest state no instant type names, for the same reason their `float64TypeNames`
- * is `"all"`.
+ * The embedded engines' spellings - `DATE`, `DATETIME`, `TIMESTAMP` - are in this set too,
+ * and are read only on the dialects where they mean an instant. Two embedded engines' manifests
+ * state no instant type names, for the same reason their `float64TypeNames` is `"all"`.
  *
  * The FIRST WORD of the type and not a substring of it, which is the whole reason this is
- * a set rather than a `.includes("date")`: PostgreSQL's `daterange`, `tsrange` and
- * `tstzrange` are ranges rendered as text, `'[2024-01-01,2024-02-01)'`, whose text is
- * exactly their identity — a substring test would refuse three perfectly good keys to
+ * a set rather than a `.includes("date")`: the range types `daterange`, `tsrange` and
+ * `tstzrange` are rendered as text, `'[2024-01-01,2024-02-01)'`, whose text is
+ * exactly their identity - a substring test would refuse three perfectly good keys to
  * catch one bad one.
  *
- * `time` and `time with time zone` are deliberately ABSENT. `pg` and `mysql2` both hand a
+ * `time` and `time with time zone` are deliberately ABSENT. The two drivers measured both hand a
  * time-of-day back as the string the engine prints (`'10:00:00'`), which is its own
  * identity and matches when sent back, so refusing one would take away a key that works.
- * A date or a timestamp is the opposite: `pg` hands back a JavaScript `Date` for `timestamp
- * with time zone`, and that is the value this whole check exists for. `pg`'s `date` and
- * `timestamp without time zone` arrive as the engine's own text since the provider's per-pool
- * parsers, and so do mysql2's `date`, `datetime` and `timestamp` since the MySQL pool's
- * `dateStrings` (#1388). They are still refused here: the refusal reads the declaration,
+ * A date or a timestamp is the opposite: a driver hands back a JavaScript `Date` for `timestamp
+ * with time zone`, and that is the value this whole check exists for. A `date` and a
+ * `timestamp without time zone` arrive as the engine's own text since one provider's per-pool
+ * parsers, and so do a `date`, a `datetime` and a `timestamp` since another provider's pool
+ * reads dates as strings (#1388). They are still refused here: the refusal reads the declaration,
  * which is conservative for those rather than wrong.
  */
 export const INSTANT_TYPE_NAMES: ReadonlySet<string> = new Set([
@@ -86,29 +84,28 @@ export const INSTANT_TYPE_NAMES: ReadonlySet<string> = new Set([
  * A JavaScript number is a 64-bit IEEE float, and `String()` of one is the shortest decimal
  * that parses back to the same double — so a value read out of a column of this width is
  * the value the row holds, and the decimal sent back is read by the engine as that same
- * value. MEASURED 2026-09-18: PostgreSQL 16.15 `double precision` and MySQL 8.4.11 `DOUBLE`
+ * value. MEASURED 2026-09-18 on two shipped engines: their 64-bit float columns
  * both answered one row for every one of 0.30000000000000004, 1.5, 0.1, 1e-7 and 1e21 sent
  * back through this hook's own bound-parameter path.
  *
- * The spellings are the engines' own, which is what `QueryResult.columnTypes` carries:
- * `double precision` (`pg`, first word `double`), `double` (mysql2, mssql's `float` is NOT
- * here — see below), `Float64` (ClickHouse), `BINARY_DOUBLE` (oracledb, uppercase),
- * `double` (Trino, DuckDB).
+ * The spellings are the engines' own, which is what `QueryResult.columnTypes` carries, each as a
+ * shipped engine's driver reports it: `double precision` (first word `double`), `double`,
+ * `Float64` and `BINARY_DOUBLE` (uppercase); one engine's 64-bit `float` is NOT here - see below.
  *
  * TWO WORDS ARE DELIBERATELY ABSENT, because one word means two widths across engines and
  * a key that is refused is only inconvenient while a key that is waved through is wrong:
  *
- * - `float`. MySQL's `FLOAT` is 32 bits; T-SQL's `float` is 64. MEASURED on MySQL 8.4.11,
- *   `zz40_f(k FLOAT)` holding 0.1: mysql2's text protocol hands over the double 0.1, and
- *   `WHERE k IN (0.1)` matched NOTHING — the row holds the 32-bit 0.100000001490116…, and
+ * - `float`. One engine's `FLOAT` is 32 bits; another's `float` is 64. MEASURED on the first,
+ *   a `FLOAT` key holding 0.1: its driver's text protocol hands over the double 0.1, and
+ *   `WHERE k IN (0.1)` matched NOTHING - the row holds the 32-bit 0.100000001490116…, and
  *   0.1 is a different number to it. So `float` falls through to that hook's digit rule.
- * - `real`. PostgreSQL's and Trino's are 32 bits; SQLite's is 64. (PostgreSQL happens to
- *   match a `real` key anyway — it infers the parameter's type from the column and re-reads
- *   the decimal at 32-bit precision — but that is `pg`'s doing, not the value's.)
+ * - `real`. Two shipped engines' `real` is 32 bits; an embedded engine's is 64. (One of the two
+ *   happens to match a `real` key anyway - it infers the parameter's type from the column and
+ *   re-reads the decimal at 32-bit precision - but that is the engine's doing, not the value's.)
  *
  * Which is why the two words are absent from THIS set and not from the rule: on an engine
- * that has no 32-bit float at all they mean 64 bits and nothing else, and that is what
- * SQLite's declaration and libSQL's package manifest state with `float64TypeNames: "all"`, for those engines only.
+ * that has no 32-bit float at all they mean 64 bits and nothing else, and that is what two
+ * embedded engines' manifests state with `float64TypeNames: "all"`, for those engines only.
  */
 export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = new Set(["double", "float8", "float64", "binary_double"]);
 
@@ -121,46 +118,44 @@ export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = new Set(["double", "float
  * RENDERING of the row's value, the same way a `Date` string is a rendering of an instant,
  * and the decimal it prints can be the key of a DIFFERENT row.
  *
- * MEASURED 2026-09-19 through this hook's own path, on Oracle AI Database 26ai Free
- * 23.26.3.0.0 and SQL Server 2022 CU27 (16.0.4295.3):
- *  - Oracle `zz969_frac(id NUMBER(20,4) PRIMARY KEY)` holding 1234567890123456.7891 and
- *    1234567890123456.8: oracledb hands BOTH rows over as 1234567890123456.8. With only
- *    the first row edited, the check asked the engine, Oracle answered ONE group holding
- *    ONE row, `UPDATE ... WHERE "ID" = :2` went out against `the-neighbour` — the row
- *    nobody edited — and the apply reported "Changes Applied".
- *  - Oracle `NUMBER` with no precision holding .10000000000000000001 and .1: both arrive as
+ * MEASURED 2026-09-19 through this hook's own path, on two shipped engines:
+ *  - a `NUMBER(20,4)` primary key holding 1234567890123456.7891 and
+ *    1234567890123456.8: the driver hands BOTH rows over as 1234567890123456.8. With only
+ *    the first row edited, the check asked the engine, the engine answered ONE group holding
+ *    ONE row, `UPDATE ... WHERE "ID" = :2` went out against `the-neighbour` - the row
+ *    nobody edited - and the apply reported "Changes Applied".
+ *  - a `NUMBER` with no precision holding .10000000000000000001 and .1: both arrive as
  *    the ONE-digit 0.1, and the UPDATE lands on the row holding .1. So the wrong-row write
  *    happens at one printed digit as readily as at seventeen, which is why no count of
  *    digits can separate these from a value that is its own, and the declaration decides.
- *  - SQL Server `zz969_num(id decimal(20,4) PRIMARY KEY, cash money)` over the same pair:
+ *  - the other engine's `decimal(20,4)` primary key and `money` column over the same pair:
  *    both rows arrive as 1234567890123456.8, and `922337203685477.5807` in the `money`
- *    column arrives as 922337203685477.6. tedious computes every `decimal`/`numeric` as
- *    `value / 10^scale` and every `money` as an int64 over 10000 (`readNumeric`,
- *    `readMoney`), so the rounding is the driver's arithmetic, not one column's width.
- *    Sent back, that one key UPDATEd BOTH rows: `float` outranks `decimal` in T-SQL, so the
+ *    column arrives as 922337203685477.6. Its driver computes every `decimal`/`numeric` as
+ *    `value / 10^scale` and every `money` as an int64 over 10000, so the rounding is the
+ *    driver's arithmetic, not one column's width.
+ *    Sent back, that one key UPDATEd BOTH rows: `float` outranks `decimal` in that dialect, so the
  *    column is widened to meet the parameter `mssql` infers for a fractional number, and
  *    both rows are equal to it. Driven through this hook the count check SAW those two
- *    groups and refused, so SQL Server was not writing a wrong row — it was writing the
+ *    groups and refused, so that engine was not writing a wrong row - it was writing the
  *    right one wherever a rounding happened to be unique, and this rule costs it those
  *    writes. They go anyway: which of the two cases is in front of the user cannot be read
  *    off the value, the safety rests on a type `mssql` infers rather than on anything the
  *    engine promises, and the closed side is the safe side here as in the two sets above.
  *
- * The words are the engines' own, which is what `QueryResult.columnTypes` carries. Oracle
- * spells all of `NUMBER`, `DECIMAL`, `NUMERIC`, `DEC` and `FLOAT` as `NUMBER` in
- * `dbTypeName` — measured on the five declarations in one table — so the one word covers
- * that engine. T-SQL reports `decimal`, `numeric`, `money` and `smallmoney` as themselves.
+ * The words are the engines' own, which is what `QueryResult.columnTypes` carries. One engine's
+ * driver spells all of `NUMBER`, `DECIMAL`, `NUMERIC`, `DEC` and `FLOAT` as `NUMBER` in its
+ * type name - measured on the five declarations in one table - so the one word covers
+ * that engine. Another reports `decimal`, `numeric`, `money` and `smallmoney` as themselves.
  *
  * A driver that hands the same column back as a STRING is untouched by this: the string is
- * its own digits and takes the string path in that hook. MEASURED the same day — PostgreSQL 16.15
- * `numeric(20,4)` over `pg`, MySQL 8.4.11 `DECIMAL(20,4)` over mysql2's text AND binary
- * protocols, and DuckDB 1.5.5 `DECIMAL(20,4)` through the `getRowObjectsJson()` the
- * provider reads — all four hand "1234567890123456.7891" over as text, exact to the digit.
+ * its own digits and takes the string path in that hook. MEASURED the same day - an exact
+ * decimal `(20,4)` column on three shipped engines, over both a text and a binary protocol
+ * where one driver has both - all four readings hand "1234567890123456.7891" over as text, exact to the digit.
  *
  * AND THE COST IS REAL, so it is written down rather than implied: a fractional key that
  * happens to be exactly what the row holds is refused with the rest. MEASURED on the same
- * Oracle, `zz969_ten(id NUMBER(20,4))` holding 123456.7891 and 123456.7892 — two values a
- * double carries exactly — used to be asked about and written to its own row, and now is
+ * engine, a `NUMBER(20,4)` key holding 123456.7891 and 123456.7892 - two values a
+ * double carries exactly - used to be asked about and written to its own row, and now is
  * not. It is refused because nothing in front of the editor tells it apart from the case
  * above: the same column, the same driver, the same shape of decimal, and the difference
  * lives only in digits that never left the engine. A key the editor cannot tell apart from
@@ -198,7 +193,7 @@ export function unwrappedType(declaredType: string, wrapper: RegExp): string {
 
 /**
  * The first word of an unwrapped declared type, its parameters off: `DateTime64(6, 'UTC')`
- * is `datetime64`, Trino's `timestamp(3) with time zone` is `timestamp`, and `character
+ * is `datetime64`, `timestamp(3) with time zone` is `timestamp`, and `character
  * varying` is `character`, which is in no set here.
  */
 export function firstWord(name: string): string {
@@ -213,11 +208,11 @@ export function firstWord(name: string): string {
  * How each dialect spells the inferred kinds.
  *
  * The generic set is not portable, and the statement is meant to be run against the
- * engine it was read from: Oracle has no `TEXT` and no `BOOLEAN` before 23c, SQL
- * Server has no `BOOLEAN` at all, and a bare `NUMERIC` on MySQL is `DECIMAL(10,0)` —
+ * engine it was read from: one engine has no `TEXT` and no `BOOLEAN` before its 23c release,
+ * another has no `BOOLEAN` at all, and a bare `NUMERIC` on a third is `DECIMAL(10,0)` -
  * which silently truncates every decimal it was chosen for. Only the dialects that
  * disagree with the standard spelling appear here; the rest fall through to it,
- * including SQLite, whose column types are advisory affinities anyway.
+ * including an embedded engine whose column types are advisory affinities anyway.
  */
 export const STANDARD_DDL_TYPES: Readonly<Record<InferredKind, string>> = {
   text: "TEXT",
@@ -225,7 +220,7 @@ export const STANDARD_DDL_TYPES: Readonly<Record<InferredKind, string>> = {
   numeric: "DOUBLE PRECISION",
   boolean: "BOOLEAN",
   timestamp: "TIMESTAMP",
-  // `BLOB` is the standard spelling and MySQL, SQLite, Oracle and Cassandra all take
+  // `BLOB` is the standard spelling and four shipped engines all take
   // it verbatim, so the four that would otherwise need a row here do not get one.
   binary: "BLOB",
 };
@@ -248,10 +243,10 @@ export const NULL_NON_FINITE: Readonly<Record<NonFiniteWord, string>> = {
  *
  * The four biggest providers declare a bare base name — `varchar`, `decimal`,
  * `VARCHAR2`, `nvarchar`, `varbinary` — because a length or a precision cannot be
- * recovered from the wire, and `src/lib/db/providers/sql/column-types.ts` says why it
- * must not be guessed at: a MySQL `varchar(40)` reports `columnLength` 160 under
+ * recovered from the wire, and it must not be guessed at: one engine's
+ * `varchar(40)` reports `columnLength` 160 under
  * utf8mb4 and 120 under utf8mb3, `mssql` reports 65535 as its sentinel for
- * `varchar(MAX)`, and Oracle reports precision 0 for `COUNT(*)` and scale -127 for
+ * `varchar(MAX)`, and another reports precision 0 for `COUNT(*)` and scale -127 for
  * `1/3`. So the length is genuinely gone, and a bare name carries exactly as much
  * information as one of the inferred kinds above — which is what this maps it to, so
  * that the dialect tables spell it the same way they spell an inferred column.
@@ -265,13 +260,13 @@ export const NULL_NON_FINITE: Readonly<Record<NonFiniteWord, string>> = {
  *
  * The silent narrowing is the worst of the three: the file replays and the data is
  * truncated. Two more of the same class were measured and are covered here — `CREATE
- * TABLE t (c decimal)` is `decimal(10,0)` on MySQL and `NUMBER(*,0)` on Oracle, both
+ * TABLE t (c decimal)` is `decimal(10,0)` on one engine and `NUMBER(*,0)` on another, both
  * of which round every decimal the column existed for, and `character` is
- * `character(1)` even on Postgres.
+ * `character(1)` on every engine measured.
  *
  * Only the four families whose parameters the wire drops are listed. `bit` is measured
- * to narrow to `bit(1)` on Postgres and MySQL and is deliberately NOT here: `pg` hands
- * a bit string back as `"1010"` and `mysql2` hands it back as a Buffer, so the two
+ * to narrow to `bit(1)` on two engines and is deliberately NOT here: one driver hands
+ * a bit string back as `"1010"` and the other hands it back as a Buffer, so the two
  * drivers need different families for the same name, and completing it to one of them
  * would break the INSERT this same export writes for the other.
  */
@@ -322,14 +317,14 @@ export const BARE_TYPE_FAMILY: Readonly<Record<string, InferredKind>> = {
 
 /**
  * A declared type that holds a binary float, spelled the way the providers report it:
- * PostgreSQL's `real` / `double precision`, DuckDB's `FLOAT` / `DOUBLE`, SQLite's
- * declared `REAL`, Oracle's `BINARY_DOUBLE` / `BINARY_FLOAT`, and `float4`/`float8`.
+ * `real` / `double precision`, `FLOAT` / `DOUBLE`, a declared `REAL`, `BINARY_DOUBLE` /
+ * `BINARY_FLOAT`, and `float4`/`float8`.
  */
 export const FLOAT_TYPE = /^(double( precision)?|real|float\d*|binary_(double|float))$/i;
 
 /**
- * The exact numeric types that can hold an infinity, as the providers spell them: PostgreSQL's
- * `numeric` (14 and later), Snowflake's `DECFLOAT`, and the `decimal`/`number` spellings, with or
+ * The exact numeric types that can hold an infinity, as the providers spell them: a `numeric`
+ * on an engine that stores one, a `DECFLOAT`, and the `decimal`/`number` spellings, with or
  * without a precision. Used only by the CSV writer, which lets `-Infinity` through its formula
  * guard in a numeric column (`toCsv`).
  */

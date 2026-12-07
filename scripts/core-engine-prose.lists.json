@@ -582,6 +582,14 @@
         "postgres"
       ],
       "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/lib/db/editor-language/sql.ts",
+      "line": "const language = grammar?.formatterLanguage ?? \"postgresql\";",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the name of a dialect of the sql-formatter library, a third party's vocabulary and the default every dialect used before one declared its own (SF-041), not an engine (N1 Q4)"
     }
   ],
   "jsonMembers": [

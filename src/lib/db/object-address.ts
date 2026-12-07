@@ -7,10 +7,9 @@
  * them, while every other spelling a consumer meets is written by something that qualifies
  * LESS, and each of them qualifies less by a different amount:
  *
- *  - the flat schema reading drops the DEFAULT container and keeps the rest, so SQL Server's
- *    `packages/provider-mssql/src/session.ts` strips `dbo.`, DuckDB's package `src/introspect.ts` strips `main.`,
- *    Couchbase's package `src/keyspace.ts` strips `_default.` and PostgreSQL's package `src/session.ts` strips `public.`;
- *  - `packages/provider-trino/src/introspect.ts` spells every flat name `schema.table` against a
+ *  - the flat schema reading drops the DEFAULT container and keeps the rest, so each package strips its own
+ *    default container's name (`dbo.`, `main.`, `_default.`, `public.`) in its own session or introspection module;
+ *  - a three-level engine's package spells every flat name `schema.table` against a
  *    `[catalog, schema, table]` path, with no default case at all;
  *  - a foreign key's `referencedTable`, which each provider spells in its own dialect;
  *  - a model naming a table for a tool call, which has been shown the address and may still
@@ -20,7 +19,7 @@
  * segment by segment. It was first written as two comparisons, the whole address and its
  * last segment, and those are the same thing as this rule on a one-level engine and nothing
  * like it above that: a two-level engine's flat name sits BETWEEN them and matched neither,
- * so no object on Trino ever joined and every other engine joined only inside its default
+ * so no object on that three-level engine ever joined and every other engine joined only inside its default
  * container.
  *
  * **The MOST QUALIFIED match wins outright.** An address that equals the spelling is taken

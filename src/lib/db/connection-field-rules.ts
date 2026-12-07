@@ -61,8 +61,8 @@ function isSecretField(config: Pick<FieldRuleSpec, "fieldClasses">, field: Dialo
 /**
  * Whether the dialog draws a field the engine takes, by the engine's `fieldShownWhen`: true when the field has no
  * condition, else whether the controlling field holds the declared value. A controlling field left absent (undefined
- * or null) reads as its declared `fieldDefaults` value, the one the provider reads, so Snowflake's absent Sign-in
- * reads as Key pair.
+ * or null) reads as its declared `fieldDefaults` value, the one the provider reads, so an absent sign-in method
+ * reads as the method the engine declares as its default.
  */
 export function connectionFieldShown(
   config: Pick<FieldRuleSpec, "fieldShownWhen" | "fieldDefaults">,
