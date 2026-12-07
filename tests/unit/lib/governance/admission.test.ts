@@ -90,7 +90,6 @@ function hostRule(engine: EditableEngine): void {
       required: null,
       format: { pattern: { source: "^[a-z0-9.-]+$", flags: "" }, sentence: HOST_RULE },
       charRange: null,
-      check: null,
     },
   ];
 }
