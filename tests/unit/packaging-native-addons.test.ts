@@ -97,6 +97,10 @@ const SCANNED: readonly ScannedPart[] = [
   { file: "Dockerfile" },
   { file: "Dockerfile.alpine" },
   { file: "Dockerfile.alpine-slim" },
+  ...readdirSync(join(ROOT, "packaging", "winget"))
+    .filter((entry) => entry.endsWith(".tmpl"))
+    .sort()
+    .map((entry) => ({ file: `packaging/winget/${entry}` })),
 ];
 
 /** A scanned part's lines, each with its line number in the whole file. */
