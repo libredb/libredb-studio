@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 0,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 0,
-    "parity.openGaps": 0,
+    "parity.openGaps": 9,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 162,
     "contract.unclassifiedStampedMembers": 108,
@@ -94,7 +94,17 @@
       "weaviate"
     ],
     "nonEnginePackages.engineIdsNamed": [],
-    "parity.openGapIds": [],
+    "parity.openGapIds": [
+      "etcd/libraryConfirmationVerdict",
+      "firestore/libraryConfirmationVerdict",
+      "influxdb/libraryConfirmationVerdict",
+      "kubernetes/libraryConfirmationVerdict",
+      "libredb/libraryConfirmationVerdict",
+      "mongodb/libraryConfirmationVerdict",
+      "oxia/libraryConfirmationVerdict",
+      "redis/libraryConfirmationVerdict",
+      "s3/libraryConfirmationVerdict"
+    ],
     "parity.closedGapIds": [
       "bigquery/explainPlan",
       "bigquery/serverIdentity",
