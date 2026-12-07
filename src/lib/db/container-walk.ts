@@ -21,6 +21,7 @@
  * states, through which the object routes read each listing as a host core tree call under a
  * deadline of its own; a caller holding a provider builds one from its capabilities and its listing.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { containerDepth, type ObjectModelView } from "@/lib/db/object-kinds";
 import { pathKey } from "@/lib/db/object-path";
 import type { Container, ProviderCapabilities } from "@/lib/db/types";
@@ -239,7 +240,7 @@ export function scopeGroundingContainers(
   const wanted = new Set(
     [
       ...(enumeration.defaultContainer === undefined ? [] : [enumeration.defaultContainer]),
-      ...(scope.alsoWalk ?? []),
+      ...(scope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk")),
     ].map(pathKey),
   );
   const fallback = enumeration.defaultContainer === undefined ? scope.whenNoDefault : undefined;
@@ -278,5 +279,7 @@ export function scopeGroundingContainers(
 export function scopeReadsUnder(scope: ProviderCapabilities["agentWalkScope"], parent: Container): boolean {
   if (scope === undefined || parent.isSessionDefault === true) return true;
   const key = pathKey(parent.path);
-  return (scope.alsoWalk ?? []).some((path) => pathKey(path.slice(0, parent.path.length)) === key);
+  return (scope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk")).some(
+    (path) => pathKey(path.slice(0, parent.path.length)) === key,
+  );
 }

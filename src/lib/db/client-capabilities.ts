@@ -427,7 +427,8 @@ export function sessionExplainSupport(
 
 /** The model members of `model` in the capability form; see `recordCapabilities`. */
 function capabilityModel(engine: EngineRecord, model: ComposedObjectModel): Partial<ProviderCapabilities> {
-  const { containerPathShapes, keyScan } = model;
+  const { containerPathShapes } = model;
+  const keyScan = model.keyScan ?? absentReading("engines[].objects.keyScan");
   return {
     ...(model.containerLevels.length === 0 ? {} : { containerLevels: capabilityLevels(engine, model.containerLevels) }),
     ...(containerPathShapes === "exact" ? {} : { containerPathShapes }),
@@ -446,7 +447,7 @@ function capabilityModel(engine: EngineRecord, model: ComposedObjectModel): Part
     ...(model.maskedNameKinds.length === 0
       ? {}
       : { machineRedaction: Object.freeze({ maskedNameKinds: Object.freeze([...model.maskedNameKinds]) }) }),
-    ...(keyScan === undefined ? {} : { keyScan: capabilityKeyScan(keyScan) }),
+    ...(keyScan === null ? {} : { keyScan: capabilityKeyScan(keyScan) }),
     ...(model.declaresForeignKeys === undefined ? {} : { declaresForeignKeys: model.declaresForeignKeys }),
   };
 }
@@ -469,6 +470,7 @@ function capabilityLevelWalk(levels: NonNullable<DeclaredKeyScanShape["levels"]>
  * checks are one reading.
  */
 export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapability {
+  const levels = shape.levels ?? absentReading("engines[].objects.keyScan.levels");
   return Object.freeze({
     defaultCount: shape.defaultCount,
     maxCount: shape.maxCount,
@@ -476,7 +478,7 @@ export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapabilit
     cursor: shape.cursor,
     pattern: shape.pattern,
     totalScope: shape.totalScope,
-    ...(shape.levels === undefined ? {} : { levels: capabilityLevelWalk(shape.levels) }),
+    ...(levels === null ? {} : { levels: capabilityLevelWalk(levels) }),
     ...(shape.database === "numbered" ? { database: "numbered" as const } : {}),
   });
 }

@@ -75,6 +75,7 @@ import type {
   MonitoringPanels,
   ProviderManifest,
 } from "../manifest/manifest-types.generated";
+import { absentReading } from "../manifest/absent-readings";
 import { type ComposedObjectModel, composeObjectModel } from "../manifest/compose";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
@@ -331,7 +332,7 @@ function editRefusals(session: HostSession, request: EditRequest): readonly Call
  * is asked for it.
  */
 function sessionKeyScanShape(session: HostSession): KeyScanShape {
-  const shape = session.objectModel?.keyScan ?? null;
+  const shape = session.objectModel?.keyScan ?? absentReading("engines[].objects.keyScan");
   if (shape === null) {
     throw new Error(
       "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",

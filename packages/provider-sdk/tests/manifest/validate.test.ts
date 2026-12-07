@@ -9542,10 +9542,10 @@ describe("the object model", () => {
     // A walk that also answers one level at a time states levels as the literal true, or as an object naming its
     // root kind ("a level walk may name its root kind"), and nothing else.
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
-    // False is what leaving the level walk out already means.
-    expect(refusedShape("levels", false)).toEqual([refusal("default-stated", `${SHAPE}/levels`)]);
+    // Null is what leaving the level walk out already means, and false is no spelling of it.
+    expect(refusedShape("levels", null)).toEqual([refusal("default-stated", `${SHAPE}/levels`)]);
     expect(refusedShape("levels", {})).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
-    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // A level walk nests by one code unit, so no folder is cut inside its separator; a key walk keeps up to four.
     const levelled = (separator: string) =>
       walked((m) => Object.assign(objectsOf(m).keyScan, { levels: true, separator }));
@@ -9582,6 +9582,46 @@ describe("the object model", () => {
     expect(refusalSentence(refusal("key-scan-levels-separator", `${SHAPE}/separator`))).toBe(
       `The key scan's separator at ${SHAPE}/separator is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`,
     );
+  });
+
+  test("a key scan shape that leaves levels out reads as no level walk, so no rule of a level walk holds it", () => {
+    const SHAPE = `${OBJECTS}/keyScan`;
+    const walked = (change: (m: Json) => void) =>
+      manifest((m) => {
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = {
+          ...objectModel(),
+          keyScan: {
+            defaultCount: 100,
+            maxCount: 1_000,
+            separator: "/",
+            cursor: "decimal",
+            pattern: "prefix",
+            totalScope: "none",
+          },
+        };
+        change(m);
+      });
+    const keysOnly = walked((m) => {
+      delete objectsOf(m).keyScan.levels;
+      Object.assign(objectsOf(m).keyScan, { separator: "::", pattern: "glob", totalScope: "walk", count: "hint" });
+    });
+
+    expect(refusalsFor(keysOnly)).toEqual([]);
+    // The same shape stating a level walk is held to every rule of one.
+    const levelled = walked((m) =>
+      Object.assign(objectsOf(m).keyScan, {
+        levels: true,
+        separator: "::",
+        pattern: "glob",
+        totalScope: "walk",
+        count: "hint",
+      }),
+    );
+    expect(refusalsFor(levelled)).toEqual([
+      refusal("key-scan-levels-spelling", `${SHAPE}/levels`),
+      refusal("key-scan-levels-separator", `${SHAPE}/separator`),
+    ]);
   });
 
   test("a level walk may name its root kind", () => {
@@ -9622,8 +9662,8 @@ describe("the object model", () => {
     expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
-    expect(rootedAs(false)).toEqual([refusal("default-stated", `${SHAPE}/levels`)]);
-    expect(rootedAs(null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(null)).toEqual([refusal("default-stated", `${SHAPE}/levels`)]);
     // The root kind is a kind the model states.
     expect(rootedAs({ rootKind: "shelf" })).toEqual([refusal("object-kind-unstated", ROOT_KIND)]);
     expect(

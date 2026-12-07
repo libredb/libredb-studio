@@ -37,7 +37,7 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].editor.withholdsSchemaDiagram": false,
   "engines[].objects.agentWalkScope.alsoWalk": NONE,
   "engines[].objects.keyScan": null,
-  "engines[].objects.keyScan.levels": false,
+  "engines[].objects.keyScan.levels": null,
   "engines[].objects.objectKinds[].group": null,
   "engines[].objects.rowActions": NONE,
   "engines[].objects.tablesNeedContainer": false,

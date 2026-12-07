@@ -46,6 +46,7 @@ import type {
   MaintenanceSpec,
   MonitoringPanels,
 } from "../manifest/manifest-types.generated";
+import { absentReading } from "../manifest/absent-readings";
 import type { ComposedObjectKind, ComposedObjectModel } from "../manifest/compose";
 import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
@@ -473,7 +474,12 @@ export function checkEditRequest(model: ComposedObjectModel, request: EditReques
 function levelAdmitted(shape: KeyScanShape, request: unknown): boolean {
   try {
     const level = readOwn(request, "level");
-    return level.kind === "absent" || (level.kind === "data" && level.value === true && shape.levels !== undefined);
+    return (
+      level.kind === "absent" ||
+      (level.kind === "data" &&
+        level.value === true &&
+        (shape.levels ?? absentReading("engines[].objects.keyScan.levels")) !== null)
+    );
   } catch {
     return false;
   }

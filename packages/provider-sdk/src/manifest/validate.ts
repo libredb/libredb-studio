@@ -1669,15 +1669,17 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   });
   for (const [kind, pointer] of facetKindReferences(engine, at)) named(kind, pointer);
   const shape = model.keyScan ?? absentReading("engines[].objects.keyScan");
+  // A shape that leaves its levels out walks keys only, so it is held to no rule of a level walk.
+  const levelWalk = shape === null ? null : (shape.levels ?? absentReading("engines[].objects.keyScan.levels"));
   if (shape !== null && shape.defaultCount > shape.maxCount) {
     refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
   }
-  if (shape !== null && shape.levels !== undefined && shape.separator.length !== 1) {
+  if (shape !== null && levelWalk !== null && shape.separator.length !== 1) {
     refusals.push(schemaRefusal("key-scan-levels-separator", `${base}/keyScan/separator`));
   }
   if (
     shape !== null &&
-    shape.levels !== undefined &&
+    levelWalk !== null &&
     (shape.pattern !== "prefix" ||
       shape.totalScope !== "none" ||
       shape.database !== undefined ||
@@ -1685,8 +1687,8 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   ) {
     refusals.push(schemaRefusal("key-scan-levels-spelling", `${base}/keyScan/levels`));
   }
-  if (shape !== null && typeof shape.levels === "object") {
-    const { rootKind } = shape.levels;
+  if (levelWalk !== null && typeof levelWalk === "object") {
+    const { rootKind } = levelWalk;
     const pointer = `${base}/keyScan/levels/rootKind`;
     named(rootKind, pointer);
     if (model.containerLevels.length > 0) refusals.push(schemaRefusal("key-scan-root-kind-container", pointer));

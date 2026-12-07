@@ -1,5 +1,6 @@
 "use client";
 
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { appFetch } from "@/lib/config/base-path";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useReadGeneration } from "@/hooks/use-read-generation";
@@ -135,7 +136,7 @@ async function sessionScopedContainers(
   const walk = capabilities.agentWalkScope;
   const depth = containerDepth(capabilities);
   const levels = capabilities.containerLevels ?? [];
-  const alsoWalk = walk?.alsoWalk ?? [];
+  const alsoWalk = walk?.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk");
   let parentDefault: readonly string[] | undefined;
   let level = await list();
   for (let at = 1; at < depth; at++) {
