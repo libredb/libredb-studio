@@ -6,6 +6,9 @@
  * Ported from the legacy suite's configuration cases (tests/integration/db/mssql-provider.test.ts at 99045ca7a, which
  * read the `mssql.config` the legacy `buildConfig` handed the driver), asserted here on the configuration
  * `mssqlConfig` builds from an `OpenContext`. Every host is a reserved example name.
+ *
+ * A transaction this session opens ends at its commit, its rollback or the session's release, and has no timeout of its
+ * own, so Studio's transaction ownership releases a session whose owner left it open.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

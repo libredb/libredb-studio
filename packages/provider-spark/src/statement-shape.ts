@@ -5,6 +5,14 @@ import manifest from "../libredb-provider.json" with { type: "json" };
 /**
  * The refusals made before any call to Spark, each read under the grammar the manifest states for Spark, so
  * the statement Spark parses is the one Studio's confirmation gate and row limiter read. Pure: no I/O, no logger.
+ *
+ * Spark readings Studio's confirmation gate was shaped by, moved here from its comments: a `"` opens a string unless
+ * `spark.sql.ansi.enabled` and `spark.sql.ansi.doubleQuotedIdentifiers` are both on; a function name resolves without
+ * case, quoted or not, so `` `Reflect`(1) `` calls `reflect`; `IDENTIFIER('f')(1)` calls a function whose name the run
+ * computes; names hold no `$`, so a `$$` right after a name's letters opens a dollar-quoted run; the lexer counts every
+ * character JavaScript's `\s` matches as white space (U+00A0 and U+3000 among them) and `String.trim` removes every
+ * character at or below U+0020 from an unquoted configuration key; and the `configKey` rule reads a quoted key as the
+ * inner text of the closed run, a doubled quote collapsed to one.
  */
 export const SPARK_STATEMENT_SENTENCES = Object.freeze({
   scriptBlock:

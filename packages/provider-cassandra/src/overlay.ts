@@ -17,6 +17,13 @@
  *
  * The manifest states no grounding of its own, so a plan run on Cassandra is told the SQL family's grounding: the
  * legacy overlay's three CQL planning rules and its `relations: false` have no form a package can state yet.
+ *
+ * On 2026-11-02 Apache Cassandra 5.0.9, as a role holding only SELECT on its keyspace, ran a `SELECT` (`JSON` and
+ * `DISTINCT` too) and answered `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and `OFFSET` with a syntax error, so a read pages
+ * by `WHERE token(<partition key>) > token(<last key read>)`; the manifest's read query forms follow it. A missing
+ * table answers `unconfigured table`, which Studio reads as an absent monitoring panel; CQL has no constant predicate,
+ * so a preview carries no WHERE clause (#1410); and a result with a repeated column name is refused, since the driver
+ * has already kept only one of the values.
  */
 import {
   type AgentCatalogComposer,

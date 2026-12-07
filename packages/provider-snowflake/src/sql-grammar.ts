@@ -2,6 +2,9 @@
  * The grammar the package declares, its manifest's grammar facts compiled by the SDK's `grammarFromFacts`: the grammar
  * Studio's own SQL readers read Snowflake's statements with, so the statements module reads a statement's operative
  * keyword, its spans and its words as they do.
+ *
+ * Snowflake's compiler evaluates a `SYSTEM$` function while it explains a statement (SF-001), so Studio's explain
+ * strategy for this engine declines whatever the confirmation forms the manifest states find in it.
  */
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import { grammarFromFacts, type SqlGrammar } from "@libredb/provider-sdk/sql";

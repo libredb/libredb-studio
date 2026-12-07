@@ -32,6 +32,16 @@
  * documents: the pattern shape for "everything up to the trailing comment"
  * backtracks catastrophically, and the SDK's `sql/leading-keyword.ts` records
  * three measured failures of exactly that kind.
+ *
+ * Oracle readings Studio's statement readers were shaped by, moved here from their comments: on 2026-11-02 Oracle AI
+ * Database 26ai Free 23.26.3, through the agent read-only path, ran a `SELECT` and a `WITH`, answered a bare `VALUES`
+ * and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, refused `EXPLAIN PLAN`, which writes its rows into
+ * PLAN_TABLE, inside the read-only transaction (ORA-01456), and has no `LIMIT` (ORA-03047), paging with `OFFSET m ROWS
+ * FETCH NEXT n ROWS ONLY`. `LIMIT` is non-reserved, so `FROM products limit, orders` names a table aliased `limit`;
+ * `CROSS APPLY` and `OUTER APPLY` bring in a second table with no comma; a block cut at its first `;` was refused as a
+ * fragment (#1312); `EXECUTE IMMEDIATE 'DROP TABLE t PURGE'` drops a table from inside a string; Oracle commits around
+ * DDL; an unquoted name folds to upper case; and a result's repeated column name is numbered by the driver (`ID_1`). On
+ * 2026-08-23 Oracle Free 23ai answered a single NULL row when its counter denominators were 0.
  */
 
 import {

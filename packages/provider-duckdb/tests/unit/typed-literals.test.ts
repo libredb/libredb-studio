@@ -6,6 +6,10 @@
  * tests/unit/db/sql-writing/export-fixtures.ts) and what the legacy writer (duckdbLiteral in src/lib/db/providers/sql/duckdb/typed-literals.ts at 1689df5c3) wrote for it, as the golden at that commit
  * records it (tests/unit/db/sql-writing/golden/duckdb.txt): a literal, or the words of a skipped row; a null answer
  * leaves the cell to Studio, here the manifest's composite literal forms for a LIST, MAP or STRUCT.
+ *
+ * The declared types an export's CREATE TABLE carries here hold an array suffix (`INTEGER[3]`), a nested map
+ * (`MAP(INTEGER, VARCHAR[])`) and a double-quoted field name inside `STRUCT("a" ...)`, which is why Studio writes a
+ * declared type as the engine spelled it rather than re-spelling it.
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";

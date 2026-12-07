@@ -6,6 +6,11 @@
  * Budgets refuse rather than truncate: an answer past twice the byte budget and its envelope is not read further, and
  * a result past the row or the byte budget is refused. The sentences are Studio's own for every provider, copied here
  * as the other packages copy them, since a package imports nothing from Studio.
+ *
+ * On 2026-11-02 Couchbase Server 8.0.2 Enterprise, through this path, ran a `SELECT` (a `WITH` before it too) paged
+ * with `LIMIT n OFFSET m`, and SQL++ has no bare `VALUES` or `TABLE` statement; the manifest's read query forms follow
+ * it. Couchbase numbers its warnings where other engines label them with a string, so a warning's code is kept
+ * verbatim.
  */
 import type { ReadBudget } from "@libredb/provider-sdk/calls";
 import { CouchbaseBudgetRefusal } from "./errors";

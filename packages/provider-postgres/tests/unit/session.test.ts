@@ -7,6 +7,20 @@
  * Ported from the legacy provider's pool and TLS configuration (`buildPoolConfig`, `tunnelledServerName`,
  * `buildSSLConfig` and the SQL base's `shouldEnableSSL` in src/lib/db/providers/sql at 704cd08d5), asserted here on
  * the configuration `postgresPoolConfig` builds from an `OpenContext`. Every host is a reserved example name.
+ *
+ * PostgreSQL readings Studio's statement readers and editor were shaped by, moved here from their comments. `EXPLAIN`
+ * executes the explained statement only when `ANALYZE` is on (`EXPLAIN ANALYZE DELETE`, `EXPLAIN (ANALYZE, BUFFERS)
+ * UPDATE`), `ANALYSE` is the British spelling of that option, an option's boolean is read by `parse_bool`, and
+ * CockroachDB shares that grammar and the data-modifying CTE grammar (#1862). The scanner takes the longest of the
+ * integer, hex, octal, binary, numeric and real forms, with an identifier glued on read as trailing junk, so `0x1` is 1
+ * and `0`, `0x0`, `0b0`, `0o0` and `0_0` are 0. `#` is an operator, a `'a\'` literal is closed, a `--` comment ends at
+ * a bare carriage return, `(TABLE t)` is a complete query, `FROM ONLY products` reads `products`, and `TOP` is not
+ * reserved, so `SELECT top(x) id FROM t` is a function's value under the alias `id`. Block comments nest, so a `;`
+ * inside a nested comment ends no statement. On PostgreSQL 16 a select-list subquery supplied another table's value
+ * under a name of this table's, so an edit overwrote `products.note` with a value typed for `orders`; two edited cells
+ * wrote two rows, neither of them the ones on screen; and node-postgres keeps the LAST of two same-named result fields.
+ * On 18.6 a table of a schema off the search path is `relation "regions" does not exist` when written bare (#1397), and
+ * completions quote a name by the server's keyword-aware `quote_ident` rule.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

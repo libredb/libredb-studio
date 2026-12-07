@@ -6,6 +6,9 @@
  *
  * `oracledb.createPool` is replaced for the whole file by a recording stand-in (one file per process, tests/run-tests.ts),
  * so no socket is opened: each case hands it the pool it answers with.
+ *
+ * A transaction this session opens has no timeout of its own, so Studio's transaction ownership releases a session
+ * whose owner left it open.
  */
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";

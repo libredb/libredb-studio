@@ -11,6 +11,14 @@
  * as the least-privilege user under `readonly = 1`). Studio hands each composer the literal writer the engine's SQL
  * writing names (`sqlWriting.escapeLiteral`, `literalDoubleAndBackslash`), which doubles a backslash as well as the
  * quote.
+ *
+ * Readings Studio's statement readers and export were shaped by, moved here from their comments: on 2026-11-01
+ * ClickHouse 26.7.1.1315 refused a bare `VALUES` and `TABLE` and ran `EXPLAIN`, which the manifest's read query forms
+ * follow; `SELECT * EXCEPT (id) FROM t` is a column exclusion over one table; `LIMIT 0, 50` is a page of one table; on
+ * 2026-10-03 or 04 a `Map` cell replayed as `'{"k":1}'` answered `Cannot parse quoted string`; a declared type can
+ * carry a single-quoted argument (`DateTime64(3, 'Europe/Istanbul')`, `Enum8('a' = 1)`); a missing monitoring table
+ * answers "Unknown table expression identifier 'system.parts'"; a column default is the bare expression for kind
+ * `DEFAULT`; and on 25.8 a table really named `.inner_id.fake` broke a preview that read its dots as qualifiers.
  */
 import { type AgentCatalogComposer, equalsClause } from "@libredb/provider-sdk/agent";
 
