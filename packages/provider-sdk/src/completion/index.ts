@@ -8,6 +8,8 @@
  * - `completionRefusals(data, tokenizerData)`: every rule a table breaks, each with a JSON Pointer into it; the
  *   manifest validator refuses a manifest by the same rules, so the two cannot disagree.
  * - `compileCompletions(data, tokenizerData)`: the table compiled, or a `CompletionDataError` naming every refusal.
+ * - `composeCompletionData(data)`: the table with each member it may leave out read at its absent reading, the one form
+ *   every reader reads; the refusals and the compiler compose the table they are handed themselves.
  * - `completionItemsAt(compiled, text, offset, objects)`: the items offered at `offset` of `text` with the editor's
  *   schema objects, and the offset the replaced text starts at.
  * - `spelledName(list, segments)`: the text a name list's offered name inserts for an object of the path `segments`,
@@ -70,12 +72,13 @@
  * Where the replaced text would hold a line break, nothing is offered.
  *
  * It imports nothing but its own files, the tokenizer entry, the shell word reader, the canonical JSON text, the UTF-8
- * byte count and the manifest's generated types, so it loads in a browser as on a server, and a package's own tests run
- * the completion the browser runs (the testing entry's `checkDeclaredCompletions` holds a table to the legacy
- * function it replaces).
+ * byte count, the manifest's generated types and the leaf table of absent readings, so it loads in a browser as on a
+ * server, and a package's own tests run the completion the browser runs (the testing entry's
+ * `checkDeclaredCompletions` holds a table to the legacy function it replaces).
  */
 export type { CompiledCompletions } from "./compile";
 export { compileCompletions } from "./compile";
+export { type ComposedEditorCompletion, composeCompletionData } from "./compose";
 export { type CompletionAnswer, COMPLETION_MAX_TEXT, completionItemsAt } from "./items";
 export { type CompletionItem, type CompletionSchemaObject, spelledName } from "./names";
 export {

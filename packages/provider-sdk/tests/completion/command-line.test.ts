@@ -115,6 +115,26 @@ describe("a command line's completion", () => {
     expect(at("acme --zone ")).toEqual(nothing("acme --zone "));
   });
 
+  test("a lead that leaves its prompts out strips no prompt word, and a global flag that leaves offered out is not offered", () => {
+    // A lead with no prompt word and a global flag not offered among a command's flags leave the member out, its only
+    // spelling of none (#3252).
+    const table = commandCompletion();
+    const line = table.commandLine;
+    if (line?.lead === undefined) throw new Error("the planted command line states no lead");
+    const { prompts: _prompts, ...lead } = line.lead;
+    const globalFlags = line.globalFlags.map(({ offered: _offered, ...flag }) => flag);
+    const bare = compileCompletions({ ...table, commandLine: { ...line, lead, globalFlags } }, commandTokenizer());
+    const read = (text: string) => completionItemsAt(bare, text, text.length, OBJECTS);
+    const starts = words("keyword", ["acme box ls", "acme boxctl", "peek"]);
+    expect(read("acme ")).toEqual({ start: 0, items: starts });
+    // With no prompt word, a leading % is a plain word that names no command.
+    expect(read("% acme ")).toEqual(nothing("% acme "));
+    expect(read("acme boxctl list-items -")).toEqual({
+      start: 23,
+      items: words("property", ["--box", "--order", "--max"]),
+    });
+  });
+
   test("a replaced text that would span a line offers nothing", () => {
     expect(at("acme \\\nb")).toEqual(nothing("acme \\\nb"));
     expect(at("acme box \\\nl")).toEqual({ start: 11, items: words("keyword", ["ls"]) });

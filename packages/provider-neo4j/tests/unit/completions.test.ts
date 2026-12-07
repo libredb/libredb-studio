@@ -290,7 +290,7 @@ describe("the declared completion table", () => {
   test("the procedures and the SHOW forms the table offers are the policy profile's own lists", () => {
     // The legacy provider read them from the connected engine's profile, and offered nothing without one; the data
     // states the one profile's lists.
-    const words = (name: string) => TABLE.wordLists.find((list) => list.name === name)?.words;
+    const words = (name: string) => TABLE.wordLists?.find((list) => list.name === name)?.words;
     expect(words("procedures")).toEqual([...NEO4J_POLICY_PROFILE.readPolicy.allowedProcedures]);
     const forms: string[] = [];
     for (const form of NEO4J_POLICY_PROFILE.readPolicy.allowedShowForms) {

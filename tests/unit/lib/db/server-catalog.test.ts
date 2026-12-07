@@ -1512,7 +1512,7 @@ describe("the set rules", () => {
     // language as its last subject: since LibreDB moved into its provider package (#3182) every bundled language is
     // one of the installed editor's own.
     const tokenizer: EditorTokenizer = JSON.parse(readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
-    const otherTokenizer: EditorTokenizer = { ...tokenizer, lineComment: null };
+    const { lineComment: _comment, ...otherTokenizer }: EditorTokenizer = tokenizer;
     const ownId = `acme-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const tokenizerOf =
       (monacoId: string, accent: string, tokenizerData: EditorTokenizer) => (engine: EditableEngine) => {
@@ -1603,7 +1603,7 @@ describe("the set rules", () => {
     // The same table with its word list one word shorter.
     const other: EditorCompletion = {
       ...table,
-      wordLists: table.wordLists.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
+      wordLists: table.wordLists?.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
     };
     const first = admittedFor(
       "acme-first",
@@ -1626,7 +1626,7 @@ describe("the set rules", () => {
     const table = statementCompletion();
     const other: EditorCompletion = {
       ...table,
-      wordLists: table.wordLists.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
+      wordLists: table.wordLists?.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
     };
     const besideJson = (completionData: EditorCompletion) => (engine: EditableEngine) => {
       completingIn("json", completionData)(engine);

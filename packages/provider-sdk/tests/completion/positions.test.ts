@@ -13,8 +13,15 @@ import {
   type CompletionSchemaObject,
   compileCompletions,
   completionItemsAt,
+  completionRefusals,
+  composeCompletionData,
 } from "@libredb/provider-sdk/completion";
-import { generatedName, statementCompletion, statementTokenizer } from "../helpers/planted-completions";
+import {
+  commandCompletion,
+  generatedName,
+  statementCompletion,
+  statementTokenizer,
+} from "../helpers/planted-completions";
 
 const compiled = compileCompletions(statementCompletion(), statementTokenizer());
 
@@ -117,6 +124,78 @@ describe("a statement language's completion positions", () => {
     expect(completionItemsAt(runless, text, text.length, OBJECTS)).toEqual({ start: text.length, items: [] });
   });
 
+  test("a completion table that leaves a list out offers nothing from it, and an offer that names one is refused", () => {
+    // A table with no word list, or no name list, leaves the member out, its only spelling of none (#3252).
+    const table = statementCompletion();
+    const [source] = table.positions ?? [];
+    if (source === undefined) throw new Error("the planted statement table states no position");
+    const { wordLists: _words, ...nameOnly } = table;
+    const names = compileCompletions({ ...nameOnly, positions: [source] }, statementTokenizer());
+    expect(completionItemsAt(names, "TAKE x OF ", 10, OBJECTS)).toEqual({ start: 10, items: SHELVES("") });
+    expect(completionItemsAt(names, "", 0, OBJECTS)).toEqual({ start: 0, items: [] });
+    const { nameLists: _names, ...wordOnly } = table;
+    const wordPosition = {
+      states: ["root"],
+      typed: { tokens: ["identifier" as const], run: false },
+      offers: [{ words: "keywords" }],
+    };
+    const words = compileCompletions({ ...wordOnly, positions: [wordPosition] }, statementTokenizer());
+    expect(completionItemsAt(words, "", 0, OBJECTS)).toEqual({ start: 0, items: KEYWORDS });
+
+    expect(completionRefusals(nameOnly, statementTokenizer())).toEqual([
+      { rule: "completion-list-undeclared", pointer: "/positions/1/offers/1/words" },
+    ]);
+    expect(completionRefusals(wordOnly, statementTokenizer())).toEqual([
+      { rule: "completion-list-undeclared", pointer: "/positions/0/offers/0/names" },
+      { rule: "completion-list-undeclared", pointer: "/positions/1/offers/0/columns/of" },
+    ]);
+  });
+
+  test("a position that leaves its typed tokens, texts and open states out reads no match as typed text", () => {
+    // Each member of a typed text a position leaves out reads as none (#3252): with none of them, the typed text is
+    // always empty, so the position matches only where the cursor's own state is one it lists.
+    const table = statementCompletion();
+    const position = { states: ["root", "afterSource"], typed: { run: false }, offers: [{ words: "keywords" }] };
+    const bare = compileCompletions({ ...table, positions: [position] }, statementTokenizer());
+    expect(completionItemsAt(bare, "TAKE ", 5, OBJECTS)).toEqual({ start: 5, items: KEYWORDS });
+    expect(completionItemsAt(bare, "TA", 2, OBJECTS)).toEqual({ start: 2, items: KEYWORDS });
+    expect(completionItemsAt(bare, "TAKE x OF [a", 12, OBJECTS)).toEqual({ start: 12, items: [] });
+  });
+
+  test("a completion table composed reads each member it leaves out at its none and keeps each it states", () => {
+    const position = { states: ["root"], typed: { run: false }, offers: [{ words: "keywords" }] };
+    expect(composeCompletionData({ triggerCharacters: [], positions: [position] })).toEqual({
+      triggerCharacters: [],
+      wordLists: [],
+      nameLists: [],
+      positions: [{ ...position, typed: { tokens: [], texts: [], run: false, open: [] } }],
+    });
+    const statement = statementCompletion();
+    expect<unknown>(composeCompletionData(statement)).toEqual({
+      ...statement,
+      positions: (statement.positions ?? []).map((stated) => ({
+        ...stated,
+        typed: { tokens: [], texts: [], open: [], ...stated.typed },
+      })),
+    });
+
+    const command = commandCompletion();
+    const line = command.commandLine;
+    if (line?.lead === undefined) throw new Error("the planted command line states no lead");
+    const { prompts: _prompts, ...lead } = line.lead;
+    const globalFlags = line.globalFlags.map(({ offered: _offered, ...flag }) => flag);
+    const composed = composeCompletionData({ ...command, commandLine: { ...line, lead, globalFlags } });
+    expect<unknown>(composed.commandLine).toEqual({
+      ...line,
+      lead: { ...lead, prompts: [] },
+      globalFlags: globalFlags.map((flag) => ({ ...flag, offered: false })),
+    });
+    expect<unknown>(composeCompletionData(command).commandLine).toEqual({
+      ...line,
+      globalFlags: line.globalFlags.map((flag) => ({ offered: false, ...flag })),
+    });
+  });
+
   test("an open quoted name is the typed text and its filterText is the insert text", () => {
     expect(at(`TAKE x OF [${db}]::[m`)).toEqual({ start: 10, items: SHELVES("[") });
     expect(at("TAKE x OF [")).toEqual({ start: 10, items: SHELVES("[") });
@@ -136,7 +215,7 @@ describe("a statement language's completion positions", () => {
     const bare = compileCompletions(
       {
         ...data,
-        nameLists: data.nameLists.map((list) => ({ ...list, quote: unescaped })),
+        nameLists: data.nameLists?.map((list) => ({ ...list, quote: unescaped })),
         positions: data.positions?.map((position) => ({
           ...position,
           offers: position.offers.map((offer) =>

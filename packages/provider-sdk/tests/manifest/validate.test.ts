@@ -11886,6 +11886,114 @@ describe("an editor language's completion table", () => {
       cases.map(([name, , expected]) => [name, [expected]]),
     );
   });
+
+  const LANGUAGE_AT = "/engines/0/editor/language";
+  /** The statement table with one position offering its word list, so the table may leave its name lists out. */
+  const wordsOnly = (data: Json): void => {
+    data.positions = [
+      { states: ["root"], typed: { tokens: ["identifier"], run: false }, offers: [{ words: "keywords" }] },
+    ];
+  };
+  /** The statement table with its word offer taken out, so the table may leave its word lists out. */
+  const namesOnly = (data: Json): void => {
+    data.positions[1].offers = data.positions[1].offers.filter((offer: Json) => !("words" in offer));
+  };
+  // Each converted member of a tokenizer and a completion table by its pointer under the editor language, the table it
+  // is read in, a change that leaves it out and a change that states its default (#3252): absence is the member's only
+  // spelling of none, and its default stated is refused as default-stated.
+  const converted: readonly (readonly [
+    string,
+    "statement" | "command",
+    (language: Json) => void,
+    (language: Json) => void,
+  ])[] = [
+    [
+      "tokenizerData/wordLists",
+      "command",
+      (language) => delete language.tokenizerData.wordLists,
+      (language) => (language.tokenizerData.wordLists = []),
+    ],
+    [
+      "tokenizerData/lineComment",
+      "command",
+      (language) => delete language.tokenizerData.lineComment,
+      (language) => (language.tokenizerData.lineComment = null),
+    ],
+    [
+      "tokenizerData/autoClosingPairs",
+      "command",
+      (language) => delete language.tokenizerData.autoClosingPairs,
+      (language) => (language.tokenizerData.autoClosingPairs = []),
+    ],
+    [
+      "completionData/wordLists",
+      "statement",
+      (language) => {
+        namesOnly(language.completionData);
+        delete language.completionData.wordLists;
+      },
+      (language) => {
+        namesOnly(language.completionData);
+        language.completionData.wordLists = [];
+      },
+    ],
+    [
+      "completionData/nameLists",
+      "statement",
+      (language) => {
+        wordsOnly(language.completionData);
+        delete language.completionData.nameLists;
+      },
+      (language) => {
+        wordsOnly(language.completionData);
+        language.completionData.nameLists = [];
+      },
+    ],
+    [
+      "completionData/positions/0/typed/tokens",
+      "statement",
+      (language) => delete language.completionData.positions[0].typed.tokens,
+      (language) => (language.completionData.positions[0].typed.tokens = []),
+    ],
+    [
+      "completionData/positions/0/typed/texts",
+      "statement",
+      (language) => delete language.completionData.positions[0].typed.texts,
+      (language) => (language.completionData.positions[0].typed.texts = []),
+    ],
+    [
+      "completionData/positions/0/typed/open",
+      "statement",
+      (language) => delete language.completionData.positions[0].typed.open,
+      (language) => (language.completionData.positions[0].typed.open = []),
+    ],
+    [
+      "completionData/commandLine/lead/prompts",
+      "command",
+      (language) => delete language.completionData.commandLine.lead.prompts,
+      (language) => (language.completionData.commandLine.lead.prompts = []),
+    ],
+    [
+      "completionData/commandLine/globalFlags/0/offered",
+      "command",
+      (language) => delete language.completionData.commandLine.globalFlags[0].offered,
+      (language) => (language.completionData.commandLine.globalFlags[0].offered = false),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, table, leaveOut, stateNone) => {
+      const read = table === "statement" ? statement : command;
+      const changed = (change: (language: Json) => void): Json => {
+        const draft = read();
+        change(languageOf(draft));
+        return draft;
+      };
+      expect(refusalsFor(changed(leaveOut))).toEqual([]);
+      expect(refusalsFor(changed(stateNone))).toEqual([refusal("default-stated", `${LANGUAGE_AT}/${pointer}`)]);
+    },
+  );
 });
 
 /** The pointer of the first curated reading of the fixture's one engine's statement language data. */

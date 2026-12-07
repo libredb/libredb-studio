@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "75075eacc60692687ccafc62a6f7e95e2621fc503ff5fceff03390c5c6eea83a";
+export const MANIFEST_SCHEMA_SHA256 = "7b920f401af7f7f4467bf5f43543b1803e59eb34cce0f7347d179602ed52e966";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1613,13 +1613,13 @@ export interface EditorLanguageFacts {
   readonly completionData?: EditorCompletion;
 }
 
-/** How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, or null for none. autoClosingPairs: the pairs the editor closes as their opening is typed. */
+/** How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase; left out where no rule reads a word list. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, left out where it writes none. autoClosingPairs: the pairs the editor closes as their opening is typed, left out where it closes none. */
 export interface EditorTokenizer {
   readonly ignoreCase: boolean;
-  readonly wordLists: readonly EditorTokenizerWordList[];
+  readonly wordLists?: readonly EditorTokenizerWordList[];
   readonly states: readonly EditorTokenizerState[];
-  readonly lineComment: string | null;
-  readonly autoClosingPairs: readonly EditorTokenizerPair[];
+  readonly lineComment?: string;
+  readonly autoClosingPairs?: readonly EditorTokenizerPair[];
 }
 
 /** The name of a tokenizer's state or word list: a lower-case letter, then up to 31 letters or digits. */
@@ -1672,11 +1672,11 @@ export interface EditorTokenizerPair {
   readonly close: string;
 }
 
-/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
+/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once; left out where the table offers no fixed word. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list; left out where the table offers no name. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
 export interface EditorCompletion {
   readonly triggerCharacters: readonly string[];
-  readonly wordLists: readonly EditorCompletionWordList[];
-  readonly nameLists: readonly EditorCompletionNameList[];
+  readonly wordLists?: readonly EditorCompletionWordList[];
+  readonly nameLists?: readonly EditorCompletionNameList[];
   readonly positions?: readonly EditorCompletionPosition[];
   readonly commandLine?: EditorCompletionCommandLine;
 }
@@ -1735,9 +1735,9 @@ export interface EditorCompletionPosition {
   readonly offers: readonly EditorCompletionOffer[];
 }
 
-/** Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. */
+/** Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. tokens, texts and open are each left out where they list none. */
 export interface EditorCompletionTyped {
-  readonly tokens: readonly EditorTokenName[];
+  readonly tokens?: readonly EditorTokenName[];
   readonly texts?: readonly string[];
   readonly run: boolean;
   readonly open?: readonly EditorTokenizerName[];
@@ -1781,7 +1781,7 @@ export interface EditorCompletionTypeDetail {
   readonly detail: EditorCompletionDetail;
 }
 
-/** A command line's completion, read through the SDK's shell word reader. lead: a prompt word and a lead word a pasted line may open with, stripped before the command is read. starts: the word list offered before any command word. commands: each command by its path of plain words, the flags it takes and the name list its positional argument is offered from. globalFlags: the flags every command takes, offered after a command's own where offered is true; a value-taking global flag written without = takes the next word. */
+/** A command line's completion, read through the SDK's shell word reader. lead: a prompt word and a lead word a pasted line may open with, stripped before the command is read. starts: the word list offered before any command word. commands: each command by its path of plain words, the flags it takes and the name list its positional argument is offered from. globalFlags: the flags every command takes, offered after a command's own where they state offered; a value-taking global flag written without = takes the next word. */
 export interface EditorCompletionCommandLine {
   readonly lead?: EditorCompletionLead;
   readonly starts: EditorCompletionName;
@@ -1789,9 +1789,9 @@ export interface EditorCompletionCommandLine {
   readonly globalFlags: readonly EditorCompletionGlobalFlag[];
 }
 
-/** The words a pasted command line may open with: one unquoted prompt word among prompts, then the unquoted lead word. */
+/** The words a pasted command line may open with: one unquoted prompt word among prompts, then the unquoted lead word. prompts is left out where the line opens with no prompt word. */
 export interface EditorCompletionLead {
-  readonly prompts: readonly string[];
+  readonly prompts?: readonly string[];
   readonly word: string;
 }
 
@@ -1810,13 +1810,13 @@ export interface EditorCompletionFlag {
   readonly names?: EditorCompletionName;
 }
 
-/** One flag every command takes, as a command's flag is stated, and whether it is offered among a command's flags. */
+/** One flag every command takes, as a command's flag is stated, and whether it is offered among a command's flags: offered is stated true where it is, and left out where it is not. */
 export interface EditorCompletionGlobalFlag {
   readonly name: string;
   readonly takesValue: boolean;
   readonly values?: readonly string[];
   readonly names?: EditorCompletionName;
-  readonly offered: boolean;
+  readonly offered?: true;
 }
 
 /** A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here. */

@@ -6,15 +6,17 @@
 import { readShellCommand, type ShellWord } from "../console/shell-words";
 import type {
   EditorCompletionCommand,
-  EditorCompletionCommandLine,
   EditorCompletionFlag,
-  EditorCompletionGlobalFlag,
   EditorCompletionNameList,
   EditorCompletionWordList,
 } from "../manifest/manifest-types.generated";
+import type { ComposedCompletionCommandLine } from "./compose";
 import { type CompletionItem, type CompletionSchemaObject, nameItems, wordItems } from "./names";
 
 const LINE_BREAK = /\r\n|\r|\n/;
+
+/** A global flag of a composed command line. */
+type GlobalFlag = ComposedCompletionCommandLine["globalFlags"][number];
 
 /** What a command line answers: the offset its items replace from, and the items. */
 interface CommandLineAnswer {
@@ -49,11 +51,11 @@ const plainItems = (labels: readonly string[], kind: CompletionItem["kind"]): Co
   labels.map((label) => ({ label, insertText: label, kind }));
 
 /**
- * The items `line` offers at the end of `before`, the text before the cursor; null where it offers nothing.
- * `wordLists` and `nameLists` are the table's lists by name.
+ * The items `line`, a command line composed (`composeCompletionData`), offers at the end of `before`, the text before
+ * the cursor; null where it offers nothing. `wordLists` and `nameLists` are the table's lists by name.
  */
 export function commandLineItems(
-  line: EditorCompletionCommandLine,
+  line: ComposedCompletionCommandLine,
   wordLists: ReadonlyMap<string, EditorCompletionWordList>,
   nameLists: ReadonlyMap<string, EditorCompletionNameList>,
   before: string,
@@ -72,8 +74,7 @@ export function commandLineItems(
   const leadWord = words[0] !== undefined && !words[0].quoted && words[0].text === line.lead?.word ? words[0] : null;
   if (leadWord !== null) words = words.slice(1);
 
-  const globalOf = (name: string): EditorCompletionGlobalFlag | undefined =>
-    line.globalFlags.find((flag) => flag.name === name);
+  const globalOf = (name: string): GlobalFlag | undefined => line.globalFlags.find((flag) => flag.name === name);
   const plain: string[] = [];
   for (let index = 0; index < words.length; index++) {
     const word = words[index] as ShellWord;
@@ -84,7 +85,7 @@ export function commandLineItems(
     path.every((word, index) => plain[index] === word),
   );
   const previous = words.at(-1);
-  const flagOf = (name: string): EditorCompletionFlag | EditorCompletionGlobalFlag | undefined =>
+  const flagOf = (name: string): EditorCompletionFlag | GlobalFlag | undefined =>
     globalOf(name) ?? command?.flags.find((flag) => flag.name === name);
   const named =
     previous !== undefined && isOption(previous, head) && !previous.text.includes("=")

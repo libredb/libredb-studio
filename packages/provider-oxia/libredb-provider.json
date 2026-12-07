@@ -362,7 +362,6 @@
           "accent": "border-hue-purple-alt/40",
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "before",

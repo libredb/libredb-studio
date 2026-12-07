@@ -135,7 +135,8 @@ describe("the S3 command line's completions stated as data", () => {
         name,
         takesValue: S3_VALUE_GLOBAL_OPTIONS.has(name),
         ...(values[name] === undefined ? {} : { values: [...(values[name] as readonly string[])] }),
-        offered: S3_ACCEPTED_GLOBAL_OPTIONS.includes(name),
+        // A flag not offered among a command's flags leaves offered out (#3252).
+        ...(S3_ACCEPTED_GLOBAL_OPTIONS.includes(name) ? { offered: true } : {}),
       })),
     );
     expect(DATA.nameLists).toEqual([

@@ -94,8 +94,7 @@ const CASES: readonly Case[] = [
   [
     "both readers",
     "command",
-    (data) =>
-      (data.positions = [{ states: ["root"], typed: { tokens: [], run: false }, offers: [{ words: "starts" }] }]),
+    (data) => (data.positions = [{ states: ["root"], typed: { run: false }, offers: [{ words: "starts" }] }]),
     refused("completion-reader-count", ""),
   ],
   ["neither reader", "statement", (data) => delete data.positions, refused("completion-reader-count", "")],
@@ -228,7 +227,7 @@ const CASES: readonly Case[] = [
   [
     "two global flags of one name",
     "command",
-    (data) => data.commandLine.globalFlags.push({ name: "--zone", takesValue: false, offered: false }),
+    (data) => data.commandLine.globalFlags.push({ name: "--zone", takesValue: false }),
     refused("completion-command-duplicate", "/commandLine/globalFlags/4/name"),
   ],
   [

@@ -76,8 +76,6 @@ const EXPLICIT_NONE_OPTIONALS = [
   "/$defs/compatibilityEntry/properties/notes",
   "/$defs/editorCompletionColumns/properties/omitTypes",
   "/$defs/editorCompletionColumns/properties/typeDetails",
-  "/$defs/editorCompletionTyped/properties/open",
-  "/$defs/editorCompletionTyped/properties/texts",
 ];
 
 /**
@@ -502,15 +500,20 @@ describe("the manifest schema", () => {
       "withholdsSchemaDiagram",
     ]);
     expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
-    expect(optional("editorCompletion")).toEqual(["commandLine", "positions"]);
+    // A tokenizer with no word list, comment marker or closing pair, a table with no word list or name list, a typed
+    // text that lists no token, text or open state, a lead with no prompt word and a global flag not offered leave the
+    // member out (#3252).
+    expect(optional("editorTokenizer")).toEqual(["autoClosingPairs", "lineComment", "wordLists"]);
+    expect(optional("editorCompletion")).toEqual(["commandLine", "nameLists", "positions", "wordLists"]);
     expect(optional("editorCompletionWordList")).toEqual(["detail"]);
     expect(optional("editorCompletionNameList")).toEqual(["detail", "join", "prefix", "suffix"]);
-    expect(optional("editorCompletionTyped")).toEqual(["open", "texts"]);
+    expect(optional("editorCompletionTyped")).toEqual(["open", "texts", "tokens"]);
     expect(optional("editorCompletionColumns")).toEqual(["detail", "omitTypes", "typeDetails"]);
     expect(optional("editorCompletionCommandLine")).toEqual(["lead"]);
     expect(optional("editorCompletionCommand")).toEqual(["positional"]);
     expect(optional("editorCompletionFlag")).toEqual(["names", "values"]);
-    expect(optional("editorCompletionGlobalFlag")).toEqual(["names", "values"]);
+    expect(optional("editorCompletionGlobalFlag")).toEqual(["names", "offered", "values"]);
+    expect(optional("editorCompletionLead")).toEqual(["prompts"]);
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
@@ -590,7 +593,6 @@ describe("the manifest schema", () => {
       "consoleDialect",
       "consoleRoute",
       "consoleRouteParam",
-      "editorTokenizer",
       "editorTokenizerWordList",
       "editorTokenizerWordCase",
       "editorTokenizerPair",
@@ -601,7 +603,6 @@ describe("the manifest schema", () => {
       "editorCompletionNamesOffer",
       "editorCompletionColumnsOffer",
       "editorCompletionTypeDetail",
-      "editorCompletionLead",
       "hostEndpointForm",
       "hostEndpointScheme",
     ]) {

@@ -2,7 +2,7 @@ import type * as Monaco from "monaco-editor";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import { compileCompletions } from "@libredb/provider-sdk/completion";
 import type { ConsoleData, EditorCompletion, EditorTokenizer } from "@libredb/provider-sdk/manifest";
-import { compileTokenizer } from "@libredb/provider-sdk/tokenizer";
+import { compileTokenizer, composeTokenizerData } from "@libredb/provider-sdk/tokenizer";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { formatConsole } from "@/lib/db/console/format";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
@@ -278,11 +278,12 @@ function declaredTokenizerContribution(
   accent: string,
 ): Readonly<EditorLanguageContribution> {
   const tokenizer = compileTokenizer(data);
+  const composed = composeTokenizerData(data);
   const compiled = completion === undefined ? undefined : compileCompletions(completion, data);
   return Object.freeze<EditorLanguageContribution>({
     monacoId,
     accent,
-    register: (monaco) => registerTokenizerLanguage(monaco, monacoId, tokenizer, data),
+    register: (monaco) => registerTokenizerLanguage(monaco, monacoId, tokenizer, composed),
     ...(compiled === undefined
       ? {}
       : {

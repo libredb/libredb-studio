@@ -241,17 +241,13 @@ const CONSOLE: ConsoleData = {
 /** A tokenizer stated as data: one state drawing digits as numbers. */
 const TOKENIZER: EditorTokenizer = {
   ignoreCase: false,
-  wordLists: [],
   states: [{ name: "root", rules: [{ pattern: "\\d+", token: "number" }] }],
-  lineComment: null,
-  autoClosingPairs: [],
 };
 
 /** A completion table stated as data beside `TOKENIZER`: one word list, offered from its one state. */
 const COMPLETION: EditorCompletion = {
   triggerCharacters: [],
   wordLists: [{ name: "digits", kind: "value", words: ["0"] }],
-  nameLists: [],
   positions: [{ states: ["root"], typed: { tokens: ["number"], run: false }, offers: [{ words: "digits" }] }],
 };
 

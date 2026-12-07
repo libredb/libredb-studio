@@ -396,6 +396,8 @@ describe("a tokenizer stated as data", () => {
       "utf8",
     ),
   );
+  const pairs = data.autoClosingPairs;
+  if (pairs === undefined) throw new Error("the tokenizer fixture states no closing pair");
 
   /** A Monaco that records the registrations a tokenizer row makes, keeping each tokens provider by id. */
   function tokenizerRecordingMonaco() {
@@ -446,7 +448,7 @@ describe("a tokenizer stated as data", () => {
     expect(recording.tokensProviders.map(([id]) => id)).toEqual([monacoId]);
     expect(recording.monarch).toEqual([]);
     expect(recording.configurations).toEqual([
-      [monacoId, { comments: { lineComment: "#" }, autoClosingPairs: [...data.autoClosingPairs] }],
+      [monacoId, { comments: { lineComment: "#" }, autoClosingPairs: [...pairs] }],
     ]);
 
     const [[, provider]] = recording.tokensProviders as [[string, Monaco.languages.TokensProvider]];
@@ -472,14 +474,19 @@ describe("a tokenizer stated as data", () => {
     expect(second.endState.equals(initial)).toBe(true);
   });
 
-  test("a tokenizer stated with no comment marker configures no comments", () => {
-    const { catalog } = plantedEditorEngine({
-      tokenizer: { monacoId, accent, tokenizerData: { ...data, lineComment: null } },
-    });
-    const recording = tokenizerRecordingMonaco();
-    registerEditorLanguages(recording.monaco, declaredTokenizerLanguages(catalog));
+  test("a tokenizer that leaves its comment marker and closing pairs out configures no comments and no pairs", () => {
+    // A tokenizer with no comment marker or closing pair leaves the member out, its only spelling of none (#3252).
+    const { lineComment: _comment, ...uncommented } = data;
+    const { autoClosingPairs: _pairs, ...unpaired } = uncommented;
+    const configured = (tokenizerData: EditorTokenizer) => {
+      const recording = tokenizerRecordingMonaco();
+      const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData } });
+      registerEditorLanguages(recording.monaco, declaredTokenizerLanguages(catalog));
+      return recording.configurations;
+    };
 
-    expect(recording.configurations).toEqual([[monacoId, { autoClosingPairs: [...data.autoClosingPairs] }]]);
+    expect(configured(uncommented)).toEqual([[monacoId, { autoClosingPairs: [...pairs] }]]);
+    expect(configured(unpaired)).toEqual([[monacoId, { autoClosingPairs: [] }]]);
   });
 
   test("a tokenizer row whose language states completion data completes, one that states none does not", () => {
@@ -532,7 +539,7 @@ describe("a tokenizer stated as data", () => {
     expect(() =>
       declaredTokenizerLanguages(
         twice((stated) => {
-          stated.lineComment = null;
+          delete stated.lineComment;
         }),
       ),
     ).toThrow(

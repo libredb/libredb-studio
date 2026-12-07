@@ -17,7 +17,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type * as Monaco from "monaco-editor";
-import type { EditorTokenizer } from "@libredb/provider-sdk/manifest";
+import type { EditorTokenizer, EditorTokenizerWordList } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import {
   compileTokenizer,
@@ -175,10 +175,7 @@ describe("a tokenizer stated as data", () => {
   test("the corpus comparison names every difference by line, offset and both tokens", () => {
     // The tokenizer with one word moved to the other list, registered beside the planted one: exactly the runs the
     // planted tokenizer draws as that word differ, each drawn as a function instead of a keyword.
-    const [verbs, flags] = PLANTED.wordLists as [
-      EditorTokenizer["wordLists"][number],
-      EditorTokenizer["wordLists"][number],
-    ];
+    const [verbs, flags] = PLANTED.wordLists as [EditorTokenizerWordList, EditorTokenizerWordList];
     const moved = "fetch";
     const control: EditorTokenizer = {
       ...PLANTED,

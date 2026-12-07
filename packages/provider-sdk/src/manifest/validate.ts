@@ -1197,7 +1197,8 @@ function completionDataRuleRefusals(engine: EngineDeclaration, at: string): Sche
   if (tokenizerData === undefined) return [schemaRefusal("completion-without-tokenizer", prefix)];
   const kinds = new Set((engine.objects?.objectKinds ?? []).map(({ id }) => id));
   const refusals: SchemaRefusal[] = [];
-  completionData.nameLists.forEach((list, index) => {
+  const nameLists = completionData.nameLists ?? absentReading("engines[].editor.language.completionData.nameLists");
+  nameLists.forEach((list, index) => {
     list.objectKinds.forEach((kind, kindIndex) => {
       if (!kinds.has(kind)) {
         refusals.push(
@@ -1223,7 +1224,10 @@ function addressNameListRefusals(engine: EngineDeclaration, at: string): SchemaR
   const name = engine.objects?.addressNameList;
   if (name === undefined) return [];
   const pointer = `${at}/objects/addressNameList`;
-  const list = engine.editor.language.completionData?.nameLists.find((candidate) => candidate.name === name);
+  const { completionData } = engine.editor.language;
+  if (completionData === undefined) return [schemaRefusal("address-list-undeclared", pointer)];
+  const nameLists = completionData.nameLists ?? absentReading("engines[].editor.language.completionData.nameLists");
+  const list = nameLists.find((candidate) => candidate.name === name);
   if (list === undefined) return [schemaRefusal("address-list-undeclared", pointer)];
   return list.segments === "all" ? [] : [schemaRefusal("address-list-segments", pointer)];
 }

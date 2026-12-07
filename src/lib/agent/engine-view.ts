@@ -11,6 +11,7 @@
  *
  * Server tier: it reads the record's package, so no client module imports it.
  */
+import { composeCompletionData } from "@libredb/provider-sdk/completion";
 import {
   type ComposedObjectModel,
   composeObjectModel,
@@ -118,14 +119,18 @@ export function agentEngineDeclarations(engine: EngineRecord): AgentEngineDeclar
 
 /**
  * The name list of `declaration`'s completion table its object model names as its address name list, or undefined
- * where the model names none.
+ * where the model names none, read from the table composed (`composeCompletionData`).
  *
  * @throws {Error} A host defect, where the table holds no name list of that name, which admission refuses.
  */
 function addressSpellingOf(engine: EngineRecord, declaration: EngineDeclaration): EditorCompletionNameList | undefined {
   const name = declaration.objects?.addressNameList;
   if (name === undefined) return undefined;
-  const list = declaration.editor.language.completionData?.nameLists.find((candidate) => candidate.name === name);
+  const table = declaration.editor.language.completionData;
+  const list =
+    table === undefined
+      ? undefined
+      : composeCompletionData(table).nameLists.find((candidate) => candidate.name === name);
   if (list === undefined) {
     throw new Error(
       `The engine ${quoteTypeId(engine.id)} names the address name list "${name}", which its completion table does not hold and admission refuses: a host defect.`,

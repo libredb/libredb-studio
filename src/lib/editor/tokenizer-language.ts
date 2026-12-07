@@ -17,12 +17,12 @@
 import type * as Monaco from "monaco-editor";
 import {
   type CompiledTokenizer,
+  type ComposedEditorTokenizer,
   INITIAL_TOKENIZER_STATE,
   type TokenizerLineState,
   tokenizeEditorLine,
   tokenizerStatesEqual,
 } from "@libredb/provider-sdk/tokenizer";
-import type { EditorTokenizer } from "@libredb/provider-sdk/manifest";
 
 /** The tokens provider's state: the tokenizer's own line state, compared with `tokenizerStatesEqual`. */
 class TokenizerTokensState implements Monaco.languages.IState {
@@ -41,13 +41,14 @@ class TokenizerTokensState implements Monaco.languages.IState {
 /**
  * Register the language `monacoId` on a Monaco instance: its id, a tokens provider running `tokenizer`, the
  * compilation of `data`, and a language configuration of `data`'s comment marker, where it states one, and closing
- * pairs. Idempotent: a no-op once the id is registered.
+ * pairs. `data` is the tokenizer composed (`composeTokenizerData`), so a marker or pairs it leaves out read as none.
+ * Idempotent: a no-op once the id is registered.
  */
 export function registerTokenizerLanguage(
   monaco: typeof Monaco,
   monacoId: string,
   tokenizer: CompiledTokenizer,
-  data: EditorTokenizer,
+  data: ComposedEditorTokenizer,
 ): void {
   if (monaco.languages.getLanguages().some((registered) => registered.id === monacoId)) return;
 

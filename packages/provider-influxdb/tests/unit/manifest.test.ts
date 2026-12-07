@@ -373,7 +373,7 @@ describe("the manifest", () => {
   test("InfluxQL's object model names its measurements name list as its address name list, which writes every address the legacy grounding wrote", () => {
     const influxdb = engineOf("influxdb");
     expect(influxdb.objects?.addressNameList).toBe("measurements");
-    const list = influxdb.editor.language.completionData?.nameLists.find(
+    const list = influxdb.editor.language.completionData?.nameLists?.find(
       (candidate) => candidate.name === influxdb.objects?.addressNameList,
     );
     if (list === undefined) throw new Error("The completion table holds no list the address name list names.");

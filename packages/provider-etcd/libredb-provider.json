@@ -380,7 +380,6 @@
           "accent": "border-hue-sky/40",
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "start",

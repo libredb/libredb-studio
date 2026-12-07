@@ -15,10 +15,12 @@ import type { EditorTokenizer } from "@libredb/provider-sdk/manifest";
 import {
   type CompiledTokenizer,
   compileTokenizer,
+  composeTokenizerData,
   INITIAL_TOKENIZER_STATE,
   TOKENIZER_STEPS_PER_CHARACTER,
   type TokenizerLineState,
   tokenizeEditorLine,
+  tokenizerRefusals,
   tokenizerStatesEqual,
   traceEditorLine,
 } from "@libredb/provider-sdk/tokenizer";
@@ -163,7 +165,6 @@ describe("the tokenizer entry's line tokenizer", () => {
   test("past its budget the rest of the line is one plain token, in the state reached", () => {
     const quadratic = compileTokenizer({
       ignoreCase: false,
-      wordLists: [],
       states: [
         {
           name: "root",
@@ -180,8 +181,6 @@ describe("the tokenizer entry's line tokenizer", () => {
           ],
         },
       ],
-      lineComment: null,
-      autoClosingPairs: [],
     });
     const line = `b"${"a".repeat(4000)}`;
     const answer = tokenizeEditorLine(quadratic, line, INITIAL_TOKENIZER_STATE);
@@ -256,10 +255,7 @@ describe("the tokenizer entry's line tokenizer", () => {
   test("the trace of a line past its budget ends with the rest of the line as one plain match", () => {
     const quadratic = compileTokenizer({
       ignoreCase: false,
-      wordLists: [],
       states: [{ name: "root", rules: [{ pattern: "a*b", token: "keyword" }] }],
-      lineComment: null,
-      autoClosingPairs: [],
     });
     const line = `b${"a".repeat(4000)}`;
     const trace = traceEditorLine(quadratic, line, INITIAL_TOKENIZER_STATE);
@@ -267,5 +263,50 @@ describe("the tokenizer entry's line tokenizer", () => {
     expect([trace.exhausted, trace.steps]).toEqual([true, tokens.steps]);
     expect(trace.matches.at(-1)).toMatchObject({ end: line.length, token: "plain" });
     expect(trace.matches[0]).toMatchObject({ start: 0, end: 1, token: "keyword" });
+  });
+
+  test("a tokenizer that leaves its word lists out draws no keyword, and a rule that names a list is refused", () => {
+    // A tokenizer with no word list leaves the member out, its only spelling of none (#3252).
+    const rules = [
+      { pattern: "[A-Za-z]+", token: "identifier" as const },
+      { pattern: "\\s+", token: "plain" as const },
+    ];
+    const plain = compileTokenizer({ ignoreCase: true, states: [{ name: "root", rules }] });
+    expect(read(plain, ["SCAN key"])).toEqual([
+      [
+        ["SCAN", "identifier"],
+        [" ", "plain"],
+        ["key", "identifier"],
+      ],
+    ]);
+
+    const naming: EditorTokenizer = {
+      ignoreCase: true,
+      states: [{ name: "root", rules: [{ ...rules[0], words: [{ list: "keywords", token: "keyword" }] }, rules[1]] }],
+    };
+    expect(tokenizerRefusals(naming)).toEqual([
+      { rule: "tokenizer-word-list-undeclared", pointer: "/states/0/rules/0/words/0/list" },
+    ]);
+  });
+
+  test("a tokenizer composed reads each member it leaves out at its none and keeps each it states", () => {
+    const rule = { pattern: "[a-z]+", token: "identifier" as const };
+    expect(composeTokenizerData({ ignoreCase: false, states: [{ name: "root", rules: [rule] }] })).toEqual({
+      ignoreCase: false,
+      wordLists: [],
+      states: [{ name: "root", rules: [{ ...rule, words: [] }] }],
+      lineComment: null,
+      autoClosingPairs: [],
+    });
+    const stated = fixture("command-words.json");
+    const composed = composeTokenizerData(stated);
+    expect<unknown[]>([composed.wordLists, composed.lineComment, composed.autoClosingPairs]).toEqual([
+      stated.wordLists,
+      stated.lineComment,
+      stated.autoClosingPairs,
+    ]);
+    expect(composed.states.flatMap((state) => state.rules.map((each) => each.words))).toEqual(
+      stated.states.flatMap((state) => state.rules.map((each) => each.words ?? [])),
+    );
   });
 });

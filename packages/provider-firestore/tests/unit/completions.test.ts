@@ -81,8 +81,9 @@ const labels = (answer: CompletionAnswer) => answer.items.map((item) => item.lab
 describe("the declared completion", () => {
   test("is triggered by a dot, and offers db and each chain state's methods as word lists", () => {
     expect(TABLE.triggerCharacters).toEqual(["."]);
-    expect(TABLE.nameLists).toEqual([]);
-    const lists = Object.fromEntries(TABLE.wordLists.map((list) => [list.name, list.words]));
+    // A table that offers no name leaves its name lists out (#3252).
+    expect(TABLE.nameLists).toBeUndefined();
+    const lists = Object.fromEntries((TABLE.wordLists ?? []).map((list) => [list.name, list.words]));
     expect(lists).toEqual({
       db: ["db"],
       rootMethods: FIRESTORE_CHAIN.root,

@@ -207,11 +207,14 @@ describe("the manifest", () => {
     expect(offered).toEqual(["overview", "tables", "storage"]);
   });
 
-  test("the tokenizer is the legacy grammar fixture, byte for byte as data", () => {
+  test("the tokenizer is the legacy grammar fixture as data, less its empty word list", () => {
     // tests/fixtures/editor-grammars/etcd.json is a byte copy of the grammar Studio compared with the legacy language
     // through its editor before the move (tests/unit/grammar.test.ts compares it with the package's lexer).
     const fixture = readFileSync(new URL("../fixtures/editor-grammars/etcd.json", import.meta.url), "utf8");
-    expect(engine?.editor.language.tokenizerData).toEqual(JSON.parse(fixture));
+    // The legacy grammar less its empty word list, which a tokenizer reading no word list leaves out (#3252).
+    const { wordLists, ...legacy } = JSON.parse(fixture);
+    expect(wordLists).toEqual([]);
+    expect(engine?.editor.language.tokenizerData).toEqual(legacy);
     expect(engine?.editor.language.monacoId).toBe("etcd");
   });
 

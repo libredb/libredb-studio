@@ -1021,7 +1021,6 @@
           "accent": "border-hue-teal-alt/40",
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "before",

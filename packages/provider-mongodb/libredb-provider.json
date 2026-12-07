@@ -671,7 +671,6 @@
           "accent": "border-hue-cyan/40",
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "key",
@@ -997,16 +996,13 @@
                   }
                 ]
               }
-            ],
-            "lineComment": null,
-            "autoClosingPairs": []
+            ]
           },
           "completionData": {
             "triggerCharacters": [
               "\"",
               ":"
             ],
-            "wordLists": [],
             "nameLists": [
               {
                 "name": "collections",
@@ -1044,7 +1040,6 @@
                   "collectionValue"
                 ],
                 "typed": {
-                  "tokens": [],
                   "run": false,
                   "open": [
                     "collectionText"
@@ -1061,7 +1056,6 @@
                   "key"
                 ],
                 "typed": {
-                  "tokens": [],
                   "run": false,
                   "open": [
                     "keyText"

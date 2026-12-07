@@ -1017,7 +1017,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, withholds the SQL export, while the member's absent reading before it existed was that the export is offered.",
   },
-  { member: "engines[].editor.language.completionData.nameLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.language.completionData.positions[].typed.run",
     fails: "direction",
@@ -1029,17 +1028,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, false, only the last match is read as typed, so inside a run the position is passed over and a later one answers with another offer, or none does.",
   },
   {
-    member: "engines[].editor.language.completionData.positions[].typed.tokens",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].editor.language.completionData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].editor.language.tokenizerData.autoClosingPairs",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
     member: "engines[].editor.language.tokenizerData.ignoreCase",
     fails: "one spelling",
     probe: {
@@ -1049,12 +1037,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, is a lexical fact, that letters are read case-sensitively, which colours a line otherwise.",
   },
-  {
-    member: "engines[].editor.language.tokenizerData.lineComment",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].editor.language.tokenizerData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.agentReadings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenance", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenanceSpecs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
