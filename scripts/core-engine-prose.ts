@@ -48,15 +48,20 @@
  *   `source.debtLines`, each naming the open issue that removes that code; on a line that survives both,
  *   `otherSenses` (words that name something else under given paths), `markers` (words on a line holding an exact
  *   token of Studio's own configuration) and `exactLines` (words on one reviewed line, by its trimmed text) each remove
- *   only their own words, and any other word on the line still counts.
- * - Stale: an entry with an empty reason; an excluded path, debt, other sense, marker or exact line that removes no
- *   word on any line; a debt entry whose issue is not `#<number>`; an extra spelling a manifest already states or whose
- *   engine no manifest serves. A stale entry still applies; it refuses `--write` and fails the working-tree test.
+ *   only their own words, and any other word on the line still counts; `jsonMembers` removes every word on the lines
+ *   of one top-level list of strings in one JSON file (a listing's keywords). That list must be written one item per
+ *   line, as `JSON.stringify(value, null, indent)` writes it: the one line `"<member>": [`, then each item on a line
+ *   of its own, then the closing bracket; a file that is not JSON, whose member is not a list of strings, or whose
+ *   member is not written so is refused by name, thrown, since the lines to exclude would be a guess.
+ * - Stale: an entry with an empty reason; an excluded path, debt, other sense, marker, exact line or JSON member that
+ *   removes no word on any line; a debt entry whose issue is not `#<number>`; an extra spelling a manifest already
+ *   states or whose engine no manifest serves. A stale entry still applies; it refuses `--write` and fails the
+ *   working-tree test.
  * - Gate counters, which may not rise: `source.lines` and `source.files`, `config.lines` and `config.files`. The
  *   baseline also lists the files of both tiers, so a file that newly names an engine fails at an unchanged count.
  * - Report counters, printed and never compared: `tests.lines` and `tests.files`, `source.debtLines`,
  *   `excluded.pathLines` (lines naming an engine in a file an excluded path removes) and `excluded.wordLines` (lines
- *   naming an engine whose every word an other sense, a marker or an exact line removes).
+ *   naming an engine whose every word an other sense, a marker, an exact line or a JSON member removes).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -122,6 +127,13 @@ export interface ExactLine {
   readonly reason: string;
 }
 
+/** Every word on the lines of the top-level list of strings `member` in the JSON file `file`, such as its keywords. */
+export interface JsonMember {
+  readonly file: string;
+  readonly member: string;
+  readonly reason: string;
+}
+
 /** Source files whose lines are code an open issue removes, counted apart in `source.debtLines`. */
 export interface Debt {
   readonly paths: RegExp;
@@ -138,6 +150,7 @@ export interface ProseLists {
   readonly otherSenses: readonly OtherSense[];
   readonly markers: readonly Marker[];
   readonly exactLines: readonly ExactLine[];
+  readonly jsonMembers: readonly JsonMember[];
   readonly debt: readonly Debt[];
 }
 
@@ -280,6 +293,42 @@ function readManifests(tree: Tree, nonEngine: ReadonlySet<string>): { words: str
   return { words: [...sorted(names), ...sorted(products), ...sorted(ids), ...sorted(aliases)], ids: new Set(ids) };
 }
 
+/**
+ * The 0-based indexes of the lines of `entry`'s list in `text`, the file's text: the key line, one line per item and
+ * the closing line. Refuses by name, thrown, a file that is not JSON, a member that is not a top-level list of
+ * strings, and a list not written one item per line under exactly one key line.
+ */
+function jsonMemberLines(entry: JsonMember, text: string, lines: readonly string[]): number[] {
+  const refuse = (problem: string): never => {
+    throw new Error(`jsonMembers ${entry.file} ${entry.member}: ${problem}`);
+  };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return refuse(`the file is not JSON: ${(error as Error).message}`);
+  }
+  const items = isObject(value) ? value[entry.member] : undefined;
+  if (!Array.isArray(items) || !items.every((item) => typeof item === "string")) {
+    return refuse("the member is not a top-level list of strings");
+  }
+  const keyLine = `${JSON.stringify(entry.member)}: [`;
+  const starts = lines.flatMap((line, index) => (line.trim() === keyLine ? [index] : []));
+  if (starts.length !== 1) return refuse(`${starts.length} lines read ${keyLine}, where one must`);
+  const start = starts[0] as number;
+  const indexes = [start];
+  items.forEach((item, offset) => {
+    const index = start + 1 + offset;
+    const expected = `${JSON.stringify(item)}${offset < items.length - 1 ? "," : ""}`;
+    if (lines[index]?.trim() !== expected) refuse(`line ${index + 1} is not the item ${expected}, one item per line`);
+    indexes.push(index);
+  });
+  const close = start + 1 + items.length;
+  if (!/^\],?$/.test(lines[close]?.trim() ?? "")) refuse(`line ${close + 1} does not close the list`);
+  indexes.push(close);
+  return indexes;
+}
+
 /** The words of `entry` present in `found`. */
 function present(entry: readonly string[], found: ReadonlySet<string>): string[] {
   return entry.map(normalize).filter((word) => found.has(word));
@@ -329,6 +378,9 @@ export function measure(tree: Tree, lists: ProseLists): Measurement {
     const senses = lists.otherSenses.filter((entry) => entry.paths.test(file));
     const exact = lists.exactLines.filter((entry) => entry.file === file);
     const lines = text.split("\n");
+    const members = lists.jsonMembers
+      .filter((entry) => entry.file === file)
+      .map((entry) => ({ entry, lines: new Set(jsonMemberLines(entry, text, lines)) }));
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index] as string;
       const found = wordsOn(line, pattern);
@@ -354,6 +406,7 @@ export function measure(tree: Tree, lists: ProseLists): Measurement {
       for (const entry of senses) apply(entry, entry.words);
       for (const entry of lists.markers) if (line.includes(entry.token)) apply(entry, entry.words);
       for (const entry of exact) if (entry.line === trimmed) apply(entry, entry.words);
+      for (const member of members) if (member.lines.has(index)) apply(member.entry, [...found]);
       const remaining = [...found].filter((word) => !removed.has(word)).sort();
       if (remaining.length === 0) {
         report["excluded.wordLines"] += 1;
@@ -390,6 +443,10 @@ export function measure(tree: Tree, lists: ProseLists): Measurement {
   for (const entry of lists.exactLines) {
     const key = `exactLines ${entry.file}: ${entry.line}`;
     unused(entry, key, entry.reason, "no line of the file has this text and one of its words");
+  }
+  for (const entry of lists.jsonMembers) {
+    const key = `jsonMembers ${entry.file} ${entry.member}`;
+    unused(entry, key, entry.reason, "no line of the member's list names an engine");
   }
 
   const filesOf = (tier: ProseTier) => [...new Set(hits.filter((hit) => hit.tier === tier).map((hit) => hit.file))];
@@ -543,6 +600,7 @@ const LIST_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   otherSenses: ["paths", "words", "reason"],
   markers: ["token", "words", "reason"],
   exactLines: ["file", "line", "words", "reason"],
+  jsonMembers: ["file", "member", "reason"],
 };
 
 /**
@@ -598,6 +656,7 @@ export function parseProseLists(text: string): ProseLists {
     otherSenses: entries("otherSenses") as unknown as OtherSense[],
     markers: entries("markers") as unknown as Marker[],
     exactLines: entries("exactLines") as unknown as ExactLine[],
+    jsonMembers: entries("jsonMembers") as unknown as JsonMember[],
   };
 }
 

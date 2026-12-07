@@ -121,6 +121,26 @@
       "paths": "^src/lib/seed/kubernetes-discovery-(contract|export)\\.ts$|^docker/discover(-kubernetes)?\\.mjs$",
       "issue": "#3256",
       "reason": "the discovery contract rows map operator resources and images to engine ids; they move to the manifests"
+    },
+    {
+      "paths": "^scripts/build-standalone-payload\\.sh$",
+      "issue": "#3257",
+      "reason": "the standalone payload build copies and checks the native addons of named engines; it reads them from the manifests' runtime.native"
+    },
+    {
+      "paths": "^scripts/build-desktop-appimage\\.sh$",
+      "issue": "#3257",
+      "reason": "the desktop AppImage build stages the native addons of named engines; it reads them from the manifests' runtime.native"
+    },
+    {
+      "paths": "^scripts/generate-db2-node-notices\\.sh$",
+      "issue": "#3257",
+      "reason": "the notices generator of one engine's native addon; the notices step reads the addons from the manifests' runtime.native"
+    },
+    {
+      "paths": "^scripts/lib/prune-standalone-payload\\.sh$",
+      "issue": "#3257",
+      "reason": "the payload prune keeps the notices file of one engine's native addon; it follows the notices step that reads the manifests"
     }
   ],
   "otherSenses": [
@@ -137,7 +157,7 @@
       "reason": "Studio's own storage, governance store or agent ledger backend, not an engine"
     },
     {
-      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore|vscode-extension/package\\.json)",
+      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore)",
       "words": [
         "kubernetes",
         "K8s",
@@ -294,5 +314,17 @@
       "reason": "a configuration name of Studio's platform discovery or access, not the engine"
     }
   ],
-  "exactLines": []
+  "exactLines": [],
+  "jsonMembers": [
+    {
+      "file": "package.json",
+      "member": "keywords",
+      "reason": "the npm package's keywords: store listing copy that names the served engines, written with the documents in M18b (Q6)"
+    },
+    {
+      "file": "vscode-extension/package.json",
+      "member": "keywords",
+      "reason": "the VS Code extension's Marketplace keywords: store listing copy that names the served engines, written with the documents in M18b (Q6)"
+    }
+  ]
 }
