@@ -323,4 +323,23 @@ describe("the engine smoke", () => {
     expect(steps).toHaveLength(1);
     expect(steps[0].env?.BOOT_BUDGET_KIB).toBe(String(Math.floor(0.9 * kib)));
   });
+
+  test("drives a db2 connection through the server and expects a network failure", () => {
+    const script = readFileSync(join(ROOT, "scripts/engine-smoke.sh"), "utf8");
+
+    expect(script).toContain('"type":"db2"');
+    expect(script).toContain('"host":"127.0.0.1","port":1');
+    // A loaded driver refuses a closed port; a missing addon never gets that far.
+    expect(script).toMatch(/check "db2[^"]*" "\$DB2_BODY" "Connection refused"/);
+    expect(script).toMatch(/check_absent "[^"]*" "\$DB2_BODY" "Cannot find module"/);
+    expect(script).toMatch(/check_absent "[^"]*" "\$DB2_BODY" "is not in this build"/);
+  });
+
+  test("runs a DuckDB query through the server and fails on the package's absence sentence", () => {
+    const script = readFileSync(join(ROOT, "scripts/engine-smoke.sh"), "utf8");
+
+    expect(script).toContain('\\"type\\":\\"duckdb\\"');
+    expect(script).toMatch(/check "duckdb[^"]*" "\$DUCKDB_BODY" '"a":42'/);
+    expect(script).toMatch(/check_absent "[^"]*" "\$DUCKDB_BODY" "is not in this build"/);
+  });
 });

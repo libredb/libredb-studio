@@ -2,7 +2,8 @@
  * The payload builder's bundled providers directory (scripts/build-standalone-payload.sh): every payload holds
  * `providers/` beside `server.js`, written by the bundled step (scripts/bundled-providers.ts) from
  * the list `distribution/bundled-providers.json`, and the payload's `--smoke` boot names it with
- * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock.
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock, after the load probe
+ * (scripts/lib/probe-native-addons.mjs) has held the extracted directory to the targets the payload states.
  *
  * Asserted as text because a real payload build is out of reach in a unit test; the bundled step's behaviour is
  * tests/unit/scripts/bundled-providers.test.ts, and the runtime proof is the required "Engine Smoke - Build Payload"
@@ -41,6 +42,19 @@ describe("the payload builder's bundled providers directory", () => {
     expect(lineOf('LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR"')).toBeLessThan(
       lineOf("      node server.js"),
     );
+  });
+
+  test("the payload smoke runs the load probe on the extracted archive with the targets it packed", () => {
+    // The probe reads every fact from the extracted packages' manifests: each stated target must hold its files, and
+    // each addon of the running platform must load, so an archive step that dropped a native file fails here.
+    expect(SCRIPT).toContain('NODE_PROBE="$ROOT_DIR/scripts/lib/probe-native-addons.mjs"');
+    expect(SCRIPT).toContain('NODE_PROBE="$(cygpath -w "$ROOT_DIR/scripts/lib/probe-native-addons.mjs")"');
+    expect(SCRIPT).toContain('node "$NODE_PROBE" "$NODE_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"');
+    const smoke = lineOf('if [ "$RUN_SMOKE" = "true" ]');
+    const probe = lineOf('node "$NODE_PROBE"');
+    expect(probe).toBeGreaterThan(lineOf('tar -xzf "$OUT_DIR/$ARCHIVE" -C "$SMOKE_DIR" --strip-components=1'));
+    expect(probe).toBeGreaterThan(smoke);
+    expect(probe).toBeLessThan(lineOf("      node server.js"));
   });
 
   test("the payload script names no driver a bundled provider package declares, since that package's build carries its driver", () => {

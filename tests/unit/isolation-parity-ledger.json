@@ -1784,8 +1784,8 @@
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
-        "file": "tests/unit/packaging-duckdb-native.test.ts",
-        "test": "neither build names the driver as an external: nothing of Studio imports it"
+        "file": "tests/unit/packaging-native-addons.test.ts",
+        "test": "neither build names a driver of a package that declares native files as an external: nothing of Studio imports it"
       }
     },
     {
