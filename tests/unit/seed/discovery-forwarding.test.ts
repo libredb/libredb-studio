@@ -11,6 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { readConfig, scanOnce } from "../../../docker/discover.mjs";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import type { DiscoveredService } from "@/lib/seed/discovery-export";
@@ -369,9 +370,13 @@ describe("CapRover forwarding", () => {
       (
         record.source.package?.manifest.engines.find((engine) => engine.id === record.id)?.discovery?.variants ?? []
       ).flatMap((variant) =>
-        variant.images
+        (variant.images ?? absentReading("engines[].discovery.variants[].images"))
           .map((image) => `${record.id} ${variant.label} image ${image}`)
-          .concat(variant.envMatch === null ? [] : [`${record.id} ${variant.label} env`]),
+          .concat(
+            (variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch")) === null
+              ? []
+              : [`${record.id} ${variant.label} env`],
+          ),
       ),
     );
     expect(declared.length).toBeGreaterThan(0);

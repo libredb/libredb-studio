@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "5ffffba686494b5ec7e6575f43fff5974e9620ef63ce773385e44daa0f78d91a";
+export const MANIFEST_SCHEMA_SHA256 = "e5909e8f2103f9636fbe7e0be618075b62bb751d6c7200f29ca6ae269387b892";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -207,11 +207,11 @@ export interface EngineDiscovery {
   readonly connection: FunctionName;
 }
 
-/** One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; null where only an image recognises it. A variant lists an image or states an env match. */
+/** One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest; left out where only an env match recognises the variant. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; left out where only an image recognises it. A variant lists an image or states an env match. */
 export interface DiscoveryVariant {
   readonly label: string;
-  readonly images: readonly DiscoveryImage[];
-  readonly envMatch: DiscoveryEnvKey | null;
+  readonly images?: readonly DiscoveryImage[];
+  readonly envMatch?: DiscoveryEnvKey;
 }
 
 /** An image repository as discovery parses a container's image: lower-case path components of letters and digits, joined by a dot, an underscore, two underscores or hyphens, separated by slashes, with no tag, no digest, no registry host (a first component of several that holds a dot or is localhost) and no leading library/ namespace, which discovery strips. */
@@ -648,10 +648,10 @@ export interface HostEndpointForm {
   readonly schemes: readonly HostEndpointScheme[];
 }
 
-/** One scheme an endpoint URL host is written in. scheme: lower-case, as the reader compares a written scheme in lower case. defaultPort: the port where the URL names none; null where a URL must name its port. */
+/** One scheme an endpoint URL host is written in. scheme: lower-case, as the reader compares a written scheme in lower case. defaultPort: the port where the URL names none; left out where a URL must name its port. */
 export interface HostEndpointScheme {
   readonly scheme: string;
-  readonly defaultPort: number | null;
+  readonly defaultPort?: number;
 }
 
 /** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; left out where the paste leaves the form's mode as it is. */

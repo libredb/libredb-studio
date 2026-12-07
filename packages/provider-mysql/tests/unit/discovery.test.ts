@@ -33,10 +33,10 @@ describe("MySQL's container discovery", () => {
   test("the manifest recognises MySQL, MariaDB and Percona by image, and a built image by the root password key", () => {
     expect(engine?.discovery).toEqual({
       variants: [
-        { label: "MySQL", images: ["mysql"], envMatch: null },
-        { label: "MariaDB", images: ["mariadb"], envMatch: null },
-        { label: "Percona", images: ["percona", "percona/percona-server"], envMatch: null },
-        { label: "MySQL-compatible", images: [], envMatch: "MYSQL_ROOT_PASSWORD" },
+        { label: "MySQL", images: ["mysql"] },
+        { label: "MariaDB", images: ["mariadb"] },
+        { label: "Percona", images: ["percona", "percona/percona-server"] },
+        { label: "MySQL-compatible", envMatch: "MYSQL_ROOT_PASSWORD" },
       ],
       envKeys: ["MYSQL_ROOT_PASSWORD"],
       connection: "discoveredConnection",

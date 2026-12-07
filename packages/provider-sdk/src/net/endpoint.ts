@@ -16,6 +16,7 @@
  * Nothing here knows about a particular engine; each caller supplies its own scheme, default port and paths.
  */
 import { isIPv6 } from "node:net";
+import { absentReading } from "../manifest/absent-readings";
 import type { HostEndpointScheme } from "../manifest/manifest-types.generated";
 
 /** Builds the caller's own error from a refusal's sentence. */
@@ -135,7 +136,7 @@ const ENDPOINT_URL = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)(.*)$/;
  * cannot tell a port above 65535 from an unreadable text. A text with a character outside printable ASCII, of another
  * form or scheme, with userinfo, a query or a fragment, is refused as no endpoint URL; the URL's host is held to
  * `validateHost` and its port to `validatePort`, or is the scheme's default where the URL names none and the scheme
- * states one. The path is kept as written, dot segments included. A test holds it equal to the runtime's URL reader on
+ * states one; a scheme that leaves its default port out refuses a URL that names no port. The path is kept as written, dot segments included. A test holds it equal to the runtime's URL reader on
  * the scheme, host and port of every text it accepts.
  */
 export function readHostEndpoint(
@@ -159,8 +160,9 @@ export function readHostEndpoint(
   const host = validateHost(authority.slice(0, hostEnd), refusal);
   const after = authority.slice(hostEnd);
 
+  const defaultPort = listed.defaultPort ?? absentReading("engines[].connection.hostEndpoint.schemes[].defaultPort");
   let port: number;
-  if (after === "" && listed.defaultPort !== null) port = listed.defaultPort;
+  if (after === "" && defaultPort !== null) port = defaultPort;
   else if (after.startsWith(":")) port = validatePort(after.slice(1), refusal);
   else throw refusal(INVALID_PORT);
 

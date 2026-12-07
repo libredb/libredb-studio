@@ -591,6 +591,10 @@ describe("the manifest schema", () => {
       "placement",
       "shownWhen",
     ]);
+    // A discovery variant recognised by no image or by no env key, and a host endpoint scheme with no default port, leave
+    // the member out (#3252).
+    expect(optional("discoveryVariant")).toEqual(["envMatch", "images"]);
+    expect(optional("hostEndpointScheme")).toEqual(["defaultPort"]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
     expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
     // Inside each new member every fact is required.
@@ -627,7 +631,6 @@ describe("the manifest schema", () => {
       "editorCompletionColumnsOffer",
       "editorCompletionTypeDetail",
       "hostEndpointForm",
-      "hostEndpointScheme",
     ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }

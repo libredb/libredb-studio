@@ -45,8 +45,8 @@ describe("the container discovery of Redis and its compatible servers", () => {
       variants: [
         { label: "KeyDB", images: ["eqalpha/keydb"], envMatch: "KEYDB_PASSWORD" },
         { label: "Redis", images: ["redis"], envMatch: "REDIS_PASSWORD" },
-        { label: "Valkey", images: ["valkey/valkey"], envMatch: null },
-        { label: "Dragonfly", images: ["dragonflydb/dragonfly"], envMatch: null },
+        { label: "Valkey", images: ["valkey/valkey"] },
+        { label: "Dragonfly", images: ["dragonflydb/dragonfly"] },
       ],
       envKeys: ["REDIS_PASSWORD", "VALKEY_EXTRA_FLAGS", "KEYDB_PASSWORD", "DFLY_requirepass"],
       connection: "discoveredConnection",

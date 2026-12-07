@@ -542,7 +542,7 @@
       "additionalProperties": false
     },
     "discoveryVariant": {
-      "description": "One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; null where only an image recognises it. A variant lists an image or states an env match.",
+      "description": "One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest; left out where only an env match recognises the variant. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; left out where only an image recognises it. A variant lists an image or states an env match.",
       "type": "object",
       "properties": {
         "label": {
@@ -553,23 +553,17 @@
         },
         "images": {
           "type": "array",
+          "minItems": 1,
           "maxItems": 32,
           "items": {
             "$ref": "#/$defs/discoveryImage"
           }
         },
         "envMatch": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/discoveryEnvKey"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/discoveryEnvKey"
         }
       },
-      "required": ["label", "images", "envMatch"],
+      "required": ["label"],
       "additionalProperties": false
     },
     "discoveryImage": {
@@ -1807,7 +1801,7 @@
       "additionalProperties": false
     },
     "hostEndpointScheme": {
-      "description": "One scheme an endpoint URL host is written in. scheme: lower-case, as the reader compares a written scheme in lower case. defaultPort: the port where the URL names none; null where a URL must name its port.",
+      "description": "One scheme an endpoint URL host is written in. scheme: lower-case, as the reader compares a written scheme in lower case. defaultPort: the port where the URL names none; left out where a URL must name its port.",
       "type": "object",
       "properties": {
         "scheme": {
@@ -1815,19 +1809,12 @@
           "pattern": "^[a-z][a-z0-9+.-]{0,31}$"
         },
         "defaultPort": {
-          "oneOf": [
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         }
       },
-      "required": ["scheme", "defaultPort"],
+      "required": ["scheme"],
       "additionalProperties": false
     },
     "connectionStringUrlScheme": {

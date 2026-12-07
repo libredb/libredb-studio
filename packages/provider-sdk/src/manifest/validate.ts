@@ -3393,12 +3393,14 @@ function discoveryRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
   const labels = new Set<string>();
   discovery.variants.forEach((variant, index) => {
     const pointer = `${at}/discovery/variants/${index}`;
-    if (variant.envMatch !== null && !discovery.envKeys.includes(variant.envMatch)) {
+    const images = variant.images ?? absentReading("engines[].discovery.variants[].images");
+    const envMatch = variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch");
+    if (envMatch !== null && !discovery.envKeys.includes(envMatch)) {
       refusals.push(schemaRefusal("discovery-env-match-undeclared", `${pointer}/envMatch`));
     }
     if (labels.has(variant.label)) refusals.push(schemaRefusal("discovery-label-duplicate", `${pointer}/label`));
     labels.add(variant.label);
-    if (variant.images.length === 0 && variant.envMatch === null) {
+    if (images.length === 0 && envMatch === null) {
       refusals.push(schemaRefusal("discovery-variant-unmatched", pointer));
     }
   });
@@ -3422,16 +3424,17 @@ function discoveryRepeatRefusals(
   engines.forEach((engine, engineIndex) => {
     engine.discovery?.variants.forEach((variant, index) => {
       const pointer = `${atOf(engineIndex)}/discovery/variants/${index}`;
-      variant.images.forEach((image, position) => {
+      (variant.images ?? absentReading("engines[].discovery.variants[].images")).forEach((image, position) => {
         if (images.has(image))
           refusals.push(schemaRefusal("discovery-image-duplicate", `${pointer}/images/${position}`));
         images.add(image);
       });
-      if (variant.envMatch === null) return;
-      if (matches.has(variant.envMatch)) {
+      const envMatch = variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch");
+      if (envMatch === null) return;
+      if (matches.has(envMatch)) {
         refusals.push(schemaRefusal("discovery-env-match-duplicate", `${pointer}/envMatch`));
       }
-      matches.add(variant.envMatch);
+      matches.add(envMatch);
     });
   });
   return refusals;

@@ -775,7 +775,7 @@ export const PLANTED_HOST_ENDPOINT_SCHEMES = Object.freeze([Object.freeze({ sche
  * host, user and password, with no port field and no default port, the only shape the SDK's validator admits it in.
  */
 export function withHostEndpoint(
-  schemes: readonly { readonly scheme: string; readonly defaultPort: number | null }[] = PLANTED_HOST_ENDPOINT_SCHEMES,
+  schemes: readonly { readonly scheme: string; readonly defaultPort?: number }[] = PLANTED_HOST_ENDPOINT_SCHEMES,
 ): (engine: EditableEngine) => void {
   return (engine) => {
     engine.connection.fields = ["host", "user", "password"];

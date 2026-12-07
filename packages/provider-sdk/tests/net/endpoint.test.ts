@@ -134,7 +134,7 @@ describe("the endpoint URL reader", () => {
   const NOT_AN_ENDPOINT =
     "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
   const schemes: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp", defaultPort: 4840 }];
-  const noDefault: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp", defaultPort: null }];
+  const noDefault: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp" }];
   const read = (text: unknown, listed: readonly HostEndpointScheme[] = schemes) =>
     readHostEndpoint(text, listed, refusal);
   const longHost = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(62)}`;
@@ -206,6 +206,19 @@ describe("the endpoint URL reader", () => {
       });
       expect((error as Error).message).not.toContain(marker);
     }
+  });
+
+  test("a scheme that leaves its default port out refuses a URL that names no port", () => {
+    for (const text of ["opc.tcp://plc", "opc.tcp://plc/", "opc.tcp://plc.example.net/UA"]) {
+      const error = thrown(() => read(text, noDefault));
+      expect({ text, caller: error instanceof CallerRefusal, message: (error as Error).message }).toEqual({
+        text,
+        caller: true,
+        message: INVALID_PORT,
+      });
+    }
+    // A URL that names its port reads the same whether the scheme states a default port or not.
+    expect(read("opc.tcp://plc.example.net:4841/UA", noDefault)).toEqual(read("opc.tcp://plc.example.net:4841/UA"));
   });
 
   test("readHostEndpoint and the runtime's URL reader read the same scheme, host and port from every text it accepts", () => {

@@ -424,15 +424,20 @@ interface Claim {
 
 /**
  * The record's host endpoint (`EngineConnectionTables.hostEndpoint`): a frozen copy of the declaration's
- * `connection.hostEndpoint`, each scheme copied, or null where the declaration states none. A form fact like the TLS
- * modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
+ * `connection.hostEndpoint`, each scheme copied as authored, a left-out default port left out, since the SDK's
+ * `readHostEndpoint` is the one reader of the scheme, or null where the declaration states none. A form fact like the
+ * TLS modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
  */
 function composedHostEndpoint(
   stated: EngineDeclaration["connection"]["hostEndpoint"],
 ): EngineConnectionTables["hostEndpoint"] {
   if (stated === undefined) return null;
   return Object.freeze({
-    schemes: Object.freeze(stated.schemes.map(({ scheme, defaultPort }) => Object.freeze({ scheme, defaultPort }))),
+    schemes: Object.freeze(
+      stated.schemes.map(({ scheme, defaultPort }) =>
+        Object.freeze({ scheme, ...(defaultPort === undefined ? {} : { defaultPort }) }),
+      ),
+    ),
   });
 }
 

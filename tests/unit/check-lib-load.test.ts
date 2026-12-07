@@ -602,7 +602,7 @@ describe("the packed library's admission and opens", () => {
     files: { esm: string; cjs: string },
     opensLocalFile = false,
     fieldRules: readonly { field: string; required: string | null }[] = [],
-    hostEndpoint?: { schemes: readonly { scheme: string; defaultPort: number | null }[] },
+    hostEndpoint?: { schemes: readonly { scheme: string; defaultPort?: number }[] },
   ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
     expect(ancestorNodeModules(root, existsSync)).toBeNull();
@@ -854,10 +854,7 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, onAnEndpoint),
       cjs: providersEntry("cjs", MATCHING, onAnEndpoint),
     };
-    const schemes = [
-      { scheme: "acme.tcp", defaultPort: 4840 },
-      { scheme: "acme.ssl", defaultPort: null },
-    ];
+    const schemes = [{ scheme: "acme.tcp", defaultPort: 4840 }, { scheme: "acme.ssl" }];
     const stated = plantedLibrary([LISTED], files, false, [], { schemes });
     expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: 60_000 })).toEqual({
       packages: 1,

@@ -6165,7 +6165,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(withHost)).toEqual([]);
   });
 
-  test("an engine states that its host is an endpoint URL as one to eight schemes, each a lower-case scheme and a default port or null", () => {
+  test("an engine states that its host is an endpoint URL as one to eight schemes, each a lower-case scheme and a default port where it has one", () => {
     const AT = "/engines/0/connection/hostEndpoint";
     const stated = (hostEndpoint: unknown) =>
       refusalsFor(
@@ -6175,11 +6175,15 @@ describe("rules the schema cannot state", () => {
         }),
       );
     const scheme = (name: string, defaultPort: unknown = 4840) => ({ scheme: name, defaultPort });
+    const portless = (name: string) => ({ scheme: name });
     const eight = Array.from({ length: 8 }, (_, index) => scheme(`acme${index}.tcp`));
 
     expect(refusalsFor(manifest())).toEqual([]);
     expect(stated({ schemes: [scheme("acme.tcp")] })).toEqual([]);
-    expect(stated({ schemes: [scheme("acme.tcp", null)] })).toEqual([]);
+    expect(stated({ schemes: [portless("acme.tcp")] })).toEqual([]);
+    expect(stated({ schemes: [scheme("acme.tcp", null)] })).toEqual([
+      refusal("default-stated", `${AT}/schemes/0/defaultPort`),
+    ]);
     expect(stated({ schemes: eight })).toEqual([]);
 
     expect(stated(null)).toEqual([refusal("wrong-type", AT)]);
@@ -6195,14 +6199,16 @@ describe("rules the schema cannot state", () => {
     expect(stated({ schemes: [scheme(`a${"b".repeat(32)}`)] })).toEqual([
       refusal("pattern-mismatch", `${AT}/schemes/0/scheme`),
     ]);
-    for (const defaultPort of [0, 65536, "4840"]) {
+    for (const [defaultPort, rule] of [
+      [0, "out-of-range"],
+      [65536, "out-of-range"],
+      ["4840", "wrong-type"],
+    ] as const) {
       expect(stated({ schemes: [scheme("acme.tcp", defaultPort)] })).toEqual([
-        refusal("no-variant", `${AT}/schemes/0/defaultPort`),
+        refusal(rule, `${AT}/schemes/0/defaultPort`),
       ]);
     }
-    expect(stated({ schemes: [{ scheme: "acme.tcp" }] })).toEqual([
-      refusal("missing-key", `${AT}/schemes/0`, "defaultPort"),
-    ]);
+    expect(stated({ schemes: [{ defaultPort: 4840 }] })).toEqual([refusal("missing-key", `${AT}/schemes/0`, "scheme")]);
   });
 
   test("a host endpoint is refused without a host field, beside a port field, a host URI scheme or a URL form, with a scheme listed twice, and with a scheme whose URL reader rewrites hosts", () => {
@@ -11263,7 +11269,7 @@ describe("an engine's container discovery", () => {
     return {
       variants: [
         { label: "ExampleDB", images: ["exampledb", "example/exampledb-server"], envMatch: "EXAMPLE_PASSWORD" },
-        { label: "ExampleDB Lite", images: ["example/lite"], envMatch: null },
+        { label: "ExampleDB Lite", images: ["example/lite"] },
       ],
       envKeys: ["EXAMPLE_USER", "EXAMPLE_PASSWORD"],
       connection: "discoveredConnection",
@@ -11286,7 +11292,7 @@ describe("an engine's container discovery", () => {
     m.compatibility.push({ ...structuredClone(m.compatibility[0]), engine: "otherdb" });
   }
 
-  test("a discovery states its variants, the env keys Studio hands its function and the function's name, each member required", () => {
+  test("a discovery states its variants, the env keys Studio hands its function and the function's name, each member required, and a variant its label", () => {
     // No discovery: the member is optional, and an engine with none has no such key.
     const plain = validator.validate(manifest());
     expect(plain.admitted).toBe(true);
@@ -11300,17 +11306,15 @@ describe("an engine's container discovery", () => {
     for (const member of ["variants", "envKeys", "connection"]) {
       expect(refusalsFor(discovering((d) => delete d[member]))).toEqual([refusal("missing-key", at, member)]);
     }
-    for (const member of ["label", "images", "envMatch"]) {
-      expect(refusalsFor(discovering((d) => delete d.variants[0][member]))).toEqual([
-        refusal("missing-key", `${at}/variants/0`, member),
-      ]);
-    }
+    expect(refusalsFor(discovering((d) => delete d.variants[0].label))).toEqual([
+      refusal("missing-key", `${at}/variants/0`, "label"),
+    ]);
     expect(refusalsFor(discovering((d) => (d.port = 5432)))).toEqual([refusal("unknown-key", at, "port")]);
     expect(refusalsFor(discovering((d) => (d.variants[0].port = 5432)))).toEqual([
       refusal("unknown-key", `${at}/variants/0`, "port"),
     ]);
 
-    // One to 16 variants, one to 16 env keys, no key twice, 0 to 32 images.
+    // One to 16 variants, one to 16 env keys, no key twice, 1 to 32 images.
     expect(refusalsFor(discovering((d) => (d.variants = [])))).toEqual([refusal("too-few", `${at}/variants`)]);
     expect(
       refusalsFor(
@@ -11319,7 +11323,6 @@ describe("an engine's container discovery", () => {
             (d.variants = Array.from({ length: 17 }, (_, index) => ({
               label: `V${index}`,
               images: [`example/v${index}`],
-              envMatch: null,
             }))),
         ),
       ),
@@ -11361,7 +11364,19 @@ describe("an engine's container discovery", () => {
       ]);
     }
     expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = "example-password")))).toEqual([
-      refusal("no-variant", `${at}/variants/0/envMatch`),
+      refusal("pattern-mismatch", `${at}/variants/0/envMatch`),
+    ]);
+  });
+
+  test("a variant that leaves out its images or its env match is admitted, and one stating its default is refused as default-stated", () => {
+    // The first variant states both, so either left out leaves the other to recognise it.
+    expect(refusalsFor(discovering((d) => delete d.variants[0].images))).toEqual([]);
+    expect(refusalsFor(discovering((d) => delete d.variants[0].envMatch))).toEqual([]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].images = [])))).toEqual([
+      refusal("default-stated", `${at}/variants/0/images`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = null)))).toEqual([
+      refusal("default-stated", `${at}/variants/0/envMatch`),
     ]);
   });
 
@@ -11407,11 +11422,11 @@ describe("an engine's container discovery", () => {
     expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = "EXAMPLE_TOKEN")))).toEqual([
       refusal("discovery-env-match-undeclared", `${at}/variants/0/envMatch`),
     ]);
-    expect(refusalsFor(discovering((d) => (d.variants[1].images = [])))).toEqual([
+    expect(refusalsFor(discovering((d) => delete d.variants[1].images))).toEqual([
       refusal("discovery-variant-unmatched", `${at}/variants/1`),
     ]);
     // A variant with no image is recognised by its env key alone, on an image CapRover built.
-    expect(refusalsFor(discovering((d) => (d.variants[0].images = [])))).toEqual([]);
+    expect(refusalsFor(discovering((d) => delete d.variants[0].images))).toEqual([]);
     expect(refusalsFor(discovering((d) => (d.variants[1].label = "ExampleDB")))).toEqual([
       refusal("discovery-label-duplicate", `${at}/variants/1/label`),
     ]);

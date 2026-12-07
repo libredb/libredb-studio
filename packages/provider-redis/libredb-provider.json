@@ -1136,15 +1136,13 @@
             "label": "Valkey",
             "images": [
               "valkey/valkey"
-            ],
-            "envMatch": null
+            ]
           },
           {
             "label": "Dragonfly",
             "images": [
               "dragonflydb/dragonfly"
-            ],
-            "envMatch": null
+            ]
           }
         ],
         "envKeys": [
