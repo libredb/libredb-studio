@@ -724,6 +724,17 @@ export function withSample(sample: PlantedSample): (engine: EditableEngine) => v
 }
 
 /**
+ * An engine edit that states `resourceDiscovery`, as the manifest's member holds it: the kinds the engine's databases
+ * are found as in a cluster, the function that connects one, and the refusals it may answer. The minimal manifest's
+ * engine states the default port such an engine must state.
+ */
+export function withResourceDiscovery(discovery: Record<string, unknown>): (engine: EditableEngine) => void {
+  return (engine) => {
+    (engine as Record<string, unknown>).resourceDiscovery = structuredClone(discovery);
+  };
+}
+
+/**
  * Field rules on three fields of the minimal manifest's: a required host of a pattern, a user of 3 to 16 characters,
  * and a required database shown only while the user is `reader`, which an absent user reads as.
  */

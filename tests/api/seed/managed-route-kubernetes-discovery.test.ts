@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import * as auth from "@/lib/auth";
 import { resetCache } from "@/lib/seed";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 import type { KubernetesDiscoveredDatabase } from "@/lib/seed/kubernetes-discovery-export";
 import { resetKubernetesDiscoveryCache } from "@/lib/seed/kubernetes-discovery-loader";
 import { type FakeKubernetesApi, startFakeKubernetesApi } from "../../helpers/kubernetes-access/fake-api";
@@ -22,6 +22,9 @@ import {
   writeKubernetesDiscoveryExport,
   type KubernetesDiscoveryExportFixture,
 } from "../../helpers/kubernetes-discovery-fixture";
+
+/** The committed MongoDB and PostgreSQL packages bundled, with their functions, as a deployment serves them. */
+const SERVED = await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres");
 
 const ISSUER = "https://rancher.example.com/oidc";
 // The ids come from the golden fixture, which the implementation generated: no id is typed by hand here.
@@ -68,9 +71,9 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  // The MongoDB Community row's engine is served by the MongoDB provider package, and the PostgreSQL operators' rows'
-  // engine by the PostgreSQL provider package (#3177), as a deployment bundles them.
-  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+  // The MongoDB Community kind is declared by the MongoDB provider package, and the PostgreSQL operators' kinds by the
+  // PostgreSQL provider package (#3177), each mapped by its package's function, as a deployment bundles them.
+  installServerCatalog(SERVED);
   api.reset();
   api.useEnv();
   resetAccessReviewDecisions();

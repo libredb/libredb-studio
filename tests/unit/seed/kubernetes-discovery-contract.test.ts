@@ -1,33 +1,40 @@
 /**
- * The Kubernetes discovery contract: one row per supported kind, the connection id rule, and the seed connection each
- * exported database becomes (docs/SEED_CONNECTIONS.md, "Platform discovery (Kubernetes)").
+ * The Kubernetes discovery contract: the connection id rule, and the seed connection each exported database becomes
+ * through the resource kind its engine's bundled package declares (docs/SEED_CONNECTIONS.md, "Platform discovery
+ * (Kubernetes)"). The cases run through the committed packages' declarations and functions, read as a served kind
+ * (`servedRow`) where a case reads a kind's Service, Secret, user or TLS mode.
  *
  * The golden fixture (tests/fixtures/kubernetes-discovery-golden.json) is read in place: the Rancher extension copies
  * it from a released tag, so a case that fails here is a link the extension would build to a connection Studio does
  * not list.
  */
-import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import golden from "../../fixtures/kubernetes-discovery-golden.json";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
+import { admittedFor, admittedManifest, withCatalog, withResourceDiscovery } from "../../helpers/package-catalog";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { logger } from "@/lib/logger";
+import * as packageFunctions from "@/lib/provider-host/package-functions";
 import { GOLDEN_CASES, type GoldenCase, goldenEntry, goldenRow } from "../../helpers/kubernetes-discovery-fixture";
+import { publishedPackageEngineDeclarations } from "../../helpers/published-engines";
 import {
-  CNPG_CLUSTER,
-  EDB_CLUSTER,
-  KUBERNETES_CONTRACT,
   kubernetesConnectionId,
   kubernetesIdKey,
   mapKubernetesDatabase,
-  MONGODB_COMMUNITY,
-  PGO_POSTGRES_CLUSTER,
 } from "@/lib/seed/kubernetes-discovery-contract";
 import { forgetServerCatalog, installServerCatalog, servedEngineRefusal } from "@/lib/db/server-catalog";
 import {
-  KUBERNETES_DISCOVERY_KINDS,
   KUBERNETES_DISCOVERY_PROBLEMS,
   parseKubernetesDiscoveryExport,
   type KubernetesDiscoveredDatabase,
 } from "@/lib/seed/kubernetes-discovery-export";
+import { type PrunedResource, readPrunedResource, servedResourceKinds } from "@/lib/seed/resource-discovery-kinds";
+
+/** The committed MongoDB and PostgreSQL packages bundled, with their functions, as a deployment serves them. */
+const SERVED = await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres");
 
 const PASSWORD = "not-a-real-password-orders";
 const CLUSTER_DOMAIN = "SEED_KUBERNETES_DISCOVERY_CLUSTER_DOMAIN";
@@ -40,12 +47,13 @@ const SVC_CLUSTER_DOMAIN =
 const savedClusterDomain = process.env[CLUSTER_DOMAIN];
 
 /**
- * The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, so every case runs under
- * the catalog boot composes when those packages are admitted, as a deployment that bundles them does.
+ * The MongoDB Community and the PostgreSQL kinds are declared by their provider packages and mapped by their functions,
+ * so every case runs under the catalog boot composes when those packages are admitted, as a deployment that bundles
+ * them does.
  */
 beforeEach(() => {
   delete process.env[CLUSTER_DOMAIN];
-  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+  installServerCatalog(SERVED);
 });
 
 afterEach(() => {
@@ -86,6 +94,32 @@ function sha256Prefix(key: string): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 32);
 }
 
+/**
+ * The served kind `slug` of the installed catalog, with what it reads of a pruned resource: the row's user (undefined
+ * for a row per resource), the Service's and the Secret's names and the TLS mode.
+ */
+function servedRow(slug: string) {
+  const kind = servedResourceKinds().kinds.get(slug);
+  if (kind === undefined) throw new Error(`no served kind ${slug}`);
+  const read = (resource: unknown) => readPrunedResource(kind, resource as PrunedResource);
+  return {
+    slug: kind.slug,
+    label: kind.label,
+    group: kind.group,
+    version: kind.version,
+    kind: kind.kind,
+    plural: kind.plural,
+    type: kind.engine,
+    perUser: kind.users !== null,
+    secretType: kind.secret.type,
+    secretKeys: kind.secret.kept,
+    user: (resource: unknown) => read(resource).user ?? undefined,
+    serviceName: (resource: unknown) => read(resource).serviceName,
+    secretName: (resource: unknown) => read(resource).secretName,
+    ssl: (resource: unknown) => read(resource).ssl,
+  };
+}
+
 /** An entry as an export would carry it once Studio's parser has read it, so fields the schema drops are dropped. */
 function parsedEntry(entry: Record<string, unknown>): KubernetesDiscoveredDatabase {
   const at = "2026-10-29T08:00:00.000Z";
@@ -106,7 +140,6 @@ function parsedEntry(entry: Record<string, unknown>): KubernetesDiscoveredDataba
 
 describe("the contract table", () => {
   it("holds the CloudNativePG family's rows: CloudNativePG and EDB Postgres for Kubernetes", () => {
-    expect(KUBERNETES_CONTRACT.slice(0, 2)).toEqual([CNPG_CLUSTER, EDB_CLUSTER]);
     const family = {
       version: "v1",
       kind: "Cluster",
@@ -116,19 +149,19 @@ describe("the contract table", () => {
       secretType: "kubernetes.io/basic-auth",
       secretKeys: ["username", "password", "dbname", "port"],
     };
-    expect(CNPG_CLUSTER).toMatchObject({
+    expect(servedRow("cnpg")).toMatchObject({
       ...family,
       slug: "cnpg",
       label: "CloudNativePG",
       group: "postgresql.cnpg.io",
     });
-    expect(EDB_CLUSTER).toMatchObject({
+    expect(servedRow("edbpg")).toMatchObject({
       ...family,
       slug: "edbpg",
       label: "EDB Postgres for Kubernetes",
       group: "postgresql.k8s.enterprisedb.io",
     });
-    for (const row of [CNPG_CLUSTER, EDB_CLUSTER]) {
+    for (const row of [servedRow("cnpg"), servedRow("edbpg")]) {
       const resource = { metadata: { namespace: "a", name: "db" } };
       expect(row.user(resource)).toBeUndefined();
       expect(row.serviceName(resource)).toBe("db-rw");
@@ -138,11 +171,12 @@ describe("the contract table", () => {
 
   it("names the CloudNativePG credential Secret <name>-app, or the initdb Secret when one is set", () => {
     const resource = { metadata: { namespace: "a", name: "db" } };
-    expect(CNPG_CLUSTER.secretName(resource)).toBe("db-app");
-    expect(CNPG_CLUSTER.secretName({ ...resource, spec: { bootstrap: { initdb: { secret: {} } } } })).toBe("db-app");
-    expect(
-      CNPG_CLUSTER.secretName({ ...resource, spec: { bootstrap: { initdb: { secret: { name: "owner" } } } } }),
-    ).toBe("owner");
+    const cnpg = servedRow("cnpg");
+    expect(cnpg.secretName(resource)).toBe("db-app");
+    expect(cnpg.secretName({ ...resource, spec: { bootstrap: { initdb: { secret: {} } } } })).toBe("db-app");
+    expect(cnpg.secretName({ ...resource, spec: { bootstrap: { initdb: { secret: { name: "owner" } } } } })).toBe(
+      "owner",
+    );
   });
 });
 
@@ -166,7 +200,7 @@ describe("kubernetesConnectionId", () => {
   });
 
   it("the longest slug's id fits the seed id rule, whatever the names' length", () => {
-    const longest = KUBERNETES_CONTRACT.map((row) => row.slug).reduce((a, b) => (b.length > a.length ? b : a));
+    const longest = [...servedResourceKinds().kinds.keys()].reduce((a, b) => (b.length > a.length ? b : a));
     const id = kubernetesConnectionId(longest, kubernetesIdKey("n".repeat(63), "d".repeat(253), "u".repeat(63)));
     expect(id).toMatch(/^[a-z0-9-]{1,64}$/);
     expect(id).toHaveLength(4 + longest.length + 1 + 32);
@@ -365,6 +399,163 @@ describe("mapKubernetesDatabase", () => {
     }
   });
 
+  // The host refuses an answer naming any of these fields before the mapping reads it; the spy hands the mapping such an
+  // answer directly, so the order the mapping writes the members in is what keeps them.
+  it("the forced members are written after the function's fields, so an answer cannot set the host, the port, the type, the group, TLS, the roles or the managed flag", () => {
+    const answered = spyOn(packageFunctions, "readPackageResourceConnection").mockImplementation(() => ({
+      kind: "connection",
+      fields: {
+        id: "forged",
+        name: "forged",
+        type: "mongodb",
+        host: "elsewhere.example.com",
+        port: "1",
+        group: "elsewhere",
+        ssl: "disable",
+        managed: "false",
+        roles: "user",
+        user: "orders",
+        password: PASSWORD,
+        database: "orders",
+      },
+      port: 6543,
+    }));
+    try {
+      expect(connectionOf(database())).toEqual({
+        id: `k8s-cnpg-${sha256Prefix("team-a/orders")}`,
+        name: "team-a/orders (CloudNativePG)",
+        type: "postgres",
+        host: "orders-rw.team-a.svc.cluster.local.",
+        port: 6543,
+        database: "orders",
+        user: "orders",
+        password: PASSWORD,
+        group: "team-a",
+        ssl: { mode: "require" },
+        managed: true,
+        roles: ["admin"],
+      });
+    } finally {
+      answered.mockRestore();
+    }
+  });
+
+  it("a failed function refuses the database naming the engine and nothing the function wrote", async () => {
+    const value = randomUUID();
+    const kind = {
+      slug: "gadget",
+      label: "Acme Gadget Operator",
+      group: "gadgets.acme.example",
+      version: "v1",
+      kind: "Gadget",
+      plural: "gadgets",
+      service: { name: "{name}-gadget" },
+      secret: { type: "example.test/gadget-auth", name: "{name}-auth", kept: ["username"] },
+    };
+    // The answer names a host, which no answer may, and holds the Secret's value there.
+    const connect = ((resource: { secret: Record<string, string> }) => ({
+      kind: "connection",
+      fields: { host: resource.secret.username },
+    })) as unknown as ProviderFunction;
+    const manifest = admittedManifest(
+      "acmecontractgadget",
+      withResourceDiscovery({ connection: "acmeConnect", kinds: [kind] }),
+    );
+    const planted = admittedFor("acme-gadgets", manifest, {
+      bundled: true,
+      functions: { acmecontractgadget: { acmeConnect: connect } },
+    });
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    // The planted package's catalog takes the place of the committed packages' for this case.
+    forgetServerCatalog();
+    try {
+      const result = await withCatalog(composeServerCatalog([planted], [], STUDIO_GRANT_REGISTER), () =>
+        mapKubernetesDatabase({
+          kind: "gadget",
+          resource: { metadata: { namespace: "team-a", name: "orders" } },
+          secret: { name: "orders-auth", data: { username: value } },
+        }),
+      );
+      expect(result).toEqual({
+        ok: false,
+        key: "team-a/orders",
+        reason: "the acmecontractgadget provider package's discovery function failed",
+      });
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(value);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("a database of a kind two engines declare is refused, naming both engines", async () => {
+    const kind = {
+      slug: "gadget",
+      label: "Acme Gadget Operator",
+      group: "gadgets.acme.example",
+      version: "v1",
+      kind: "Gadget",
+      plural: "gadgets",
+      service: { name: "{name}-gadget" },
+      secret: { type: "example.test/gadget-auth", name: "{name}-auth", kept: ["username"] },
+    };
+    const planted = (name: string, engine: string) =>
+      admittedFor(name, admittedManifest(engine, withResourceDiscovery({ connection: "acmeConnect", kinds: [kind] })), {
+        bundled: true,
+      });
+    forgetServerCatalog();
+    const result = await withCatalog(
+      composeServerCatalog(
+        [planted("acme-gadgets", "acmecontractgadget"), planted("acme-gizmos", "acmecontractgizmo")],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+      () =>
+        mapKubernetesDatabase({
+          kind: "gadget",
+          resource: { metadata: { namespace: "team-a", name: "orders" } },
+          secret: { name: "orders-auth", data: { username: randomUUID() } },
+        }),
+    );
+    expect(result).toEqual({
+      ok: false,
+      key: "team-a/orders",
+      reason: "the resource kind gadget is declared by more than one engine: acmecontractgadget, acmecontractgizmo",
+    });
+  });
+
+  it("names no user field to set where the kind whose operator normalizes a computed Secret name states none", async () => {
+    const kind = {
+      slug: "gadget",
+      label: "Acme Gadget Operator",
+      group: "gadgets.acme.example",
+      version: "v1",
+      kind: "Gadget",
+      plural: "gadgets",
+      service: { name: "{name}-gadget" },
+      secret: { type: "example.test/gadget-auth", name: "{name}-{user}", nameNormalized: true, kept: ["username"] },
+      users: { at: "/spec/users", name: "userName" },
+    };
+    const planted = admittedFor(
+      "acme-gadgets",
+      admittedManifest("acmecontractgadget", withResourceDiscovery({ connection: "acmeConnect", kinds: [kind] })),
+      { bundled: true },
+    );
+    forgetServerCatalog();
+    const result = await withCatalog(composeServerCatalog([planted], [], STUDIO_GRANT_REGISTER), () =>
+      mapKubernetesDatabase({
+        kind: "gadget",
+        resource: { metadata: { namespace: "team-a", name: "orders" }, spec: { users: [{ name: "App.User" }] } },
+        secret: { problem: "unsupported_name" },
+      }),
+    );
+    expect(result).toEqual({
+      ok: false,
+      key: "team-a/orders/App.User",
+      reason:
+        "the connection string Secret name of user App.User needs the operator's name normalization, which discovery does not compute",
+    });
+  });
+
   it("skips an entry whose Secret name is not the one the contract names, so a review never asks about another", () => {
     expect(refusalOf(database({ secret: { name: "orders-superuser", data: { username: "postgres" } } }))).toBe(
       "the export names the credential Secret orders-superuser, where the contract names orders-app",
@@ -450,18 +641,28 @@ describe("mapKubernetesDatabase", () => {
     expect(fits.connection.name).toHaveLength(128);
   });
 
-  // The export's schema already refuses an initdb database that is not a string; the seed schema checks the
-  // connection again.
+  // The export's schema already refuses an initdb database that is not a string, and the host refuses an answer whose
+  // field is no text; the spy hands the mapping such an answer directly, and the seed schema checks the connection
+  // again.
   it("skips a connection the seed schema refuses, naming the field and the issue, never a value", () => {
-    const reason = refusalOf(
-      database({
-        resource: {
-          metadata: { namespace: "team-a", name: "orders" },
-          spec: { bootstrap: { initdb: { database: 42 as unknown as string, secret: { name: "orders-owner" } } } },
-        },
-        secret: { name: "orders-owner", data: { username: "u", password: PASSWORD } },
-      }),
-    );
+    const answered = spyOn(packageFunctions, "readPackageResourceConnection").mockImplementation(() => ({
+      kind: "connection",
+      fields: { user: "u", password: PASSWORD, database: 42 as unknown as string },
+    }));
+    let reason: string;
+    try {
+      reason = refusalOf(
+        database({
+          resource: {
+            metadata: { namespace: "team-a", name: "orders" },
+            spec: { bootstrap: { initdb: { secret: { name: "orders-owner" } } } },
+          },
+          secret: { name: "orders-owner", data: { username: "u", password: PASSWORD } },
+        }),
+      );
+    } finally {
+      answered.mockRestore();
+    }
     expect(reason).toBe("the connection is not valid: database (invalid_type)");
     expect(reason).not.toContain(PASSWORD);
   });
@@ -486,7 +687,7 @@ describe("the CloudNativePG family", () => {
     const cnpg = mapKubernetesDatabase(entry("cnpg"));
     const edb = mapKubernetesDatabase(entry("edbpg"));
     if (!cnpg.ok || !edb.ok) throw new Error("a golden case was refused");
-    expect(EDB_CLUSTER.secretName(c.resource)).toBe(CNPG_CLUSTER.secretName(c.resource));
+    expect(servedRow("edbpg").secretName(c.resource)).toBe(servedRow("cnpg").secretName(c.resource));
     expect(edb.secret).toEqual(cnpg.secret);
     expect(edb.key).toBe(cnpg.key);
     const { id: cnpgId, name: cnpgName, ...cnpgRest } = cnpg.connection;
@@ -642,8 +843,8 @@ describe("the Crunchy PGO row", () => {
   }
 
   it("is a per-user PostgreSQL row of PostgresClusters with Opaque Secrets", () => {
-    expect(KUBERNETES_CONTRACT[2]).toBe(PGO_POSTGRES_CLUSTER);
-    expect(PGO_POSTGRES_CLUSTER).toMatchObject({
+    const row = servedRow("pgo");
+    expect(row).toMatchObject({
       slug: "pgo",
       label: "Crunchy PGO",
       group: "postgres-operator.crunchydata.com",
@@ -656,15 +857,15 @@ describe("the Crunchy PGO row", () => {
       secretKeys: ["user", "password", "host", "port", "dbname"],
     });
     const resource = { metadata: { namespace: "team-b", name: "analytics" }, spec: { users: [{ name: "analyst" }] } };
-    expect(PGO_POSTGRES_CLUSTER.serviceName(resource)).toBe("analytics-primary");
-    expect(PGO_POSTGRES_CLUSTER.secretName(resource)).toBe("analytics-pguser-analyst");
-    expect(PGO_POSTGRES_CLUSTER.ssl(resource)).toEqual({ mode: "require" });
+    expect(row.serviceName(resource)).toBe("analytics-primary");
+    expect(row.secretName(resource)).toBe("analytics-pguser-analyst");
+    expect(row.ssl(resource)).toEqual({ mode: "require" });
   });
 
   it("the default user is <name>", () => {
     const resource = { metadata: { namespace: "team-b", name: "metrics" } };
-    expect(PGO_POSTGRES_CLUSTER.user(resource)).toBe("metrics");
-    expect(PGO_POSTGRES_CLUSTER.secretName(resource)).toBe("metrics-pguser-metrics");
+    expect(servedRow("pgo").user(resource)).toBe("metrics");
+    expect(servedRow("pgo").secretName(resource)).toBe("metrics-pguser-metrics");
     const result = mapKubernetesDatabase(
       pgo(
         undefined,
@@ -846,16 +1047,17 @@ describe("the MongoDB Community row", () => {
 
   const withUri = (uri: string) => mongo({ ...MONGO_DATA, "connectionString.standard": uri });
 
-  it("is refused, naming that no admitted provider package serves its engine, while no package is admitted", () => {
+  it("is refused, naming that no admitted provider package declares its resource kind, while no package is admitted", () => {
+    const entry = mongo();
     forgetServerCatalog();
-    const result = mapKubernetesDatabase(mongo());
-    expect(result.ok === false && result.reason).toBe("no admitted provider package serves the mongodb engine");
+    const result = mapKubernetesDatabase(entry);
+    expect(result.ok === false && result.reason).toBe("no admitted provider package declares the resource kind mongo");
     expect(JSON.stringify(result)).not.toContain(PASSWORD);
   });
 
   it("is a per-user MongoDB row of MongoDBCommunity resources with Opaque Secrets", () => {
-    expect(KUBERNETES_CONTRACT[3]).toBe(MONGODB_COMMUNITY);
-    expect(MONGODB_COMMUNITY).toMatchObject({
+    const row = servedRow("mongo");
+    expect(row).toMatchObject({
       slug: "mongo",
       label: "MongoDB Community",
       group: "mongodbcommunity.mongodb.com",
@@ -868,19 +1070,17 @@ describe("the MongoDB Community row", () => {
       secretKeys: ["connectionString.standard", "username", "password"],
     });
     const { resource } = mongo();
-    expect(MONGODB_COMMUNITY.user(resource)).toBe("appuser");
-    expect(MONGODB_COMMUNITY.serviceName(resource)).toBe("catalog-svc");
-    expect(MONGODB_COMMUNITY.secretName(resource)).toBe("catalog-admin-appuser");
+    expect(row.user(resource)).toBe("appuser");
+    expect(row.serviceName(resource)).toBe("catalog-svc");
+    expect(row.secretName(resource)).toBe("catalog-admin-appuser");
     expect(
-      MONGODB_COMMUNITY.serviceName(
-        mongo(MONGO_DATA, {}, { statefulSet: { spec: { serviceName: "catalog-hl" } } }).resource,
-      ),
+      row.serviceName(mongo(MONGO_DATA, {}, { statefulSet: { spec: { serviceName: "catalog-hl" } } }).resource),
     ).toBe("catalog-hl");
-    expect(
-      MONGODB_COMMUNITY.secretName(mongo(MONGO_DATA, { connectionStringSecretName: "catalog-app" }).resource),
-    ).toBe("catalog-app");
+    expect(row.secretName(mongo(MONGO_DATA, { connectionStringSecretName: "catalog-app" }).resource)).toBe(
+      "catalog-app",
+    );
     // The user's database defaults to admin, as the operator's does.
-    expect(MONGODB_COMMUNITY.secretName(mongo(MONGO_DATA, { db: undefined }).resource)).toBe("catalog-admin-appuser");
+    expect(row.secretName(mongo(MONGO_DATA, { db: undefined }).resource)).toBe("catalog-admin-appuser");
   });
 
   it("the first pod-record host and port of the URI, user db as authSource, first non-admin role db as database", () => {
@@ -1043,7 +1243,7 @@ describe("the MongoDB Community row", () => {
     expect(sslOf({ security: { tls: { enabled: true } } })).toEqual({ mode: "require" });
     expect(sslOf({ security: { tls: { enabled: false } } })).toEqual({ mode: "disable" });
     expect(sslOf({})).toEqual({ mode: "disable" });
-    expect(MONGODB_COMMUNITY.ssl(mongo(MONGO_DATA, {}, { security: { tls: { enabled: true } } }).resource)).toEqual({
+    expect(servedRow("mongo").ssl(mongo(MONGO_DATA, {}, { security: { tls: { enabled: true } } }).resource)).toEqual({
       mode: "require",
     });
   });
@@ -1068,15 +1268,14 @@ describe("the MongoDB Community row", () => {
 
 describe("every row", () => {
   it("the contract table has the four first-release rows with their kinds, slugs, labels and types", () => {
-    expect(KUBERNETES_CONTRACT).toEqual([CNPG_CLUSTER, EDB_CLUSTER, PGO_POSTGRES_CLUSTER, MONGODB_COMMUNITY]);
-    expect(KUBERNETES_CONTRACT.map((row) => [row.slug, row.kind, row.label, row.type])).toEqual([
+    const kinds = [...servedResourceKinds().kinds.values()];
+    expect(kinds.map((kind) => [kind.slug, kind.kind, kind.label, kind.engine])).toEqual([
       ["cnpg", "Cluster", "CloudNativePG", "postgres"],
       ["edbpg", "Cluster", "EDB Postgres for Kubernetes", "postgres"],
-      ["pgo", "PostgresCluster", "Crunchy PGO", "postgres"],
       ["mongo", "MongoDBCommunity", "MongoDB Community", "mongodb"],
+      ["pgo", "PostgresCluster", "Crunchy PGO", "postgres"],
     ]);
-    expect(Object.isFrozen(KUBERNETES_CONTRACT)).toBe(true);
-    for (const row of KUBERNETES_CONTRACT) expect(Object.isFrozen(row)).toBe(true);
+    for (const kind of kinds) expect(Object.isFrozen(kind)).toBe(true);
   });
 });
 
@@ -1091,13 +1290,11 @@ describe("the golden fixture", () => {
 
   it("is Studio's own copy, with a case of every kind", () => {
     expect(golden.provenance).toBe("libredb-studio");
-    expect(new Set(GOLDEN_CASES.map((c) => goldenRow(c).slug))).toEqual(
-      new Set(KUBERNETES_CONTRACT.map((row) => row.slug)),
-    );
+    expect(new Set(GOLDEN_CASES.map((c) => goldenRow(c).slug))).toEqual(new Set(servedResourceKinds().kinds.keys()));
   });
 
   it.each(cases)("the golden fixture: %s maps to its connection, id and link", (_, c) => {
-    const row = goldenRow(c);
+    const row = servedRow(goldenRow(c).slug);
     const entry = parsedEntry(goldenEntry(c) as unknown as Record<string, unknown>);
     expect(row.secretName(entry.resource)).toBe(c.secretName);
     expect(row.serviceName(entry.resource)).toBe(c.service.name);
@@ -1167,18 +1364,22 @@ describe("the golden fixture", () => {
 });
 
 /**
- * The export names a kind by its slug, and the contract table maps each slug to the connection it becomes, of the type
- * the row names (FND-1): a kind with no row, or a row whose type is no type id, would be a connection no provider opens.
+ * The export names a kind by its slug, and the served kind of that slug maps it to the connection it becomes, of its
+ * declaring engine's type (FND-1): a declared kind that is not served, or one whose engine is not served, would be a
+ * connection no provider opens.
  */
 describe("every kind the export admits", () => {
   it("has exactly one contract row, and every row is a kind the export admits", () => {
-    expect<string[]>([...KUBERNETES_DISCOVERY_KINDS].sort()).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
+    const declared = publishedPackageEngineDeclarations().flatMap(
+      (engine) => (engine.resourceDiscovery as { kinds: { slug: string }[] } | undefined)?.kinds ?? [],
+    );
+    expect(declared.map(({ slug }) => slug).sort()).toEqual([...servedResourceKinds().kinds.keys()]);
   });
 
   it("maps to a row whose type is an engine the server serves, bundled or a provider package's", () => {
-    for (const row of KUBERNETES_CONTRACT)
-      expect({ slug: row.slug, refusal: servedEngineRefusal(row.type) }).toEqual({
-        slug: row.slug,
+    for (const kind of servedResourceKinds().kinds.values())
+      expect({ slug: kind.slug, refusal: servedEngineRefusal(kind.engine) }).toEqual({
+        slug: kind.slug,
         refusal: null,
       });
   });

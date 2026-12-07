@@ -37,6 +37,28 @@ export function servingCommittedPackages(...directories: readonly string[]): Ser
 }
 
 /**
+ * {@link servingCommittedPackages} with each package bundled, from its directory under packages/, as Studio's
+ * distribution ships it: a case that reads what only a bundled package serves, such as the resource kinds the
+ * Kubernetes discovery export is read by (src/lib/seed/resource-discovery-kinds.ts).
+ */
+export function servingBundledCommittedPackages(...directories: readonly string[]): ServerCatalog {
+  return composeCommitted([], [], directories, {}, {}, true);
+}
+
+/**
+ * {@link servingCommittedPackagesWithFunctions} with each package bundled, as {@link servingBundledCommittedPackages}
+ * serves it.
+ */
+export async function servingBundledCommittedPackagesWithFunctions(
+  ...directories: readonly string[]
+): Promise<ServerCatalog> {
+  const code = await packageCode(directories);
+  const functions: Record<string, ProviderFunctions> = {};
+  for (const directory of directories) functions[directory] = code[directory].functions;
+  return composeCommitted([], [], directories, functions, {}, true);
+}
+
+/**
  * The catalog serving the planted packages `planted`, granted by their package rows `rows`, beside the repository
  * packages under packages/<directory> for each directory named, in order: a case that plants an engine of its own and
  * reads a seed connection of a packaged engine too.
@@ -121,12 +143,13 @@ export async function committedPackagesWithCode(...directories: readonly string[
 
 /**
  * The committed packages `directories`, each with its function table if any, and with its function table and
- * implementation where `code` holds them.
+ * implementation where `code` holds them; each bundled from its directory where `bundled`, else an operator's package.
  */
 function committedPackages(
   directories: readonly string[],
   functions: Readonly<Record<string, ProviderFunctions>>,
   code: Readonly<Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }>>,
+  bundled = false,
 ): CommittedPackages {
   const admitted: { readonly entry: AdmittedForCatalog; readonly manifest: ProviderManifest }[] = [];
   for (const directory of directories) {
@@ -140,6 +163,7 @@ function committedPackages(
     const entry = admittedFor(name, verdict.manifest, {
       ...(table === undefined ? {} : { functions: table }),
       ...(own === undefined ? {} : { impl: own.impl }),
+      ...(bundled ? { bundled: true, directory: path.join(PACKAGES_ROOT, directory) } : {}),
     });
     admitted.push({ entry, manifest: verdict.manifest });
   }
@@ -152,7 +176,7 @@ function committedPackages(
 
 /**
  * The catalog serving `planted` beside the committed packages `directories`, each with its function table if any, and
- * with its function table and implementation where `code` holds them.
+ * with its function table and implementation where `code` holds them; each bundled where `bundled`.
  */
 function composeCommitted(
   planted: readonly AdmittedForCatalog[],
@@ -160,8 +184,9 @@ function composeCommitted(
   directories: readonly string[],
   functions: Readonly<Record<string, ProviderFunctions>>,
   code: Readonly<Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }>> = {},
+  bundled = false,
 ): ServerCatalog {
-  const committed = committedPackages(directories, functions, code);
+  const committed = committedPackages(directories, functions, code, bundled);
   return composeServerCatalog(
     [...planted, ...committed.admitted],
     [],

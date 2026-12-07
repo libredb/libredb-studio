@@ -1,7 +1,7 @@
 /**
  * A fake Kubernetes API server for the Kubernetes discovery exporter's tests: an https listener on 127.0.0.1 with the
  * committed test certificate (tests/fixtures/tls), which answers the four things the exporter asks the way a
- * kube-apiserver does: a paged list of a contract kind in a namespace, a get of a Service, a get of a Secret, and a get
+ * kube-apiserver does: a paged list of a declared kind in a namespace, a get of a Service, a get of a Secret, and a get
  * and a put of the export Secret with optimistic concurrency on its resourceVersion.
  *
  * It holds its objects in memory, and a test can script any path's answer instead. It writes a token file and the test
@@ -15,9 +15,8 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KUBERNETES_CONTRACT } from "@/lib/seed/kubernetes-discovery-contract";
 import { writeBundledProviders } from "../bundled-providers-fixture";
-import { type GoldenCase, goldenRow } from "../kubernetes-discovery-fixture";
+import { declaredResourceKinds, type GoldenCase, goldenRow } from "../kubernetes-discovery-fixture";
 import { loadTlsFixtures } from "../tls-fixtures";
 
 /** Clearly not a credential: gitleaks scans every commit. */
@@ -75,7 +74,7 @@ export function ownerReference(
 }
 
 export class FakeDiscoveryApi {
-  /** Each contract kind's resources per namespace, in list order, by slug. */
+  /** Each declared kind's resources per namespace, in list order, by slug. */
   readonly resources = new Map<string, Map<string, Record<string, unknown>[]>>();
   /** Secrets by `<namespace>/<name>`. */
   readonly secrets = new Map<string, StoredSecret>();
@@ -185,7 +184,7 @@ export class FakeDiscoveryApi {
   }
 
   /**
-   * Stores a resource of the contract kind `slug`, once: a second call for the same namespace and name returns the one
+   * Stores a resource of the declared kind `slug`, once: a second call for the same namespace and name returns the one
    * already stored.
    */
   addResource(
@@ -195,8 +194,8 @@ export class FakeDiscoveryApi {
     spec: Record<string, unknown> = {},
     uid = `uid-${namespace}-${name}`,
   ): { apiVersion: string; kind: string; metadata: { namespace: string; name: string; uid: string } } {
-    const row = KUBERNETES_CONTRACT.find((candidate) => candidate.slug === slug);
-    if (row === undefined) throw new Error(`no contract row has the slug ${slug}`);
+    const row = declaredResourceKinds().find((candidate) => candidate.slug === slug);
+    if (row === undefined) throw new Error(`no declared kind has the slug ${slug}`);
     const byNamespace = this.kindResources(slug);
     const list = byNamespace.get(namespace) ?? [];
     const found = list.find((item) => (item.metadata as { name?: string } | undefined)?.name === name);
@@ -347,7 +346,7 @@ export class FakeDiscoveryApi {
   }
 
   private list(group: string, version: string, namespace: string, plural: string, url: URL): ScriptedAnswer {
-    const row = KUBERNETES_CONTRACT.find(
+    const row = declaredResourceKinds().find(
       (candidate) => candidate.group === group && candidate.version === version && candidate.plural === plural,
     );
     if (this.crdMissing || row === undefined) {

@@ -2638,35 +2638,35 @@
         "databases": [
           {
             "key": "prod/billing-db",
-            "reason": "no admitted provider package serves the postgres engine"
+            "reason": "no admitted provider package declares the resource kind cnpg"
           },
           {
             "key": "team-a/orders",
-            "reason": "no admitted provider package serves the postgres engine"
+            "reason": "no admitted provider package declares the resource kind cnpg"
           },
           {
             "key": "team-b/analytics",
-            "reason": "no admitted provider package serves the postgres engine"
+            "reason": "no admitted provider package declares the resource kind cnpg"
           },
           {
-            "key": "team-b/analytics/analyst",
-            "reason": "no admitted provider package serves the postgres engine"
+            "key": "team-b/analytics",
+            "reason": "no admitted provider package declares the resource kind pgo"
           },
           {
-            "key": "team-b/analytics/reporter",
-            "reason": "no admitted provider package serves the postgres engine"
+            "key": "team-b/analytics",
+            "reason": "no admitted provider package declares the resource kind pgo"
           },
           {
-            "key": "team-b/metrics/metrics",
-            "reason": "no admitted provider package serves the postgres engine"
+            "key": "team-b/metrics",
+            "reason": "no admitted provider package declares the resource kind pgo"
           },
           {
             "key": "team-e/ledger",
-            "reason": "no admitted provider package serves the postgres engine"
+            "reason": "no admitted provider package declares the resource kind edbpg"
           },
           {
-            "key": "team-m/catalog/appuser",
-            "reason": "no admitted provider package serves the mongodb engine"
+            "key": "team-m/catalog",
+            "reason": "no admitted provider package declares the resource kind mongo"
           }
         ]
       }

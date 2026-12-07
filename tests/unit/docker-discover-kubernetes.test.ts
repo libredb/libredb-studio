@@ -10,7 +10,7 @@
  * token and CA files, TLS, paging, refusals and the optimistic write are the real code paths.
  *
  * WHY each group is worth locking:
- *  - The contract row is the same data as Studio's table: a drift reads one Secret and makes Studio ask the review
+ *  - The contract row is built from the kind Studio reads too: a drift reads one Secret and makes Studio ask the review
  *    about another, or keeps a key Studio never reads.
  *  - Only the contract's keys leave a Secret, and no value reaches a log line.
  *  - 403, 404 and a list over the size, page or reserved-name bound are answers that withdraw one namespace's
@@ -24,9 +24,10 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
-import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
+import { mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
+import { readPrunedResource, type ServedResourceKind, servedResourceKinds } from "@/lib/seed/resource-discovery-kinds";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import {
   KUBERNETES_DISCOVERY_EXPORT_VERSION,
   parseKubernetesDiscoveryExport,
@@ -170,9 +171,9 @@ function limitsWith(overrides: Partial<Record<keyof typeof LIMITS, number>>): ty
 }
 
 beforeAll(async () => {
-  // The MongoDB Community and the PostgreSQL rows' engines are served by their provider packages, as a deployment bundles
-  // them.
-  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+  // The MongoDB Community and the PostgreSQL kinds are declared by their provider packages and mapped by their
+  // functions, as a deployment bundles them.
+  installServerCatalog(await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
 });
 
@@ -301,27 +302,6 @@ describe("the reviewed constants", () => {
     expect(LIMITS.pageSize * etcdMaxRequestBytes).toBeLessThan(LIMITS.responseBytes);
   });
 
-  // The declared rows are in slug order, Studio's table in its own, so the slugs compare as sets.
-  test("the contract rows are Studio's, row for row", () => {
-    expect(DECLARED_ROWS.map((row) => row.slug)).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
-    for (const studio of KUBERNETES_CONTRACT) {
-      const row = exporterRow(studio.slug);
-      expect(row).toMatchObject({
-        slug: studio.slug,
-        group: studio.group,
-        version: studio.version,
-        kind: studio.kind,
-        plural: studio.plural,
-        secretType: studio.secretType,
-        secretKeys: [...studio.secretKeys],
-      });
-      // Every kept key is an allowed key: the exporter never keeps a key it would refuse.
-      for (const key of row.secretKeys) expect(row.allowedKeys).toContain(key);
-    }
-    expect(Object.isFrozen(DECLARED_ROWS)).toBe(true);
-    for (const row of DECLARED_ROWS) expect(Object.isFrozen(row)).toBe(true);
-  });
-
   // A declared kind lists its kept keys before its others, so the key sets compare as sets.
   test("the measured key sets", () => {
     const keys = (slug: string) => [...exporterRow(slug).allowedKeys].sort();
@@ -379,8 +359,9 @@ describe("the reviewed constants", () => {
       expect(candidate.secretName).toBe(c.secretName);
       expect(candidate.uid).toBe(c.resource.metadata.uid);
       expect(row.serviceName(resource)).toBe(c.service.name);
-      expect(studio.secretName(resource)).toBe(c.secretName);
-      expect(studio.serviceName(resource)).toBe(c.service.name);
+      const reading = readPrunedResource(servedResourceKinds().kinds.get(studio.slug) as ServedResourceKind, resource);
+      expect(reading.secretName).toBe(c.secretName);
+      expect(reading.serviceName).toBe(c.service.name);
     },
   );
 

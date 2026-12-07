@@ -36,15 +36,22 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "../../src/lib/seed/kubernetes-discovery-contract";
+import { installServerCatalog } from "../../src/lib/db/server-catalog";
+import { mapKubernetesDatabase } from "../../src/lib/seed/kubernetes-discovery-contract";
 import { parseKubernetesDiscoveryExport } from "../../src/lib/seed/kubernetes-discovery-export";
 import { writeBundledProviders } from "../helpers/bundled-providers-fixture";
+import { servingBundledCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
+import { declaredResourceKinds } from "../helpers/kubernetes-discovery-fixture";
 
 const kubeconfig = process.env.LIBREDB_LIVE_KUBECONFIG;
 if (!kubeconfig) {
   console.error("Set LIBREDB_LIVE_KUBECONFIG to the kubeconfig of a disposable cluster or a lab.");
   process.exit(2);
 }
+
+// Studio parses and maps the export through the kinds its bundled packages declare, with their functions, as a
+// deployment that bundles them does.
+installServerCatalog(await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres"));
 
 const NAME = `libredb-kd-live-${randomBytes(4).toString("hex")}`;
 const NAMESPACE = NAME;
@@ -125,11 +132,13 @@ function setUp(): Record<string, string> {
   // The chart's rules: list on each discovered kind, get on Secrets and on Services, nothing else.
   for (const namespace of DISCOVERED) {
     role(namespace, [
-      ...KUBERNETES_CONTRACT.filter((row) => KINDS.includes(row.slug)).map((row) => ({
-        apiGroups: [row.group],
-        resources: [row.plural],
-        verbs: ["list"],
-      })),
+      ...declaredResourceKinds()
+        .filter((row) => KINDS.includes(row.slug))
+        .map((row) => ({
+          apiGroups: [row.group],
+          resources: [row.plural],
+          verbs: ["list"],
+        })),
       { apiGroups: [""], resources: ["secrets"], verbs: ["get"] },
       { apiGroups: [""], resources: ["services"], verbs: ["get"] },
     ]);
