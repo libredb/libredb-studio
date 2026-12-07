@@ -2860,6 +2860,20 @@ describe("schema refusals", () => {
     expect(refusalsFor(withholding(false))).toEqual([refusal("default-stated", AT)]);
   });
 
+  test("a stated schema diagram withholding is admitted only as true", () => {
+    const AT = "/engines/0/editor/withholdsSchemaDiagram";
+    const withholding = (claim: unknown) => manifest((m) => (editorOf(m).withholdsSchemaDiagram = claim));
+
+    expect("withholdsSchemaDiagram" in editorOf(manifest())).toBe(false);
+    expect(refusalsFor(withholding(true))).toEqual([]);
+    expect(validator.validateEngine(withholding(true).engines[0]).admitted).toBe(true);
+    for (const claim of ["true", 1, null]) {
+      expect(refusalsFor(withholding(claim))).toEqual([refusal("value-not-allowed", AT)]);
+    }
+    // False is what leaving the claim out already means.
+    expect(refusalsFor(withholding(false))).toEqual([refusal("default-stated", AT)]);
+  });
+
   test("editor.implicitCommit states upper-case word sequences", () => {
     const AT = "/engines/0/editor/implicitCommit";
     const committing = (implicitCommit: Json) => manifest((m) => (editorOf(m).implicitCommit = implicitCommit));

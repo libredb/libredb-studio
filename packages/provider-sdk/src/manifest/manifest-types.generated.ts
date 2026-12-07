@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "fe28973f13a65aec40b506844d3744c45ec55980a15b790cac4b1469fd02a6a2";
+export const MANIFEST_SCHEMA_SHA256 = "8521d3125cdcf4862463d39199cb2b094d8aa775e59e553fc24c92076950b28f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1532,6 +1532,8 @@ export interface Editor {
   readonly schemaRefresh?: SchemaRefreshPattern;
   /** Present where the engine withholds Studio's column profile from its SQL tables, because a profile's full-column scans cost what a click should not; absent where its query language's rule decides. */
   readonly withholdsColumnProfile?: true;
+  /** Present where the engine withholds Studio's schema diagram, which draws its objects as tables and infers a relation from a column named after another table, because its objects are no such tables; absent where Studio offers the diagram wherever it offers the engine's object tree. */
+  readonly withholdsSchemaDiagram?: true;
   readonly implicitCommit?: ImplicitCommit;
 }
 

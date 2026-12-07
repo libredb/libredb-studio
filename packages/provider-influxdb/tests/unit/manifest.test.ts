@@ -83,6 +83,14 @@ describe("the manifest", () => {
     for (const id of IDS) expect(engineOf(id).cautions).toBeUndefined();
   });
 
+  test("InfluxQL withholds Studio's schema diagram, and InfluxDB 3 keeps it", () => {
+    // A measurement's columns are the union of the tag and field keys its points happened to carry, read with two SHOW
+    // statements per measurement, so a diagram would cost two requests per box to draw a schema the engine never
+    // declares, with no relation between boxes (InfluxDB spec 6.3); InfluxDB 3 speaks SQL over tables.
+    expect(engineOf("influxdb").editor.withholdsSchemaDiagram).toBe(true);
+    expect("withholdsSchemaDiagram" in engineOf("influxdb3").editor).toBe(false);
+  });
+
   test("each engine's grants equal its legacy register row but the reasons that named Studio's modules, restated over the package's, and the digest of InfluxQL's language data", () => {
     const influxdb = engineOf("influxdb");
     const stated = influxdb.grants;
