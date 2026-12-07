@@ -945,9 +945,6 @@ export function useQueryExecution({
           const errorMessage =
             retryAfter !== null ? `Too many requests. Try again in ${retryAfter}s.` : error.error || "Query failed";
 
-          // The server's run gate refused the statement with its engine's reader's sentence before anything reached the
-          // engine (an engine whose reader is its package's), so it is shown as this editor shows its own refusal and
-          // enters no history. A SANDBOX run had opened its transaction, which is rolled back.
           // The server's plan builder declined the Explain's statement before anything reached the engine, with the
           // engine's own sentence where it has one: shown as this editor shows its own decline, and no history entry.
           // A newer run on the tab owns its plan, so only a run that still owns the tab clears it.
@@ -959,6 +956,9 @@ export function useQueryExecution({
             if (!isSuperseded()) declineExplain(commitToTab);
             return false;
           }
+          // The server's run gate refused the statement with its engine's reader's sentence before anything reached the
+          // engine (an engine whose reader is its package's), so it is shown as this editor shows its own refusal and
+          // enters no history. A SANDBOX run had opened its transaction, which is rolled back.
           if (errorCode === ApiErrorCode.STATEMENT_REFUSED) {
             if (isPlaygroundRun) await rollBackSandboxRun();
             showRefusal(errorMessage, commitToTab);

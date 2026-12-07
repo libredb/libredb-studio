@@ -2137,10 +2137,14 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     }
   });
 
-  test("a built statement that is two statements, or leads with another word, ends the request and sends nothing", async () => {
+  test("a built statement that is two statements, leads with another word, or adds more than 256 bytes to the statement, ends the request and sends nothing", async () => {
     const strategy = getExplainStrategy(ownLanguagePlanFormat());
     if (strategy === null) throw new Error("Studio holds no format whose statement is the engine's own");
-    for (const built of ["EXPLAIN SELECT 1; DELETE FROM t", "DELETE FROM t"]) {
+    for (const built of [
+      "EXPLAIN SELECT 1; DELETE FROM t",
+      "DELETE FROM t",
+      `EXPLAIN SELECT 1 ${"-- padding\n".repeat(30)}`,
+    ]) {
       const build = spyOn(strategy, "buildSql").mockReturnValue(built);
       try {
         const seen = hooksFor(PLAN);

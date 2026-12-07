@@ -14,12 +14,13 @@ import type { AgentChartSpec, QueryResult } from "@/lib/types";
  * Two decisions are deliberate:
  *
  *  - **The surface is chosen from what the RUN RECORDED, never from the shape of the
- *    rows.** A plan comes from `sql.explain.estimate` and nothing else: the route
- *    `GET /api/agent/runs/[runId]/artifacts/[correlationId]` draws one only for an
- *    operation the run's ledger records as a plan, by the format the run's engine
- *    declares, so a read whose rows happen to look like a plan is still a read; and the charts surface comes from an answer the run composed as a
- *    chart, so a result nobody said to chart is shown as a table however chartable
- *    its columns look.
+ *    rows.** A plan comes from a `sql.explain.*` operation and nothing else: the
+ *    route `GET /api/agent/runs/[runId]/artifacts/[correlationId]` draws one only
+ *    for an operation the run's ledger records as a plan, by the format the run's
+ *    engine declares, so a read whose rows happen to look like a plan is still a
+ *    read; and the charts surface comes from an answer the run composed as a chart,
+ *    so a result nobody said to chart is shown as a table however chartable its
+ *    columns look.
  *  - **An artifact the server drew no plan for falls back to the grid.** The rows are
  *    real rows either way; showing them beats an explain view with nothing in it.
  *    That happens when the run recorded no engine, when its engine declares no plan
