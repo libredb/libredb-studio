@@ -7,7 +7,8 @@
  * composed list and imports no package. A legacy engine's `createDatabaseProvider` and `getOrCreateProvider` answer the
  * factory's own providers, and a package engine's the session-backed ones
  * (src/lib/provider-host/session-backed-provider.ts): a provider over a session of its own, and a provider over the
- * factory's cached session of the connection.
+ * factory's cached session of the connection. `readStatementVerdict` answers, after the same admission, the verdict
+ * Studio's run gate reads from a package engine's own confirmation reader, read against `gateRun` itself.
  *
  * This file runs under Bun, in one process: the server catalog's slot is the process's, so each case reads the state
  * the case before it left, in order. Each package is the session fixture's (tests/helpers/package-session-fixture.ts),
@@ -16,15 +17,20 @@
  * both formats and by a bundling host, is scripts/check-lib-load.mjs's admission step.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
+import { CONFIRMATION_TEXT_MAX_BYTES, DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { ApiErrorCode } from "@/lib/api/error-codes";
+import { gateRun, type RunGateDecision } from "@/lib/api/run-confirmation";
+import { forgetUsedRunConfirmations, runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
 import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
+  type EngineConnection,
+  type EngineRecord,
   forgetServerCatalog,
   serverCatalogBooting,
   serverCatalogBootUnfinished,
@@ -32,6 +38,7 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
+import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import type { ObjectRequestInput } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
@@ -42,12 +49,30 @@ import {
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
-import { libraryAdmission } from "@/lib/provider-host/library-admission";
+import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
+import { libraryAdmission, VERDICT_READ_IN_BROWSER_SENTENCE } from "@/lib/provider-host/library-admission";
 import { SQL_WRITTEN_IN_BROWSER_SENTENCE } from "@/lib/provider-host/server-sql-writing";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { DatabaseConnection } from "@/lib/types";
-import { type EditableEngine, packageRow } from "../../../helpers/package-catalog";
-import { composedSessionPackage, type SessionPackage, setHooks } from "../../../helpers/package-session-fixture";
+import {
+  admittedManifest,
+  declaredLanguageSha256,
+  type EditableEngine,
+  packageRow,
+} from "../../../helpers/package-catalog";
+import {
+  composedSessionPackage,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../../../helpers/package-session-fixture";
+import {
+  DROP_CONFIRMATION,
+  namingConfirmationReader,
+  PLANTED_CONFIRMATION_FUNCTION,
+  PLANTED_CONFIRMATION_LANGUAGE,
+  type PlantedConfirmation,
+} from "../../../helpers/planted-confirmation-readers";
 import { PLANTED_ROW_ACTION_MODEL } from "../../../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
@@ -780,6 +805,298 @@ function writesRowActions(engine: EditableEngine): void {
   dialect.requestFunctions = { ...REQUEST_FUNCTIONS, rowAction: ROW_ACTION_FUNCTION };
 }
 
+/**
+ * A package whose statement language names the planted confirmation reader (`namingConfirmationReader`) with
+ * `confirmation`, its manifest stating the grants a register row reviewing its grammar and its language data grants,
+ * as the library's build composes a package's own grants; `reviewed` false states none, so no row reviewed its language.
+ */
+function readsConfirmation(
+  name: string,
+  engine: string,
+  confirmation: PlantedConfirmation = DROP_CONFIRMATION,
+  reviewed = true,
+): SessionPackage {
+  const naming = (declared: EditableEngine) => namingConfirmationReader(declared, confirmation);
+  if (!reviewed) return { name, engine, edit: naming };
+  const { grants } = packageRow({ name, version: "1.0.0", digest: "" }, engine, {
+    grammarSha256: declaredGrammarSha256({ name, engine, edit: naming }),
+    statementLanguage: PLANTED_CONFIRMATION_LANGUAGE,
+    languageSha256: declaredLanguageSha256(admittedManifest(engine, naming)),
+    decidesAlone: confirmation.decidesAlone,
+    readsSqlText: false,
+  });
+  return {
+    name,
+    engine,
+    edit: (declared) => {
+      naming(declared);
+      (declared as Record<string, unknown>).grants = { grants };
+    },
+  };
+}
+
+/**
+ * Sets `engine`'s hooks: its confirmation reader is `reader`, and its open, close and execute only record their call,
+ * since no verdict opens a session; answers every call the package received, by name.
+ */
+function plantedReader(engine: string, reader: (text: string) => unknown): string[] {
+  const called: string[] = [];
+  const record = (name: string) => () => {
+    called.push(name);
+    return Promise.reject(new Error(`the verdict called ${name}`));
+  };
+  setHooks(engine, {
+    open: record("open"),
+    close: record("close"),
+    execute: record("execute"),
+    [PLANTED_CONFIRMATION_FUNCTION]: (...args: unknown[]) => {
+      called.push("reader");
+      return reader(args[0] as string);
+    },
+  });
+  return called;
+}
+
+/**
+ * The planted reader: a text of more than one line is refused with `sentence`, one starting with `drop` names `drop`
+ * and asks `typed` of it where it is given, and any other names no operation.
+ */
+function refusingOrNamingDrop(sentence: string, typed?: (text: string) => unknown): (text: string) => unknown {
+  return (text) => {
+    if (text.includes("\n")) return { kind: "refusal", sentence };
+    if (!text.startsWith("drop")) return { kind: "operations", operations: [] };
+    return typed === undefined
+      ? { kind: "operations", operations: ["drop"] }
+      : { kind: "operations", operations: ["drop"], typed: typed(text) };
+  };
+}
+
+/** The record the server's catalog serves for `engine`, which the run gate reads. */
+function servedRecord(engine: string): EngineRecord {
+  const answer = serverEngine(engine);
+  if (answer.kind !== "served") throw new Error(`${engine} answered ${answer.kind}`);
+  return answer.engine;
+}
+
+/** The run gate's answer to `sql` sent with `confirmation: "ask"` on `on`, a connection of `record`'s engine. */
+function gated(record: EngineRecord, on: DatabaseConnection, sql: string): Promise<RunGateDecision> {
+  return gateRun(
+    {
+      route: "query",
+      issuer: runConfirmationIssuerForSession({ username: "alice", role: "user", iat: 1_700_000_000 }),
+      connection: on as EngineConnection,
+      engine: record,
+      catalog: undefined,
+      sql,
+      params: undefined,
+      confirmation: "ask",
+      explain: false,
+    },
+    () => Date.UTC(2026, 11, 7, 12, 0, 0),
+  );
+}
+
+describe("the library's statement verdict", () => {
+  test("readStatementVerdict answers a planted package's reader's verdict as Studio's run gate answers it, admitting its packages first", async () => {
+    forgetServerCatalog();
+    forgetUsedRunConfirmations();
+    const pkg = readsConfirmation("@acme/provider-verdict", "acmeverdict");
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const sentence = `Send one statement per run (${randomUUID()}).`;
+    const called = plantedReader(
+      pkg.engine,
+      refusingOrNamingDrop(sentence, (text) => ({ type: "text", text: text.slice("drop ".length) })),
+    );
+    const on = connection(pkg.engine);
+    const marker = randomUUID();
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    const refused = await library.readStatementVerdict(on, "get a\nget b");
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(refused).toEqual({ decision: "refuse", refusal: sentence });
+    const record = servedRecord(pkg.engine);
+    const gateRefused = await gated(record, on, "get a\nget b");
+    if (gateRefused.kind !== "answer") throw new Error("the gate ran the refused text");
+    expect([gateRefused.status, gateRefused.body.code, gateRefused.body.error]).toEqual([
+      400,
+      ApiErrorCode.STATEMENT_REFUSED,
+      sentence,
+    ]);
+
+    const asked = await library.readStatementVerdict(on, `drop ${marker}`);
+    expect(asked).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: { type: "text", expected: marker },
+    });
+    const gateAsked = await gated(record, on, `drop ${marker}`);
+    if (gateAsked.kind !== "answer") throw new Error("the gate ran the asked text");
+    expect(gateAsked.status).toBe(428);
+    expect(gateAsked.body.confirmation?.typedConfirmation).toEqual(
+      asked.decision === "confirm" ? asked.typedConfirmation : null,
+    );
+
+    expect(await library.readStatementVerdict(on, `get ${marker}`)).toEqual({ decision: "run" });
+    expect(await gated(record, on, `get ${marker}`)).toEqual({ kind: "run", unconfirmed: false });
+
+    // The verdict reads the package's reader alone: no session is opened and nothing is executed.
+    expect(called.filter((name) => name !== "reader")).toEqual([]);
+    expect(called.length).toBeGreaterThan(0);
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+  });
+
+  test("readStatementVerdict hands the reader no text past the language's bound or the SDK's ceiling", async () => {
+    forgetServerCatalog();
+    const bounded = readsConfirmation("@acme/provider-verdict-bounded", "acmeverdictbounded", {
+      ...DROP_CONFIRMATION,
+      maxTextBytes: 32,
+    });
+    const unbounded = readsConfirmation("@acme/provider-verdict-unbounded", "acmeverdictunbounded");
+    const library = libraryAdmission(
+      composedList([composedSessionPackage(scratch, bounded).row, composedSessionPackage(scratch, unbounded).row]).read,
+    );
+    const boundedCalls = plantedReader(bounded.engine, refusingOrNamingDrop(randomUUID()));
+    const unboundedCalls = plantedReader(unbounded.engine, refusingOrNamingDrop(randomUUID()));
+
+    // Over the declared bound: refused with the bound's own sentence, the reader never handed it.
+    const over = `get ${"x".repeat(36)}`;
+    expect(new TextEncoder().encode(over).length).toBe(40);
+    expect(await library.readStatementVerdict(connection(bounded.engine), over)).toEqual({
+      decision: "refuse",
+      refusal: consoleTextOverLimit(over, 32) as string,
+    });
+    expect(boundedCalls).toEqual([]);
+    // At the bound: the reader is handed it once.
+    const at = `get ${"x".repeat(28)}`;
+    expect(await library.readStatementVerdict(connection(bounded.engine), at)).toEqual({ decision: "run" });
+    expect(boundedCalls).toEqual(["reader"]);
+
+    // No declared bound: a text past the SDK's ceiling is asked about, unread, as the run gate asks.
+    const past = `get ${"x".repeat(CONFIRMATION_TEXT_MAX_BYTES - 3)}`;
+    expect(await library.readStatementVerdict(connection(unbounded.engine), past)).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    expect(unboundedCalls).toEqual([]);
+  });
+
+  test("readStatementVerdict refuses a statement that is no text before anything is admitted, an engine whose statements the browser reads in Studio's sentence, and a type that names no engine by name", async () => {
+    forgetServerCatalog();
+    const reading = readsConfirmation("@acme/provider-verdict-checked", "acmeverdictchecked");
+    const browser: SessionPackage = { name: "@acme/provider-verdict-browser", engine: "acmeverdictbrowser" };
+    const first = composedSessionPackage(scratch, reading);
+    const second = composedSessionPackage(scratch, browser);
+    const list = composedList([first.row, second.row]);
+    const library = libraryAdmission(list.read);
+    const readingCalls = plantedReader(reading.engine, refusingOrNamingDrop(randomUUID()));
+    const browserCalls = plantedReader(browser.engine, refusingOrNamingDrop(randomUUID()));
+
+    for (const statement of [1, undefined, { text: "get items" }]) {
+      const error = await rejection(() => library.readStatementVerdict(connection(reading.engine), statement as never));
+      expect({ statement, type: error instanceof TypeError }).toEqual({ statement, type: true });
+      expect((error as Error).message).toBe("The statement must be a text.");
+    }
+    expect([list.reads(), first.loads(), second.loads()]).toEqual([0, 0, 0]);
+    expect(readingCalls).toEqual([]);
+
+    const inBrowser = await rejection(() => library.readStatementVerdict(connection(browser.engine), "drop items"));
+    expect(inBrowser).toBeInstanceOf(Error);
+    expect((inBrowser as Error).message).toBe(VERDICT_READ_IN_BROWSER_SENTENCE);
+    expect(browserCalls).toEqual([]);
+
+    const unknown = await rejection(() => library.readStatementVerdict(connection("acmenamesnone"), "drop items"));
+    expect(unknown).toBeInstanceOf(UnknownProviderError);
+    expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    expect([list.reads(), first.loads(), second.loads()]).toEqual([1, 1, 1]);
+  });
+
+  test("a typed ask of the connection's name expects the name of the connection the host passes, and a connection with no name is refused", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation("@acme/provider-verdict-named", "acmeverdictnamed");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const target = randomUUID();
+    plantedReader(
+      pkg.engine,
+      refusingOrNamingDrop(randomUUID(), () => ({ type: "connection-name", targets: [target] })),
+    );
+    const name = `Keys ${randomUUID()}`;
+
+    expect(await library.readStatementVerdict(connection(pkg.engine, { name }), `drop ${target}`)).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: { type: "connection-name", expected: name, targets: [target] },
+    });
+    expect(await library.readStatementVerdict(connection(pkg.engine, { name: "" }), `drop ${target}`)).toEqual({
+      decision: "refuse",
+      refusal: TYPED_NAME_MISSING_REFUSAL,
+    });
+  });
+
+  test("readStatementVerdict reads no environment: a production connection is asked what any other is", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation("@acme/provider-verdict-production", "acmeverdictproduction");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    plantedReader(pkg.engine, refusingOrNamingDrop(randomUUID()));
+    const marker = randomUUID();
+
+    for (const text of [`drop ${marker}`, `get ${marker}`]) {
+      const plain = await library.readStatementVerdict(connection(pkg.engine), text);
+      const production = await library.readStatementVerdict(
+        connection(pkg.engine, { environment: "production" }),
+        text,
+      );
+      expect({ text, production }).toEqual({ text, production: plain });
+    }
+    expect(
+      await library.readStatementVerdict(connection(pkg.engine, { environment: "production" }), `drop ${marker}`),
+    ).toEqual({ decision: "confirm", unreadable: false, typedConfirmation: null });
+  });
+
+  test("an engine whose register row did not review its language data is asked about every statement, and its reader is never called", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation(
+      "@acme/provider-verdict-unreviewed",
+      "acmeverdictunreviewed",
+      DROP_CONFIRMATION,
+      false,
+    );
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const called = plantedReader(pkg.engine, refusingOrNamingDrop(randomUUID()));
+
+    for (const text of ["get a\nget b", "drop items", "get items"]) {
+      const verdict = await library.readStatementVerdict(connection(pkg.engine), text);
+      expect({ text, decision: verdict.decision }).toEqual({ text, decision: "confirm" });
+      expect(verdict.decision === "confirm" ? verdict.typedConfirmation : undefined).toBeNull();
+    }
+    expect(called).toEqual([]);
+  });
+
+  test("a reader that throws is read as unreadable, so the verdict asks", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation("@acme/provider-verdict-throwing", "acmeverdictthrowing");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const called = plantedReader(pkg.engine, () => {
+      throw new Error(randomUUID());
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      expect(await library.readStatementVerdict(connection(pkg.engine), "get items")).toEqual({
+        decision: "confirm",
+        unreadable: false,
+        typedConfirmation: null,
+      });
+      expect(called).toEqual(["reader"]);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("the providers entry's reach", () => {
   test("the providers entry reaches no provider loader, lock reader, artifact reader, anchor file or boot admission", () => {
     const { modules, packages } = valueImportClosure("src/exports/providers.ts");
@@ -824,6 +1141,7 @@ describe("the providers entry's reach", () => {
         "getOrCreateProvider",
         "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
+        "readStatementVerdict",
         "withOneShotTunnel",
         "writeEngineSql",
         "writeObjectRequest",

@@ -42,6 +42,12 @@ export type {
  */
 export type { EditorExecutionContext, ProviderExecutionContext } from "../lib/db/types";
 
+/**
+ * The verdict a host's server answers with `readStatementVerdict` of `@libredb/studio/providers`, and the typed ask a
+ * verdict of `confirm` carries, which the published `QuerySafetyDialog`'s `typedConfirmation` prop takes too.
+ */
+export type { StatementVerdict, TypedConfirmation } from "../lib/editor/statement-analysis";
+
 // The vector column declaration a result carries (`QueryResult.vectorColumns`, `WorkspaceQueryResult.vectorColumns`)
 export type { VectorColumn, VectorKind, VectorDType, SparseEncoding } from "../lib/db/vector/types";
 

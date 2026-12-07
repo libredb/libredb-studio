@@ -42,9 +42,14 @@
  *   result export's SQL forms, the migration or one row's inline edit bound values, for a host's server to answer its
  *   browser's workspace with. It holds its input to `SqlWritingInput` before it admits anything, and refuses a form the
  *   engine's package names no function for with the route's own sentence.
+ * - `readStatementVerdict` admits as the opens do, then answers the verdict on a statement of an engine whose package
+ *   reads its own confirmation (`statementVerdict`, src/lib/editor/statement-analysis.ts, over the reading of the
+ *   engine's record), the one Studio's run gate reads, for a host's server to answer its browser's workspace with. It
+ *   holds the statement to a text before it admits anything, and refuses an engine whose statements Studio reads in the
+ *   browser with `VERDICT_READ_IN_BROWSER_SENTENCE`.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel`,
- * `writeObjectRequest` and `writeEngineSql`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
+ * `writeObjectRequest`, `writeEngineSql` and `readStatementVerdict`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
  * `LIBRARY_BUNDLED_PACKAGES`, read on the first admission by a literal import of ./library-bundled-packages, the
  * module the library's build resolves to the list its stage step wrote. `libraryAdmission` itself is not exported by
  * the providers entry, so the list a package's manifest grants are read from has that one source. The library reserves
@@ -66,6 +71,8 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { requestFunctionNamed, requestWrittenOnServer } from "@/lib/db/query-generators";
+import { type StatementVerdict, statementVerdict } from "@/lib/editor/statement-analysis";
+import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import type {
   DatabaseConnection,
   DatabaseProvider,
@@ -140,7 +147,16 @@ export interface LibraryAdmission {
   readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
   /** The SQL Studio's server writes with a package engine's own functions; see `writeEngineSql`. */
   readonly writeEngineSql: (connection: DatabaseConnection, input: SqlWritingInput) => Promise<SqlWritingAnswer>;
+  /** The verdict on a statement of a package engine that reads its own confirmation; see `readStatementVerdict`. */
+  readonly readStatementVerdict: (connection: DatabaseConnection, statement: string) => Promise<StatementVerdict>;
 }
+
+/**
+ * The refusal of a verdict asked for an engine whose language names no confirmation reader of its package's own: the
+ * browser's row of such an engine reads its statements itself, so there is nothing for a host's server to answer.
+ */
+export const VERDICT_READ_IN_BROWSER_SENTENCE =
+  "Studio reads this engine's statements in the browser: its provider names no confirmation reader of its own.";
 
 /**
  * The members an object request's input holds, by its form: the only ones read, so any other is refused by name, a
@@ -346,6 +362,17 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       return writeServerSql(engine, held);
     },
+    readStatementVerdict: async (connection: DatabaseConnection, statement: string): Promise<StatementVerdict> => {
+      // Validate, then admit, then call: a statement that is no text admits nothing and calls no package.
+      if (typeof statement !== "string") throw new TypeError("The statement must be a text.");
+      await admitFor(connection.type);
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+      if (engine.statementLanguageData?.confirmation.reader !== "package-function") {
+        throw new Error(VERDICT_READ_IN_BROWSER_SENTENCE);
+      }
+      // No environment is passed: the embedded workspace escalates no connection by its environment.
+      return statementVerdict(statement, readingOfRecord(engine), connection.name);
+    },
   });
 }
 
@@ -421,3 +448,34 @@ export const writeObjectRequest = LIBRARY_ADMISSION.writeObjectRequest;
  * raised.
  */
 export const writeEngineSql = LIBRARY_ADMISSION.writeEngineSql;
+
+/**
+ * The verdict on `statement`, a statement of `connection`'s engine whose provider package reads its own confirmation
+ * (`statementLanguageData.confirmation.reader` is `package-function`): `run`, `confirm` with what the person types
+ * where the reader asks it, or `refuse` with a sentence. It is what a host's server answers its browser's
+ * `StudioWorkspaceProps.onStatementVerdict` with (src/workspace/types.ts): the workspace never runs a package's code,
+ * so its host asks here. The verdict is the one Studio's run gate reads (`statementVerdict`,
+ * src/lib/editor/statement-analysis.ts, over the reading of the engine's record): the row's text bound first, then the
+ * reader's refusal, whose sentence is the run gate's `STATEMENT_REFUSED` sentence, then whether and what the gate asks.
+ * The reader is handed a text only at or under the language's declared bound and the SDK's
+ * `CONFIRMATION_TEXT_MAX_BYTES`: a text over the declared bound is refused with the bound's sentence, a longer one
+ * under no declared bound is asked about unread, and a reader that fails is read as unreadable, so the verdict asks.
+ * Called after the library's admission when the type asks for it.
+ *
+ * Only `connection.type` and `connection.name` are read; the whole connection is taken, as the other entry points take
+ * it. A typed ask of the connection's name expects `connection.name`, so a host passes the connection under the name its
+ * workspace lists; a connection with no name is refused with `TYPED_NAME_MISSING_REFUSAL`. The connection's environment
+ * is not read: the embedded workspace asks the same on every environment.
+ *
+ * ADVISORY: the verdict tells the workspace what to ask the person, and authorizes nothing; what runs is the host's
+ * `onQueryExecute` and, under it, the package's own session. It opens no connection, sends nothing to the engine and
+ * reads no credential, but it runs the package's reader on a text the browser sent, so a host's endpoint for it belongs
+ * behind the session and the limits of its run endpoint.
+ *
+ * @throws {TypeError} For a statement that is not a text, before anything is admitted or called.
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent.
+ * @throws {Error} With `VERDICT_READ_IN_BROWSER_SENTENCE`, for an engine whose language names no confirmation reader
+ * of its package's own, before any reader is called.
+ */
+export const readStatementVerdict = LIBRARY_ADMISSION.readStatementVerdict;

@@ -214,15 +214,13 @@ export function analyzeStatement(input: StatementAnalysisInput): StatementAnalys
   if (statement.trim() === "") return { decision: "nothing" };
   const range: OffsetRange = target.range ?? { start: 0, end: text.length };
 
-  const refusal = rowRefusal(row, statement);
-  if (refusal !== undefined) return { decision: "refuse", statement, range, refusal };
+  const verdict = statementVerdict(statement, reading, connectionName, connectionEnvironment);
+  if (verdict.decision === "refuse") return { decision: "refuse", statement, range, refusal: verdict.refusal };
 
   const route: StatementRoute = scriptRule(statement, rowTextByteLimit(row), grammar, capabilities.queryLanguage)
     ? "multi-query"
     : "query";
-  const verdict = confirmationVerdict(statement, reading, connectionName, connectionEnvironment);
   if (verdict.decision === "run") return { decision: "run", statement, range, route };
-  if (verdict.decision === "refuse") return { decision: "refuse", statement, range, refusal: verdict.refusal };
   return {
     decision: "confirm",
     statement,
@@ -247,13 +245,13 @@ export function analyzeStatement(input: StatementAnalysisInput): StatementAnalys
  * statement the gate asks about is confirmed by typing the connection's name (`escalatedAsk`), and a read still
  * runs.
  *
- * One implementation for every reader and every engine: `analyzeStatement` composes it over the reading it is handed,
- * the reading of the engine's record on `POST /api/db/statement/analyze`, the web editor reads it over the reading of
- * the engine's catalog entry (`readingOfEngine`), and the run routes classify a submitted statement with it over the
- * reading of the engine's record (`src/lib/api/run-confirmation.ts`). It reads the text only through the reading it is
- * handed, never a type: `statementAsks` for whether the gate asks, the reading's row for what is typed
- * (`rowTypedAsk`), and `unreadableRun`, and throws whatever they throw, the host defect `grantsWithoutGrammarDefect`
- * included.
+ * One implementation for every reader and every engine: `statementVerdict` composes it after the row refusal, and
+ * `analyzeStatement` composes that over the reading it is handed, the reading of the engine's record on
+ * `POST /api/db/statement/analyze`, the web editor reads it over the reading of the engine's catalog entry
+ * (`readingOfEngine`), and the run routes classify a submitted statement with it over the reading of the engine's
+ * record (`src/lib/api/run-confirmation.ts`). It reads the text only through the reading it is handed, never a type:
+ * `statementAsks` for whether the gate asks, the reading's row for what is typed (`rowTypedAsk`), and `unreadableRun`,
+ * and throws whatever they throw, the host defect `grantsWithoutGrammarDefect` included.
  */
 export type ConfirmationVerdict =
   | { decision: "run" }
@@ -272,6 +270,37 @@ export function confirmationVerdict(
   const typedConfirmation = resolvedTypedConfirmation(ask, connectionName);
   if (typedConfirmation === undefined) return { decision: "refuse", refusal: TYPED_NAME_MISSING_REFUSAL };
   return { decision: "confirm", unreadable: unreadableRun(statement, reading), typedConfirmation };
+}
+
+/**
+ * The verdict on a statement that is sent, apart from its target and its route: steps 3 to 5 of `analyzeStatement`, in
+ * its order. A `ConfirmationVerdict` in form.
+ *
+ * - `run`: the statement runs unasked.
+ * - `confirm`: it runs once the person confirms, by typing `typedConfirmation`'s expected value where it is not null;
+ *   `unreadable` says part of it could not be read.
+ * - `refuse`: it is not sent. The refusal is the row's, its declared text bound first and then its reader's sentence,
+ *   or, for a statement confirmed by typing the connection's name on a connection with none,
+ *   `TYPED_NAME_MISSING_REFUSAL`.
+ */
+export type StatementVerdict = ConfirmationVerdict;
+
+/**
+ * The verdict on `statement` over the reading it is handed: the reading's row refusal (`rowRefusal`, the row's text
+ * bound before its own sentence, so a reader is never handed a text over the bound), then `confirmationVerdict`.
+ *
+ * The one place that order is written: `analyzeStatement` composes it between the target and the route. It reads the
+ * text only through the reading, never a type, and throws whatever `rowRefusal` and `confirmationVerdict` throw.
+ */
+export function statementVerdict(
+  statement: string,
+  reading: StatementReading,
+  connectionName: string | undefined,
+  connectionEnvironment?: ConnectionEnvironment,
+): StatementVerdict {
+  const refusal = rowRefusal(reading.row, statement);
+  if (refusal !== undefined) return { decision: "refuse", refusal };
+  return confirmationVerdict(statement, reading, connectionName, connectionEnvironment);
 }
 
 /**
