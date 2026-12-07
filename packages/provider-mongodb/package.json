@@ -14,7 +14,7 @@
     "live:agent-profile": "bun tests/live/agent-profile.ts"
   },
   "dependencies": {
-    "mongodb": "7.9.0"
+    "mongodb": "7.10.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

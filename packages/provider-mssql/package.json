@@ -14,7 +14,7 @@
     "live:zoneless": "bun tests/live/mssql-zoneless-values.ts"
   },
   "dependencies": {
-    "mssql": "12.7.14"
+    "mssql": "12.8.4"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
