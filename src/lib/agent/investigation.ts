@@ -383,7 +383,7 @@ export const AGENT_REPORT_RESERVE_NOTICE = [
  * to become six, one parameter at a time, through five rule builders that all need the
  * same ones. Bundling them is not tidiness: it is what makes it impossible to thread a
  * new engine fact into three of the five and forget the other two, which is how a
- * grounded Redis plan came to be handed an inventory headed "17 table(s)".
+ * grounded key-value plan came to be handed an inventory headed "17 table(s)".
  *
  * Every field is DECLARED by the engine, its provider's declarations or its package's admitted declaration
  * (`agentEngineDeclarations`), never inferred from `connection.type`: the rule `CLAUDE.md` states, and the
@@ -419,8 +419,8 @@ interface PlanningEngine {
   /**
    * The planning rules of the run's own server pack (`runServerPack`), empty where its `grounding` carries none. A
    * language whose plan draft names an object the way a statement does tells plan mode the rule agent mode is told:
-   * without it, three of ten live MongoDB plan drafts on 2026-10-17 named `"collection": "shop.orders"`, which the editor
-   * reads as a collection that does not exist and answers with no rows.
+   * without it, three of ten live plan drafts on a document engine on 2026-10-17 named `"collection":
+   * "shop.orders"`, which the editor reads as a collection that does not exist and answers with no rows.
    */
   readonly planningRules: readonly string[];
   /**
@@ -594,7 +594,8 @@ function compareBeforeReportNotice(before: string, after: string): string {
 
 /**
  * The plans this run inspected, oldest first, by the artifact id a citation names: a completed step under any
- * language's plan-estimate operation (`PLAN_ESTIMATE_OPERATIONS`), so a MongoDB plan counts wherever a plan does.
+ * language's plan-estimate operation (`PLAN_ESTIMATE_OPERATIONS`), so a document engine's plan counts wherever a
+ * plan does.
  */
 function inspectedPlans(events: readonly AgentRunEvent[]): readonly string[] {
   return events.flatMap((event) =>
@@ -878,8 +879,8 @@ const SHORTFALL_NOTICES = mergeDisjoint([CORE_SHORTFALL_NOTICES, LANGUAGE_SHORTF
  *
  * A shortfall a curated reading of the run's language `language` states is told in its declared notice
  * (`declaredShortfallNotice`), read first, and narrowed: the reading's tool is its variant's narrowed extra, so the
- * tool the notice asks for stays in reach, as kubectl's notices were narrowed before its language moved into its
- * package. A declared id never shares a spelling with Studio's, which the manifest validator refuses.
+ * tool the notice asks for stays in reach, as a command-line language's notices were narrowed before that language
+ * moved into its package. A declared id never shares a spelling with Studio's, which the manifest validator refuses.
  */
 function shortfallNotice(
   shortfall: AgentGoalShortfall,
@@ -1099,7 +1100,7 @@ const planningOperationsContextNote = (noun: AgentInventoryNoun): string =>
  * the whole of it: `CATALOG_PLANS` served two dialects and the capture answered
  * `unavailable` on the rest before acquiring anything. A dialect with no catalog plan
  * now asks its PROVIDER to describe itself instead, and usually gets an inventory, so
- * this path is no longer where MySQL, MongoDB and Redis end up as a matter of course —
+ * this path is no longer where a relational, a document and a key-value engine end up as a matter of course -
  * it is where a provider that cannot describe itself, a description that overran its
  * time, and a refused reading all end up, on any engine. The run continues UNGROUNDED
  * either way, which is why operations still reaches the engines it exists to reach.
@@ -1110,8 +1111,8 @@ const planningOperationsContextNote = (noun: AgentInventoryNoun): string =>
  * The CAUSE is the capture's own `detail` rather than a sentence written here, and
  * review on #411 is why. A sentence of this file's own could only name the engine, so
  * an operations run whose catalog read was DENIED — or whose rows were released before
- * the inventory was built — was told "no inventory could be read on this postgres
- * connection", which reads as a property of PostgreSQL on a deployment where every
+ * the inventory was built - was told "no inventory could be read on this <type id>
+ * connection", which reads as a property of the engine on a deployment where every
  * other operations run is grounded, and which threw away the only record of the real
  * reason. So the diagnosis comes from the module that made it and only the ADVICE is
  * written here: the capture's own advice names `inspect_schema`, which no operations
@@ -1143,8 +1144,8 @@ const planningOperationsUngroundedNote = (detail: string, noun: AgentInventoryNo
  *
  * The DIAGNOSIS is the capture's own and is forwarded verbatim, which is #414's
  * correction and the second time this exact substitution has been caught. This
- * sentence used to be written here and to name the engine — "no schema inventory could
- * be read for this run on this mongodb connection" — and the engine was then genuinely
+ * sentence used to be written here and to name the engine - "no schema inventory could
+ * be read for this run on this <type id> connection" - and the engine was then genuinely
  * the reason, because `CATALOG_PLANS` served two dialects and refused the rest before
  * touching anything. Since #414 a dialect with no catalog plan asks its PROVIDER for
  * the same inventory and usually gets one, so on the very engines that sentence named
@@ -1245,7 +1246,7 @@ const PLANNING_NO_STATEMENT_RULE = [
  *
  * What the arm for every other language has to say instead is that SQL is the wrong language, and it has
  * to say it: the objective is prose, the words "statement", "table" and "column" are
- * all over the conversation, and a model handed a MongoDB inventory under those words
+ * all over the conversation, and a model handed a document engine's inventory under those words
  * will write SQL against it unless told not to. The second clause is about the same
  * vocabulary from the other side — this product records every engine's inventory under
  * the words table and column, so a model reading them on a document engine has to be
@@ -1358,13 +1359,13 @@ interface PlanningGrounding {
  * so it may not be stated in the rules either.
  *
  * The composed arms keep their reference to agent mode because it is true where they
- * are said: on PostgreSQL and SQLite the agent path takes exactly that read.
+ * are said: on an engine whose dialect states a catalog capture the agent path takes exactly that read.
  */
 /**
  * A sentence that may name what the inventory holds, so it takes the engine's noun.
  *
  * The two provider arms are the ones that need it: they describe the reading as the
- * one the product performs when it lists your objects, and on Redis it lists key
+ * one the product performs when it lists your objects, and on a key-value engine it lists key
  * patterns. The composed arms take the noun and spend none of it, because the two
  * dialects that path serves are relational and their noun is "table" by definition —
  * the parameter is uniform so the record stays total over both axes, which is what
@@ -1426,7 +1427,7 @@ const PLANNING_PROSE_LIMIT_WITH_STATISTICS = `${PLANNING_STATISTICS_NATURE} Use 
  * decide whether a key pattern is a thing a command can be given, and the honest
  * answer is knowable only here: `user:*` is a grouping THIS SERVER made, by scanning a
  * bounded slice of the keyspace and collapsing the real key names it found under their
- * common prefix. Nothing about Redis or LibreDB tells a model that, because it is not a
+ * common prefix. Nothing about the key-value engines tells a model that, because it is not a
  * fact about either engine — it is a fact about how this product reads them. The live
  * evidence is in `tablesAreDerivedGroupings`' own docblock: two runs, two objectives,
  * `KEYS user:*` and `ZCARD user:*`, both naming a row as a key.
@@ -1442,7 +1443,7 @@ const PLANNING_PROSE_LIMIT_WITH_STATISTICS = `${PLANNING_STATISTICS_NATURE} Use 
  * choose for itself, and choosing is not this file's job.
  *
  * RULED 2026-08-22, and the reason is recorded here so the question is not reopened.
- * Two grounded Redis plan runs were driven after this rule landed: one refused to answer
+ * Two grounded key-value plan runs were driven after this rule landed: one refused to answer
  * a question the inventory could not support, and one drafted `KEYS user:*` for a count.
  * The second is the case for adding a cost sentence, and it was declined. Plan mode runs
  * nothing and holds no tools, so reaching the hazard takes the user applying the draft
@@ -1532,11 +1533,11 @@ const planningNoSchemaRules = (deliverable: { readonly noun: string }, noun: Age
  *
  * What that cost was found by driving the built branch in Chrome after #411, and it is
  * grounding that made it visible: the plans became specific without becoming right. On
- * a SQLite connection a grounded plan named the eight real tables of its inventory and
- * then proposed reading `pg_stat_user_indexes` and `pg_total_relation_size`; on a Redis
+ * an embedded engine's connection a grounded plan named the eight real tables of its inventory and
+ * then proposed reading another engine's statistics views; on a key-value
  * connection an ungrounded plan correctly said it could name no object and then
  * proposed wait event statistics, lock management views and a blocking chain
- * dependency tree. Redis has no locks and no wait events. The half of the answer the
+ * dependency tree. That engine has no locks and no wait events. The half of the answer the
  * user would act on was about a different database engine.
  *
  * Three constraints shape the wording, and each is a way this sentence could have gone
@@ -1544,7 +1545,7 @@ const planningNoSchemaRules = (deliverable: { readonly noun: string }, noun: Age
  *
  *  - It is about the READINGS, not about the engine's name. Naming the type alone was
  *    already happening and was measurably not enough: `planningUngroundedNote`
- *    interpolates "on this redis connection" and the run that proposed lock trees had
+ *    interpolates "on this <type id> connection" and the run that proposed lock trees had
  *    read that sentence.
  *  - It names NO tool. A plan run holds none at all, so a rule about readings that
  *    implied one could be taken would be the #350 failure this file keeps being bitten
@@ -1575,10 +1576,10 @@ const planningProseEngineRule = (type: string): string =>
  * the part that is wrong here.
  *
  * The premise the clause rested on — an operations reading is not SQL — is engine-
- * dependent, and the sentence was engine-blind. On PostgreSQL an operational reading
- * very often IS an ordinary statement: `pg_stat_user_indexes`, `pg_stat_activity` and
- * `pg_locks` are selectable objects a user can run in the editor. On Redis a reading is
- * `INFO`, `SLOWLOG GET`, `CLIENT LIST`, and on MongoDB a server-status command; there is
+ * dependent, and the sentence was engine-blind. On a relational engine an operational reading
+ * very often IS an ordinary statement: its statistics, activity and lock views are
+ * selectable objects a user can run in the editor. On a key-value engine a reading is
+ * `INFO`, `SLOWLOG GET`, `CLIENT LIST`, and on a document engine a server-status command; there is
  * nothing to fence. So the rule states the CONDITION and lets the engine decide.
  *
  * What did NOT change, and must not: the operations plan deliverable is still
@@ -1632,19 +1633,18 @@ const planningProseRules = (grounding: PlanningGrounding, engine: PlanningEngine
  *
  * The engine rule is stated HERE too, and this is the path that needs it most rather
  * than least: a run with no inventory has no real object to be specific about, so the
- * mechanism it names is the only thing left for it to be specific about. The live Redis
+ * mechanism it names is the only thing left for it to be specific about. The live key-value
  * run that proposed a blocking chain dependency tree was this path.
  *
  * `planningProseStatementRule` is stated here too, and that is a DECISION rather than
  * symmetry for its own sake. What "ungrounded" withholds is this DATABASE — not one
- * table, not one index — and it withholds nothing about the ENGINE: that a MySQL server
- * has `performance_schema` or a SQL Server one has `sys.dm_exec_requests` is a property
- * of the product, knowable to a run that has seen no schema at all, and it is knowledge
- * this path already spends when it names the readings it would take. Withholding the
+ * table, not one index - and it withholds nothing about the ENGINE: that a server
+ * has a performance schema or a requests view is a property of the product, knowable to a run that has seen no schema
+ * at all, and it is knowledge this path already spends when it names the readings it would take. Withholding the
  * FENCE while permitting the same reading in prose would be a distinction with nothing
  * behind it, and it would cost the editor hand-off on exactly the runs that have no
- * other deliverable. WHICH runs those are narrowed at #414: MySQL, SQL Server and
- * ClickHouse used to be this path as a matter of course and are now ordinarily grounded
+ * other deliverable. WHICH runs those are narrowed at #414: three relational engines
+ * used to be this path as a matter of course and are now ordinarily grounded
  * through their own providers, so what is left here is a run whose reading failed, on
  * any engine — a refusal, a provider that cannot describe itself, a description that
  * overran its time. Fewer runs take it; nothing about what it may say has changed.
@@ -1749,7 +1749,7 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
   // The third check is the #350/#356 rule: never state a rule to a model whose tool
   // set cannot satisfy it. The variant's `canAutoExecute` is what the rail and the
   // route read too, so the setting cannot be offered where it is unsaid; on SQL it
-  // equals `AGENT_WORKFLOW_PRESENTS_ANSWER`, and no kubectl variant hands over.
+  // equals `AGENT_WORKFLOW_PRESENTS_ANSWER`, and a declared language's variant hands over only where it says so.
   const canHandOver =
     record.mode === "agent" &&
     record.autoExecute &&
@@ -1833,7 +1833,7 @@ function packSnapshotMessage(
  *
  * FOUR sentences since #414, over a second axis: WHO read it, and HOW. The composed
  * arm says "a read-only catalog read the server composed", which is exactly what
- * happens on PostgreSQL and SQLite and exactly what does not happen on the nine
+ * happens on an engine whose dialect states a catalog capture and exactly what does not happen on the nine
  * engines the provider path now grounds — there the server composes no statement at
  * all and asks the provider to describe itself, the same reading the sidebar takes
  * when it lists your tables. Leaving one sentence over both would have been this
@@ -1842,12 +1842,12 @@ function packSnapshotMessage(
  *
  * Two clauses in the provider arm that a reader will be tempted to cut, and must not:
  *
- *  - It does not claim that nothing of the DATA was touched. On MongoDB and Couchbase
+ *  - It does not claim that nothing of the DATA was touched. On a document engine
  *    the provider infers a table's fields from a sample of the user's own documents,
  *    so the existence of a field here is derived from data rather than read from a
  *    catalog. No value is kept, and the sentence says which of those two it is.
- *  - It says the reading is bounded. MongoDB stops at 200 collections, Redis scans
- *    1000 keys, LibreDB 10000 — so a provider inventory can be a PARTIAL reading
+ *  - It says the reading is bounded. Each provider stops its inventory at a bound of its
+ *    own, a number of collections or of scanned keys - so a provider inventory can be a PARTIAL reading
  *    carrying a whole-looking table count, and a model told only "here is the
  *    inventory" would conclude a table does not exist from its absence. Nothing else
  *    in the conversation says this; the fenced header states a count, not a bound.
@@ -2259,10 +2259,10 @@ function deriveStepId(toolName: string, input: unknown): string {
  * A tool call's arguments as its step identity reads them: the language's argument, when it arrived as an OBJECT,
  * replaced by the text the language's `canonicalize` makes of it, and everything else as it came.
  *
- * Without it, `deriveStepId`'s key sort would reach inside a mongo command and make `{"b": 1, "a": 1}` and
+ * Without it, `deriveStepId`'s key sort would reach inside a document command and make `{"b": 1, "a": 1}` and
  * `{"a": 1, "b": 1}` one step, so the second sort would be answered with the first one's documents. Only an object
- * argument is touched, so a SQL or kubectl call, whose argument is text, keeps the id it always had; and the text is
- * the one the run executes, in the order the model wrote it, so one read is one step and two reads are two.
+ * argument is touched, so a SQL or command-line call, whose argument is text, keeps the id it always had; and the
+ * text is the one the run executes, in the order the model wrote it, so one read is one step and two reads are two.
  */
 function identifyingInput(input: unknown, language: AgentStatementLanguageId): unknown {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return input;
@@ -3389,7 +3389,7 @@ export async function runInvestigation(
         await establishPlanningContext();
         return;
       }
-      // The words this run is grounded in are its language's: a kubectl run holds no `inspect_schema` to name.
+      // The words this run is grounded in are its language's: a command-line run holds no `inspect_schema` to name.
       const languageGrounding = runServer.grounding;
 
       /**
@@ -3459,7 +3459,7 @@ export async function runInvestigation(
         // The capture's own words send a model to `inspect_schema`, which an operations
         // run does not hold: naming a tool the run has not got is the #350 failure, and
         // this workflow is the one that reaches engines where the capture always fails.
-        // A kubectl run holds no `inspect_schema` either, so its language words the advice.
+        // A command-line run holds no `inspect_schema` either, so its language words the advice.
         messages.push({
           role: "user",
           content: operations
@@ -3793,9 +3793,10 @@ export async function runInvestigation(
         // written for the connection it would actually be run against.
         dialect: context.connection.type,
         // The language its editor renders it in, because the rail's answer card has none to read it from
-        // and tinted every etcd draft "unknown" (#1089): the Monaco id the served records state for the tab type the
-        // engine's record states, as the web editor's tab renders it, so a package engine whose dialect and console
-        // are its own is tinted in its own language, never in its query language's (a console request as JSON).
+        // and tinted every key-value command draft "unknown" (#1089): the Monaco id the served records state for the
+        // tab type the engine's record states, as the web editor's tab renders it, so a package engine whose dialect
+        // and console are its own is tinted in its own language, never in its query language's (a console request as
+        // JSON).
         language: servedEditorLanguageOf(runEngine(context)),
         // The engine's own query language goes in beside the inventory (#414): both
         // halves of this validation are SQL readers, and on an engine that speaks no SQL
@@ -4675,7 +4676,7 @@ async function handleCall(input: {
 
 /**
  * One table profiled, recorded and NOT terminal, on the arm of whichever language the run speaks
- * (`agentLanguagePack`): a SQL table's catalog-composed aggregates, or a MongoDB collection's `$group`.
+ * (`agentLanguagePack`): a SQL table's catalog-composed aggregates, or a document collection's `$group`.
  *
  * It reaches the database through `executeAgentOperation`, like every other reach, and so through the run's deadline,
  * its repair ledger, its budgets and the audit trail; and it settles a step through `runStep`, like every database

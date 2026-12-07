@@ -356,7 +356,7 @@ export function isObjectEditUnitShape(value: unknown): boolean {
     if (!isBoundedString(value.name)) return false;
     if (!isStringArray(value.arguments)) return false;
     if (!isStep(value.payload)) return false;
-    // The two optional fields etcd's value edit sets (etcd spec 3.4, 4.5), each held to the rule of
+    // The two optional fields a key-value engine's value edit sets, each held to the rule of
     // the field it sits beside: the tokens after the payload to the tokens before it, and the label
     // that names the payload in the preview to the verb. A key present with no value is refused,
     // as every optional field in this module is, because the key is the claim.

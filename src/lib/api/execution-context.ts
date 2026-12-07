@@ -67,16 +67,16 @@ export function sessionOwner(session: { idpSubject?: string }): string | undefin
 }
 
 /**
- * The server-derived execution context for an ordinary (editor) database request (non-admin DuckDB file access).
+ * The server-derived execution context for an ordinary (editor) database request (a non-admin role's file access).
  *
  * Built from the VERIFIED session role and the RESOLVED connection, never from the request body, so a
  * caller cannot widen what the provider is allowed to do. The db routes pass the result to
  * `getOrCreateProvider` (and the factory's one-shot open, `openEngineOnce`, on Test Connection, which opens its own),
  * which hands it to the provider and folds it into the handle cache key.
  *
- * SQLite and DuckDB read the field it sets. SQLite refuses a denied connection because its
- * drivers cannot confine statement-level file access. For DuckDB, `false` opens the handle with
- * `enable_external_access: 'false'`, so no statement reaches the network, or a file other than the
+ * The embedded file engines read the field it sets. An engine whose drivers cannot confine statement-level file
+ * access refuses a denied connection. An engine that can confine it opens the handle with external access turned
+ * off when the field is `false`, so no statement reaches the network, or a file other than the
  * database's own and the handle's private temp directory, while that database stays writable; `true`
  * keeps the full editor reach. It closes statement-level reach only: the database path itself is
  * still the connection's.
@@ -85,10 +85,10 @@ export function sessionOwner(session: { idpSubject?: string }): string | undefin
  *
  * - On a connection only its requester uses (an inline connection, or a seed only admins can use),
  *   the requester decides: an admin keeps the full reach and every other role is denied.
- * - On a seed a non-admin role can use, every requester, admin included, is denied. DuckDB serves one
- *   file through one read-write handle per process: a second read-write handle beside the first opens
- *   on Linux and macOS, keeps its own copy of the catalog, and whichever closes last checkpoints over
- *   the other's committed rows, while Windows refuses it. Two postures on one record would be two
+ * - On a seed a non-admin role can use, every requester, admin included, is denied. An engine whose record grants
+ *   a single-writer file serves one file through one read-write handle per process: a second read-write handle
+ *   beside the first opens on Linux and macOS, keeps its own copy of the catalog, and whichever closes last
+ *   checkpoints over the other's committed rows, while Windows refuses it. Two postures on one record would be two
  *   cache keys and so two handles, so the record keeps one posture, the narrower one.
  *
  * It is deliberately NOT the agent read-only profile: this closes file access without making the

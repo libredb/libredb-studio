@@ -14,7 +14,7 @@
  *    (its `cardChange`), one of them citing a reading of the run, and otherwise at least one report claim citing one,
  *    else the `uncited` shortfall: a recorded card is the run's answer, and a run that finds nothing to change may
  *    still answer by its report.
- * Both are kubectl's rules restated over a reading's declared spellings.
+ * Both are the first command-line language's rules restated over a reading's declared spellings.
  *
  * Server only: it reads the installed server catalog through `./declared-readings.ts`, and loads no server facet.
  */

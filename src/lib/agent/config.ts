@@ -41,7 +41,7 @@ import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution
  *
  * Governance mode holds the agent off before any of that is read: this version does
  * not run the agent under governance (`isAgentHeldByGovernance` below). The
- * Kubernetes access review holds it off the same way (`readAgentEnableFlag`).
+ * cluster access review holds it off the same way (`readAgentEnableFlag`).
  *
  * An unrecognised backend is **refused**, not defaulted away. The storage factory
  * can safely fall back to `local` because every value it accepts is one of its
@@ -229,7 +229,7 @@ export type AgentRuntimeConfig =
  * `GOVERNANCE_HOLD` is separate from `OPERATOR_DISABLED` for the same reason:
  * governance mode holds the agent off whatever `LIBREDB_AGENT_ENABLED` says, so an
  * operator sent to that variable would find nothing there to change.
- * `ACCESS_REVIEW_HOLD` is the Kubernetes access review's hold, kept apart from
+ * `ACCESS_REVIEW_HOLD` is the cluster access review's hold, kept apart from
  * governance's because the variable that lifts it is another one.
  */
 export type AgentUnavailableReason =
@@ -336,7 +336,7 @@ export function isAgentHeldByGovernance(): boolean {
  * hold rather than an off-switch nobody set, and it is decided before the variable
  * is read. `runtime-off` is the control plane's `agent.enabled` set to false, kept
  * apart for the same reason: the answer names the setting, not the variable.
- * `review-held` is the Kubernetes access review's hold: a run keeps no groups record
+ * `review-held` is the cluster access review's hold: a run keeps no groups record
  * to review the connections it opens with, so the agent stays off while the review is
  * on, decided before the variable is read, as governance's hold is.
  */
@@ -710,7 +710,7 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
     return { available: false, reason: reasonCode, detail: message };
   }
 
-  // **The documented carve-out (B31).** The postgres world's ledger is a database,
+  // **The documented carve-out (B31).** The multi-replica world's ledger is a database,
   // and the only way to test it is to open a connection — on every page load of a
   // logged-in user, from a route outside the rate-limit bucket. So this backend is
   // accepted WITHOUT being contacted, and the answer says so rather than reading like

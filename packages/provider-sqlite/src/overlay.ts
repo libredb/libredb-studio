@@ -8,6 +8,15 @@
  * Each statement reads the file's own catalog, `sqlite_master`, and the statistics `ANALYZE` writes to `sqlite_stat1`,
  * a table that exists only after an explicit `ANALYZE`; SQLite resolves table names when it prepares a statement, so
  * the manifest's availability probe runs first and a zero-row answer reads as statistics absent.
+ *
+ * So the statistics reading costs two statements of an agent run's statement budget here, the probe and the read, and
+ * the grounding capture two as well, where an engine whose statistics are part of every database spends one on the
+ * reading. The read-only profile reads catalog columns through `sqlite_master` because Studio's statement guard refuses
+ * every word that begins `PRAGMA_`, so `pragma_table_info()` is unavailable on that path and the column inventory is
+ * each object's own DDL text rather than a structured list. The digit run below was checked on SQLite 3.53 over the
+ * same four rows as PostgreSQL 18's regular expression, and the two returned the same counts. SQLite's drivers cannot
+ * confine a statement's file access, so a connection the editor's file access posture denies is refused rather than
+ * opened.
  */
 import {
   type AgentCaptureBuilder,

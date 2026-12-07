@@ -395,6 +395,46 @@
         "postgres"
       ],
       "reason": "Studio's own server storage store, which the at-rest encryption covers, not an engine"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "import { accessReviewEnabled, accessReviewSwitch } from \"@/lib/kubernetes-access/config\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the module path of the cluster access review, the platform Studio reviews access with, not the engine"
+    },
+    {
+      "file": "src/lib/sql/fence-tags.ts",
+      "line": "const GENERIC_FENCE_TAGS: Readonly<Record<GenericFenceTag, true>> = Object.freeze({ sql: true, cql: true });",
+      "words": [
+        "cql"
+      ],
+      "reason": "`cql` is a value of the schema's generic fence tag vocabulary, a language name, not the engine; it stays until the contract is rewritten (#3258)"
+    },
+    {
+      "file": "src/lib/auth-compare.ts",
+      "line": "* false`, reintroduces exactly the length oracle this control exists to remove. Comparing",
+      "words": [
+        "oracle"
+      ],
+      "reason": "a timing oracle, the side channel the constant-time comparison closes, not the engine"
+    },
+    {
+      "file": "src/lib/query-events/sink.ts",
+      "line": "import { type QueryEventBatchWrite, queryEventBackoffMs, writeQueryEventBatch } from \"./postgres-sink\";",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the module path of the governance store's query event writer, Studio's own storage, not the engine"
+    },
+    {
+      "file": "src/lib/totp.ts",
+      "line": "* that would itself be an oracle (see the note in src/lib/auth-compare.ts).",
+      "words": [
+        "oracle"
+      ],
+      "reason": "a timing oracle, the side channel the constant-time comparison closes, not the engine"
     }
   ],
   "jsonMembers": [

@@ -8,7 +8,7 @@
  * read-modify-write cycle is unsuitable for counters. Where the counters are per process, the
  * limits are per replica; multi-replica operators are directed to enforce at the ingress, and
  * that is documented in .env.example and charts/libredb-studio/README.md rather than implemented.
- * Do not add a dependency (e.g. Redis) to fix this - it is a deliberate scope boundary, not an
+ * Do not add a dependency (e.g. a shared key-value store) to fix this - it is a deliberate scope boundary, not an
  * oversight waiting to be corrected.
  *
  * There are no timers here. A setInterval would hold the event loop open and leak one per process;

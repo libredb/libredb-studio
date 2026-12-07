@@ -31,6 +31,12 @@
  * documents: the pattern shape for "everything up to the trailing comment"
  * backtracks catastrophically, and the SDK's `sql/leading-keyword.ts` records
  * three measured failures of exactly that kind.
+ *
+ * SQL Server readings Studio's statement readers were shaped by, moved here from their comments: on 2026-10-27 SQL
+ * Server 2022 refused a bare `VALUES` and `TABLE` and has no `EXPLAIN`, which the manifest's read query forms follow;
+ * `limit`, `offset` and `window` each stand as a bare table alias; `SELECT * FROM products limit CROSS APPLY orders o`
+ * reads both tables with neither a comma nor the word JOIN, so `APPLY` reads as a join; `[users]` is a quoted name,
+ * where it is a subscript on other engines; and a `--` comment ends at a bare carriage return.
  */
 
 import {

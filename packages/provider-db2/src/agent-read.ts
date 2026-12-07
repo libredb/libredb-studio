@@ -68,6 +68,10 @@
  *
  * Every finding is collected and named in one refusal, as the statements that lift it, or, for a control, as the
  * control. The next call's check reads the catalog as it is then.
+ *
+ * On 2026-11-02 Db2 12.1.0.0, through this path, which sends the statement inside a derived table, ran a `SELECT`, a
+ * `WITH` and a bare `VALUES`, answered `TABLE` and `EXPLAIN` with SQL0104N, and paged with `OFFSET m ROWS FETCH NEXT n
+ * ROWS ONLY` inside that table; the manifest's read query forms follow it.
  */
 import { readSqlSpan } from "@libredb/provider-sdk/sql";
 import type { Db2ColumnMeta } from "./driver";

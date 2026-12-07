@@ -3,11 +3,11 @@
  * NAME (#789).
  *
  * The inventory a run reasons over stopped being a list of tables when the object surface
- * landed: a PostgreSQL capture now carries its views, its sequences and its functions
+ * landed: a composed capture now carries its views, its sequences and its functions
  * beside its tables, each under the kind the engine declared it. Every consumer below this
  * that speaks the word "table" therefore has to say which of those it means, and the
  * answer is the DECLARED ROLE and never a kind id and never the database type id. A kind
- * this repository has never heard of - a TimescaleDB hypertable, a Druid datasource - is
+ * this repository has never heard of - an extension's hypertable, an analytics engine's datasource - is
  * admitted because the provider declared `role: "relation"` for it, and a sequence is
  * refused on the same one line, so a new engine needs no change here.
  *
@@ -24,7 +24,7 @@
  * of this that is not a role test. `AgentInventoryKind.derivedGroupings` carries
  * `ProviderCapabilities.tablesAreDerivedGroupings`, which says the rows of that kind are
  * prefix groupings this server derived out of a bounded scan rather than objects anybody
- * named - Redis key patterns and LibreDB keyspaces - so no statement can be written
+ * named - key patterns and keyspaces of key-value engines - so no statement can be written
  * against one. #414 measured a run drafting a command against exactly such a row. The old
  * flat row menu withheld Generate Query and Profile whenever the flag was set, and this is
  * where that refusal is carried now that the flag's readers have moved to the object

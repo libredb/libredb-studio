@@ -10,7 +10,7 @@ import { sqlWritingFor } from "@/lib/db/sql-writing";
  * how every one of these dialects spells a literal quote inside an identifier.
  *
  * Quoting also decides CASE semantics: an unquoted name is folded by the engine
- * (upper on Oracle, lower on PostgreSQL) while a quoted one is exact. Only quote a
+ * (upper on some engines, lower on others) while a quoted one is exact. Only quote a
  * name you have exactly as the engine reports it — a result field name is such a
  * name; a table name guessed from a tab title is not.
  *

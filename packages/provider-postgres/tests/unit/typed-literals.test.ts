@@ -6,6 +6,20 @@
  * tests/unit/db/sql-writing/export-fixtures.ts) and what the legacy writer (postgresLiteral in src/lib/db/providers/sql/postgres-typed-literals.ts at 704cd08d5) wrote for it, as the golden at that commit
  * records it (tests/unit/db/sql-writing/golden/postgres.txt): a literal, or the words of a skipped row; a null answer
  * leaves the cell to Studio.
+ *
+ * Readings Studio's export and schema diff were shaped by, moved here from their comments: on 2026-10-03 PostgreSQL
+ * 18.6 answered `malformed array literal` for `'[1,2,3]'` replayed into an `integer[]`; on 18.4 a `bytea` cell written
+ * as the JSON text `{"type":"Buffer","data":[...]}` was stored as 46 bytes of that text where six belonged, since
+ * bytea's escape input format accepts it; on 18.6 `SELECT 'NaN'::float8, 'Infinity'::real, '-infinity'::timestamptz`
+ * answers three non-finite values that `pg-types` reads as numbers and JSON writes as null, and the server reads each
+ * back from its quoted word; on 18.6 `CREATE UNIQUE INDEX "ui_t_pkey"` after its CREATE TABLE is `relation "ui_t_pkey"
+ * already exists` (#1395); the server refuses to change the type of a column a view reads ("cannot alter type of a
+ * column used by a view or rule"); `format_type(atttypid, NULL)` is the unqualified base name; and a column default is
+ * the catalog's text, such as `nextval('app.orders_id_seq'::regclass)`. On 2026-08-23 PostgreSQL 18's
+ * `pg_statio_user_tables` aggregated to NULL on a database with no user tables, so the cache ratio is absent there
+ * rather than zero. Materialize has no `pg_table_size()` and no `pg_stat_user_tables` and answers `unknown catalog
+ * item` for a missing relation, and CockroachDB answers `unknown function`, which Studio reads as an absent panel
+ * rather than a fault.
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";

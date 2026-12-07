@@ -108,20 +108,20 @@ export const TYPED_NAME_MISSING_REFUSAL =
  * script route, and those conditions stay with the caller, which knows them.
  *
  * Only SQL text is a script. The splitter is a SQL splitter: it cuts on `;` outside quotes. A dialect that is not SQL
- * has no such separator, so every cut it makes there is an invented fragment. Measured on Redis (#427): the generated
- * cheatsheet carried a `;` inside a `#` comment, so the buffer was split, and the first "statement" was comments only -
- * the run failed with "No command to run" and the panel reported a successful empty result. JSON, and PromQL since
- * #1085, whose single expression the splitter would cut at a `;` inside a `#` comment exactly as it cut Redis's, are
- * declared not to be SQL by `queryLanguage`. A type whose vocabulary row declares a console text bound is never SQL
- * either, and that declaration is static, so it holds even where `queryLanguage` is a caller's default: the web editor
- * passes `"sql"` while the provider's metadata is still loading, the window in which that default would send one
- * console text to the splitter.
+ * has no such separator, so every cut it makes there is an invented fragment. Measured on a command language (#427):
+ * the generated cheatsheet carried a `;` inside a `#` comment, so the buffer was split, and the first "statement" was
+ * comments only - the run failed with "No command to run" and the panel reported a successful empty result. JSON, and
+ * a metrics query language since #1085, whose single expression the splitter would cut at a `;` inside a `#` comment
+ * exactly as it cut the command language's, are declared not to be SQL by `queryLanguage`. A type whose vocabulary
+ * row declares a console text bound is never SQL either, and that declaration is static, so it holds even where
+ * `queryLanguage` is a caller's default: the web editor passes `"sql"` while the provider's metadata is still
+ * loading, the window in which that default would send one console text to the splitter.
  *
  * Read under the connection's own dialect, the same record the confirmation gate reads the statement with: whether a
  * `;` is code depends on the engine's comment, quoting and bracket rules, and a fragment this disagrees about is a
  * fragment the route RUNS (S1). The same record says where a procedural body holds its `;` and which line is a script
- * separator (#1312), so a PL/SQL unit alone stays on the single-statement route, and one followed by `/` goes to the
- * route that strips the `/`.
+ * separator (#1312), so a procedural unit alone stays on the single-statement route, and one followed by `/` goes to
+ * the route that strips the `/`.
  *
  * Read from the reading of the engine's catalog entry (`readingOfEngine`), as the web editor reads it;
  * `analyzeStatement` reads the same rule from the reading it is handed. An engine whose entry serves no grammar, its

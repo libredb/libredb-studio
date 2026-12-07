@@ -13,9 +13,8 @@
  * `claimDrive` is what refuses a run another drive already owns.
  *
  * **Scope:** automatic resume is guaranteed for the `local` backend only. The
- * multi-replica Postgres world is absent from the shipped artifacts
- * (backlog B16), so no cross-replica sweep exists yet; stating "the
- * run is picked up automatically" must not be read as a promise on every
+ * multi-replica world is absent from the shipped artifacts (backlog B16), so no cross-replica sweep exists yet;
+ * stating "the run is picked up automatically" must not be read as a promise on every
  * backend this application supports.
  *
  * **Resume latency:** a run orphaned by a crash is picked up only AFTER its

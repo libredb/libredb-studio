@@ -11,6 +11,10 @@
  * exists only in a database that brought one with it, and the probe reads its absence as statistics absent. The
  * manifest states no grounding capture: it would read through the agent's read-only path, which only a read-only token
  * opens, and plan mode grounds on a connection whose token may write.
+ *
+ * On 2026-11-01 libSQL (sqld 0.24.33, through a read-only token) ran a bare `VALUES`, `EXPLAIN` and `EXPLAIN QUERY
+ * PLAN`, and answered `TABLE` and `EXPLAIN ANALYZE` with a syntax error as SQLite does, which the manifest's read query
+ * forms follow. The statistics reading costs two statements of an agent run's budget here, the probe and the read.
  */
 import {
   type AgentCatalogComposer,

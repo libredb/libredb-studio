@@ -5,6 +5,14 @@
  * fact cases in Studio's tree (tests/unit/db/sqlite/sql-grammar.test.ts and declared-facts.test.ts at the parent of the
  * switch), each over the compiled grammar in place of Studio's resolved row; the readers that cut and bound a statement
  * (`readStatementEnd`, `applyQueryLimit`) and the confirmation gate stay Studio's, over this grammar.
+ *
+ * SQLite readings Studio's statement readers were shaped by, moved here from their comments: on 2026-10-27 SQLite
+ * 3.53.4 refused `TABLE`, which is why the manifest's read query forms leave it out; SQLite accepts `window` as a bare
+ * table alias, and on 3.51 `SELECT product_id, orders.note FROM products for, orders` is a legal cross join whose
+ * `note` comes from `orders`, so a word after a table name may be an alias with the FROM list still going on after it;
+ * a `--` comment does not end at a bare carriage return here, as it does on PostgreSQL, SQL Server and DuckDB, so `FROM
+ * products -- x` followed by a carriage return and `, orders` reads one table; and `LIMIT 0, 50` is a page of one
+ * table, the form MySQL spells.
  */
 import { describe, expect, test } from "bun:test";
 import {

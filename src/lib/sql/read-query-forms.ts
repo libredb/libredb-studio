@@ -10,47 +10,17 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * What `run_read_query` tells a caller about one engine's SQL: the statements the
  * engine runs among those the MCP execution fence admits (a `SELECT` or `WITH`, `VALUES`, `TABLE`, and `EXPLAIN`
  * without `ANALYZE`), and how the engine's own SQL pages a result. The fence is one rule for every engine, so a
- * refusal that listed its whole set would offer `TABLE` on SQLite, which has no such statement; the refusal reads the
+ * refusal that listed its whole set would offer `TABLE` on an engine that has no such statement; the refusal reads the
  * engine's forms instead (`src/lib/mcp/tools/read-query-limits.ts`). Every engine's record carries its forms
  * (`EngineRecord.readQueryForms`), composed from its package's declaration (`composeReadQueryForms`,
  * docs/providers/CONTRACT.md, clause S-27).
  *
- * Measured on 2026-10-27 by running each form: SQLite 3.53.4 refuses `TABLE`; DuckDB 1.5.5 runs all four (its package
- * states them as its `sqlText.readQueryForms` since its move); SQL Server 2022 refuses a bare `VALUES` and `TABLE` and
- * has no `EXPLAIN`; MySQL runs `VALUES ROW(...)` and `TABLE`, and MariaDB
- * 11.8 a bare `VALUES` list but no `TABLE`. Measured on 2026-11-01: ClickHouse 26.7.1.1315 refuses a bare `VALUES` and
- * `TABLE` and runs `EXPLAIN`; libSQL (sqld 0.24.33, through a read-only token) runs a bare `VALUES`, `EXPLAIN` and
- * `EXPLAIN QUERY PLAN`, and answers `TABLE` and `EXPLAIN ANALYZE` with a syntax error, as SQLite does; InfluxDB 3 Core
- * 3.12.0, through the agent read-only path, runs a bare `VALUES` and `EXPLAIN` (`VERBOSE` too), answers `TABLE` with a
- * parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses; Elasticsearch 9.1.4, through the agent read-only
- * path, runs a `SELECT` that reads at most one index expression and an `EXPLAIN` of one, while the path's statement
- * check refuses a comment, a subquery, a `WITH` and a `JOIN` before they are sent, the grammar refuses `VALUES`,
- * `TABLE` and `EXPLAIN ANALYZE`, and there is no `OFFSET` at all, so it pages by key: a `WHERE` on a sort key past the
- * last value read answers the next rows. Measured on 2026-11-02: OpenSearch 3.8.0, through the agent read-only path,
- * runs a `SELECT` that reads at most one index expression, and pages it with `LIMIT n OFFSET m`, while the path's
- * statement check refuses a comment, a subquery, a `WITH`, a `JOIN` and a double-quoted name before they are sent, and
- * the plugin refuses `WITH`, `VALUES`, `TABLE` and `EXPLAIN`, each a statement that must start with SELECT, DELETE,
- * SHOW or DESCRIBE; the manifest of packages/provider-elasticsearch states both engines' forms as their
- * `sqlText.readQueryForms`, and Elasticsearch's LIMIT-only page clause as its `sqlText.paging`.
- * Measured on 2026-11-02: Oracle AI Database 26ai Free 23.26.3, through the agent read-only path, runs a `SELECT`
- * and a `WITH`, answers a bare `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, refuses
- * `EXPLAIN PLAN`, which writes its rows into PLAN_TABLE, inside the read-only transaction (ORA-01456), and pages with
- * `OFFSET m ROWS FETCH NEXT n ROWS ONLY`; it has no `LIMIT` (ORA-03047), so its row refusals name its own row limiting
- * clause, and its package states those forms with its session's paging words as its `sqlText.readQueryForms`.
- * Measured on 2026-11-02: Apache Cassandra 5.0.9, as a role holding only SELECT
- * on its keyspace, runs a `SELECT` (`JSON` and `DISTINCT` too) and answers `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and
- * `OFFSET` with a syntax error; the agent path sends a `SELECT` of one table of the connection's keyspace or of
- * `system_schema` only, and a `WHERE token(<partition key>) > token(<last key read>)` answers the next partitions;
- * packages/provider-cassandra states no paging, and states those forms with its session's paging words as its
- * `sqlText.readQueryForms`.
- * Measured on 2026-11-02: Couchbase Server 8.0.2 Enterprise, through the agent read-only path, runs a `SELECT` (a
- * `WITH` before it too) and pages it with `LIMIT n OFFSET m`, while the path's statement check refuses `EXPLAIN` and
- * every other statement before it is sent, and SQL++ has no bare `VALUES` or `TABLE` statement; the manifest of
- * packages/provider-couchbase states those forms as its `sqlText.readQueryForms`.
- * Measured on 2026-11-02: Db2 12.1.0.0, through the agent read-only path, which sends the statement inside a derived
- * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, answers `TABLE` and `EXPLAIN` with SQL0104N, and pages with
- * `OFFSET m ROWS FETCH NEXT n ROWS ONLY` inside that table; packages/provider-db2 writes its own pages, states no
- * paging, and states those forms with its session's paging words as its `sqlText.readQueryForms`.
+ * Each engine's forms were measured from 2026-10-27 to 2026-11-02 by running each form, most of them through the agent
+ * read-only path, and they differ widely: one engine refuses `TABLE`, another runs all four, another has no `EXPLAIN`,
+ * another pages by key because its SQL has no `OFFSET`, and another has no `LIMIT`, so its row refusals name its own
+ * row limiting clause. Each package states its forms as its `sqlText.readQueryForms` and its page clause as its
+ * `sqlText.paging`, or writes its own pages and states no paging, and the package's own source or tests state the
+ * measurement.
  */
 export interface ReadQueryForms {
   /** The statements, as the refusal names them after "runs one read-only statement:". */

@@ -6,11 +6,11 @@
  * does. Three forms in the dialects this repository serves are read by the server
  * rather than discarded by it:
  *
- * - `/*+ … *\/` — an optimizer hint. `pg_hint_plan` (PostgreSQL), Oracle and MySQL 8
+ * - `/*+ … *\/` - an optimizer hint. Several engines, and one engine's `pg_hint_plan` extension,
  *   all spell it this way, and it FORCES a plan: `/*+ SeqScan(orders) *\/` turns the
  *   cheap indexed plan the planner would have chosen into a sequential scan.
- * - `--+ …` — Oracle's line form of the same thing.
- * - `/*! … *\/` — MySQL's and MariaDB's conditional-execution comment, whose body the
+ * - `--+ …` - one engine's line form of the same thing.
+ * - `/*! … *\/` - a wire-compatible family's conditional-execution comment, whose body the
  *   server executes. It is not a comment at all; it is code every other engine
  *   happens to ignore.
  *

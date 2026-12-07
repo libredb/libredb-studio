@@ -14,6 +14,10 @@
  * in the `refuse` mode of `shapeJsonlBody`, so a row past the row budget, a row past the cell budget and rows past the
  * byte budget each throw the shared sentence of `read-only-budget.ts` before anything is returned. Studio checks the
  * budget's fields before the package is called and holds the statement it sent, so no refusal here repeats it.
+ *
+ * On 2026-11-01 InfluxDB 3 Core 3.12.0, through this path, ran a bare `VALUES` and `EXPLAIN` (`VERBOSE` too), answered
+ * `TABLE` with a parser error, and ran `EXPLAIN ANALYZE`, which Studio's read fence refuses; the manifest's read query
+ * forms follow it.
  */
 import { readSqlSpan } from "@libredb/provider-sdk/sql";
 import { INFLUX_CELL_BUDGET } from "./connection-options";

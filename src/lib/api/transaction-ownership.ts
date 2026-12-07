@@ -1,12 +1,11 @@
 /**
  * Who opened the transaction that `POST /api/db/transaction` is holding open on a connection.
  *
- * The provider's transaction state (`txActive` / `txClient` in PostgreSQL's package session,
- * packages/provider-postgres/src/session.ts, and SQL Server's, MySQL's and Oracle's package sessions) lives on the
+ * The provider's transaction state (the open transaction each package session that offers one keeps) lives on the
  * provider instance, and `getOrCreateProvider` caches one instance per
  * connection, server and credentials (`providerCacheKey`), not per user. Every Studio user who
  * reaches a connection with the same credentials therefore drives ONE transaction. Measured on
- * PostgreSQL 18.4 on 2026-09-13, through the product's own route, two
+ * one shipped engine on 2026-09-13, through the product's own route, two
  * sessions on one connection id: `user` opened a transaction and inserted a row, `admin` was
  * refused its own `begin` with HTTP 400 "Transaction already active", and was then allowed to
  * `rollback` with HTTP 200. The engine had zero rows afterwards and `user`'s own `commit` came
@@ -43,14 +42,12 @@
  * refusal that never lifts is a second defect: it would leave a connection unusable to everyone
  * else for as long as one abandoned tab holds it. Two independent releases apply.
  *
- *  1. The route reconciles against the provider on every call. No provider rolls back on a timer of its own: SQL
- *     Server's, MySQL's, Oracle's and PostgreSQL's package sessions (packages/provider-mssql/src/session.ts,
- *     packages/provider-mysql/src/session.ts, packages/provider-oracle/src/session.ts,
- *     packages/provider-postgres/src/session.ts) end a transaction at its commit, its rollback or the session's
+ *  1. The route reconciles against the provider on every call. No provider rolls back on a timer of its own: the
+ *     package sessions that offer a transaction end it at its commit, its rollback or the session's
  *     close, and a session the server ends ends its transaction. When the provider reports no open transaction, the
  *     record is dropped and the connection is free.
  *  2. This lease expires after `OWNERSHIP_IDLE_MS` with no action from the owner. That is the
- *     release that matters for SQL Server's, MySQL's and Oracle's package sessions, which have no timeout of their own:
+ *     release that matters for the package sessions that have no timeout of their own:
  *     without it an abandoned transaction there would hold the connection for the life of the process. An open
  *     transaction with no live record is treated as unowned and any session may commit or roll it
  *     back, which is the escape hatch that makes the refusal safe.

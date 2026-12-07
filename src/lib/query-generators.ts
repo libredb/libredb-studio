@@ -162,7 +162,7 @@ const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * the SQL editor would read the same text (#1435).
  *
  * A name in the portable bare subset is written bare, so the engine folds it exactly as it
- * folds that text typed in the editor: on Oracle `orders` becomes `ORDERS`, and a later
+ * folds that text typed in the editor: on an upper-folding engine `orders` becomes `ORDERS`, and a later
  * `SELECT * FROM orders` finds it. `quoteIdentifier` would quote it there, because it keeps a
  * catalog name exact, and the result would be a lowercase table that query cannot see. Any
  * other name, `Ürün Tablo` or `a-b`, has no bare spelling at all, so it is quoted in the
@@ -170,9 +170,9 @@ const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  *
  * A reserved word passes the bare test and reaches the engine bare, where it is refused with
  * the engine's own error, as it would be from the editor. There is no per-engine reserved-word
- * list to consult: the one reserved-word list Studio held was PostgreSQL's completion quoting, which left core with
- * that engine's move into its provider package (src/lib/db/providers/sql/postgres-sql-grammar.ts at 704cd08d5); the
- * completion quoting a package states as data (`sqlText.completion`) is read by the editor's completions alone.
+ * list to consult: the one reserved-word list Studio held was one engine's completion quoting, which left core with
+ * that engine's move into its provider package; the completion quoting a package states as data
+ * (`sqlText.completion`) is read by the editor's completions alone.
  */
 export function quoteTypedName(
   name: string,
@@ -251,10 +251,10 @@ function quoteSpelledSegment(segment: string, capabilities: ProviderCapabilities
  *
  * Segments in and never a string to split, which is the whole of the rule. A name is
  * what LABELS an object and a path is what ADDRESSES it (#789), and the string form
- * below could only guess where one segment ends: a ClickHouse table really named
+ * below could only guess where one segment ends: a table really named
  * `.inner_id.fake` in `demo` generated `SELECT * FROM "".inner_id.fake`, which the
  * server answers with a syntax error at position 15, because the dots in its NAME were
- * read as qualifiers. Reproduced in the browser on ClickHouse 25.8 before this changed.
+ * read as qualifiers. Reproduced in the browser on one shipped engine before this changed.
  *
  * Quoting stays per segment and stays conditional, so `["employees", "department"]` is
  * still `employees.department` and `["public", "Order"]` is still `public."Order"`.
@@ -263,7 +263,7 @@ function quoteSpelledSegment(segment: string, capabilities: ProviderCapabilities
  * its own spelling of a multi-part name and is quoted part by part; a segment that does not
  * read as such a spelling is quoted as one name. That reading applies only when a segment
  * follows the schema level, so the last segment is always the object's own name, and a
- * container path passed here alone keeps its schema segment as one name: Spark's
+ * container path passed here alone keeps its schema segment as one name: such an engine's
  * `["lake", "a.b"]` is `` `lake`.`a.b` ``, and a name appended to that text does not address
  * the namespace `a`.`b`.
  *
@@ -301,7 +301,7 @@ function quotePath(path: readonly string[], capabilities: ProviderCapabilities, 
 /**
  * How editor completion writes and reads a qualified name on an engine that declares
  * `containerNameSpelling: "engine"`: there not every dot separates two segments, because the
- * spelled segment holds one name or several. Spark's namespace `a.b` is the names `a` and `b`,
+ * spelled segment holds one name or several. A namespace `a.b` is the names `a` and `b`,
  * and its namespace `` `x.y` `` the one name `x.y`.
  */
 export interface ContainerSpelling {
@@ -342,8 +342,8 @@ export function containerSpellingOf(
  *
  * The shared SQL forms below ask this.
  *
- * Oracle is the measurement that moved: `SELECT * FROM app_customers FETCH FIRST 50
- * ROWS ONLY;` answers ORA-00933, so clicking a table on Oracle had never once worked.
+ * One shipped engine is the measurement that moved: `SELECT * FROM app_customers FETCH FIRST 50
+ * ROWS ONLY;` answered a syntax error there, so clicking a table on that engine had never once worked.
  * See `ProviderCapabilities.statementTerminator` for both measurements.
  */
 function terminator(capabilities: ProviderCapabilities): string {
@@ -398,7 +398,7 @@ export function generateTableQuery(
   if (projection !== undefined) {
     return projectedPreview(table, projection, columns ?? [], capabilities);
   }
-  // An engine whose preview reads a recent window, newest first (InfluxDB spec 6.6, I20).
+  // An engine whose preview reads a recent window, newest first (spec 6.6, I20).
   const window = capabilities.previewTimeWindow;
   if (window !== undefined) return windowedPreview(table, window, capabilities);
   // Every other SQL dialect. Some once had branches of their own only to spell their row bound, and with no bound to
@@ -408,7 +408,7 @@ export function generateTableQuery(
 }
 
 /**
- * The preview of an engine that declares `previewTimeWindow` (InfluxDB spec 6.6, I20): the newest rows of the
+ * The preview of an engine that declares `previewTimeWindow` (spec 6.6, I20): the newest rows of the
  * window under the declaration's note, with no `LIMIT` in the text, so the limiter appends the preview cap after
  * `ORDER BY ... DESC` and Load More pages (finding F5).
  */
@@ -521,7 +521,7 @@ export function generateSelectQuery(
   if (language !== undefined) return language.select(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
   const table = quotePath(path, capabilities, false);
-  // The windowed preview with its example lines below it (InfluxDB spec 6.6, I20).
+  // The windowed preview with its example lines below it (spec 6.6, I20).
   const window = capabilities.previewTimeWindow;
   if (window !== undefined) {
     return [windowedPreview(table, window, capabilities), ...windowExamples(table, window, columns, capabilities)].join(
@@ -532,7 +532,7 @@ export function generateSelectQuery(
   // are omitted so the starter query runs; an index holding only unprojectable columns falls back to `*`.
   const projectable = columns.filter((c) => c.projectable !== false);
   const cols = projectable.map((c) => `  ${quoteName(c.name, capabilities, false)}`).join(",\n") || "  *";
-  // A grammar with no constant predicate (CQL, #1410) gets no WHERE clause rather than one it refuses.
+  // A grammar with no constant predicate (#1410) gets no WHERE clause rather than one it refuses.
   const where = capabilities.supportsConstantPredicate === false ? "" : "\nWHERE 1=1";
   // A grammar with no LIMIT clause bounds the rows at the head, as its SQL statement facts state.
   if (capabilities.selectRowBound === "top") {

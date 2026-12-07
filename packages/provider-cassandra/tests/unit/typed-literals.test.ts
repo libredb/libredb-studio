@@ -6,6 +6,8 @@
  * tests/unit/db/sql-writing/export-fixtures.ts) and what the legacy writer (cassandraLiteral in src/lib/db/providers/sql/cassandra/typed-literals.ts at a3e79b594) wrote for it, as the golden at that commit
  * records it (tests/unit/db/sql-writing/golden/cassandra.txt): a literal, or the words of a skipped row; a null answer
  * leaves the cell to Studio.
+ *
+ * A declared CQL type such as `map<text, int>` reaches an export's CREATE TABLE as the engine spelled it.
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";

@@ -6,8 +6,8 @@ import { readSqlWord } from "@/lib/sql/words";
 
 /**
  * The statements that end the transaction SANDBOX runs in, on every engine that has one.
- * `COMMIT` makes the run permanent; `ROLLBACK` (and PostgreSQL's synonym `ABORT`, which no
- * other dialect here has as a statement) ends it early, so whatever follows in the text runs
+ * `COMMIT` makes the run permanent; `ROLLBACK` (and its synonym `ABORT`, which one shipped dialect
+ * alone has as a statement) ends it early, so whatever follows in the text runs
  * outside it. Synonyms one dialect alone has (`END`, `PREPARE TRANSACTION`) are that
  * provider's declaration, because a word like `END` is code in another dialect's blocks.
  */
@@ -57,10 +57,9 @@ function startsWith(words: readonly string[], entry: string): boolean {
  * - The statements the connection's provider declares in `implicitCommitStatements`, less
  *   the ones it declares in `implicitCommitExceptions`; a provider package states both as its
  *   manifest's `editor.implicitCommit`, which `recordCapabilities` answers as those two
- *   capabilities. That is the engine's own rule: MySQL
- *   and Oracle commit around DDL, PostgreSQL has `END` and `PREPARE TRANSACTION`. Measured
- *   2026-10-04 on MySQL 26.7.0: a SANDBOX `CREATE TABLE` left the table behind under the
- *   toast "Changes auto-rolled back. No data was modified."
+ *   capabilities. That is the engine's own rule: some engines commit around DDL, and one has
+ *   `END` and `PREPARE TRANSACTION`. Measured 2026-10-04 on one shipped engine: a SANDBOX
+ *   `CREATE TABLE` left the table behind under the toast "Changes auto-rolled back. No data was modified."
  *
  * Every statement of the text is read, under the connection's own grammar, because one
  * committing statement anywhere in it commits everything before it too. The operative

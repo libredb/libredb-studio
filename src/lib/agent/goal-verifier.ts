@@ -154,7 +154,7 @@ export type AgentGoalShortfall =
    *
    * The mode's own artifact, and the reason this shortfall exists is a measurement.
    * A live run on 2026-08-15 was asked what the popular films were, against a
-   * PostgreSQL connection holding the `dvdrental` sample database, and answered with
+   * connection holding the `dvdrental` sample database, and answered with
    * a four-step generic investigation plan that would have read identically against
    * any database in the world. Every field on this ledger called it answered, because
    * the only thing planning was asked for was non-empty prose — so the mode's central
@@ -194,7 +194,7 @@ export type AgentGoalShortfall =
   /**
    * A query-optimization run that cannot compare plans recommended no index, and its report cites no plan it read.
    *
-   * The legacy MongoDB rule's own shortfall (`agent-query-optimization-mongo.1`), which no rule of Studio's states now,
+   * A legacy document engine rule's own shortfall, which no rule of Studio's states now,
    * kept so a stored run that rule judged reads as it was judged. Kept apart from `no-plan-comparison`,
    * which names an artifact this run could never produce: what it can produce is a plan, cited either by an index
    * recommendation or by a finding that nothing needs to change.
@@ -290,14 +290,14 @@ export type VerifiableAgentRun = Pick<
  *
  * **Two bars in one rule, because plan mode has two deliverables.** Every workflow but
  * `operations` is asked for a statement (each variant's `planDeliverable` in `agent-manifest.ts`),
- * except a variant whose own deliverable is prose, such as MQTT's investigation, and
+ * except a variant whose own deliverable is prose, such as a message broker's investigation, and
  * `operations` is asked for prose: it composes no SQL, so holding it to a
  * statement would fail every run that did exactly what the workflow is for. (It reads a
  * schema since #411, and since the Operate-statement fix its rules welcome a fenced
  * reading where the engine expresses one as a statement — but WELCOME is not REQUIRED,
  * and that distinction is the whole of what this exemption still rests on. Which
  * engines can express one is not the load-bearing part and should not be guessed at:
- * a Redis Operate plan was observed writing `INFO memory` and `CLIENT LIST` into a
+ * a key-value engine's Operate plan was observed writing `INFO memory` and `CLIENT LIST` into a
  * block tagged `redis`, which that engine's editor runs, so "no SQL engine, therefore
  * no statement" is an inference this file should not make. What stays true whatever
  * the engine is that a run which produced no block may have answered its objective

@@ -14,9 +14,9 @@
  *    input, exactly like a row value (`untrusted-content.ts`). So the summary is
  *    structural, and the statement the model wrote is what names the objects. It
  *    already knows what it asked about.
- *  - **Nothing is invented for an engine that does not report it.** SQLite's
- *    `EXPLAIN QUERY PLAN` carries no cost and no row estimate at all, so both are
- *    absent here. A zero would read as "free"; a guess would read as a measurement.
+ *  - **Nothing is invented for an engine that does not report it.** An uncosted
+ *    plan carries no cost and no row estimate at all, so both are absent here. A zero would read as "free"; a guess
+ *    would read as a measurement.
  *  - **An unverified dialect is `unknown`, not read by another engine's rule.**
  *    A format is read only by its own explain strategy's `agentReading`
  *    (`src/lib/explain/<format>.ts`), which it carries once its reader has been

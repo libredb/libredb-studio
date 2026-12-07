@@ -23,6 +23,11 @@
  * `S3_SURFACE_DEADLINE_MS`; an open handed none keeps none, and the surface bound alone applies.
  *
  * The parameter is named `config`, as the legacy provider named it, so each rule reads as it did there.
+ *
+ * How servers answer the signing region, moved here from Studio's connection field docblock: Garage refuses every
+ * request signed for a region other than its `s3_region`; MinIO started with `MINIO_SITE_REGION` refuses bucket and
+ * object requests signed for another region but answers ListBuckets signed for `us-east-1`; and RustFS accepts any
+ * region.
  */
 import type { ConnectionFieldValues, TlsSettings, TunnelFarEnd } from "@libredb/provider-sdk/calls";
 import { type HttpOrigin, httpOrigin, type TlsMaterial, validateHost, validatePort } from "@libredb/provider-sdk/net";

@@ -6,6 +6,21 @@
  * Ported from the legacy provider's pool and TLS configuration (`buildPoolConfig`, `buildSSLConfig`,
  * `buildReadOnlyPoolConfig` and the SQL base's `shouldEnableSSL` in src/lib/db/providers/sql at a3e79b594), asserted
  * here on the configuration `mysqlPoolConfig` builds from an `OpenContext`. Every host is a reserved example name.
+ *
+ * MySQL and MariaDB readings Studio's statement readers and editor were shaped by, moved here from their comments. On
+ * 2026-10-27 MySQL ran `VALUES ROW(...)` and `TABLE` and MariaDB 11.8 a bare `VALUES` list but no `TABLE`, which the
+ * manifest's read query forms follow. The server reads block comments flat, so in `/* a /* b *\/ ; DROP TABLE s1.users;
+ * -- *\/ SELECT 1` the first `*\/` closes the comment and the text drops the table; `#` opens a comment; a `'a\'` literal
+ * is still open; and a `--` comment does not end at a bare carriage return. On MySQL 8.4.11 `SELECT count(*) FROM
+ * products /*! , orders *\/` is a two-table read, and on MariaDB 13.0.2 the same statement written `/*M!` is one there
+ * and an ordinary comment on MySQL, a form `mariadb-dump` emits itself. MySQL 8.4 accepts `offset` as a bare table
+ * alias, `LIMIT 0, 50` is a page of one table, `STRAIGHT_JOIN` joins, and on 8.4 a select-list subquery supplies
+ * another table's value under a name of this table's. MySQL commits around DDL: on 2026-10-04 a sandbox run's `CREATE
+ * TABLE` on MySQL 26.7.0 left the table behind, which the manifest's `editor.implicitCommit` now states. A transaction
+ * this session opens has no timeout of its own. A server holding `app` beside `app_test` is why a schema's objects are
+ * matched on the whole name (#789), and this session writes a relation's target bare. MariaDB ships
+ * `performance_schema` off with its tables still present, so a metric read answers one row of NULLs rather than
+ * failing, which is why a NULL reading is absent and never zero.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

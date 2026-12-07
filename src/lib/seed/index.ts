@@ -149,7 +149,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
     ? [...fromOperators, ...unavailable, ...discovered]
     : [...fromOperators, ...unavailable, ...discovered, ...kubernetes];
   // The built-in samples, in the sample order (`SAMPLE_ORDER` in src/lib/seed/samples.ts, whose docblock says why
-  // SQLite leads).
+  // its first sample leads).
   // Each file is checked on this request: one lost after boot is listed unavailable instead (sampleFilePresent).
   const after = offeredSamples(roles).flatMap((sample) =>
     sample.refusal === null && sampleFilePresent(sample)

@@ -18,6 +18,14 @@
  *
  * Studio hands each catalog composer the literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`,
  * `literalStandard`), which writes a `'...'` literal with its quote doubled.
+ *
+ * Readings Studio's agent mode was shaped by, moved here from its comments: the grounding capture is three statements
+ * here and the statistics reading one; `statement_timeout` is interpolated as an integer, and Studio's ceiling is 2 147
+ * 483 647 ms, the largest value the server accepts; `reltuples` is -1 for a table never counted (since PostgreSQL 14)
+ * and `n_distinct` 0 when unknown; node-postgres returns `int8` as text so it loses no precision; expression indexes
+ * are absent from the index inventory and a partly expression index carries only its plain columns (#463); and this
+ * session writes a same-schema name without `public.`. The digit run below was checked on PostgreSQL 18 over the same
+ * four rows as SQLite 3.53's `GLOB`, and the two returned the same counts.
  */
 import {
   type AgentCaptureBuilder,

@@ -19,6 +19,13 @@
  *
  * Studio hands each catalog composer the literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`,
  * `literalUnicode`), which writes an `N'...'` literal with its quote doubled.
+ *
+ * The digit run's class-in-`LIKE` spelling was replayed on SQL Server 2022 CU26 over four values (a nine-digit run, an
+ * eight-digit one, an email and a plain string) and counted the nine-digit run once and the email once, the counts
+ * PostgreSQL 18 and SQLite 3.53 return for their own spellings over the same rows. The agent profile's principal check
+ * was measured on the repository's own SQL Server fixture on 2026-09-18: `sa`, the only credential its compose file
+ * ships, is refused as a principal too broad, and `libredb_agent` is admitted. This session writes a same-schema
+ * relation without the object's own schema, so a relation read on `dbo` names its target bare.
  */
 import {
   type AgentCatalogComposer,

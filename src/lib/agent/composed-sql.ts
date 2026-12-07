@@ -12,14 +12,14 @@
  *
  * 1. **The composed statement must satisfy the M1 input guard**, or the tool can
  *    never run. That rules out more than it looks like: `statement-guard.ts`
- *    refuses any word beginning `PRAGMA_`, so SQLite's `pragma_table_info()`
- *    table-valued function — the obvious way to read a column list there — is
- *    unavailable, and the SQLite catalog read goes through `sqlite_master`
- *    instead. The asymmetry is real and documented on the tool: PostgreSQL yields
- *    a structured column inventory, SQLite yields each object's own DDL text.
+ *    refuses any word beginning `PRAGMA_`, so an embedded engine's `pragma_table_info()`
+ *    table-valued function - the obvious way to read a column list there - is
+ *    unavailable, and that engine's catalog read goes through its schema table
+ *    instead. The asymmetry is real and documented on the tool: one engine yields
+ *    a structured column inventory, the embedded one yields each object's own DDL text.
  * 2. **The profiled providers bind nothing.** `queryReadOnly(sql, budget)` takes no
- *    parameters (`packages/provider-postgres/src/session.ts`, as SQLite's legacy provider did), so a selector cannot be bound and has
- *    to be quoted with the shared `quoteLiteral`. Selectors are therefore validated
+ *    parameters (in its provider package's session module, as a legacy provider's did), so a selector cannot be
+ *    bound and has to be quoted with the shared `quoteLiteral`. Selectors are therefore validated
  *    here as well as quoted — see `assertSelector` in `composed-sql-primitives.ts`
  *    for the one character that is refused rather than quoted, and why.
  * 3. **No dialect is served on a guess.** Both maps are looked up with
@@ -28,7 +28,7 @@
  *    a fallback, it is a statement nobody verified.
  *
  * On the plan side: the composed form is the ESTIMATING one on both engines, never
- * the executing one. `src/lib/explain`'s PostgreSQL strategy is deliberately not
+ * the executing one. The matching strategy of `src/lib/explain` is deliberately not
  * reused for this. Its `buildSql` honours the mode since #1311 (`estimate` builds
  * `EXPLAIN (FORMAT JSON)`, `analyze` the executing `EXPLAIN (ANALYZE, BUFFERS, FORMAT
  * JSON)`), but it is the EDITOR's strategy, selected by a capability the provider
@@ -48,9 +48,8 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  * The statement that answers "does this database hold any statistics at all?", or
  * `null` when the dialect needs no such question asked.
  *
- * Only SQLite needs one, for the prepare-time reason documented on its statistics
- * builder in its provider package (`packages/provider-sqlite/src/overlay.ts`). PostgreSQL's
- * `pg_class` and `pg_stats` are part of every
+ * Only an embedded engine needs one, for the prepare-time reason documented on its statistics
+ * builder in its provider package. Another engine's statistics catalogs are part of every
  * installation, so absence there is per-table and already expressed IN the statistics
  * read as NULL statistics columns — a probe would answer a question that read has
  * already answered more precisely, and returning a statement for it would invite a
@@ -80,8 +79,8 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * claims to be whole is worse than a refusal a caller can narrow — and the selector
  * is how a caller narrows it.
  *
- * The PostgreSQL column kind aggregates its columns per table (B52), one row per
- * OBJECT and symmetric with the SQLite side, so a stock image's own wide catalog
+ * The column kind of a composed capture aggregates its columns per table (B52), one row per
+ * OBJECT and symmetric with the embedded engine's side, so a stock image's own wide catalog
  * no longer overflows the row cap before the user has created anything.
  *
  * The composers are the engine's `catalogRead` (`languages/sql/engines/<id>.ts`), one per
@@ -89,7 +88,7 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * `"unsupported"`: the registry is total over the engines whose granted statement language
  * is SQL, so a fifth one does not compile until it says which. An engine that reaches the
  * factory's read-only gate but no composer is an engine on which `inspect_schema`,
- * `profile_table` and `inspect_plan` can only ever refuse — which is how DuckDB shipped
+ * `profile_table` and `inspect_plan` can only ever refuse - which is how one embedded engine shipped
  * into `AGENT_EXECUTION_ENGINES`: `POST /api/agent/runs` accepted the
  * `query-optimization` and `database-assessment` workflows on it and no run could
  * complete one.

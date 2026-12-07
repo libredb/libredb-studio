@@ -154,10 +154,10 @@ function firstSample(rows: readonly Record<string, unknown>[], column: string): 
  * character that could end the definition list it sits in.
  *
  * More shapes are real and were written as `TEXT` before #1386, which lost the type the
- * INSERT beside it needs: an array suffix (Postgres `integer[]`, DuckDB `INTEGER[3]` and
- * `MAP(INTEGER, VARCHAR[])`), a single-quoted argument (ClickHouse `DateTime64(3,
- * 'Europe/Istanbul')`, `Enum8('a' = 1)`), a double-quoted field name (DuckDB `STRUCT("a"
- * INTEGER)`), angle brackets (CQL `map<text, int>`), and the `=` and negative numbers an
+ * INSERT beside it needs: an array suffix (`integer[]`, `INTEGER[3]` and
+ * `MAP(INTEGER, VARCHAR[])`), a single-quoted argument (`DateTime64(3,
+ * 'Europe/Istanbul')`, `Enum8('a' = 1)`), a double-quoted field name (`STRUCT("a"
+ * INTEGER)`), angle brackets (`map<text, int>`), and the `=` and negative numbers an
  * enum's arguments hold. A quoted run may not contain its quote, a backslash or a line
  * break, so it cannot close early in any dialect, and a `-` must be followed by a digit,
  * so `--` cannot start a comment.
@@ -174,7 +174,7 @@ const PLAUSIBLE_TYPE = /^[A-Za-z](?:[A-Za-z0-9_(), =<>]|\[\d*\]|-(?=\d)|'[^'\\\r
  */
 function isPlausibleType(declared: string): boolean {
   if (!PLAUSIBLE_TYPE.test(declared)) return false;
-  // The angle brackets of a CQL `map<text, int>` are held to the same rule, so neither
+  // The angle brackets of a `map<text, int>` are held to the same rule, so neither
   // pair can close a list the other opened.
   const unquoted = declared.replace(/'[^']*'|"[^"]*"/g, "");
   return balanced(unquoted, "(", ")") && balanced(unquoted, "<", ">");
@@ -209,10 +209,10 @@ function inferKind(sample: unknown): InferredKind {
  * The target dialect is the ACTIVE connection's, not necessarily the one that declared
  * the type: both shells pass the active connection's engine beside the tab's own result
  * (`src/components/Studio.tsx`, `src/workspace/StudioWorkspace.tsx`), so running a
- * query on Oracle, switching connections and then exporting hands this module Oracle's
- * `VARCHAR2` and `BINARY_DOUBLE` under Postgres's dialect. Written verbatim those are
- * not types Postgres has, and the whole point of an exported file is that it replays
- * (#422) — so a bare name the target does not stand behind is re-spelled from its
+ * query on one engine, switching connections and then exporting hands this module the first engine's
+ * `VARCHAR2` and `BINARY_DOUBLE` under the second's dialect. Written verbatim those are
+ * not types the second has, and the whole point of an exported file is that it replays
+ * (#422), so a bare name the target does not stand behind is re-spelled from its
  * family rather than kept. The family, not the value: a column that is NULL in every
  * exported row still declares `VARCHAR2`, where a value-shaped guess has nothing to
  * look at.
@@ -222,13 +222,13 @@ function inferKind(sample: unknown): InferredKind {
  * and there is nothing missing from it to complete. Only the four node drivers hand
  * over a parameterless name, and all four are covered by the `export` field's
  * `typeVocabulary.bareTypeFamily`; a parameterized type
- * from a FOREIGN dialect (`NUMBER(10,2)` under Postgres) still goes through verbatim,
+ * from a FOREIGN dialect (`NUMBER(10,2)` under another dialect) still goes through verbatim,
  * which is what it did before and is a translation problem rather than this one.
  */
 function completeDeclaredType(declared: string, exportSpec: ExportSpec): string {
   if (declared.includes("(")) return declared;
   const respelled = exportSpec.bareSpelling;
-  // The element type of an array is re-spelled the same way: a Postgres `bit[]` holds the
+  // The element type of an array is re-spelled the same way: a `bit[]` holds the
   // same `1010` text per element that a bare `bit` refuses.
   const [, name, dimensions] = /^(.*?)((?:\[\])*)$/.exec(declared.trim().toLowerCase()) as RegExpExecArray;
   if (Object.hasOwn(respelled, name)) return `${respelled[name]}${dimensions}`;
@@ -238,8 +238,8 @@ function completeDeclaredType(declared: string, exportSpec: ExportSpec): string 
   // writes there, and what it wrote for a declared type before the measured `standsAlone`
   // lists of the `export` field existed.
   const standsAlone = exportSpec.standsAlone;
-  // `TIMESTAMP WITH TIME ZONE` from Oracle and `timestamp with time zone` from
-  // Postgres are the same name, and a declared type is engine output rather than
+  // `TIMESTAMP WITH TIME ZONE` from one engine and `timestamp with time zone` from
+  // another are the same name, and a declared type is engine output rather than
   // something typed here, so neither the case nor the run of spaces is load-bearing.
   const bare = declared.trim().toLowerCase().replace(/\s+/g, " ");
   if (standsAlone.includes(bare)) return declared;
@@ -336,9 +336,9 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false):
   if (typeof value === "boolean") return String(value);
   if (value instanceof Date) return writing.escapeLiteral(value.toISOString());
   // Before the object branch, which used to write a `bytea`/`BLOB` cell as the quoted
-  // text `{"type":"Buffer","data":[…]}`. Replayed into Postgres 18.4 that INSERT
+  // text `{"type":"Buffer","data":[…]}`. Replayed into one shipped engine that INSERT
   // stored 46 bytes of that JSON where six bytes belonged, and it stored them
-  // successfully — bytea's escape input format accepts the text, so nothing failed.
+  // successfully - its binary type's escape input format accepts the text, so nothing failed.
   const bytes = asBytes(value);
   if (bytes !== undefined) return exportSpec.binaryLiteral(bytes);
   // `jsonText`, not `JSON.stringify`: a bigint or a cycle inside the value would
@@ -353,7 +353,7 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false):
  * the row is skipped and named instead. The column name is engine output, so it is written
  * as JSON with everything outside printable ASCII replaced: a line break in it would end
  * the comment and put the rest of the name in the file as a statement. What the cell holds
- * can carry engine output too (a Databend type is the server's own text), so it gets the
+ * can carry engine output too (a declared type can be the server's own text), so it gets the
  * same replacement.
  */
 function skippedRow(rowIndex: number, column: string, what: string, dialect: string | undefined): string {

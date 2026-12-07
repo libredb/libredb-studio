@@ -4,7 +4,7 @@
  * A leaf on purpose, importing only the SDK, so the snapshot and the language packs take these without importing
  * `context-snapshot.ts`. The types are the SDK's own (`@libredb/provider-sdk/agent`), re-exported; the cell readers
  * and the table index an engine's row builder fills are the SDK's too, which a provider package's capture builder
- * imports from there. No engine overlay of Studio's own reads catalog rows now: PostgreSQL's, the last, moved into its
+ * imports from there. No engine overlay of Studio's own reads catalog rows now: the last one moved into its
  * provider package.
  */
 
@@ -36,20 +36,20 @@ export type { CapturedTable, ComposedKindResolver } from "@libredb/provider-sdk/
  * (fix round 2, and the tests that pin it stay exactly as they are).
  *
  * TWO VOCABULARIES MEET HERE and only one of them may reach a run. The catalog answers
- * the ENGINE's word - a `pg_class.relkind` character, a `sqlite_schema.type` string - and
+ * the ENGINE's word - a `relkind` character, a schema table's `type` string - and
  * what the tree, the object routes and `addressableObjects` all speak is the PROVIDER's
  * declared kind id. So the map's right-hand side is copied from the provider's own
- * mapping and pinned to it by a source test, the same way `POSTGRES_SYSTEM_SCHEMAS` is:
+ * mapping and pinned to it by a source test, the same way a package's system schema list is:
  *
- *  - PostgreSQL: `packages/provider-postgres/src/session.ts`'s `COUNTS_RELATION_ARM` is the CASE its own counts and
+ *  - One engine's session states the CASE its own counts and
  *    listings are taken from, so a relation this path calls a `view` is the one its
  *    object browser draws under Views.
- *  - SQLite: `sqlite_schema.type` carries exactly the four words SQLite's provider package declares as
+ *  - Another engine's schema table `type` carries exactly the four words its provider package declares as
  *    ids, so the map is the identity. The composed catalog read selects `table` and
  *    `view` only; the other two are here because the map is the engine's vocabulary and
  *    not this reading's sample of it (ruling 5a).
  *
- * An engine word with no entry - a PostgreSQL foreign table, `relkind = 'f'`, which
+ * An engine word with no entry - a foreign table, `relkind = 'f'`, which
  * `information_schema.columns` really does answer for - and an id this CONNECTION does
  * not declare both resolve to NO KIND. The object still reaches the model, named and with
  * its columns, under no word at all: a missing fact filled in with the commonest value is

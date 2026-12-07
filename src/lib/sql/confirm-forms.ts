@@ -3,14 +3,14 @@
  * found in a statement's code.
  *
  * The confirmation gate (`isDangerousQuery`) reads them, and so does an EXPLAIN strategy that must never send a
- * statement the gate would ask about: Snowflake's compiler evaluates a `SYSTEM$` function while it explains the
- * statement (SF-001), so its strategy declines whatever these forms find. One reading for both, so the gate and the
+ * statement the gate would ask about: one shipped engine's compiler evaluates a `SYSTEM$` function while it explains
+ * the statement (SF-001), so its strategy declines whatever these forms find. One reading for both, so the gate and the
  * strategy cannot drift apart.
  *
  * Forms found anywhere in the code are looked up in one reading of the text's code words (`indexCodeWords`), and the
  * word sequences of one list are compared as a tree, so the words after a code word that starts thirty forms are read
  * once. A walk of the text for every form, and a reading of the words after every code word for every form, made a
- * 1,000,000-unit Snowflake block cost seconds.
+ * 1,000,000-unit procedural block cost seconds.
  */
 
 import type { ConfirmCodeForm, SqlGrammar } from "@libredb/provider-sdk/sql";
@@ -239,8 +239,8 @@ function prefixInCode(text: string, target: string, grammar: SqlGrammar, code: C
 
 /**
  * Whether the next code after `from`, past whitespace and comments, opens a string literal: a `string` span (a raw
- * string included) or a run opened by `"`, which Spark reads as a string unless two ANSI settings are both on. A
- * dollar-quoted run, a backtick name, a `(` or a word does not count.
+ * string included) or a run opened by `"`, which one shipped dialect reads as a string unless two of its ANSI settings
+ * are both on. A dollar-quoted run, a backtick name, a `(` or a word does not count.
  */
 function literalFollows(text: string, from: number, grammar: SqlGrammar): boolean {
   let i = from;
@@ -255,7 +255,7 @@ function literalFollows(text: string, from: number, grammar: SqlGrammar): boolea
 
 /**
  * Whether the next code after `from`, past whitespace and comments, opens a routine body: a string literal or a
- * dollar-quoted run, the two forms PostgreSQL takes a `DO` block's code in. A word, a quoted name or a `(` does not.
+ * dollar-quoted run, the two forms a `DO` block's code is written in. A word, a quoted name or a `(` does not.
  */
 function bodyFollows(text: string, from: number, grammar: SqlGrammar): boolean {
   let i = from;
@@ -283,8 +283,8 @@ function wordThenInCode(
 
 /**
  * Whether a closed quoted name whose text is one of `names`, lower-cased, compared without case, is called: a `(`
- * follows it past whitespace and comments. Spark resolves a function name without case, quoted or not, so
- * `` `Reflect`(1) `` calls `reflect`.
+ * follows it past whitespace and comments. An engine that resolves a function name without case, quoted or not, reads
+ * `` `Reflect`(1) `` as a call of `reflect`.
  */
 function quotedCallInCode(text: string, names: ReadonlySet<string>, grammar: SqlGrammar, code: CodeWordIndex): boolean {
   return code
@@ -297,7 +297,7 @@ function quotedCallInCode(text: string, names: ReadonlySet<string>, grammar: Sql
 
 /**
  * Whether a code occurrence of `word`, upper-cased, is followed, past whitespace and comments, by a parenthesised run
- * and then a `(`: a call whose function name the run computes, as Spark's `IDENTIFIER('f')(1)` is, which the gate
+ * and then a `(`: a call whose function name the run computes, as `IDENTIFIER('f')(1)` is, which the gate
  * cannot read. Literals, quoted names and comments inside the run are read whole, so a `)` written in one closes
  * nothing. Where each run closes is remembered, so a run nested in another one's is crossed once.
  */
@@ -314,8 +314,8 @@ function computedCallInCode(text: string, word: string, grammar: SqlGrammar, cod
 
 /**
  * Whether a dollar-quoted run (`$$...$$`, `$tag$...$tag$`) opens at a code position of `text`, the span reader asked at
- * each character as `hasUnterminatedSpan` asks it: Spark's names hold no `$`, so a `$$` right after a name's letters
- * opens a run there too. A run that never closes counts as well.
+ * each character as `hasUnterminatedSpan` asks it: where a dialect's names hold no `$`, a `$$` right after a name's
+ * letters opens a run there too. A run that never closes counts as well.
  */
 function dollarQuotedInCode(text: string, grammar: SqlGrammar): boolean {
   let i = 0;

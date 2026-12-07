@@ -157,9 +157,10 @@ export interface AgentRecommendationCard<
 /**
  * How an agent-mode run of a language is grounded in words its own tools can act on.
  *
- * `omissionAdvice` names the tool that reads what the packing left out: `inspect_schema` on SQL, and on kubectl,
- * which holds no `inspect_schema`, a `run_read_query` get. `relations` says whether the relations block is shown at
- * all: a cluster declares no foreign keys, and the block's own omission advice names `inspect_schema` again.
+ * `omissionAdvice` names the tool that reads what the packing left out: `inspect_schema` on SQL, and on a
+ * command-line language, which holds no `inspect_schema`, a `run_read_query` get. `relations` says whether the
+ * relations block is shown at all: a cluster declares no foreign keys, and the block's own omission advice names
+ * `inspect_schema` again.
  * `ungrounded` replaces the capture's own advice where the run cannot be ungrounded in the capture's words, which
  * send a model to `inspect_schema`; absent, the capture's text is forwarded as it always was. The diagnosis is
  * passed through as-is, joined with a newline, for the reasons `operationsUngroundedNote` records.
@@ -224,9 +225,9 @@ export interface AgentLanguageServerPack {
   readonly adapter: AgentLanguageServerAdapter;
   /**
    * The tool definitions a workflow on this language replaces, keyed by workflow, because a language's tools are not
-   * uniform across its workflows: one kubectl workflow may be offered a schema another is not. Keyed rather than
-   * compared, so a later language or workflow registers its own row and no call site changes. Read by
-   * `agentToolDefinition` in `tools.ts`; a tool no row names is the core's own definition.
+   * uniform across its workflows: one workflow of a command-line language may be offered a schema another is not.
+   * Keyed rather than compared, so a later language or workflow registers its own row and no call site changes. Read
+   * by `agentToolDefinition` in `tools.ts`; a tool no row names is the core's own definition.
    */
   readonly toolOverrides: Readonly<
     Partial<Record<AgentRunWorkflowType, Readonly<Partial<Record<AgentToolName, AgentToolDefinition>>>>>
@@ -319,7 +320,8 @@ export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
  * recorded under is the definition's own (`agentToolDefinition`), as it is for every database tool, so an arm does not
  * declare a second one.
  *
- * A language that offers none of these tools has none (kubectl, whose variants offer reads and curated readings only);
+ * A language that offers none of these tools has none (a command-line language whose variants offer reads and curated
+ * readings only);
  * the run loop treats a tool it is asked to execute with no arm as its own fault, never as a reason to fall back to
  * SQL's.
  */

@@ -331,14 +331,14 @@ export interface PlanStatementValidation {
    *
    * Written on every validation from now on and absent only in ledgers recorded before
    * #414, where it reads as `true` — which is what those runs meant, since plan mode
-   * was grounded on PostgreSQL and SQLite alone and every draft it recorded was SQL.
+   * was grounded on two SQL engines alone and every draft it recorded was SQL.
    * Consumers therefore test `=== false`.
    *
    * It exists because `inspectAgentStatement` reads every string as SQL and has no
    * verdict for "this is not SQL". `db.orders.aggregate([...])` leads with the word
    * `DB`, `INFO memory` with `INFO`, `SCAN 0 MATCH ...` with `SCAN`; none is in the
    * guard's read allowlist, so all three come back `NON_READ_STATEMENT` and every
-   * correct MongoDB and Redis draft would have been marked as not classified as a
+   * correct document and key-value draft would have been marked as not classified as a
    * read. That is the guard's reach and not a property of the draft, and the three
    * surfaces that render it say so in those terms.
    */
@@ -359,18 +359,18 @@ const leafOf = (name: string): string => {
  * STATEMENT CAN NAME.
  *
  * The second half of that sentence arrived with the object model (#789). The inventory a
- * run reasons over is no longer a list of tables: a PostgreSQL capture carries the
+ * run reasons over is no longer a list of tables: a composed capture carries the
  * schema's views, sequences and functions beside them, each under the kind the engine
  * declared, so the set a name is checked against is `addressableObjects` and not every
  * entry. A bare `FROM film_summary` matching a FUNCTION called `film_summary` would tell
- * the run the object it named exists - and PostgreSQL resolves no such relation, which is
+ * the run the object it named exists - and the engine resolves no such relation, which is
  * the #414 class stated in an affirmative. A function CALL never reaches here:
  * `readStatementTables` drops a name followed by an open parenthesis in a table position.
  *
  * Matching is on the whole name OR on its last part, and the leniency is deliberate
- * and bounded: the engines qualify their inventories differently — PostgreSQL records
- * `public.film` and SQLite records `film` — so a strict comparison would report every
- * SQLite statement's tables as unknown, which is a false alarm on every run of one of
+ * and bounded: the engines qualify their inventories differently - one records
+ * `public.film` and another records `film` - so a strict comparison would report every
+ * statement's tables on the second as unknown, which is a false alarm on every run of one of
  * the two engines this milestone grounds. What it costs is the other direction: a
  * name that matches a same-named table in a schema the statement did not mean is
  * accepted. That is the right trade for what this list is FOR — catching a table the
@@ -395,8 +395,8 @@ function unknownTables(sql: string, inventory: AgentInventory): readonly string[
  *
  * `language` is the connection's own `queryLanguage`, and it decides whether either
  * half runs at all. Both of them are SQL readers, and until #414 that was invisible
- * because plan mode was grounded on PostgreSQL and SQLite alone; grounding the mode on
- * MongoDB and Redis made both halves wrong at once on a correct draft — the guard
+ * because plan mode was grounded on two SQL engines alone; grounding the mode on
+ * a document and a key-value engine made both halves wrong at once on a correct draft - the guard
  * marking it as not classified as a read, and the identifier check affirming that
  * every table it names exists. Declining to judge is the answer rather than teaching
  * this module a second language: what an unexamined draft costs is one honest sentence

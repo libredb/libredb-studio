@@ -97,14 +97,14 @@ const PII_NAME_WORDS: readonly string[] = Object.freeze([
  * Types this module is willing to apply a text shape test to.
  *
  * It matches a SPELLING, which makes it only as good as the spelling it is handed, and
- * the DECLARED one is not always usable. On SQL Server an ALIAS type is reported by its
+ * the DECLARED one is not always usable. On one shipped engine an ALIAS type is reported by its
  * own name, so `Person.PersonPhone.PhoneNumber` is declared `Phone` and
- * `Person.Person.FirstName` is `Name` (measured on AdventureWorks2022 via `sys.columns`,
+ * `Person.Person.FirstName` is `Name` (measured on that engine's sample database,
  * where `TYPE_NAME(user_type_id)` answers `Phone` and `TYPE_NAME(system_type_id)` answers
  * `nvarchar`), and no pattern over a name the schema's author invented can tell a text
  * alias from a numeric one.
  *
- * So the fix is where the type is READ rather than here, and it landed: the mssql
+ * So the fix is where the type is READ rather than here, and it landed: that engine's
  * provider reports the base type beside the declared one (`ColumnSchema.baseType`), and
  * every type test in this file matches `decidableType` below, which prefers it. An
  * alias-typed column therefore gets its shape tests. Measured end to end after that
@@ -153,17 +153,15 @@ interface ProfileShape {
  * pattern operator all three dialects spell the same way, and `_` in it means "any
  * character" rather than "any digit" — so a digit run cannot be expressed in the
  * intersection at all, and an earlier draft's `LIKE '%_________%'` would have
- * reported `suspected_pii` for essentially every text column. PostgreSQL spells the
- * run `~ '[0-9]{9,}'`, SQLite spells it `GLOB '*[0-9]…*'` and T-SQL spells it as the
+ * reported `suspected_pii` for essentially every text column. One dialect spells the
+ * run `~ '[0-9]{9,}'`, another spells it `GLOB '*[0-9]…*'` and a third spells it as the
  * character class repeated inside a `LIKE`.
  *
  * Every spelling was run against a live engine and returned the same counts, so the
- * dialects agree about what a run is rather than each merely being accepted: PostgreSQL
- * 18 and SQLite 3.53 over the same four rows, and the T-SQL pair replayed on SQL Server
- * 2022 CU26 over four values (a nine-digit run, an eight-digit one, an email and a plain
- * string), which counted the nine-digit run once and the email once. The SQLite arm is
- * executed on a live engine in its provider package's
- * `packages/provider-sqlite/tests/unit/agent-compositions.test.ts`.
+ * dialects agree about what a run is rather than each merely being accepted: three shipped
+ * engines over the same four values (a nine-digit run, an eight-digit one, an email and a plain
+ * string), which counted the nine-digit run once and the email once. An arm a provider package
+ * states is executed on a live engine in that package's own tests.
  */
 const EMAIL_SHAPE_TEST: ProfileShape = Object.freeze({
   alias: "shaped",
@@ -238,7 +236,7 @@ function assertProfileTable(value: string): string {
 
 /**
  * The resolved address, one quoted identifier per SEGMENT, each in the engine's own quote, its record's identifier
- * writer (`quoteIdentifier`): `"` on PostgreSQL and SQLite, `[…]` on SQL Server.
+ * writer (`quoteIdentifier`): `"` on most SQL engines, `[…]` on another.
  *
  * A schema and a table was enough while a resolution produced at most those two, and it is
  * not any more: an address is as deep as the object read made it, and joining its leading
@@ -274,7 +272,7 @@ function identifierWriter(dialect: string): (name: string) => string {
 /**
  * The spelling a TYPE TEST must match against, which is not always the declared one.
  *
- * SQL Server alias types are why: `Person.PersonPhone.PhoneNumber` is declared `Phone`,
+ * One engine's alias types are why: `Person.PersonPhone.PhoneNumber` is declared `Phone`,
  * an alias over `nvarchar`, and `Person.Person.FirstName` is `Name` over the same. The
  * declared name is what a person wants to see and what `type` carries; it is a name the
  * schema's author invented, so every regex below would match nothing against it, and the
@@ -306,7 +304,7 @@ const isCountable = (column: ColumnSchema, composition: AgentProfileComposition)
  *
  * The shape tests are applied only to columns whose type reads as textual - the base
  * type where the engine reports one, the declared type otherwise (`decidableType`):
- * comparing an integer column to a string pattern is an error on PostgreSQL, and
+ * comparing an integer column to a string pattern is an error on a strictly typed engine, and
  * casting every column to text to avoid that would turn a bounded read into a full
  * conversion of the table.
  *
@@ -362,7 +360,7 @@ const count = (row: Record<string, unknown>, key: string): number | undefined =>
   const value = row[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
   // `count()` comes back as a bigint on some drivers and as a numeric string on
-  // node-postgres, which returns int8 as text to avoid losing precision.
+  // another, which returns an eight-byte integer as text to avoid losing precision.
   if (typeof value === "bigint") return Number(value);
   if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
   return undefined;
@@ -376,7 +374,7 @@ const count = (row: Record<string, unknown>, key: string): number | undefined =>
  * A COLUMN the engine did not report is absent the same way, and for the same reason.
  * The composer leaves an uncountable column out of the projection whole
  * (`uncountableType`), and reading its missing presence count back as zero would make
- * a `text` column on SQL Server arrive as `high_null` at 100% - a finding derived from
+ * a `text` column on one shipped engine arrive as `high_null` at 100% - a finding derived from
  * a question nobody asked. The aliases carry the column's own index, so dropping one
  * column cannot shift another's statistics onto it.
  */
@@ -512,13 +510,12 @@ function deriveFindings(rowCount: number, profiles: readonly AgentColumnProfile[
  *
  * Stated that precisely because the inventory still has a known blind spot, and a
  * finding worded as "this foreign key is unindexed" would overstate it:
- * **PostgreSQL expression indexes are absent**, and a partly-expression index
- * appears carrying only its plain columns (#463).
+ * **expression indexes are absent**, and a partly-expression index appears carrying only its plain columns (#463).
  *
- * SQLite's constraint-created indexes WERE a second blind spot (B25) and are not
- * one any more: SQLite stores no DDL for them, so the composed index read cannot
- * see them, and `parseSqliteTableDdl` now reports the ones a `UNIQUE` constraint
- * creates out of the table's own DDL — as an index named `(unique constraint)`,
+ * An embedded engine's constraint-created indexes WERE a second blind spot (B25) and are not
+ * one any more: that engine stores no DDL for them, so the composed index read cannot
+ * see them, and its provider package's table DDL reader now reports the ones a `UNIQUE` constraint
+ * creates out of the table's own DDL - as an index named `(unique constraint)`,
  * which is plain words rather than a name anybody could mistake for a user's
  * `CREATE INDEX`. A `PRIMARY KEY` needs no such row: it is read from the column
  * inventory below, not from the index one.
@@ -526,7 +523,7 @@ function deriveFindings(rowCount: number, profiles: readonly AgentColumnProfile[
  * COVERAGE IS A PREFIX TEST, not a membership test: an index serves a lookup on the
  * column it LEADS on, so `UNIQUE (note, parent_id)` does not cover `parent_id`.
  *
- * Composite foreign keys are SKIPPED rather than guessed at: PostgreSQL's catalog
+ * Composite foreign keys are SKIPPED rather than guessed at: one engine's catalog
  * read returns them as the cross product of both sides (B8), so their columns
  * cannot be regrouped into the key they belong to, and a covering test over the
  * wrong grouping would be an answer about a key that does not exist.
@@ -535,7 +532,7 @@ export function findUnindexedForeignKeys(table: AgentInventoryObject): readonly 
   if (!Array.isArray(table.indexes)) return [];
   const keys = table.foreignKeys ?? [];
   // More than one edge from a table is where a composite key becomes
-  // indistinguishable from several single-column ones on PostgreSQL.
+  // indistinguishable from several single-column ones on that engine.
   const byTarget = new Map<string, number>();
   for (const key of keys) byTarget.set(key.referencedTable, (byTarget.get(key.referencedTable) ?? 0) + 1);
 

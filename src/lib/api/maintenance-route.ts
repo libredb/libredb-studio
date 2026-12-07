@@ -130,7 +130,7 @@ export async function handleMaintenanceRequest<Target extends string | undefined
     });
     const accepted = opened.accepted();
 
-    // The opened session's server may accept fewer operations than the record lists (PostgreSQL and MySQL narrow at
+    // The opened session's server may accept fewer operations than the record lists (a package may narrow them at
     // connect, a package's open may refine its maintenance), so what it accepts is read, and a refusal answers the same
     // code and outcome.
     assertMaintenanceAccepted(engine, type, accepted);

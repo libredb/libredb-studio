@@ -412,18 +412,18 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   //
   // The reason code, not just the type: `resolveAgentCredential` raises this same
   // error on ANY engine for a credential that cannot be applied, and calling that
-  // "engine unsupported" told a PostgreSQL operator something false about their
+  // "engine unsupported" told an operator something false about their
   // database while saying nothing about the credential they could fix (B47).
   //
-  // The principal codes are the third cause, split off the same way (the SQL Server
+  // The principal codes are the third cause, split off the same way (one engine's
   // work of 2026-09-18). They say the engine granted the profile and then refused the
-  // USER: `sa`, which is the only SQL Server credential this repository's own
-  // `database-compose.yml` ships, is refused by the profile while `libredb_agent`
+  // USER: the administrator, which is the only credential this repository's own
+  // `database-compose.yml` ships for that engine, is refused by the profile while `libredb_agent`
   // beside it is accepted. Reported as "engine unsupported", that told an operator to
   // change engines when the fix is one CREATE LOGIN.
   //
   // A principal refused for holding too much and one refused for holding too little -
-  // SQL Server's admission step needs `SHOWPLAN`, so a plain reader cannot be admitted -
+  // one engine's admission step needs a plan privilege, so a plain reader cannot be admitted -
   // are repaired in opposite directions, so each has its own reason and its own
   // sentence; so has a server that enforces no authorization at all, where no user is
   // the repair, and a target the profile is not measured against, where the engine is

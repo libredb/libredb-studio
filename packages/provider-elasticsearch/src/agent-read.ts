@@ -8,6 +8,14 @@
  * limit cannot be told from a cut one, so the row bound stops one row short of it and the refusal names the limit. The
  * sentences are Studio's own for every provider, copied here as the other packages copy them, since a package imports
  * nothing from Studio; the cut sentence is the legacy provider's.
+ *
+ * What the two products' read query forms rest on, moved here from Studio's comments: on 2026-11-01 Elasticsearch
+ * 9.1.4, through this path, ran a `SELECT` reading at most one index expression and an `EXPLAIN` of one; the grammar
+ * refused `VALUES`, `TABLE` and `EXPLAIN ANALYZE`; and there is no `OFFSET`, so it pages by key, a `WHERE` on a sort
+ * key past the last value read answering the next rows. On 2026-11-02 OpenSearch 3.8.0 ran a `SELECT` of one index
+ * expression paged with `LIMIT n OFFSET m`, and its plugin refused `WITH`, `VALUES`, `TABLE` and `EXPLAIN`, each a
+ * statement that must start with SELECT, DELETE, SHOW or DESCRIBE. Elasticsearch answers a trailing `;` with
+ * `extraneous input ';'` (#1414), which is why a selection is sent without one.
  */
 import type { ReadBudget } from "@libredb/provider-sdk/calls";
 import { SearchBudgetRefusal } from "./errors";

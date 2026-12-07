@@ -47,9 +47,9 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * Deadlines. Each read waits until its own deadline, taken at that read's start, the target's statement timeout plus
  * `EXECUTE_SLACK_MS` (`executeDeadlineFor`), and until the caller's signal. An inventory's and a search's walks take
  * one deadline per read and not one per request: a whole walk is a sum of round trips that grows with the server's
- * distance (measured on PostgreSQL, 1,418 sequential reads took 68 s at a 50 ms round trip, about what one default
- * deadline allows), so a deadline per request would cut walks that answer, while a deadline per read bounds each round
- * trip and the caller's signal ends the walk at its next read.
+ * distance (measured on one shipped engine, 1,418 sequential reads took 68 s at a 50 ms round trip, about what one
+ * default deadline allows), so a deadline per request would cut walks that answer, while a deadline per read bounds
+ * each round trip and the caller's signal ends the walk at its next read.
  *
  * Answers. A read answers the provider's own answer by reference, the member its action answers. The host core reads
  * every answer against its action's form before the facade sees it (`checkTreeAnswer`, clause C-62), so the facade
