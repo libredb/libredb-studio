@@ -369,7 +369,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "etcd",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -1443,8 +1442,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "key",
@@ -1460,8 +1458,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "member",
@@ -1477,8 +1474,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "lease",
@@ -1494,8 +1490,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "user",
@@ -1511,8 +1506,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "role",
@@ -1528,13 +1522,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,

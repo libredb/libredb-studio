@@ -401,7 +401,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "modbus",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -670,8 +669,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "discrete_input",
@@ -687,8 +685,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "input_register",
@@ -704,8 +701,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "holding_register",
@@ -721,13 +717,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": true,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

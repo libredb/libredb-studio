@@ -146,8 +146,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "device",
@@ -163,15 +162,12 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
-        "agentWalkScope": { "mode": "none", "alsoWalk": [], "whenNoDefault": null },
+        "agentWalkScope": { "mode": "none", "whenNoDefault": null },
         "schemaDiffScope": null,
         "maskedNameKinds": [],
         "declaresForeignKeys": false
@@ -707,7 +703,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "sparkplug",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,

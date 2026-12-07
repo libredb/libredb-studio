@@ -308,7 +308,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "influxql",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -1574,13 +1573,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
@@ -2099,13 +2095,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

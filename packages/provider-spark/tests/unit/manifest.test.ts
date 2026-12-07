@@ -110,7 +110,6 @@ describe("the manifest", () => {
     expect(objects.containerNameSpelling).toBe(legacy.containerNameSpelling as never);
     expect(objects.agentWalkScope).toEqual({
       ...legacy.agentWalkScope,
-      alsoWalk: [],
       whenNoDefault: { ...legacy.agentWalkScope.whenNoDefault, skip: [] },
     } as never);
     expect(objects.declaresForeignKeys).toBe(false);

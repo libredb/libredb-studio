@@ -61,7 +61,7 @@ describe("the manifest", () => {
     expect(objects).toBeDefined();
     if (objects === undefined) return;
     expect(objects.containerLevels).toEqual([]);
-    expect(objects.rowActions).toEqual([]);
+    expect(objects.rowActions).toBeUndefined();
     // The tree's kinds are exactly the manifest's, in the order the tree draws their folders.
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual(KAFKA_OBJECT_KINDS.map((kind) => kind.id));
     for (const served of KAFKA_OBJECT_KINDS) {

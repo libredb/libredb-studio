@@ -214,7 +214,6 @@ describe("the manifest", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
           kind,
         ),
@@ -222,9 +221,7 @@ describe("the manifest", () => {
     );
     expect(objects).toMatchObject({
       containerNameSpelling: null,
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,

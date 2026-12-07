@@ -116,12 +116,14 @@ import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { composeDeclaredFieldRoles } from "./declared-field-roles";
 import {
+  dialectEntryOf,
   projectCatalog,
   projectClaimRequests,
   projectClientFacts,
   projectConnectionForms,
   projectConnectionTables,
   projectQueryEditorFacts,
+  type QueryDialectEntry,
 } from "./engine-catalog/projection";
 import { HELD_DIALECT_EDITORS, HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
 import type {
@@ -282,7 +284,8 @@ function packagePlanOffer(
  * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
  * for a package (`refuseSqlForms` in ./query-generators refuses it), and `withholds`, its declaration's
  * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
- * not keeps the profile off its tables. An engine whose `dialect` row offers the profile and names its package's
+ * not keeps the profile off its tables. An engine whose `dialect` row, composed once (`dialectEntryOf` in
+ * ./engine-catalog/projection), offers the profile and names its package's
  * request functions with a count among them is offered it too, under the same execute and withholding: the route then
  * reads the documents its Generate Query request reads and the total its count request answers, both written by the
  * package's functions on Studio's server, and composes no statement of its own. The conditions are declared data, read
@@ -293,7 +296,7 @@ function packageProfileOffer(
   editorStatements: boolean,
   generatorForms: EngineDeclaration["sqlGenerators"],
   withholds: EngineDeclaration["editor"]["withholdsColumnProfile"],
-  dialect: EngineDeclaration["editor"]["dialect"],
+  dialect: QueryDialectEntry | null,
 ): boolean {
   if (!editorStatements || withholds !== undefined) return false;
   if (queryLanguage === "sql") return generatorForms === null;
@@ -1053,7 +1056,7 @@ export function composeServerCatalog(
             executeServesEditor(pkg.manifest.calls),
             engine.sqlGenerators,
             engine.editor.withholdsColumnProfile,
-            engine.editor.dialect,
+            engine.editor.dialect === null ? null : dialectEntryOf(engine.editor.dialect),
           ),
           hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
           database.offered,

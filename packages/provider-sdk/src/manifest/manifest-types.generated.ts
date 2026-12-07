@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "8bc8ee36051a94d425a316aff8efa8a0560dce2f7a118e5180c9706e3469fd31";
+export const MANIFEST_SCHEMA_SHA256 = "3d415a994279d08ce1e72f12e801021e7a4340e0c9bf9b4bd212d6b6d4b3bd9b";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1556,10 +1556,10 @@ export type ExplainFormat = string | null;
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered: beside the sql query language whatever the row says, and beside any other only where requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is null. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is null. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
-  readonly offersColumnProfiling: boolean;
+  readonly offersColumnProfiling?: true;
   readonly offersCodeGeneration: boolean;
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
@@ -2658,7 +2658,7 @@ export type InlineEditRefusal = {
   readonly reason: string;
 } | null;
 
-/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except the members added after M-8's amendment (docs/providers/CONTRACT.md): keyScan, whose absence reads as null, declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer and keyScan, each left out where the engine has none, and the members added after M-8's amendment (docs/providers/CONTRACT.md): declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -2667,12 +2667,12 @@ export interface ObjectModel {
   readonly containerNameSpelling: "engine" | null;
   /** Every object kind the engine has, each once by id, in the order the tree draws their folders; an empty list draws no folder. */
   readonly objectKinds: readonly ObjectKind[];
-  /** The actions a row of a kind the action names offers, in menu order; each reads and never writes. */
-  readonly rowActions: readonly KindRowAction[];
+  /** The actions a row of a kind the action names offers, in menu order; each reads and never writes. Left out where no row offers an action. */
+  readonly rowActions?: readonly KindRowAction[];
   /** Whether each container the engine lists answers the object kinds it holds, so a named container is read only for those. */
   readonly containersNameKinds: boolean;
-  /** Whether a bare table name resolves nowhere unless the connection names a default container, so a completion inserts the container too. */
-  readonly tablesNeedContainer: boolean;
+  /** true where a bare table name resolves nowhere unless the connection names a default container, so a completion inserts the container too; left out where a bare name resolves. */
+  readonly tablesNeedContainer?: true;
   /** Whether the engine's relation rows are groupings it derives from a bounded read of what it stores, such as key prefixes, rather than objects it holds by those names, so no reader addresses a row as an object. */
   readonly tablesAreDerivedGroupings: boolean;
   readonly agentWalkScope: AgentWalkScope | null;
@@ -2680,8 +2680,8 @@ export interface ObjectModel {
   readonly schemaDiffScope: "agent-walk" | "session-container" | null;
   /** The object kinds whose names the engine masks in what its read-only statement path answers machine readers, each once; every one a kind the model states. */
   readonly maskedNameKinds: readonly ObjectKindId[];
-  /** The shape of the walk objects.keyScan pages through the engine's key space, stated exactly where the package offers objects.keyScan; null, or absent, where it does not. */
-  readonly keyScan?: KeyScanShape | null;
+  /** The shape of the walk objects.keyScan pages through the engine's key space, stated exactly where the package offers objects.keyScan; left out where it does not. */
+  readonly keyScan?: KeyScanShape;
   /** Whether the engine declares foreign keys: false where it has none to declare, so a read that finds none says the engine declares none, and true where it declares them; left out where the engine claims neither. */
   readonly declaresForeignKeys?: boolean;
   /** The name of a name list of the engine's completion table (editor.language.completionData.nameLists) by whose spelling the agent's grounding writes the address of an object of that list's kinds: every segment of its path, joined and quoted as the list writes them, so the list writes every segment. Absent where every object's address is its path segments joined by dots. */
@@ -2752,10 +2752,10 @@ export interface ObjectKind {
   readonly countIsListing: boolean;
   /** withheld: the kind's object names are listed to the user and never to a machine reader, which reads only their count; null where they may reach one. */
   readonly machineNames: "withheld" | null;
-  readonly group: KindGroup | null;
+  readonly group?: KindGroup;
 }
 
-/** The folder a kind is drawn in between its container and its own folder; kinds that share an id share the folder, which takes the label of the first of them. */
+/** The folder a kind is drawn in between its container and its own folder; kinds that share an id share the folder, which takes the label of the first of them. Left out where the kind's folder is drawn in its container. */
 export interface KindGroup {
   readonly id: string;
   readonly label: string;
@@ -2769,10 +2769,10 @@ export interface KindRowAction {
   readonly activates: boolean;
 }
 
-/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. none: the walk reads no container, since every open whose policy is read-only answers no container and no object; the run is ungrounded. */
+/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path, alsoWalk left out where it names none. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. none: the walk reads no container, since every open whose policy is read-only answers no container and no object; the run is ungrounded, and the scope states no alsoWalk. */
 export interface AgentWalkScope {
   readonly mode: "session-default" | "none";
-  readonly alsoWalk: readonly ContainerPath[];
+  readonly alsoWalk?: readonly ContainerPath[];
   readonly whenNoDefault: AgentWalkWhenNoDefault | null;
 }
 

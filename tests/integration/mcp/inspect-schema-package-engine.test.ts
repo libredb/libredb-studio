@@ -68,12 +68,9 @@ const TREE_MODEL: ObjectModel = {
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -83,7 +80,7 @@ const TREE_MODEL: ObjectModel = {
 /** `TREE_MODEL` stating an agent walk scope of none, for a package whose read-only sessions withhold its inventory. */
 const WITHHELD_MODEL: ObjectModel = {
   ...TREE_MODEL,
-  agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null },
+  agentWalkScope: { mode: "none", whenNoDefault: null },
 };
 
 /**

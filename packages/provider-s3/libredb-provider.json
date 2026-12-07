@@ -412,7 +412,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "s3",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": false,
@@ -1943,8 +1942,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "object",
@@ -1960,13 +1958,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

@@ -332,7 +332,6 @@ describe("the dialect row", () => {
     // menu. The row states those four answers, writes no request template and no history mask.
     expect(dialect).toEqual({
       name: "influxql",
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: true,

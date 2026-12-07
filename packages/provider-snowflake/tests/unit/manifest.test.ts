@@ -143,10 +143,9 @@ describe("the manifest", () => {
     // LIMIT and OFFSET paging.
     const objects = engine?.objects;
     if (objects === undefined) throw new Error("The manifest states no object model.");
-    // The legacy answer named no container to walk besides the default, which the schema states as an empty list.
+    // The legacy answer named no container to walk besides the default, which the manifest leaves out.
     expect(objects.agentWalkScope).toEqual({
       mode: "session-default",
-      alsoWalk: [],
       whenNoDefault: { walk: "parent-default-children", skip: ["INFORMATION_SCHEMA"] },
     });
     expect(objects.schemaDiffScope).toBe("agent-walk");

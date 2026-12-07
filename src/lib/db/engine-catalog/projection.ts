@@ -694,13 +694,15 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
 
 /**
  * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
- * function names copied; the request functions left out where the row names none, and the row action function and the
- * count function each where it names none, as the manifest leaves them out.
+ * function names copied; the column profile offer composed once, false where the row leaves it out; the request
+ * functions left out where the row names none, and the row action function and the count function each where it names
+ * none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
+ * catalog's profile offer (`packageProfileOffer` in src/lib/db/server-catalog-compose.ts).
  */
-function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
+export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
   return frozenCopy<QueryDialectEntry>({
     tabType: dialect.name,
-    offersColumnProfiling: dialect.offersColumnProfiling,
+    offersColumnProfiling: dialect.offersColumnProfiling ?? false,
     offersCodeGeneration: dialect.offersCodeGeneration,
     offersCountQuery: dialect.offersCountQuery,
     offersSqlExport: dialect.offersSqlExport,

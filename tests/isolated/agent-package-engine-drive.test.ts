@@ -164,12 +164,9 @@ const TREE_MODEL: ObjectModel = {
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -223,7 +220,6 @@ const withWithheldModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(WITHHELD_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
-    alsoWalk: [],
     whenNoDefault: null,
   };
 };
@@ -246,7 +242,6 @@ const withPlannedModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(PLANNED_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
-    alsoWalk: [],
     whenNoDefault: null,
   };
 };

@@ -345,7 +345,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "mtconnect",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -841,8 +840,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "condition",
@@ -858,8 +856,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "asset",
@@ -875,13 +872,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "schemaDiffScope": null,
         "maskedNameKinds": [],

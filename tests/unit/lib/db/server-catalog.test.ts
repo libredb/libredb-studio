@@ -690,9 +690,7 @@ describe("one engine record for every engine", () => {
           containerPathShapes: "exact",
           containerNameSpelling: null,
           objectKinds: [],
-          rowActions: [],
           containersNameKinds: false,
-          tablesNeedContainer: false,
           tablesAreDerivedGroupings: false,
           agentWalkScope: null,
           schemaDiffScope: null,
@@ -745,9 +743,7 @@ describe("one engine record for every engine", () => {
       containerPathShapes: "exact",
       containerNameSpelling: null,
       objectKinds: [],
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,
@@ -847,12 +843,9 @@ describe("one engine record for every engine", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
         ],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
@@ -1133,12 +1126,9 @@ describe("one engine record for every engine", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
         ],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
@@ -1536,7 +1526,6 @@ describe("the set rules", () => {
       (monacoId: string, accent: string, tokenizerData: EditorTokenizer) => (engine: EditableEngine) => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: `${engine.id}tab`,
-          offersColumnProfiling: false,
           offersCodeGeneration: false,
           offersCountQuery: false,
           offersSqlExport: false,
@@ -1585,7 +1574,6 @@ describe("the set rules", () => {
   const completingIn = (monacoId: string, completionData: EditorCompletion) => (engine: EditableEngine) => {
     (engine.editor as Record<string, unknown>).dialect = {
       name: `${engine.id}tab`,
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: false,
@@ -1717,7 +1705,6 @@ describe("the set rules", () => {
     // A dialect of the packages' own naming, rendered in the JSON editor language Studio holds of its own.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const ownOffers = {
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: true,
@@ -3156,6 +3143,35 @@ describe("a package engine's register row", () => {
     expect(servedRecord("acmeprofileoffered").offers).toBe(servedRecord("acmeprofiletoo").offers);
     expect(Object.isFrozen(servedRecord("acmeprofileoffered").offers)).toBe(true);
     // Every legacy record offers it, as before.
+  });
+
+  test("a package engine whose dialect row leaves out its column profile offer is served a row offering none, and is offered no profile", () => {
+    // A JSON engine whose row names its count function, so the row's offer alone decides; it leaves the offer out, its
+    // only spelling of none (#3247).
+    const unstated = (engine: EditableEngine) => {
+      (engine as Record<string, unknown>).sqlGenerators = null;
+      const held = HELD_EDITOR_LANGUAGES.json;
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId: "json",
+        accent: held.accent,
+        console: held.console,
+      };
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: "acmeprofileunstated",
+        offersCodeGeneration: false,
+        offersCountQuery: true,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+        requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest", count: "countRequest" },
+      };
+    };
+    const planted = planPackage("acme-profile-unstated", "acmeprofileunstated", [unstated]);
+    installServerCatalog(composeServerCatalog([planted.pkg], [], STUDIO_GRANT_REGISTER));
+
+    expect(servedRecord("acmeprofileunstated").client.editor.dialect?.offersColumnProfiling).toBe(false);
+    expect(servedRecord("acmeprofileunstated").offers.columnProfile).toBe(false);
   });
 
   test("a package SQL engine that withholds the column profile is not offered it, and supportsColumnProfiling is false", () => {

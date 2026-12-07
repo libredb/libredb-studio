@@ -430,7 +430,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "redis",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": true,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -1005,8 +1004,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -1022,13 +1020,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,

@@ -1463,7 +1463,6 @@ describe("the function table", () => {
         r.manifest = manifest((m) => {
           m.engines[0].editor.dialect = {
             name: "exampleql",
-            offersColumnProfiling: false,
             offersCodeGeneration: false,
             offersCountQuery: false,
             offersSqlExport: false,

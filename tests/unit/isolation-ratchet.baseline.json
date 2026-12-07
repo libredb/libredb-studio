@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 162,
-    "contract.unclassifiedStampedMembers": 9,
+    "contract.unclassifiedStampedMembers": 4,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -403,11 +403,6 @@
       "engines[].agent.overlay.dialect.catalogRead.retry",
       "engines[].agent.overlay.dialect.profileComposition.uncountableType",
       "engines[].agent.overlay.grounding",
-      "engines[].editor.dialect.offersColumnProfiling",
-      "engines[].objects.agentWalkScope.alsoWalk",
-      "engines[].objects.objectKinds[].group",
-      "engines[].objects.rowActions",
-      "engines[].objects.tablesNeedContainer",
       "engines[].sqlGenerators"
     ]
   }

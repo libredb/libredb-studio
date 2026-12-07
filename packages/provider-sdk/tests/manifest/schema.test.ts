@@ -77,7 +77,6 @@ const EXPLICIT_NONE_OPTIONALS = [
   "/$defs/editorCompletionColumns/properties/typeDetails",
   "/$defs/editorCompletionTyped/properties/open",
   "/$defs/editorCompletionTyped/properties/texts",
-  "/$defs/objectModel/properties/keyScan",
 ];
 
 /**
@@ -365,7 +364,18 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
-    expect(optional("objectModel")).toEqual(["addressNameList", "declaresForeignKeys", "keyScan"]);
+    // A model with no row action, no container a bare table name needs, no kind group and no extra walked container, and a
+    // dialect row that offers no column profile, leave the member out (#3247).
+    expect(optional("objectModel")).toEqual([
+      "addressNameList",
+      "declaresForeignKeys",
+      "keyScan",
+      "rowActions",
+      "tablesNeedContainer",
+    ]);
+    expect(optional("objectKind")).toEqual(["group"]);
+    expect(optional("agentWalkScope")).toEqual(["alsoWalk"]);
+    expect(optional("queryDialectRow")).toEqual(["offersColumnProfiling", "requestFunctions"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
     expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);

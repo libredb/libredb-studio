@@ -72,7 +72,6 @@ function kindOf(id: string, hasSource: boolean): ObjectModel["objectKinds"][numb
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -82,9 +81,7 @@ const SOURCE_MODEL: ObjectModel = {
   containerPathShapes: "exact",
   containerNameSpelling: null,
   objectKinds: [kindOf("item", true), kindOf("plain", false)],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,

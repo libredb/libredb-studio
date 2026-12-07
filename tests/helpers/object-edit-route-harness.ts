@@ -99,7 +99,6 @@ const plantedKind = (spec: ObjectKindSpec) => ({
   enumeratedBy: null,
   countIsListing: false,
   machineNames: null,
-  group: null,
   ...spec,
 });
 
@@ -219,9 +218,7 @@ const PACKAGE = admittedFor(
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: KINDS.map(plantedKind),
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,

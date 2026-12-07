@@ -351,7 +351,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "snmp",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -611,8 +610,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "scalars",
@@ -628,18 +626,14 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,
         "maskedNameKinds": [],
-        "keyScan": null,
         "declaresForeignKeys": false
       },
       "grants": {

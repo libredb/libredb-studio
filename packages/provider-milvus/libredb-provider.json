@@ -505,7 +505,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "milvus",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": false,
@@ -1148,13 +1147,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "schemaDiffScope": null,
         "maskedNameKinds": [],

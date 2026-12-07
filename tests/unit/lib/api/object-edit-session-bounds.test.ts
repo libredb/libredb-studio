@@ -56,7 +56,6 @@ const child = boundedChild({
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     };
     // A session offering the object edit, whose apply never settles; no container level and one editable kind.
     const session = {
@@ -76,9 +75,7 @@ const child = boundedChild({
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: [entry],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,

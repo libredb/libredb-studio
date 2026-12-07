@@ -81,7 +81,6 @@ function kindOf(id: string, editable: boolean): ObjectModel["objectKinds"][numbe
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -91,9 +90,7 @@ const EDIT_MODEL: ObjectModel = {
   containerPathShapes: "exact",
   containerNameSpelling: null,
   objectKinds: [kindOf("entry", true), kindOf("note", false)],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,

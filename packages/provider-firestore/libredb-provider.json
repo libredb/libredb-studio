@@ -319,7 +319,6 @@
         "explainFormat": "plan-rows",
         "dialect": {
           "name": "firestore",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": true,
           "offersSqlExport": false,
@@ -1694,8 +1693,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "document",
@@ -1711,13 +1709,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

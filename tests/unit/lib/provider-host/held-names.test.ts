@@ -35,7 +35,6 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
           ? null
           : {
               name: draft.dialect,
-              offersColumnProfiling: false,
               offersCodeGeneration: false,
               offersCountQuery: false,
               offersSqlExport: false,

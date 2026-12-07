@@ -1000,7 +1000,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "kubectl",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": false,
@@ -2383,8 +2382,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "priorityclasses",
@@ -2580,8 +2578,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "namespaces",
@@ -2597,8 +2594,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "customresourcedefinitions",
@@ -2614,8 +2610,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "customresources",
@@ -2631,8 +2626,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
         "rowActions": [
@@ -2698,7 +2692,6 @@
           }
         ],
         "containersNameKinds": true,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": {
           "mode": "session-default",
@@ -2713,7 +2706,6 @@
         "maskedNameKinds": [
           "secrets"
         ],
-        "keyScan": null,
         "declaresForeignKeys": false
       },
       "grants": {

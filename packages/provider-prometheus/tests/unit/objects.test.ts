@@ -73,7 +73,6 @@ function undeclaredKind(overrides: Partial<ObjectKind> = {}): ObjectKind {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...overrides,
   };
 }

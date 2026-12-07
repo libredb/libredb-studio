@@ -1241,13 +1241,10 @@ describe("record capabilities", () => {
     const composed = recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: shape }, walking);
     expect(composed.keyScan).toStrictEqual({ ...shape });
     expect(Object.isFrozen(composed.keyScan)).toBe(true);
-    // The member is the only one the shape changes, and a model that states none, null or absent, composes none.
+    // The member is the only one the shape changes, and a model that leaves the shape out composes none.
     const { keyScan: _shape, ...rest } = composed;
     expect(rest).toStrictEqual(recordCapabilities(planted, PLANTED_TREE_MODEL, walking));
     expect(Object.hasOwn(recordCapabilities(planted, PLANTED_TREE_MODEL, walking), "keyScan")).toBe(false);
-    expect(
-      Object.hasOwn(recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: null }, walking), "keyScan"),
-    ).toBe(false);
     // The legacy projection reads the model back without the walk, which stays its provider's.
     expect(declaredObjectModel(composed)).toStrictEqual(PLANTED_TREE_MODEL);
   });

@@ -80,12 +80,9 @@ const TREE_MODEL: ObjectModel = {
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -119,7 +116,6 @@ const withOwnDialect = (engine: EditableEngine) => {
   engine.editor.fenceAliases = [OWN_ALIAS];
   engine.editor.dialect = {
     name: `${OWN}x`,
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: false,
@@ -143,7 +139,6 @@ const SPELLED = `acmeagentspelled${randomUUID().slice(0, 8)}`;
 const withSpelling = (engine: EditableEngine) => {
   engine.editor.dialect = {
     name: `${SPELLED}x`,
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: false,

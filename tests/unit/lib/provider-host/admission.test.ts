@@ -279,7 +279,6 @@ function engineOf(manifest: Manifest): EngineOf {
 function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: false,
@@ -1549,12 +1548,10 @@ describe("the import and the record", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
         ],
         rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false }],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
@@ -1562,7 +1559,6 @@ describe("the import and the record", () => {
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-        offersColumnProfiling: false,
         offersCodeGeneration: false,
         offersCountQuery: false,
         offersSqlExport: false,

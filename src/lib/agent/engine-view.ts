@@ -19,6 +19,7 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import { heldQueryLanguage, recordCapabilities } from "@/lib/db/client-capabilities";
 import type { ObjectModelView } from "@/lib/db/object-kinds";
+import { type ComposedObjectModel, composeObjectModel } from "@/lib/db/object-model-compose";
 import { type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { quoteTypeId } from "@/lib/db/type-id";
@@ -104,7 +105,7 @@ export function agentEngineDeclarations(engine: EngineRecord): AgentEngineDeclar
   const addressSpelling = addressSpellingOf(engine, declaration);
   return {
     capabilities: {
-      ...(model === undefined ? {} : modelMembers(model)),
+      ...(model === undefined ? {} : modelMembers(composeObjectModel(model))),
       ...(addressSpelling === undefined ? {} : { addressSpelling }),
       queryLanguage: heldQueryLanguage(engine, declaration.editor.language.queryLanguage),
       supportsExplain,
@@ -144,10 +145,10 @@ function grantedWrittenIn(engine: EngineRecord): Pick<AgentEngineLabels, "statem
 }
 
 /**
- * The members of a declared object model the agent reads, its walk scope in Studio's form: absent where the model
- * states none, and `whenNoDefault` absent where it states none.
+ * The members of a declared object model, composed once (`composeObjectModel`), the agent reads, its walk scope in
+ * Studio's form: absent where the model states none, and `whenNoDefault` absent where it states none.
  */
-function modelMembers(model: ObjectModel): Omit<AgentEngineCapabilities, "queryLanguage"> {
+function modelMembers(model: ComposedObjectModel): Omit<AgentEngineCapabilities, "queryLanguage"> {
   const scope = model.agentWalkScope;
   return {
     containerLevels: model.containerLevels,

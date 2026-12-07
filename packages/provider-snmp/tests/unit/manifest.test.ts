@@ -111,7 +111,7 @@ describe("the manifest", () => {
     expect(objects.tablesAreDerivedGroupings).toBe(legacy.tablesAreDerivedGroupings);
     expect(objects.declaresForeignKeys).toBe(false);
     expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
-    expect(objects.keyScan).toBeNull();
+    expect(objects.keyScan).toBeUndefined();
     expect(
       objects.objectKinds.map(({ id, label, labelPlural, role, hasColumns }) => ({
         id,

@@ -116,7 +116,6 @@ function kindOf(id: string, role: string, members: Record<string, unknown> = {})
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...members,
   };
 }
@@ -128,9 +127,7 @@ function modelOf(members: Record<string, unknown>): ObjectModel {
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
@@ -194,7 +191,6 @@ export function plantedDialect() {
   return {
     name: "acmecapsjsonrows",
     row: {
-      offersColumnProfiling: false,
       offersCodeGeneration: true,
       offersCountQuery: false,
       offersSqlExport: true,
@@ -274,7 +270,6 @@ const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
 function withRowActionDialect(engine: EditableEngine): void {
   engine.editor.dialect = {
     name: "acmecapsrows",
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: false,
@@ -300,7 +295,7 @@ function rowActionFunctions(id: string) {
  * beside the dialect row that names their function (`withRowActionDialect`).
  */
 function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
-  const edit = model.rowActions.length > 0 ? withRowActionDialect : undefined;
+  const edit = (model.rowActions ?? []).length > 0 ? withRowActionDialect : undefined;
   return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model, edit);
 }
 

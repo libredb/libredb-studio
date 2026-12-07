@@ -98,8 +98,9 @@ describe("the manifest", () => {
     expect(objects.containerPathShapes).toBe(legacy.containerPathShapes as never);
     expect(objects.tablesAreDerivedGroupings).toBe(legacy.tablesAreDerivedGroupings);
     expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
-    // The manifest spells the walk's two optional members out, empty, where the legacy capabilities left them out.
-    expect(objects.agentWalkScope).toEqual({ ...legacy.agentWalkScope, alsoWalk: [], whenNoDefault: null } as never);
+    // The manifest spells the walk's rule for no default out, as null, where the legacy capabilities left it out; both
+    // leave out the containers walked besides the default.
+    expect(objects.agentWalkScope).toEqual({ ...legacy.agentWalkScope, whenNoDefault: null } as never);
     expect(
       objects.objectKinds.map(
         ({ id, role, label, labelPlural, hasColumns, hasSource, sourceLanguage, countIsListing }) => ({

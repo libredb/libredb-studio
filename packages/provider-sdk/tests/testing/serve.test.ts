@@ -123,7 +123,6 @@ function objectKind(id: string): Json {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -141,9 +140,7 @@ function objectModel(): Json {
       objectKind("view"),
       { ...objectKind("routine"), role: "routine", hasSource: true, sourceLanguage: "sql" },
     ],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,

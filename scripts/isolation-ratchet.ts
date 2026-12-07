@@ -895,7 +895,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
     reason: "At its none, null, query history keeps credentials unmasked.",
   },
-  { member: "engines[].editor.dialect.offersColumnProfiling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].kinds",
     fails: "one spelling",
@@ -932,7 +931,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a migration silently keeps a dropped default.",
   },
-  { member: "engines[].objects.agentWalkScope.alsoWalk", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.agentWalkScope.whenNoDefault.skip",
     fails: "direction",
@@ -961,7 +959,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the masking claim is the permissive one.",
   },
-  { member: "engines[].objects.objectKinds[].group", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.objectKinds[].machineNames",
     fails: "direction",
@@ -971,8 +968,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a kind's names reach machine surfaces unmasked.",
   },
-  { member: "engines[].objects.rowActions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.tablesNeedContainer", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].sqlGenerators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlStatements.previewTimeWindow",

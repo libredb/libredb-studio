@@ -132,7 +132,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "kafka",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,

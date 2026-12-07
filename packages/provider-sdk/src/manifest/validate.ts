@@ -1548,7 +1548,7 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * states it under exactly one container level,
  * refused at its database as `key-scan-database-level`, on an engine whose connection takes the database field, which
  * names the numbered database a session is in, refused at its database as `key-scan-database-field`.
- * An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
+ * An agent walk scope of `none` reads no container, so it leaves `alsoWalk` out and states a
  * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
  * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
  * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
@@ -1582,7 +1582,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   };
   model.maskedNameKinds.forEach((kind, index) => named(kind, `${base}/maskedNameKinds/${index}`));
   const activated = new Set<string>();
-  model.rowActions.forEach((action, index) => {
+  (model.rowActions ?? []).forEach((action, index) => {
     action.kinds.forEach((kind, position) => named(kind, `${base}/rowActions/${index}/kinds/${position}`));
     if (!action.activates) return;
     if (action.kinds.some((kind) => activated.has(kind))) {
@@ -1637,7 +1637,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   }
   const scope = model.agentWalkScope;
   if (scope !== null && scope.mode === "none") {
-    if (scope.alsoWalk.length > 0) {
+    if ((scope.alsoWalk ?? []).length > 0) {
       refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/alsoWalk`));
     }
     if (scope.whenNoDefault !== null) {
@@ -3400,8 +3400,8 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * a model and an offer of objects.tree for every engine that states a `connection.serverLevel`
  * (`server-level-model-unstated`), since the server's databases are listed only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
- * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
- * and an absent offer as not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
+ * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent offer read as
+ * not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
  * source document alone carries an object's Edit offer, and only where every engine's model states a kind that accepts
  * source edits and its object edit write path is not absent, since the package has code that sends a write there (an
  * absent offer is not-offered, and a kind that accepts edits beside no offer stays admitted, since Studio withholds the
@@ -3517,7 +3517,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
         refusals.push(schemaRefusal("function-name-shared", `/engines/${index}/sqlWriting/${path}`));
       }
     }
-    const declaresRowActions = (engine.objects?.rowActions.length ?? 0) > 0;
+    const declaresRowActions = (engine.objects?.rowActions ?? []).length > 0;
     const namesRowActionFunction = engine.editor.dialect?.requestFunctions?.rowAction !== undefined;
     if (declaresRowActions && !namesRowActionFunction) {
       refusals.push(schemaRefusal("row-actions-unwritten", `/engines/${index}/objects/rowActions`));
@@ -4016,7 +4016,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "key-scan-database-field":
       return `The key scan's numbered database at ${at} is stated for an engine whose connection takes no database field, the field that names the numbered database a session is in.`;
     case "agent-walk-none-reads-containers":
-      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`;
+      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: leave alsoWalk out and state a null whenNoDefault.`;
     case "agent-walk-none-schema-diff":
       return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
     case "agent-walk-none-unlisted":

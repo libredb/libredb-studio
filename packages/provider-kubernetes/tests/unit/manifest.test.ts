@@ -88,7 +88,8 @@ describe("the manifest", () => {
     expect(objects.containerPathShapes).toBe(legacyCapabilities.containerPathShapes as never);
     expect(objects.declaresForeignKeys).toBe(legacyCapabilities.declaresForeignKeys);
     expect(objects.tablesAreDerivedGroupings).toBe(legacyCapabilities.tablesAreDerivedGroupings);
-    expect(objects.keyScan).toBeNull();
+    expect(objects.keyScan).toBeUndefined();
+    if (objects.rowActions === undefined) throw new Error("The manifest states no row action.");
     // Each kind and row action states every member; the legacy ones left a member out where it held its default.
     expect(asLegacyStates(objects.objectKinds, legacyCapabilities.objectKinds)).toEqual(
       legacyCapabilities.objectKinds as never,

@@ -579,7 +579,6 @@ function objectKind(id: string, rest: Json = {}): Json {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...rest,
   };
 }
@@ -594,9 +593,7 @@ function objectModel(): Json {
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [objectKind("item"), objectKind("part", { role: "attached", attachedTo: "item", hasColumns: false })],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
@@ -967,7 +964,6 @@ function kafkaManifest(): Json {
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: true,
@@ -1139,15 +1135,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...[
-      "name",
-      "offersColumnProfiling",
-      "offersCodeGeneration",
-      "offersCountQuery",
-      "offersSqlExport",
-      "historyMask",
-      "generators",
-    ].map(
+    ...["name", "offersCodeGeneration", "offersCountQuery", "offersSqlExport", "historyMask", "generators"].map(
       (member) =>
         [
           `editor.dialect.${member}`,
@@ -7202,7 +7190,7 @@ describe("rules the schema cannot state", () => {
       expect(refusalsFor(value)).toEqual([refusal("row-actions-unwritten", ROW_ACTIONS)]);
     }
     // A row action function named for an engine that declares no row action, or no object model, is never called.
-    const empty = declaring((m) => (objectsOf(m).rowActions = []));
+    const empty = declaring((m) => delete objectsOf(m).rowActions);
     expect(refusalsFor(empty)).toEqual([refusal("row-action-function-unused", ROW_ACTION_FUNCTION)]);
     const modelless = manifest(
       (m) =>
@@ -9607,20 +9595,17 @@ describe("the object model", () => {
     expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "offered")))).toEqual([
       refusal("object-model-missing", "/engines/0"),
     ]);
-    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan = null)))).toEqual([
-      refusal("object-key-scan-missing", SHAPE),
-    ]);
     expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan))).toEqual([
       refusal("object-key-scan-missing", SHAPE),
     ]);
-    // A shape where the package does not offer the facet is refused; a null shape is no shape.
+    // A shape where the package does not offer the facet is refused, and a model that leaves the shape out is admitted.
     expect(refusalsFor(walked((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([
       refusal("object-key-scan-not-offered", SHAPE),
     ]);
     expect(refusalsFor(walked((m) => delete m.calls.objects.keyScan))).toEqual([
       refusal("object-key-scan-not-offered", SHAPE),
     ]);
-    expect(refusalsFor(modelled((m) => (objectsOf(m).keyScan = null)))).toEqual([]);
+    expect(refusalsFor(modelled((m) => delete objectsOf(m).keyScan))).toEqual([]);
     // The default page fits the largest one.
     expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 11, maxCount: 10 })))).toEqual(
       [refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`)],
@@ -9628,20 +9613,21 @@ describe("the object model", () => {
     expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 10, maxCount: 10 })))).toEqual(
       [],
     );
-    // Each spelling is one of the values an engine needs so far, and the shape is closed.
+    // Each spelling is one of the values an engine needs so far, and the shape is closed; each refusal is the member's,
+    // since the model states a shape or leaves it out (#3247).
     const refusedShape = (member: string, value: unknown) =>
       refusalsFor(walked((m) => (objectsOf(m).keyScan[member] = value)));
-    expect(refusedShape("cursor", "base64")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("cursor", "base64")).toEqual([refusal("value-not-allowed", `${SHAPE}/cursor`)]);
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.cursor = "opaque")))).toEqual([]);
-    expect(refusedShape("pattern", "regex")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("totalScope", "server")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("pattern", "regex")).toEqual([refusal("value-not-allowed", `${SHAPE}/pattern`)]);
+    expect(refusedShape("totalScope", "server")).toEqual([refusal("value-not-allowed", `${SHAPE}/totalScope`)]);
+    expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // A walk that also answers one level at a time states levels as the literal true, or as an object naming its
     // root kind ("a level walk may name its root kind"), and nothing else.
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
-    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("levels", {})).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(refusedShape("levels", {})).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // A level walk nests by one code unit, so no folder is cut inside its separator; a key walk keeps up to four.
     const levelled = (separator: string) =>
       walked((m) => Object.assign(objectsOf(m).keyScan, { levels: true, separator }));
@@ -9651,11 +9637,14 @@ describe("the object model", () => {
       refusals: [refusal("key-scan-levels-separator", "/objects/keyScan/separator")],
     });
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.separator = "::")))).toEqual([]);
-    expect(refusedShape("database", true)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("maxCount", 10_001)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("defaultCount", 0)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("separator", "")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("separator", "/////")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("database", true)).toEqual([
+      refusal("value-not-allowed", `${SHAPE}/database`),
+      refusal("wrong-type", `${SHAPE}/database`),
+    ]);
+    expect(refusedShape("maxCount", 10_001)).toEqual([refusal("out-of-range", `${SHAPE}/maxCount`)]);
+    expect(refusedShape("defaultCount", 0)).toEqual([refusal("out-of-range", `${SHAPE}/defaultCount`)]);
+    expect(refusedShape("separator", "")).toEqual([refusal("out-of-range", `${SHAPE}/separator`)]);
+    expect(refusedShape("separator", "/////")).toEqual([refusal("out-of-range", `${SHAPE}/separator`)]);
     expect(refusalsFor(walked((m) => (m.calls.objects.keyScan = "maybe")))).toEqual([
       refusal("value-not-allowed", "/calls/objects/keyScan"),
     ]);
@@ -9711,12 +9700,12 @@ describe("the object model", () => {
     expect(validator.validateEngine(rooted().engines[0]).admitted).toBe(true);
     expect(rootedAs(true)).toEqual([]);
     // The object states exactly one member, a kind id.
-    expect(rootedAs({})).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs(false)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs(null)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({})).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // The root kind is a kind the model states.
     expect(rootedAs({ rootKind: "shelf" })).toEqual([refusal("object-kind-unstated", ROOT_KIND)]);
     expect(
@@ -9864,10 +9853,10 @@ describe("the object model", () => {
       expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.database))).toEqual([]);
       expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.count))).toEqual([]);
       expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.database = "named")))).toEqual([
-        refusal("no-variant", SHAPE),
+        refusal("value-not-allowed", `${SHAPE}/database`),
       ]);
       expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.count = "exact")))).toEqual([
-        refusal("no-variant", SHAPE),
+        refusal("value-not-allowed", `${SHAPE}/count`),
       ]);
     });
 
@@ -10147,7 +10136,7 @@ describe("the object model", () => {
     const SCOPE = `${OBJECTS}/agentWalkScope`;
     const withheld = (change: (m: Json) => void = () => {}) =>
       modelled((m) => {
-        objectsOf(m).agentWalkScope = { mode: "none", alsoWalk: [], whenNoDefault: null };
+        objectsOf(m).agentWalkScope = { mode: "none", whenNoDefault: null };
         change(m);
       });
 
@@ -10175,7 +10164,7 @@ describe("the object model", () => {
     expect(refusalsFor(keyBrowsed)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
     const kindless = withheld((m) => {
       objectsOf(m).objectKinds = [];
-      objectsOf(m).rowActions = [];
+      delete objectsOf(m).rowActions;
     });
     expect(refusalsFor(kindless)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
     // An engine read alone is held to the same rules, at its own pointers.
@@ -10200,7 +10189,7 @@ describe("the object model", () => {
     expect(named).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`)]);
     expect(JSON.stringify(named)).not.toContain(planted);
     expect(refusalSentence(refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`))).toBe(
-      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`,
+      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: leave alsoWalk out and state a null whenNoDefault.`,
     );
     expect(refusalSentence(refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`))).toBe(
       `The schema diff scope at ${OBJECTS}/schemaDiffScope reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`,
@@ -13149,4 +13138,66 @@ describe("the optional facts of the connection", () => {
 
     expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${CONNECTION}/seedOnly`, "projectionRefusal")]);
   });
+});
+
+describe("the optional facts of the object model and the editor's dialect", () => {
+  const ENGINE = "/engines/0";
+  /** The model's agent walk scope reading the session's default container, then `members`. */
+  const sessionDefaultScope = (members: Json = {}) => ({ mode: "session-default", whenNoDefault: null, ...members });
+  // Each converted member by its path, the rule its explicit none is refused as, the pointer of that refusal, a change
+  // that leaves it out and a change that states its explicit none (#3247): absence is the member's only spelling of none.
+  // Each change is made to the fixture whose package offers objects.tree and whose engine states `objectModel()`.
+  const converted: readonly (readonly [string, SchemaRefusalRule, string, (m: Json) => void, (m: Json) => void])[] = [
+    [
+      "objects/rowActions",
+      "too-few",
+      "objects/rowActions",
+      (m) => delete objectsOf(m).rowActions,
+      (m) => (objectsOf(m).rowActions = []),
+    ],
+    [
+      "objects/tablesNeedContainer",
+      "value-not-allowed",
+      "objects/tablesNeedContainer",
+      (m) => delete objectsOf(m).tablesNeedContainer,
+      (m) => (objectsOf(m).tablesNeedContainer = false),
+    ],
+    [
+      "objects/objectKinds/0/group",
+      "wrong-type",
+      "objects/objectKinds/0/group",
+      (m) => delete objectsOf(m).objectKinds[0].group,
+      (m) => (objectsOf(m).objectKinds[0].group = null),
+    ],
+    [
+      "objects/agentWalkScope/alsoWalk",
+      // The scope is a branch of the member's oneOf with null, so a value no branch admits fails every branch.
+      "no-variant",
+      "objects/agentWalkScope",
+      (m) => (objectsOf(m).agentWalkScope = sessionDefaultScope()),
+      (m) => (objectsOf(m).agentWalkScope = sessionDefaultScope({ alsoWalk: [] })),
+    ],
+    [
+      "objects/keyScan",
+      "wrong-type",
+      "objects/keyScan",
+      (m) => delete objectsOf(m).keyScan,
+      (m) => (objectsOf(m).keyScan = null),
+    ],
+    [
+      "editor/dialect/offersColumnProfiling",
+      "value-not-allowed",
+      "editor/dialect/offersColumnProfiling",
+      (m) => (editorOf(m).dialect = dialect()),
+      (m) => (editorOf(m).dialect = { ...dialect(), offersColumnProfiling: false }),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (_member, rule, pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(modelled(leaveOut))).toEqual([]);
+      expect(refusalsFor(modelled(stateNone))).toEqual([refusal(rule, `${ENGINE}/${pointer}`)]);
+    },
+  );
 });

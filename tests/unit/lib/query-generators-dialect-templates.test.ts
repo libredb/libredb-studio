@@ -200,7 +200,6 @@ describe("a dialect's request templates", () => {
         ...engine.editor,
         dialect: {
           name: dialect,
-          offersColumnProfiling: false,
           offersCodeGeneration: false,
           offersCountQuery: false,
           offersSqlExport: false,

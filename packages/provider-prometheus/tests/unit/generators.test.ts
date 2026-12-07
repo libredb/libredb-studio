@@ -247,7 +247,6 @@ describe("the dialect row and its request functions", () => {
     // and the SQL export of a result, as it does for an engine with no dialect row; the tab stays a promql tab.
     expect(engine?.editor.dialect).toEqual({
       name: "promql",
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: true,

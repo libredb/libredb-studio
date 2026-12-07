@@ -785,7 +785,6 @@ describe("boot admission", () => {
     const own = generated();
     const [tableMember, selectMember] = [generated(), generated()];
     const ownMembers = {
-      offersColumnProfiling: false,
       offersCodeGeneration: true,
       offersCountQuery: false,
       offersSqlExport: false,
@@ -821,7 +820,8 @@ describe("boot admission", () => {
     if (entry === undefined) throw new Error(`${mine.id} is not in the served catalog`);
     expect(entry.client.editor.queryDialect).toBe(own);
     expect(entry.client.editor.tabType).toBe(own);
-    expect(entry.client.editor.dialect).toEqual({ tabType: own, ...ownMembers });
+    // The row leaves its column profile offer out, which its served row composes as none.
+    expect(entry.client.editor.dialect).toEqual({ tabType: own, offersColumnProfiling: false, ...ownMembers });
     expect(entry.client.editor.tabEditor).toEqual({ monacoId });
     expect<string>(tabTypeOf(entry)).toBe(own);
     expect<string>(editorLanguageOfTabType(catalog, tabTypeOf(entry))).toBe(monacoId);

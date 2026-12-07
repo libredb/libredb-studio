@@ -132,7 +132,6 @@ describe("the manifest", () => {
   test("the dialect is cypher, offers no profiling, code generation or count query, and keeps the SQL export the legacy null dialect kept", () => {
     expect(engine?.editor.dialect).toEqual({
       name: "cypher",
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: true,
@@ -176,7 +175,6 @@ describe("the manifest", () => {
         enumeratedBy: kind.enumeratedBy,
         countIsListing: kind.countIsListing,
         machineNames: kind.machineNames,
-        group: kind.group,
       }).toEqual({
         sourceLanguage: null,
         childKinds: [],
@@ -184,22 +182,17 @@ describe("the manifest", () => {
         enumeratedBy: null,
         countIsListing: false,
         machineNames: null,
-        group: null,
       });
     }
     expect({
       containerNameSpelling: objects.containerNameSpelling,
-      rowActions: objects.rowActions,
       containersNameKinds: objects.containersNameKinds,
-      tablesNeedContainer: objects.tablesNeedContainer,
       agentWalkScope: objects.agentWalkScope,
       schemaDiffScope: objects.schemaDiffScope,
       maskedNameKinds: objects.maskedNameKinds,
     }).toEqual({
       containerNameSpelling: null,
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       agentWalkScope: null,
       schemaDiffScope: null,
       maskedNameKinds: [],
