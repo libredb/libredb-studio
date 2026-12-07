@@ -20,7 +20,7 @@
  * statement (epic #325 product decision).
  */
 
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { ExplainMode } from "@/lib/explain";
 import { OperationRegistry } from "./registry";
@@ -320,7 +320,7 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
 
 /** Each composition of `canonicalDescriptors`, by the served language data it was composed from. */
 const SERVED_DESCRIPTORS = new WeakMap<
-  readonly NonNullable<StatementLanguageData>[],
+  readonly ComposedStatementLanguageData[],
   readonly RegistrableOperationDescriptor[]
 >();
 

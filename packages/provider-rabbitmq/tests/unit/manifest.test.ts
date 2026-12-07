@@ -11,11 +11,15 @@
  * reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  composeStatementLanguageData,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
@@ -41,11 +45,10 @@ describe("the manifest", () => {
     // RabbitMQ states no console as data, so its digest is the SHA-256 of the language data's canonical text alone,
     // as Studio's register census and its providers:key command hash it.
     expect(engine.editor.language.consoleData).toBeUndefined();
-    const digest = createHash("sha256")
-      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
-      .digest("hex");
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
+    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The reasons are the legacy row's but one: statementRead names the package's doc in place of the legacy one. The
     // digest's own reason names what its review covered.
@@ -71,7 +74,7 @@ describe("the manifest", () => {
 
   test("the safety dialog reads no destructive verb and posts nothing for an AI analysis", () => {
     // A read request reads a stream's messages and nothing else (#1656), as the legacy confirmation vocabulary said.
-    expect(engine?.statementLanguageData?.confirmation).toEqual({
+    expect(composeStatementLanguageData(engine?.statementLanguageData)?.confirmation).toEqual({
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,

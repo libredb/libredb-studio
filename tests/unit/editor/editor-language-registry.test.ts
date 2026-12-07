@@ -183,7 +183,10 @@ describe("composeEditorLanguages", () => {
 
 describe("a console stated as data", () => {
   const accent = "border-hue-teal/40";
-  /** A console's data as a declaration states it: lists of named params and query keys, the dialect with no id. */
+  /**
+   * A console's data as a declaration states it: lists of named params and query keys, left out where a route has none,
+   * the dialect with no id.
+   */
   const data: ConsoleData = {
     dialect: {
       methods: ["GET", "POST"],
@@ -219,7 +222,6 @@ describe("a console stated as data", () => {
           { name: "item", kind: "name" },
           { name: "id", kind: "point-id" },
         ],
-        query: [],
         body: "required",
       },
     ],
@@ -237,7 +239,7 @@ describe("a console stated as data", () => {
     expect(composed.gamma).toEqual({
       monacoId: "gamma",
       console: {
-        spec: { id: "gamma", ...data.dialect },
+        spec: { id: "gamma", ...data.dialect, shortForm: true, bodyComments: true },
         routes: [
           {
             method: "GET",

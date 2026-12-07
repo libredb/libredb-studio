@@ -1,7 +1,7 @@
 {
   "name": "@libredb/provider-sdk",
   "version": "0.1.0",
-  "description": "The provider contract of LibreDB Studio: the provider manifest schema, its generated types and its validator, the smallest valid manifest a provider starts from, the value each optional manifest member's absence reads as, an engine's object model and maintenance composed at those readings, the value codec, the error record's contract, the calls the host makes into a provider package, the SQL grammar facts, Studio's shared SQL writing functions, the declared column types collector, Studio's SQL span and word readers and the grammar compiler, Studio's statement splitter and its leading and operative keyword readers, the agent's composed statement building blocks, catalog cell readers and catalog capture helpers, the row helpers, the JSON values a console body is read into, the console grammar and the shell word reader, the vector family's pure layer, the order of object paths, the HTTP request a provider dials with, the gRPC channel a provider dials with, its credentials and its TLS reader, the bounded XML reader a provider reads a service's XML answers with, the tokenizer an engine states as data for its editor language and its interpreter, the completions an engine states as data for its editor language and their interpreter, and the memory test transport its tests and the kit call a provider through.",
+  "description": "The provider contract of LibreDB Studio: the provider manifest schema, its generated types and its validator, the smallest valid manifest a provider starts from, the value each optional manifest member's absence reads as, an engine's object model and maintenance composed at those readings, the digests a grant register row keys an engine's SQL grammar and statement language data by, the value codec, the error record's contract, the calls the host makes into a provider package, the SQL grammar facts, Studio's shared SQL writing functions, the declared column types collector, Studio's SQL span and word readers and the grammar compiler, Studio's statement splitter and its leading and operative keyword readers, the agent's composed statement building blocks, catalog cell readers and catalog capture helpers, the row helpers, the JSON values a console body is read into, the console grammar and the shell word reader, the vector family's pure layer, the order of object paths, the HTTP request a provider dials with, the gRPC channel a provider dials with, its credentials and its TLS reader, the bounded XML reader a provider reads a service's XML answers with, the tokenizer an engine states as data for its editor language and its interpreter, the completions an engine states as data for its editor language and their interpreter, and the memory test transport its tests and the kit call a provider through.",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -13,6 +13,7 @@
     "./smallest-manifest.json": "./src/manifest/smallest-manifest.json",
     "./absent-readings": "./src/manifest/absent-readings.ts",
     "./compose": "./src/manifest/compose.ts",
+    "./digests": "./src/manifest/digests.ts",
     "./manifest-schema": "./src/manifest/manifest-schema.generated.ts",
     "./values": "./src/values/index.ts",
     "./errors": "./src/errors/index.ts",

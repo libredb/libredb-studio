@@ -245,7 +245,7 @@ describe("the language's words", () => {
     expect(filled(text.grounding.omissionAdvice)).toBe(legacy.grounding.omissionAdvice);
     expect(filled(text.advice.shape)).toBe(legacy.advice.shape);
     // The grant keeps Oxia off MCP, and the legacy language had no MCP facet.
-    expect(agent.mcp).toBeNull();
+    expect(agent.mcp).toBeUndefined();
     expect(engine?.grants?.grants.exposable).toBe(false);
   });
 

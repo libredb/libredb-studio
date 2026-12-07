@@ -10,6 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -28,15 +29,19 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
     expect(engine?.grants).toEqual({
-      grants: { ...legacyRow.grants, metadataEndpoint: false },
+      grants: {
+        ...legacyRow.grants,
+        ...engineDigests(engine as NonNullable<typeof engine>),
+        metadataEndpoint: false,
+      },
       reasons: legacyRow.reasons,
     } as never);
     expect(engine?.grants?.grants.singleWriterFile).toBe(true);
     expect(engine?.grants?.grants.readsFileAccessPosture).toBe(true);
-    expect(engine?.grants?.grants.grammarSha256).toBe(
-      "399ed678ad79dac9e87920db725c1e966518463bc5c63c19f8f80b12c4ffc396",
-    );
+    // The legacy row's grammar digest was taken over the text before #3253 left its none members out.
+    expect(engine?.grants?.grants.grammarSha256).not.toBe(legacyRow.grants.grammarSha256);
   });
 
   test("the migration writes a foreign key inside CREATE TABLE and declines adding or dropping one, as the legacy functions did", () => {

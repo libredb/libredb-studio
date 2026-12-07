@@ -33,7 +33,7 @@ import { READER_CORPUS } from "../helpers/reader-corpus";
 const manifest = manifestJson as unknown as ProviderManifest;
 const data = manifest.engines[0]?.statementLanguageData as NonNullable<StatementLanguageData>;
 const agent = data.agent;
-if (agent === null || agent.mcp === null) throw new Error("The language data states no agent leg or no MCP tool.");
+if (agent === null || agent.mcp === undefined) throw new Error("The language data states no agent leg or no MCP tool.");
 const form = agent.request as Extract<AgentRequestForm, { kind: "json-object" }>;
 if (form.reader === undefined || form.readerRefusals === undefined)
   throw new Error("The request form names no reader or no reader refusals.");

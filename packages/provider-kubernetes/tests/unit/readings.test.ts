@@ -216,6 +216,7 @@ describe("the curated readings", () => {
     const values = legacy.values;
     const usage = stated("usage");
     expect(filled(usage.tool.description)).toBe(legacy.usage.tool);
+    if (usage.refusals === undefined) throw new Error("the manifest's usage reading states no refusal");
     const [refusal] = usage.refusals;
     expect([filled(refusal?.text ?? ""), filled(refusal?.headline ?? "")]).toEqual([
       legacy.usage.refusal.text,
@@ -334,6 +335,7 @@ describe("inspect_usage", () => {
       kind: "refused",
       code: "METRICS_UNAVAILABLE",
     });
+    if (usage.refusals === undefined) throw new Error("the manifest's usage reading states no refusal");
     const [refusal] = usage.refusals;
     expect(refusal?.code).toBe("METRICS_UNAVAILABLE");
     expect(filled(refusal?.text ?? "")).toContain("metrics-server");

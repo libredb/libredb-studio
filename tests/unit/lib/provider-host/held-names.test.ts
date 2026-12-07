@@ -150,16 +150,14 @@ describe("unheldNamePointers", () => {
       dialect: {
         methods: ["GET"],
         pathPrefix: "/",
-        shortForm: false,
         commentMarkers: ["#"],
-        bodyComments: false,
         maxTextBytes: 4096,
         maxDepth: 32,
         maxNodes: 4096,
         maxNumericLeaves: 262_144,
         maxScalarLeaves: 32_768,
       },
-      routes: [{ method: "GET", template: "items", op: "items", class: "read", params: [], query: [], body: "none" }],
+      routes: [{ method: "GET", template: "items", op: "items", class: "read", body: "none" }],
     };
     const unheldConsole = engine((draft) => (draft.monacoId = "unheld-console"));
     const stating: NamingEngine = {
@@ -226,16 +224,14 @@ const CONSOLE: ConsoleData = {
   dialect: {
     methods: ["GET"],
     pathPrefix: "/",
-    shortForm: false,
     commentMarkers: ["#"],
-    bodyComments: false,
     maxTextBytes: 4096,
     maxDepth: 32,
     maxNodes: 4096,
     maxNumericLeaves: 262_144,
     maxScalarLeaves: 32_768,
   },
-  routes: [{ method: "GET", template: "items", op: "items", class: "read", params: [], query: [], body: "none" }],
+  routes: [{ method: "GET", template: "items", op: "items", class: "read", body: "none" }],
 };
 
 /** A tokenizer stated as data: one state drawing digits as numbers. */

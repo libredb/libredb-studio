@@ -10,11 +10,10 @@
  * those copies.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { weaviateSelectQuery, weaviateTableQuery } from "../../src/generators";
 import record from "../../src/index";
@@ -48,13 +47,10 @@ describe("the manifest", () => {
     // The digest is the SHA-256 of the canonical text of the language data and the console data together, as Studio's
     // register census and its providers:key command hash an engine that states a console as data, so a route class is
     // part of what the grant reviewed.
-    const digest = createHash("sha256")
-      .update(
-        canonicalJsonText({ statementLanguageData: engine.statementLanguageData, consoleData }, "statement language"),
-      )
-      .digest("hex");
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
+    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The reasons are the legacy row's but two: statementRead names the package's doc in place of the legacy one, and
     // decidesAlone names what decides confirmation under the console-route reader, the route a request matches in the
@@ -145,24 +141,24 @@ describe("the manifest", () => {
   test("the console data is the route table module's dialect and its 17 routes, each a read, in the module's order", () => {
     // The data Studio's editor draws, completes and parses a tab's text by, and the confirmation gate reads route
     // classes from, is the dialect and the table the record parses every request with: the dialect less its id (the
-    // engine's Monaco id), each route's path parameters and query keys as lists in the table's own order, a key's
-    // words only where the module states them, and no route's body schema, which the record alone reads.
+    // engine's Monaco id), each route's path parameters and query keys as lists in the table's own order, left out where
+    // it has none (#3253), a key's words only where the module states them, and no route's body schema, which the
+    // record alone reads.
     const language = engine?.editor.language;
     expect(language?.monacoId).toBe(WEAVIATE_CONSOLE.id);
     const { id: _id, ...dialect } = WEAVIATE_CONSOLE;
     expect(language?.consoleData).toEqual({
       dialect,
-      routes: WEAVIATE_ROUTES.map(({ method, template, op, class: kind, params, query, body }) => ({
-        method,
-        template,
-        op,
-        class: kind,
-        params: Object.entries(params).map(([name, held]) => ({ name, kind: held })),
-        query: Object.entries(query).map(([name, key]) =>
+      routes: WEAVIATE_ROUTES.map(({ method, template, op, class: kind, params, query, body }) => {
+        const paramList = Object.entries(params).map(([name, held]) => ({ name, kind: held }));
+        const queryList = Object.entries(query).map(([name, key]) =>
           "words" in key ? { name, kind: key.kind, words: key.words } : { name, kind: key.kind },
-        ),
-        body,
-      })),
+        );
+        const stated: Record<string, unknown> = { method, template, op, class: kind, body };
+        if (paramList.length > 0) stated.params = paramList;
+        if (queryList.length > 0) stated.query = queryList;
+        return stated;
+      }),
     } as never);
     expect(language?.consoleData?.routes).toHaveLength(17);
     expect(language?.consoleData?.routes.every((route) => route.class === "read")).toBe(true);

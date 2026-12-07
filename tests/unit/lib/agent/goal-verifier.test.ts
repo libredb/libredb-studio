@@ -16,7 +16,7 @@ import type {
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
-import { acmereadText } from "../../../helpers/declared-agent-language";
+import { acmereadText, composedTextOf } from "../../../helpers/declared-agent-language";
 
 /**
  * The goal verifier (#330 T1): the thing that can see a run which finished
@@ -322,10 +322,9 @@ describe("a planning run is judged by what planning mode can produce", () => {
     const text = acmereadText();
     const packs = {
       ...BUNDLED_CLIENT_PACKS,
-      acmeread: composeDeclaredClientPack({
-        ...text,
-        investigation: { ...text.investigation, planDeliverable: "prose" },
-      }),
+      acmeread: composeDeclaredClientPack(
+        composedTextOf({ ...text, investigation: { ...text.investigation, planDeliverable: "prose" } }),
+      ),
     };
     const prose = {
       ...run("planning", "succeeded", [lecture]),
@@ -1025,7 +1024,7 @@ describe("the verifier registry", () => {
   test("a run with no persisted verifier is judged by its language's variant, and an absent language reads as sql", () => {
     const run = { mode: "agent", workflowType: "operations", status: "succeeded", events: [] } as const;
     // The planted declared language, composed into a client facet beside the bundled ones.
-    const packs = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(acmereadText()) };
+    const packs = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(composedTextOf(acmereadText())) };
     const statementLanguage = "acmeread" as AgentDeclaredLanguageId;
     expect(verifyRunGoal({ ...run, statementLanguage }, packs).verifier).toBe("agent-operations.2");
     expect(verifyRunGoal(run, BUNDLED_CLIENT_PACKS).verifier).toBe("agent-operations.2");

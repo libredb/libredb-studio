@@ -9,10 +9,17 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentCuratedReading, AgentRecommendationCard } from "@libredb/provider-sdk/manifest";
+import type {
+  AgentCuratedReading,
+  AgentRecommendationCard,
+  ComposedAgentCuratedReading,
+} from "@libredb/provider-sdk/manifest";
 
-/** A fresh copy of the planted reading. */
-export function plantedReading(): AgentCuratedReading {
+/**
+ * A fresh copy of the planted reading. It states every member it may leave out, so it is the reading as a manifest
+ * states it and as Studio composes it alike.
+ */
+export function plantedReading(): ComposedAgentCuratedReading {
   return {
     id: "sample",
     cost: "heavy",
@@ -83,7 +90,6 @@ export function plantedReadingManifest(): Json {
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: null,
     },
     agent: {
@@ -137,7 +143,6 @@ export function plantedReadingManifest(): Json {
           shape: "The request's shape falls outside what a bounded read may be.",
         },
       },
-      mcp: null,
       readings: [plantedReading()],
     },
   };
@@ -150,7 +155,7 @@ export function plantedReadingManifest(): Json {
 
 /**
  * A second curated reading of `acmeread`, `gauge`: the query optimization workflow under the cited bar, its own tool,
- * no refusal, and a tool rule naming recommend_change, which the workflow of the reading a card names is offered.
+ * no refusal, so its refusals left out, and a tool rule naming recommend_change, which the workflow of the reading a card names is offered.
  */
 function plantedCitedReading(): AgentCuratedReading {
   return {
@@ -164,7 +169,6 @@ function plantedCitedReading(): AgentCuratedReading {
       overCeiling: ["That gauge holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
       overBudget: ["That gauge holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
     },
-    refusals: [],
     evidence: {
       event: "widgets-gauged",
       timeline: { headline: ["Gauged the widgets of ", { fill: "space" }], detail: [{ fill: "rows" }, " widget(s)."] },

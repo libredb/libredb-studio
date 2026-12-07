@@ -269,7 +269,7 @@ const SINGLE_NAMES = "contract.singleConsumerMemberNames";
 
 /** An engine declaration's members: its connection fields and any other member, `objects` stated empty by default. */
 function engineMembers(fields: readonly string[], members: Record<string, unknown> = {}): Record<string, unknown> {
-  return { connection: { fields }, objects: {}, statementLanguageData: null, ...members };
+  return { connection: { fields }, objects: {}, ...members };
 }
 
 /** The legacy engine declaration file of `id`. */
@@ -2257,7 +2257,7 @@ describe("the language machinery report", () => {
       "packages/provider-sdk/src/manifest/declared-request-form.ts",
       "src/lib/db/operations/declared-language-read.ts",
       "src/lib/db/statement-language-row.ts",
-      "src/lib/db/language-digest.ts",
+      "packages/provider-sdk/src/manifest/digests.ts",
     ]);
     expect(LANGUAGE_SCHEMA_FILE).toBe("packages/provider-sdk/src/manifest/manifest.schema.json");
     expect(REPORT_COUNTERS.indexOf(MACHINERY)).toBe(REPORT_COUNTERS.indexOf("languages.lines") + 1);

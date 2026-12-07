@@ -1618,15 +1618,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1892,7 +1884,7 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
           "languageSha256": "3d69e092baed8e471be9239e027218c711873f5abbdc414d281ea6f091cfaf51",
           "connectionFieldClasses": [],
           "metadataEndpoint": false

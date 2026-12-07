@@ -134,7 +134,7 @@ describe("mqttread's declared data", () => {
     const agent = data.agent;
     if (agent === null) throw new Error("The manifest's mqttread states no agent part.");
     const mcp = agent.mcp;
-    if (mcp === null || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
+    if (mcp === undefined || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
       throw new Error("The manifest's mqttread states no MCP tool with a least timeout.");
     }
 

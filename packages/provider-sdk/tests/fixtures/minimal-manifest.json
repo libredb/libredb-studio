@@ -56,7 +56,6 @@
           "storage": "not-offered"
         }
       },
-      "statementLanguageData": null,
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
@@ -93,15 +92,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },

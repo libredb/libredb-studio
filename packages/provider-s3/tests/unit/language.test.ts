@@ -42,7 +42,7 @@ const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 const data = engine?.statementLanguageData as NonNullable<StatementLanguageData>;
 const agent = data?.agent;
-if (agent == null || agent.mcp === null) throw new Error("The language data states no agent leg or no MCP tool.");
+if (agent == null || agent.mcp === undefined) throw new Error("The language data states no agent leg or no MCP tool.");
 const form = agent.request as Extract<AgentRequestForm, { kind: "text" }>;
 const text = agent.text;
 const mcp = agent.mcp;

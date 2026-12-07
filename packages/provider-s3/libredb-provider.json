@@ -213,7 +213,6 @@
           "reader": "package-function",
           "function": "s3Confirmation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 65536
         },
         "agent": {
@@ -1587,15 +1586,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1951,8 +1942,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "d896585013c27aec9128679635581ef1b38d1acfe2b3cc3278a31703988ff6eb",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

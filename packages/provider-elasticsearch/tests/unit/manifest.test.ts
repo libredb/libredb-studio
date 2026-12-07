@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyRows from "../fixtures/legacy-register-rows.json" with { type: "json" };
 
@@ -58,11 +59,14 @@ describe("the manifest", () => {
       const row = legacyRow(id);
       const grants = engine(id).grants;
       // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-      expect(grants?.grants).toEqual({ ...row.grants, metadataEndpoint: false } as never);
+      // The digests are of the manifest's own text, restated when #3253 left its none members out.
+      const digests = engineDigests(engine(id));
+      expect(grants?.grants).toEqual({ ...row.grants, ...digests, metadataEndpoint: false } as never);
       expect(Object.keys(grants?.reasons ?? {}).sort()).toEqual(Object.keys(row.reasons).sort());
-      // Every grant member, the grammar digest among them, is the register's, so `bun run providers:key` answers the
-      // same digest for the package's grammar as for the legacy declaration's.
-      expect(grants?.grants.grammarSha256).toBe(row.grants.grammarSha256);
+      // Every other grant member is the register's; the grammar digest is the one `bun run providers:key` answers for
+      // the package's grammar, the legacy declaration's taken over the text before #3253 left its none members out.
+      expect(grants?.grants.grammarSha256).toBe(digests.grammarSha256 as string);
+      expect(grants?.grants.grammarSha256).not.toBe(row.grants.grammarSha256);
     },
   );
 

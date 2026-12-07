@@ -14,8 +14,16 @@ import type { SqlGrammar } from "./grammar";
  * The reading each grammar fact a declaration must state has where `SqlGrammar` may leave it out: a declaration
  * states the fact at this reading, and the compiler leaves it out, as the readers default it. The three facts whose
  * absence is a reading no value of their type gives are null here. The script's `terminatedStatements` is left out
- * where it is empty, beside these.
+ * where it is empty, beside these. The four confirmation form lists and the completion words, which a declaration
+ * leaves out where it adds none, compile left out as stated at these readings; the module imports nothing outside its
+ * directory, so it keeps its own readings, and a test holds each equal to the manifest's table of absent readings.
  */
+/** The completion words of a grammar that adds none: both lists empty. */
+const NO_COMPLETION_WORDS: NonNullable<SqlGrammar["completionWords"]> = Object.freeze({
+  keywords: Object.freeze([]),
+  functions: Object.freeze([]),
+});
+
 const ABSENT_READINGS: Readonly<Record<string, unknown>> = Object.freeze({
   tripleQuotedStrings: false,
   backtickBackslashEscapes: false,
@@ -32,7 +40,7 @@ const ABSENT_READINGS: Readonly<Record<string, unknown>> = Object.freeze({
   confirmFormsWhen: Object.freeze([]),
   confirmExemptForms: Object.freeze([]),
   formatterLanguage: "postgresql",
-  completionWords: Object.freeze({ keywords: Object.freeze([]), functions: Object.freeze([]) }),
+  completionWords: NO_COMPLETION_WORDS,
   confirmConfigKeys: null,
   explainExecutesWithAnalyze: false,
 });
@@ -67,9 +75,21 @@ function clausesOf(clauses: GrammarFacts["trailingLimitClauses"]): SqlGrammar["t
 }
 
 /**
+ * Completion words a declaration states, with the list it leaves out at its absent reading, so a reader of the
+ * compiled words reads both lists.
+ */
+function completionWordsOf(words: NonNullable<GrammarFacts["completionWords"]>): SqlGrammar["completionWords"] {
+  return {
+    keywords: words.keywords ?? NO_COMPLETION_WORDS.keywords,
+    functions: words.functions ?? NO_COMPLETION_WORDS.functions,
+  };
+}
+
+/**
  * The grammar `facts` declare, in their member order: each fact at the reading its absence has left out, the script
- * and the clauses read by `scriptOf` and `clausesOf`, and every other fact as declared, frozen. The facts are
- * `GrammarFacts`, one member per member of `SqlGrammar`, so the record built here is a `SqlGrammar`.
+ * and the clauses read by `scriptOf` and `clausesOf`, completion words with both lists (`completionWordsOf`), and every
+ * other fact as declared, frozen; a fact the declaration leaves out is left out. The facts are `GrammarFacts`, one
+ * member per member of `SqlGrammar`, so the record built here is a `SqlGrammar`.
  *
  * @throws {SyntaxError} From the `RegExp` constructor, for a trailing limit clause whose source and flags do not
  * compile; the manifest validator refuses such a clause before a package's facts reach here.
@@ -79,7 +99,10 @@ export function grammarFromFacts(facts: GrammarFacts): SqlGrammar {
   for (const [fact, value] of Object.entries(facts)) {
     if (fact === "script") grammar.script = scriptOf(facts.script);
     else if (fact === "trailingLimitClauses") grammar.trailingLimitClauses = clausesOf(facts.trailingLimitClauses);
-    else if (!atAbsentReading(fact, value)) grammar[fact] = value;
+    else if (fact === "completionWords" && facts.completionWords !== undefined) {
+      const words = completionWordsOf(facts.completionWords);
+      if (!atAbsentReading(fact, words)) grammar.completionWords = words;
+    } else if (!atAbsentReading(fact, value)) grammar[fact] = value;
   }
   return Object.freeze(grammar) as unknown as SqlGrammar;
 }

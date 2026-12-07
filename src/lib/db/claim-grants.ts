@@ -73,17 +73,19 @@
  *   where the declaration leaves its overlay, its dialect or the claim out, or states its catalog read as null.
  * - The SQL text claims hold only for the grammar the row reviewed them with: the grammar is granted as reviewed,
  *   `reviewedGrammar`, only where the digest the request carries, `grammarSha256` (the SHA-256 of the grammar's
- *   canonical text, ./grammar-digest), is the row's `grammarSha256`, and under any other grammar, or where the row
- *   states none or no row exists, every SQL text claim is read at its restrictive value, but for an engine that states
- *   no SQL text: where its request carries no grammar digest and its row states none, it states statement language
- *   data and the row reviewed it, `sqlText.readsSqlText` and `decidesAlone` are the row's under the language digest
- *   alone, and `reviewedGrammar` stays false (`grantSqlText`).
+ *   canonical text, computed by the provider SDK's digest module and read through ./grammar-digest), is the row's
+ *   `grammarSha256`, and under any other grammar, or where the row states none or no row exists, every SQL text claim
+ *   is read at its restrictive value, but for an engine that states no SQL text: where its request carries no grammar
+ *   digest and its row states none, it states statement language data and the row reviewed it, `sqlText.readsSqlText`
+ *   and `decidesAlone` are the row's under the language digest alone, and `reviewedGrammar` stays false
+ *   (`grantSqlText`).
  * - The statement language data an engine states is reviewed by digest too: the row reviewed it only where the digest
- *   the language data request carries, `languageSha256` (the SHA-256 of the data's canonical text, together with the console the engine states as data
- *   where it states one, ./language-digest),
- *   is the row's `languageSha256`, null equal to null, a row's null reviewing the engine as stating none. Under any
- *   other data, or where no row exists, `agent.statementLanguage`, `sqlText.readsSqlText` and `decidesAlone` are read
- *   at their restrictive values; `sqlText.redaction` and the exempt forms stay under the grammar digest alone.
+ *   the language data request carries, `languageSha256` (the SHA-256 of the data's canonical text, together with the
+ *   console the engine states as data where it states one, computed by the provider SDK's digest module and read
+ *   through ./language-digest), is the row's `languageSha256`, null equal to null, a row's null reviewing the engine as
+ *   stating none. Under any other data, or where no row exists, `agent.statementLanguage`, `sqlText.readsSqlText` and
+ *   `decidesAlone` are read at their restrictive values; `sqlText.redaction` and the exempt forms stay under the
+ *   grammar digest alone.
  * - `sqlText.redaction`, unordered: the row's where the grammar is reviewed and the request equals it, kind, name quote
  *   and command reader's name, always a fresh frozen copy, and `none`, under which the query event log's redacted
  *   capture keeps nothing of a statement's text, otherwise. A `command` redaction is granted where the engine's row
@@ -805,7 +807,8 @@ function grantEngine(engine: string, requested: ClaimRequestEntry, records: Clai
 /**
  * The SQL text claims of one engine as `grantEngineClaims` reads them, each checked against its claim's vocabulary:
  * `readsSqlText`, `confirmExemptForms` (`sqlText.grammar.confirmExemptForms`) and `redaction` as the declaration
- * states them, and `grammarSha256`, the digest of the grammar the declaration states (src/lib/db/grammar-digest.ts),
+ * states them, and `grammarSha256`, the digest of the grammar the declaration states (the SDK's `grammarSha256`, which
+ * src/lib/db/grammar-digest.ts re-exports),
  * or null for none. The server catalog's composer hands a package engine's from its admitted declaration, the digest
  * computed on the server, or the restrictive request with a null digest where its `sqlText` is null, which
  * `grantSqlText` reads as an engine that states no SQL text.
@@ -819,9 +822,9 @@ export interface SqlTextRequest {
 
 /**
  * The statement language data of one engine as `grantEngineClaims` reads it: `languageSha256`, the digest of the data
- * the declaration states, and of the console it states as data beside it (`engineLanguageSha256`,
- * src/lib/db/language-digest.ts), or null where it states no data. The server catalog's composer
- * hands a package engine's from its admitted declaration, the digest computed on the server.
+ * the declaration states, and of the console it states as data beside it (the SDK's `engineLanguageSha256`, which
+ * src/lib/db/language-digest.ts re-exports), or null where it states no data. The server catalog's composer hands a
+ * package engine's from its admitted declaration, the digest computed on the server.
  */
 export interface LanguageDataRequest {
   readonly languageSha256: string | null;

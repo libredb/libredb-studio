@@ -169,7 +169,6 @@
           }
         }
       },
-      "statementLanguageData": null,
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
@@ -293,13 +292,7 @@
               "TABLE"
             ]
           ],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -679,7 +672,7 @@
           "readsSqlText": true,
           "confirmExemptForms": [],
           "decidesAlone": false,
-          "grammarSha256": "7ecefd131952e83c3cadec3c0741bd44c65d6687d5e9a474c750cf7cfa0176da",
+          "grammarSha256": "356cffe3b042e58af94dc8d57de26e99e5c14850a86b75de612423dcfdec4e70",
           "languageSha256": null,
           "connectionFieldClasses": [],
           "metadataEndpoint": false

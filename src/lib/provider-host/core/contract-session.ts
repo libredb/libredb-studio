@@ -89,7 +89,7 @@ import {
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
 import type {
-  AgentCuratedReading,
+  ComposedAgentCuratedReading,
   Caution,
   ComposedCalls,
   MetadataOnlyOperation,
@@ -155,7 +155,7 @@ export interface DeclaredSession {
    * src/lib/db/server-catalog-compose.ts only where the engine's grant names its statement language data), absent where
    * it grants none, so a reading the row did not review under its data's digest is never called.
    */
-  readonly readings?: readonly AgentCuratedReading[];
+  readonly readings?: readonly ComposedAgentCuratedReading[];
   /**
    * The explain formats the engine declares (`editor.explainFormat`, then each of `editor.explainFormatAlternatives`),
    * which a session's stated explain format is read against; absent where it declares none, so no format is admitted.
@@ -180,7 +180,7 @@ export interface OpenedRecord {
 export type ContractOpenRecord = OpenedRecord | RefusedRecord | StoppedRecord;
 
 /** The readings of a session whose engine is granted none. */
-const NO_READINGS: readonly AgentCuratedReading[] = Object.freeze([]);
+const NO_READINGS: readonly ComposedAgentCuratedReading[] = Object.freeze([]);
 
 /** The package's defect when its open answered no session handle. */
 const NO_HANDLE = "The provider package's open answered no session handle, a defect of the package.";
@@ -292,7 +292,7 @@ function bindSession(
   readOnly: boolean,
   onHostThread: boolean,
   explainFormat: string | null | undefined,
-  readings: readonly AgentCuratedReading[],
+  readings: readonly ComposedAgentCuratedReading[],
 ): ContractSession {
   const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection, agent } = impl;
   const offered = (refusals: readonly CallRefusal[]) => refusals.length === 0;

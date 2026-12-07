@@ -5,17 +5,21 @@
  * read at its none where the model leaves it out and as stated where it states it (#3247). An engine's maintenance is
  * composed there too (`composeMaintenance`): its two lists, and each spec's placements, title and description, at their
  * none where the facets leave them out (#3252). A package's calls are composed there too (`composeCalls`): the request
- * fields its console execute honours, none where execute leaves them out (#3252).
+ * fields its console execute honours, none where execute leaves them out (#3252). An engine's statement language data
+ * is composed there too (`composeStatementLanguageData`): none where the engine leaves it out (#3253).
  */
 import { describe, expect, test } from "bun:test";
 import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
 import {
+  type AgentRequestRefusedNames,
   type Calls,
   composeCalls,
   composeMaintenance,
   composeObjectModel,
+  composeStatementLanguageData,
   type Facets,
   type ObjectModel,
+  type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
@@ -197,6 +201,174 @@ describe("the composed calls", () => {
     expect(composeCalls(calls({ sessions: ["editor"] })).console.execute).toEqual({
       honours: [],
       sessions: ["editor"],
+    });
+  });
+});
+
+describe("the composed statement language data", () => {
+  /** Statement language data naming `acmeql`, whose reader names no operation and decides alone, read by no agent. */
+  const DATA: StatementLanguageData = {
+    name: "acmeql",
+    confirmation: {
+      operations: [],
+      reader: "names-no-operation",
+      decidesAlone: true,
+      maxTextBytes: null,
+    },
+    agent: null,
+  };
+  const refusal = (code: string) => ({ code, sentence: `Refused as ${code}.` });
+  const integer = (rest: object = {}) => ({
+    kind: "integer" as const,
+    minimum: 1,
+    maximum: 9,
+    refusal: refusal("limit"),
+    ...rest,
+  });
+  const name = {
+    kind: "name" as const,
+    characters: [{ from: "a", to: "z" }],
+    minLength: 1,
+    maxLength: 8,
+    refused: [],
+    refusal: refusal("name"),
+  };
+  /** The four texts of an agent-mode posture, which states no plan posture. */
+  const POSTURE = {
+    qualifier: "metadata only",
+    title: "Agent mode",
+    body: "Each read is bounded.",
+    handover: "Never run.",
+  };
+  /**
+   * Statement language data whose agent part leaves out its MCP tool, whose one reading leaves out its refusals, and
+   * whose request form gives its common integer rule no default, and one read's integer rule the default 3.
+   */
+  const agentData = (): StatementLanguageData => ({
+    name: "acmeread",
+    confirmation: { operations: [], reader: "names-no-operation", maxTextBytes: null },
+    agent: {
+      request: {
+        kind: "json-object",
+        maxCharacters: 256,
+        refusals: {
+          tooLong: refusal("too-long"),
+          empty: refusal("empty"),
+          notAnObject: refusal("not-an-object"),
+          repeatedKey: refusal("repeated-key"),
+          unknownKey: refusal("unknown-key"),
+        },
+        keys: ["read", "limit", "after", "topic"],
+        selector: { key: "read", refusal: refusal("not-a-read") },
+        common: [{ key: "limit", absent: null, rule: integer() }],
+        reads: [
+          {
+            value: "topics",
+            refuses: [],
+            checks: [
+              { key: "after", absent: null, rule: integer({ default: 3 }) },
+              { key: "topic", absent: null, rule: name },
+            ],
+          },
+        ],
+      },
+      text: { posture: POSTURE } as never,
+      readings: [{ id: "sample" } as never],
+    },
+  });
+
+  test("statement language data left out composes none, and data stated composes to itself", () => {
+    expect(composeStatementLanguageData(undefined)).toBeNull();
+    const stated = {
+      ...DATA,
+      confirmation: { ...DATA.confirmation, decidesAlone: true, safetyAnalysis: true },
+      agent: null,
+    } as const;
+    expect(composeStatementLanguageData(stated)).toEqual(stated);
+  });
+
+  test("statement language data that leaves out decidesAlone, safetyAnalysis, the MCP tool, a reading's refusals and an integer rule's default composes them as false, false, none, no refusal and no default, and writes no default into a rule of another kind", () => {
+    const composed = composeStatementLanguageData(agentData());
+    if (composed?.agent === null || composed?.agent === undefined) throw new Error("the data composes an agent part");
+    const { request } = composed.agent;
+    if (request.kind !== "json-object") throw new Error("the data composes an object form");
+
+    expect(composed.confirmation).toEqual({
+      operations: [],
+      reader: "names-no-operation",
+      decidesAlone: false,
+      safetyAnalysis: false,
+      maxTextBytes: null,
+    });
+    expect(composeStatementLanguageData(DATA)?.confirmation.decidesAlone).toBe(true);
+    expect(composed.agent.mcp).toBeNull();
+    expect(composed.agent.readings?.map((reading) => reading.refusals)).toEqual([[]]);
+    expect(request.common[0]?.rule).toEqual({ ...integer(), default: null });
+    expect(request.reads[0]?.checks.map((check) => check.rule)).toEqual([{ ...integer(), default: 3 }, name]);
+    expect(Object.hasOwn(request.reads[0]?.checks[1]?.rule ?? {}, "default")).toBe(false);
+  });
+
+  test("an MCP tool that leaves out answersWarnings, withholdsDatabase and its least timeout, a posture that leaves out its plan and a refused group that leaves out contains compose them as false, false, none, none and no fragment", () => {
+    const mcp = { tool: "run_acme_read", holdsNoTables: true, text: {} as never };
+    const group = { names: ["internal"], prefixes: ["_"], refusal: refusal("internal") };
+    /** `agentData` with its MCP tool `tool`, its posture `posture`, and a name rule refusing `refused` under both lists. */
+    const stating = (tool: object, posture: object, refused: AgentRequestRefusedNames): StatementLanguageData => {
+      const data = agentData();
+      const agent = data.agent as NonNullable<StatementLanguageData["agent"]>;
+      const request = agent.request as Extract<typeof agent.request, { kind: "json-object" }>;
+      const [read] = request.reads;
+      if (read === undefined) throw new Error("the data's form names one read");
+      const rule = { ...name, refused: [refused] };
+      return {
+        ...data,
+        agent: {
+          ...agent,
+          mcp: tool as never,
+          text: { posture } as never,
+          request: {
+            ...request,
+            common: [{ key: "limit", absent: null, rule }],
+            reads: [{ ...read, checks: [...read.checks, { key: "topic", absent: null, rule }] }],
+          },
+        },
+      };
+    };
+    const leftOut = stating(mcp, POSTURE, group);
+    const composed = composeStatementLanguageData(leftOut);
+    if (composed.agent === null || composed.agent.request.kind !== "json-object") throw new Error("an object form");
+    const refusedGroups = [composed.agent.request.common, ...composed.agent.request.reads.map(({ checks }) => checks)]
+      .flat()
+      .flatMap(({ rule }) => (rule.kind === "name" ? rule.refused : []));
+
+    expect(composed.agent.mcp).toEqual({
+      ...mcp,
+      leastTimeout: null,
+      answersWarnings: false,
+      withholdsDatabase: false,
+    });
+    expect(composed.agent.text.posture).toEqual({ ...POSTURE, plan: null });
+    expect(refusedGroups).toEqual([
+      { ...group, contains: [] },
+      { ...group, contains: [] },
+    ]);
+
+    const plan = { qualifier: "plan only", title: "Plan mode", body: "Nothing runs." };
+    const leastTimeout = { ms: 2000, why: "The broker answers no sooner." };
+    const stated = stating(
+      { ...mcp, leastTimeout, answersWarnings: true, withholdsDatabase: true },
+      { ...POSTURE, plan },
+      { ...group, contains: ["zz"] },
+    );
+    const statedComposed = composeStatementLanguageData(stated);
+    if (statedComposed.agent === null || statedComposed.agent.request.kind !== "json-object") {
+      throw new Error("an object form");
+    }
+
+    expect(statedComposed.agent.mcp).toEqual({ ...mcp, leastTimeout, answersWarnings: true, withholdsDatabase: true });
+    expect(statedComposed.agent.text.posture.plan).toEqual(plan);
+    expect(statedComposed.agent.request.common[0]?.rule).toEqual({
+      ...name,
+      refused: [{ ...group, contains: ["zz"] }],
     });
   });
 });

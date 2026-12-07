@@ -407,6 +407,52 @@ describe("the gate's cost on an engine that declares a form of every kind", () =
   );
 });
 
+describe("a grammar's confirm forms, stated or left out", () => {
+  /** A statement of each shared dangerous keyword, and a read. */
+  const SHARED: readonly (readonly [string, boolean])[] = [
+    ["DELETE FROM t", true],
+    ["DROP TABLE t", true],
+    ["TRUNCATE t", true],
+    ["ALTER TABLE t ADD c INT", true],
+    ["GRANT SELECT ON t TO u", true],
+    ["REVOKE SELECT ON t FROM u", true],
+    ["UPDATE t SET a = 1", true],
+    ["MERGE INTO t USING s ON TRUE WHEN MATCHED THEN DELETE", true],
+    ["SELECT 1", false],
+  ];
+  /** Each confirm list, a value stating one form of it, and a statement only that form asks about. */
+  const LISTS = [
+    ["confirmForms", [["PURGE", "WIDGET"]], "PURGE WIDGET w"],
+    ["confirmCodeForms", [["WIDGET_PURGE"]], "SELECT WIDGET_PURGE(1)"],
+    ["confirmFormsWhen", [{ form: ["COPY", "WIDGET"], when: "PURGE" }], "COPY WIDGET w PURGE"],
+  ] as const;
+  /** The verdict of each of `texts` on the planted engine whose grammar states `list` as `value`, or leaves it out. */
+  const verdicts = (list: string, value: unknown, texts: readonly string[]) => {
+    const planted = plantedSqlEngine({
+      edit: (engine) => {
+        const grammar = engine.sqlText?.grammar as Record<string, unknown>;
+        if (value === undefined) delete grammar[list];
+        else grammar[list] = value;
+      },
+    });
+    return texts.map((text): readonly [string, boolean] => [text, gateAsks(text, planted.engine)]);
+  };
+
+  for (const [list, value, probe] of LISTS) {
+    test(`a stated ${list} form asks where it operates a statement`, () => {
+      expect(verdicts(list, value, [probe, "SELECT 1"])).toEqual([
+        [probe, true],
+        ["SELECT 1", false],
+      ]);
+    });
+
+    test(`a grammar that leaves its ${list} out asks about every shared dangerous keyword, as one stating none does`, () => {
+      // Left out, the list adds no form and removes no shared keyword (#3253): the probe the form would ask about runs.
+      expect(verdicts(list, undefined, [...SHARED.map(([text]) => text), probe])).toEqual([...SHARED, [probe, false]]);
+    });
+  }
+});
+
 describe("the browser's reading of an engine's catalog entry", () => {
   test("the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served", () => {
     const planted = plantedGateCatalog();

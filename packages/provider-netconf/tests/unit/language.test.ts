@@ -19,6 +19,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -283,11 +284,11 @@ describe("the language's words", () => {
     expect(filled(text.advice.shape)).toBe(legacy.advice.shape);
     expect(text.writtenIn).toBe(legacy.writtenIn);
     // NETCONF is not exposable, so the language states no MCP tool, as the legacy leg had none.
-    expect(agent.mcp).toBeNull();
+    expect(agent.mcp).toBeUndefined();
   });
 
   test("the confirmation names no operation, decides alone and runs no safety analysis, as the legacy vocabulary did", () => {
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: legacy.confirmation.operations,
       reader: "names-no-operation",
       decidesAlone: legacy.confirmation.decidesAlone,

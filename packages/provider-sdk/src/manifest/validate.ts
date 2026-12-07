@@ -41,6 +41,7 @@ import {
   type AgentCredentialFormClaim,
   type AgentCuratedReading,
   type AgentReadingField,
+  type AgentReadingRefusal,
   type AgentLanguageText,
   type AgentMcpReadPastCount,
   type AgentMcpText,
@@ -966,7 +967,7 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
   const pointer = `${at}/sqlStatements`;
   if (engine.editor.language.queryLanguage !== "sql") return [schemaRefusal("sql-statements-without-sql", pointer)];
   const writtenIn = facts.writtenIn ?? absentReading("engines[].sqlStatements.writtenIn");
-  if (writtenIn !== null && engine.statementLanguageData !== null) {
+  if (writtenIn !== null && engine.statementLanguageData !== undefined) {
     return [schemaRefusal("written-in-beside-language-data", `${pointer}/writtenIn`)];
   }
   if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
@@ -1208,7 +1209,11 @@ function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language
     routesSeen.add(identity);
     const placeholders = [...route.template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] as string);
     const written = new Set(placeholders);
-    const declared = new Set(route.params.map(({ name }) => name));
+    const keys = {
+      params: route.params ?? absentReading("engines[].editor.language.consoleData.routes[].params"),
+      query: route.query ?? absentReading("engines[].editor.language.consoleData.routes[].query"),
+    };
+    const declared = new Set(keys.params.map(({ name }) => name));
     if (
       written.size !== placeholders.length ||
       written.size !== declared.size ||
@@ -1218,13 +1223,13 @@ function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language
     }
     for (const member of ["params", "query"] as const) {
       const named = new Set<string>();
-      route[member].forEach(({ name }, keyIndex) => {
+      keys[member].forEach(({ name }, keyIndex) => {
         if (named.has(name))
           refusals.push(schemaRefusal("console-key-duplicate", `${pointer}/${member}/${keyIndex}/name`));
         named.add(name);
       });
     }
-    route.query.forEach((key, keyIndex) => {
+    keys.query.forEach((key, keyIndex) => {
       const takesWords = key.kind === "positive-int-or-words" || key.kind === "word-list";
       if (takesWords !== (key.words !== undefined)) {
         refusals.push(schemaRefusal("console-query-words", `${pointer}/query/${keyIndex}`));
@@ -1900,15 +1905,16 @@ function isOneCharacter(text: string): boolean {
  * The rules of one key check's value rule the schema cannot state, at pointers under `at`, the check's pointer: an
  * integer rule's range holds a value and its default; a name rule's character range runs from one well-formed code
  * point up to another, and its length range holds a length; and where all of those hold, each name it refuses is one
- * it could admit (`refusedNameRefusals`).
+ * it could admit (`refusedNameRefusals`, with `noTexts`, the absent reading of a refused group's texts on the check's
+ * list).
  */
-function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRefusal[] {
+function requestRuleRefusals(check: AgentRequestKeyCheck, at: string, noTexts: readonly string[]): SchemaRefusal[] {
   const { rule } = check;
   const pointer = `${at}/rule`;
   const refusals: SchemaRefusal[] = [];
   if (rule.kind === "integer") {
     if (rule.minimum > rule.maximum) refusals.push(schemaRefusal("request-integer-range-empty", `${pointer}/minimum`));
-    if (rule.default !== null && (rule.default < rule.minimum || rule.default > rule.maximum)) {
+    if (rule.default !== undefined && (rule.default < rule.minimum || rule.default > rule.maximum)) {
       refusals.push(schemaRefusal("request-integer-default-outside", `${pointer}/default`));
     }
   }
@@ -1929,7 +1935,7 @@ function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRef
     });
     if (rule.minLength > rule.maxLength)
       refusals.push(schemaRefusal("request-name-length-empty", `${pointer}/minLength`));
-    if (refusals.length === 0) refusals.push(...refusedNameRefusals(rule, pointer));
+    if (refusals.length === 0) refusals.push(...refusedNameRefusals(rule, pointer, noTexts));
   }
   return refusals;
 }
@@ -1940,10 +1946,12 @@ function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRef
  * code point outside every range, or whose length in code points is outside the rule's length range; and a refused
  * prefix or contained text that is not well-formed, holds a code point outside every range, or is longer than the
  * longest name. Such an entry never refuses anything, so a form that lists one reads as refusing what it never refuses.
+ * A group that leaves its texts out reads `noTexts`, their absent reading.
  */
 function refusedNameRefusals(
   rule: Extract<AgentRequestKeyCheck["rule"], { kind: "name" }>,
   at: string,
+  noTexts: readonly string[],
 ): SchemaRefusal[] {
   const within = (text: string) =>
     text.isWellFormed() &&
@@ -1954,7 +1962,7 @@ function refusedNameRefusals(
       );
     });
   const refusals: SchemaRefusal[] = [];
-  rule.refused.forEach(({ names, prefixes, contains = [] }, group) => {
+  rule.refused.forEach(({ names, prefixes, contains }, group) => {
     names.forEach((name, index) => {
       const length = [...name].length;
       if (!within(name) || length < rule.minLength || length > rule.maxLength) {
@@ -1966,7 +1974,7 @@ function refusedNameRefusals(
         refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/prefixes/${index}`));
       }
     });
-    contains.forEach((text, index) => {
+    (contains ?? noTexts).forEach((text, index) => {
       if (!within(text) || [...text].length > rule.maxLength) {
         refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/contains/${index}`));
       }
@@ -2454,6 +2462,11 @@ interface ReadingText {
   readonly told: boolean;
 }
 
+/** The refusals `reading` may answer: none where it leaves them out. */
+function readingRefusals(reading: AgentCuratedReading): readonly AgentReadingRefusal[] {
+  return reading.refusals ?? absentReading("engines[].statementLanguageData.agent.readings[].refusals");
+}
+
 /** Every text of `reading`, at pointers under `at`, the reading's pointer, in schema order. */
 function readingTexts(reading: AgentCuratedReading, at: string): ReadingText[] {
   // A request field is no fill: a request may span lines, and a line or a paragraph is one line of the timeline.
@@ -2481,7 +2494,7 @@ function readingTexts(reading: AgentCuratedReading, at: string): ReadingText[] {
     paragraph(reading.text.overCeiling, `${at}/text/overCeiling`, takes(fills.overCeiling)),
     paragraph(reading.text.overBudget, `${at}/text/overBudget`, takes(fills.overBudget)),
   ];
-  reading.refusals.forEach((refusal, index) => {
+  readingRefusals(reading).forEach((refusal, index) => {
     const pointer = `${at}/refusals/${index}`;
     texts.push(paragraph(refusal.text, `${pointer}/text`, [], true), line(refusal.headline, `${pointer}/headline`));
     if (refusal.event === undefined) return;
@@ -2652,7 +2665,7 @@ function curatedReadingRefusals(
   const studioEvents = { names: AGENT_STUDIO_EVENT_KINDS, rule: "agent-reading-event-studio" } as const;
   const eventRule = "agent-reading-event-duplicate";
   refusals.push(...nameRefusals(reading.evidence.event, `${at}/evidence/event`, names.events, eventRule, studioEvents));
-  reading.refusals.forEach((refusal, index) => {
+  readingRefusals(reading).forEach((refusal, index) => {
     const pointer = `${at}/refusals/${index}`;
     refusals.push(
       ...nameRefusals(refusal.code, `${pointer}/code`, names.codes, "agent-reading-refusal-duplicate", {
@@ -2675,7 +2688,7 @@ function curatedReadingRefusals(
     const stated = shortfalls.uncited === undefined ? pointer : `${pointer}/uncited`;
     refusals.push(schemaRefusal("agent-reading-shortfall-unpaired", stated));
   }
-  const eventful = reading.refusals.some((refusal) => refusal.event !== undefined);
+  const eventful = readingRefusals(reading).some((refusal) => refusal.event !== undefined);
   if (eventful !== (shortfalls.unavailable !== undefined)) {
     const stated = shortfalls.unavailable === undefined ? pointer : `${pointer}/unavailable`;
     refusals.push(schemaRefusal("agent-reading-shortfall-unpaired", stated));
@@ -2939,7 +2952,13 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
   if (form.selector !== null) rule(common, form.selector.key, `${at}/selector/key`);
   form.common.forEach((check, index) => {
     rule(common, check.key, `${at}/common/${index}/key`);
-    refusals.push(...requestRuleRefusals(check, `${at}/common/${index}`));
+    refusals.push(
+      ...requestRuleRefusals(
+        check,
+        `${at}/common/${index}`,
+        absentReading("engines[].statementLanguageData.agent.request.common[].rule.refused[].contains"),
+      ),
+    );
   });
   const values = new Set<string>();
   form.reads.forEach((read, index) => {
@@ -2950,7 +2969,13 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
     read.refuses.forEach(({ key }, position) => rule(ruled, key, `${pointer}/refuses/${position}/key`));
     read.checks.forEach((check, position) => {
       rule(ruled, check.key, `${pointer}/checks/${position}/key`);
-      refusals.push(...requestRuleRefusals(check, `${pointer}/checks/${position}`));
+      refusals.push(
+        ...requestRuleRefusals(
+          check,
+          `${pointer}/checks/${position}`,
+          absentReading("engines[].statementLanguageData.agent.request.reads[].checks[].rule.refused[].contains"),
+        ),
+      );
     });
     if (!readerRules && form.selector !== null && form.keys.some((key) => !ruled.has(key))) {
       refusals.push(schemaRefusal("request-key-unruled", pointer));
@@ -2970,8 +2995,8 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
 /**
  * The rules of an engine's statement language data the schema cannot state, at pointers under `at`: the data's name is
  * the engine's agent statement language where both are stated; it is never the SQL family's name, since an engine that
- * speaks SQL states null; a reader kind that names no operation lists none, since no reader could ever answer one it
- * lists; the `package-function` reader names its function and no other reader names one
+ * speaks SQL leaves the data out; a reader kind that names no operation lists none, since no reader could ever answer
+ * one it lists; the `package-function` reader names its function and no other reader names one
  * (`confirmation-function-unpaired`, at the one it states); a `console-route` reader reads the console its own engine
  * states as data (`consoleRouteRefusals`); and an
  * agent part is stated only for an engine whose agent mode sends a statement, with a request form read
@@ -2986,7 +3011,7 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  */
 function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const data = engine.statementLanguageData;
-  if (data === null) return [];
+  if (data === undefined) return [];
   const refusals: SchemaRefusal[] = [];
   const pointer = `${at}/statementLanguageData`;
   const requested = engine.agent?.statementLanguage ?? absentReading("engines[].agent.statementLanguage");
@@ -3011,8 +3036,9 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     if (requested === null) refusals.push(schemaRefusal("statement-language-agent-unspoken", `${pointer}/agent`));
     refusals.push(...requestFormRefusals(data.agent.request, `${pointer}/agent/request`));
     refusals.push(...agentTextRefusals(data.agent.text, `${pointer}/agent/text`));
-    const plan = data.agent.text.posture.plan;
-    if (plan !== undefined && plan !== null) {
+    const plan =
+      data.agent.text.posture.plan ?? absentReading("engines[].statementLanguageData.agent.text.posture.plan");
+    if (plan !== null) {
       refusals.push(...textFillRefusals(plan, AGENT_PLAN_POSTURE_FILLS, `${pointer}/agent/text/posture/plan`));
     }
     const readings = data.agent.readings ?? absentReading("engines[].statementLanguageData.agent.readings");
@@ -3032,13 +3058,14 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     if (card !== undefined) {
       refusals.push(...recommendationCardRefusals(card, readings, vocabulary, `${pointer}/agent/card`));
     }
-    if (data.agent.mcp !== null) {
-      const { text } = data.agent.mcp;
+    const mcp = data.agent.mcp ?? absentReading("engines[].statementLanguageData.agent.mcp");
+    if (mcp !== null) {
+      const { text } = mcp;
       refusals.push(...textFillRefusals(text, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
       refusals.push(...mcpReadPastRefusals(text, `${pointer}/agent/mcp/text`));
       refusals.push(...mcpDescriptionRefusals(text.description, `${pointer}/agent/mcp/text/description`));
-      const least = data.agent.mcp.leastTimeout;
-      if (least !== undefined && least !== null) {
+      const least = mcp.leastTimeout ?? absentReading("engines[].statementLanguageData.agent.mcp.leastTimeout");
+      if (least !== null) {
         refusals.push(
           ...textFillRefusals({ why: least.why }, AGENT_MCP_LEAST_TIMEOUT_FILLS, `${pointer}/agent/mcp/leastTimeout`),
         );

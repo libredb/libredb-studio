@@ -324,7 +324,6 @@
                       "kind": "integer",
                       "minimum": 0,
                       "maximum": 2147483647,
-                      "default": null,
                       "refusal": {
                         "code": "request",
                         "sentence": "\"after\" on this read is the last node id or partition id of the answer before, a whole number from 0 to 2147483647. Agent mode on Kafka reads metadata only, one JSON object per read: {\"read\": \"topics\"} lists topics with their partition and replica counts, {\"read\": \"brokers\"} lists broker node ids and racks, {\"read\": \"partitions\", \"topic\": \"orders\"} lists one topic's partitions with their leader and replicas, and {\"read\": \"offsets\", \"topic\": \"orders\"} answers each partition's earliest and end offsets; each also takes \"limit\" (1 to 500, default 50) and \"after\", the last topic name, node id or partition id of the answer before, to read on. Nothing was sent."
@@ -422,7 +421,6 @@
                       "kind": "integer",
                       "minimum": 0,
                       "maximum": 2147483647,
-                      "default": null,
                       "refusal": {
                         "code": "request",
                         "sentence": "\"after\" on this read is the last node id or partition id of the answer before, a whole number from 0 to 2147483647. Agent mode on Kafka reads metadata only, one JSON object per read: {\"read\": \"topics\"} lists topics with their partition and replica counts, {\"read\": \"brokers\"} lists broker node ids and racks, {\"read\": \"partitions\", \"topic\": \"orders\"} lists one topic's partitions with their leader and replicas, and {\"read\": \"offsets\", \"topic\": \"orders\"} answers each partition's earliest and end offsets; each also takes \"limit\" (1 to 500, default 50) and \"after\", the last topic name, node id or partition id of the answer before, to read on. Nothing was sent."
@@ -520,7 +518,6 @@
                       "kind": "integer",
                       "minimum": 0,
                       "maximum": 2147483647,
-                      "default": null,
                       "refusal": {
                         "code": "request",
                         "sentence": "\"after\" on this read is the last node id or partition id of the answer before, a whole number from 0 to 2147483647. Agent mode on Kafka reads metadata only, one JSON object per read: {\"read\": \"topics\"} lists topics with their partition and replica counts, {\"read\": \"brokers\"} lists broker node ids and racks, {\"read\": \"partitions\", \"topic\": \"orders\"} lists one topic's partitions with their leader and replicas, and {\"read\": \"offsets\", \"topic\": \"orders\"} answers each partition's earliest and end offsets; each also takes \"limit\" (1 to 500, default 50) and \"after\", the last topic name, node id or partition id of the answer before, to read on. Nothing was sent."
@@ -701,15 +698,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1013,8 +1002,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "c11482a096a42d26e9291ad9f4bbced1eda457a54e487b7e95098744e725748f",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "767765733c66bc89926a2576908795917b673e11b2702e3e39af55f8f99a446d",
           "connectionFieldClasses": [
             {
               "field": "saslMechanism",

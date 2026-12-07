@@ -266,9 +266,8 @@ export const MTC_CONSOLE_DATA: ConsoleData = Object.freeze({
   dialect: Object.freeze({
     methods: Object.freeze(["GET" as const]),
     pathPrefix: "/",
-    shortForm: false,
+    // No short form and no body comments, each left out, its one spelling (#3253).
     commentMarkers: Object.freeze(["#" as const]),
-    bodyComments: false,
     maxTextBytes: 4096,
     maxDepth: 32,
     maxNodes: 4_096,
@@ -282,8 +281,21 @@ export const MTC_CONSOLE_DATA: ConsoleData = Object.freeze({
         template: route.template,
         op: route.op,
         class: "read" as const,
-        params: Object.freeze(Object.keys(route.params).map((name) => Object.freeze({ name, kind: "name" as const }))),
-        query: Object.freeze(Object.keys(route.query).map((name) => Object.freeze({ name, kind: "text" as const }))),
+        // A route states its parameters and query keys only where it takes some (#3253).
+        ...(Object.keys(route.params).length === 0
+          ? {}
+          : {
+              params: Object.freeze(
+                Object.keys(route.params).map((name) => Object.freeze({ name, kind: "name" as const })),
+              ),
+            }),
+        ...(Object.keys(route.query).length === 0
+          ? {}
+          : {
+              query: Object.freeze(
+                Object.keys(route.query).map((name) => Object.freeze({ name, kind: "text" as const })),
+              ),
+            }),
         body: "none" as const,
       }),
     ),

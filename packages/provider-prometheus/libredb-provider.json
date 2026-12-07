@@ -239,8 +239,7 @@
               "shape": "The expression's shape falls outside what a bounded PromQL read may be, which is a decision about the contract rather than about a valid PromQL expression; a differently shaped read may still be admitted."
             },
             "writtenIn": "PromQL"
-          },
-          "mcp": null
+          }
         }
       },
       "editor": {
@@ -626,15 +625,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -924,8 +915,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "ea9403bc5d6224a4d57276fadfd9fed9ea596fdc4d5e7e256022ee2ef269d084",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "bfb97a9725e37c1751b814b4974c947ac6b336c66ddac7864d66fbbbbf8105c1",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

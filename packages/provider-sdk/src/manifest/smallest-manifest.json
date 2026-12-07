@@ -54,7 +54,6 @@
           "storage": "offered"
         }
       },
-      "statementLanguageData": null,
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,

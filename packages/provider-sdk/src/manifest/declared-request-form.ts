@@ -42,6 +42,14 @@
  * corpus.
  */
 import { repeatsAKey } from "../values/json-repeated-key";
+import { absentReading } from "./absent-readings";
+import type {
+  ComposedAgentRequestForm,
+  ComposedAgentRequestKeyCheck,
+  ComposedAgentRequestObjectForm,
+  ComposedAgentRequestRead,
+  ComposedAgentRequestRule,
+} from "./compose";
 import type {
   AgentRequestForm,
   AgentRequestKeyCheck,
@@ -50,6 +58,14 @@ import type {
   AgentRequestRefusal,
   AgentRequestRule,
 } from "./manifest-types.generated";
+
+/**
+ * A request form as declared or as composed (./compose.ts): the one member the composition writes that the admission
+ * reads, a refused group's texts, it reads at its absent reading where a declared form leaves it out, as the composition
+ * does, so it reads either alike; the repair identity, which reads an integer rule's default, takes the composed form
+ * alone.
+ */
+type ReadForm = AgentRequestObjectForm | ComposedAgentRequestObjectForm;
 
 /** A refusal of a request: the declared code, and the declared sentence as the message. */
 export interface DeclaredRequestRefusal {
@@ -79,8 +95,15 @@ function parsedObject(text: string): Readonly<Record<string, unknown>> | null {
 /** The code point of a character range's end, which the manifest validator holds to one well-formed character. */
 const codePoint = (end: string): number => end.codePointAt(0) as number;
 
-/** The refusal `rule` answers for `value`, or null where it admits it. */
-function ruleRefusal(rule: AgentRequestRule, value: unknown): AgentRequestRefusal | null {
+/**
+ * The refusal `rule` answers for `value`, or null where it admits it; `noTexts` is the absent reading of a refused
+ * group's texts on the list `rule` was read from.
+ */
+function ruleRefusal(
+  rule: AgentRequestRule | ComposedAgentRequestRule,
+  value: unknown,
+  noTexts: readonly string[],
+): AgentRequestRefusal | null {
   if (rule.kind === "enumeration") {
     return typeof value === "string" && rule.values.includes(value) ? null : rule.refusal;
   }
@@ -98,32 +121,36 @@ function ruleRefusal(rule: AgentRequestRule, value: unknown): AgentRequestRefusa
     if (length > rule.maxLength || !within) return rule.refusal;
   }
   if (length < rule.minLength) return rule.refusal;
-  // An absent contains list reads as none, here and nowhere else.
   const refused = rule.refused.find(
-    ({ names, prefixes, contains = [] }) =>
+    ({ names, prefixes, contains }) =>
       names.includes(value) ||
       prefixes.some((prefix) => value.startsWith(prefix)) ||
-      contains.some((text) => value.includes(text)),
+      (contains ?? noTexts).some((text) => value.includes(text)),
   );
   return refused === undefined ? null : refused.refusal;
 }
 
-/** The refusal `check` answers for `request`, or null where it passes. */
+/** The refusal `check` answers for `request`, or null where it passes (`ruleRefusal` reads `noTexts`). */
 function checkRefusal(
-  check: AgentRequestKeyCheck,
+  check: AgentRequestKeyCheck | ComposedAgentRequestKeyCheck,
   request: Readonly<Record<string, unknown>>,
+  noTexts: readonly string[],
 ): AgentRequestRefusal | null {
   if (!Object.hasOwn(request, check.key)) return check.absent;
-  return ruleRefusal(check.rule, request[check.key]);
+  return ruleRefusal(check.rule, request[check.key], noTexts);
 }
 
-/** The first refusal of `checks` for `request`, in order, or null where every check passes. */
+/**
+ * The first refusal of `checks` for `request`, in order, or null where every check passes; `noTexts` is the absent
+ * reading of a refused group's texts on the list `checks` is.
+ */
 function firstRefusal(
-  checks: readonly AgentRequestKeyCheck[],
+  checks: readonly (AgentRequestKeyCheck | ComposedAgentRequestKeyCheck)[],
   request: Readonly<Record<string, unknown>>,
+  noTexts: readonly string[],
 ): AgentRequestRefusal | null {
   for (const check of checks) {
-    const refusal = checkRefusal(check, request);
+    const refusal = checkRefusal(check, request, noTexts);
     if (refusal !== null) return refusal;
   }
   return null;
@@ -135,11 +162,11 @@ type Admission =
   | {
       readonly refusal: null;
       readonly request: Readonly<Record<string, unknown>>;
-      readonly read: AgentRequestRead | null;
+      readonly read: AgentRequestRead | ComposedAgentRequestRead | null;
     };
 
 /** The admission of `text` under the object form `form`, in the order the module's docblock states. */
-function admission(form: AgentRequestObjectForm, text: string): Admission {
+function admission(form: ReadForm, text: string): Admission {
   const { refusals } = form;
   if (text.length > form.maxCharacters) return { refusal: refusals.tooLong };
   if (text.trim() === "") return { refusal: refusals.empty };
@@ -148,19 +175,29 @@ function admission(form: AgentRequestObjectForm, text: string): Admission {
   if (repeatsAKey(text)) return { refusal: refusals.repeatedKey };
   if (Object.keys(request).some((key) => !form.keys.includes(key))) return { refusal: refusals.unknownKey };
   const { selector } = form;
-  let read: AgentRequestRead | null = null;
+  let read: AgentRequestRead | ComposedAgentRequestRead | null = null;
   if (selector !== null) {
     const named = Object.hasOwn(request, selector.key) ? request[selector.key] : undefined;
-    const found = form.reads.find(({ value }) => value === named);
+    const found = (form.reads as readonly (AgentRequestRead | ComposedAgentRequestRead)[]).find(
+      ({ value }) => value === named,
+    );
     if (found === undefined) return { refusal: selector.refusal };
     read = found;
   }
-  const common = firstRefusal(form.common, request);
+  const common = firstRefusal(
+    form.common,
+    request,
+    absentReading("engines[].statementLanguageData.agent.request.common[].rule.refused[].contains"),
+  );
   if (common !== null) return { refusal: common };
   if (read === null) return { refusal: null, request, read };
   const refused = read.refuses.find(({ key }) => Object.hasOwn(request, key));
   if (refused !== undefined) return { refusal: refused.refusal };
-  const checked = firstRefusal(read.checks, request);
+  const checked = firstRefusal(
+    read.checks,
+    request,
+    absentReading("engines[].statementLanguageData.agent.request.reads[].checks[].rule.refused[].contains"),
+  );
   return checked === null ? { refusal: null, request, read } : { refusal: checked };
 }
 
@@ -169,7 +206,10 @@ function admission(form: AgentRequestObjectForm, text: string): Admission {
  * it: under a text form, its bound and a blank text alone, the same blank rule as an object form's. Never throws on any
  * text, and never quotes it.
  */
-export function admitDeclaredRequest(form: AgentRequestForm, text: string): DeclaredRequestRefusal | null {
+export function admitDeclaredRequest(
+  form: AgentRequestForm | ComposedAgentRequestForm,
+  text: string,
+): DeclaredRequestRefusal | null {
   if (form.kind === "text") {
     if (text.length > form.maxCharacters) return answer(form.refusals.tooLong);
     return text.trim() === "" ? answer(form.refusals.empty) : null;
@@ -182,14 +222,16 @@ export function admitDeclaredRequest(form: AgentRequestForm, text: string): Decl
  * The repair identity of an admitted request `text` under `form`: the JSON text of one object holding the request's
  * keys in the order of the form's `keys`, each written key with its value as JSON reads it, and each absent key whose
  * integer rule for the request (a common check, or a check of the read its selector names) states a default with that
- * default. So one read written with its keys in another order or another spacing, with a default written out or left
+ * default, read from the composed form (./compose.ts), whose rules hold null where they state none. So one read written with its keys in another order or another spacing, with a default written out or left
  * out, or with a number spelled `5.0` or `-0`, has one identity. Null for a request the form refuses, which its caller
  * identifies by its text. Total over any text, as the admission is.
  */
-export function declaredRequestIdentity(form: AgentRequestObjectForm, text: string): string | null {
+export function declaredRequestIdentity(form: ComposedAgentRequestObjectForm, text: string): string | null {
   const admitted = admission(form, text);
   if (admitted.refusal !== null) return null;
-  const { request, read } = admitted;
+  const { request } = admitted;
+  // The admission of a composed form names one of its own reads.
+  const read = admitted.read as ComposedAgentRequestRead | null;
   const checks = [...form.common, ...(read === null ? [] : read.checks)];
   const entries: [string, unknown][] = [];
   for (const key of form.keys) {

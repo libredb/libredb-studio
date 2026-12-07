@@ -127,7 +127,6 @@
           "reader": "package-function",
           "function": "influxqlConfirmation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 65536
         },
         "agent": {
@@ -273,8 +272,7 @@
               "shape": "The statement's shape falls outside what a bounded read-only read may be, which is a decision about the contract rather than about a valid InfluxQL statement; a differently shaped read may still be admitted."
             },
             "writtenIn": "InfluxQL: one SELECT, SHOW or EXPLAIN statement, no INTO, no Flux; name a measurement as \"db\"..\"measurement\"."
-          },
-          "mcp": null
+          }
         }
       },
       "editor": {
@@ -1325,15 +1323,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1571,8 +1561,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "d321c4525c39a68ef94b17e6663985a995f11bf966094d255e0f57088e3634e3",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "b0b6ec5ef96728e2e332e13a2946fb7cf5eca99894a9c7a31a627f1dc9d410ba",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },
@@ -1739,7 +1729,6 @@
           }
         }
       },
-      "statementLanguageData": null,
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
@@ -1776,15 +1765,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -2044,7 +2025,7 @@
           "readsSqlText": true,
           "confirmExemptForms": [],
           "decidesAlone": false,
-          "grammarSha256": "3e7627b29dcaa935ae955eb55a67242a529b3e6f15de5e0d92e4aca0eadb9712",
+          "grammarSha256": "5dc186b00d7ec9853685df3a85df9334d867971d81d1c4d08149208aceaf3b18",
           "languageSha256": null,
           "connectionFieldClasses": [],
           "metadataEndpoint": false

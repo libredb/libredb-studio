@@ -80,8 +80,8 @@
  * which src/lib/db/claim-grants.ts states (clauses M-54 and M-83), so no gate reads a request as declared. The `safeguards` segment, the evidence the write reach
  * request summarizes, is authored with them and never projected: no gate reads it.
  *
- * The statement language data answers, per engine, its whole `statementLanguageData` as the declaration states it, or
- * null where it states none (clause M-85): the confirmation row the gate compiles from it, and the request form, text
+ * The statement language data answers, per engine, its whole `statementLanguageData` as the declaration states it,
+ * composed by the SDK (`composeStatementLanguageData`), or null where it leaves it out (clause M-85): the confirmation row the gate compiles from it, and the request form, text
  * and MCP statement tool the agent's registries compose its language from. Its claims count only through the engine's
  * grants: the row's decides-alone only where the record grants it, and the language only where the engine's register
  * row reviewed the digest of exactly this data (clause M-87), so a reader never reads the data as granted.
@@ -109,6 +109,7 @@
  * A loader that admits a provider package at run time projects its set through these functions.
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
+import { type ComposedStatementLanguageData, composeStatementLanguageData } from "@libredb/provider-sdk/compose";
 import type {
   ConsoleData,
   EditorCompletion,
@@ -175,7 +176,7 @@ export interface AuthoredDeclaration {
   };
   readonly facets: Pick<EngineDeclaration["facets"], "agentReadings">;
   readonly agent?: AuthoredAgent;
-  readonly statementLanguageData: StatementLanguageEntry;
+  readonly statementLanguageData?: StatementLanguageData;
   readonly editor: {
     readonly commitKeyword: Editor["commitKeyword"];
     readonly consentDeadline: Editor["consentDeadline"];
@@ -294,10 +295,10 @@ export interface ClaimRequestEntry {
 export type ClaimRequests = Readonly<Record<string, ClaimRequestEntry>>;
 
 /**
- * One engine's statement language data as its declaration authors it, the SDK's `StatementLanguageData`: its
- * confirmation row's data and its agent part, or null where the engine states none.
+ * One engine's statement language data as the SDK composes it (`ComposedStatementLanguageData`): its confirmation row's
+ * data and its agent part, or null where the engine leaves it out.
  */
-export type StatementLanguageEntry = StatementLanguageData;
+export type StatementLanguageEntry = ComposedStatementLanguageData | null;
 
 /** The statement language data: one frozen entry per engine id, null included, keyed in ascending code-unit order. */
 export type StatementLanguageDatas = Readonly<Record<string, StatementLanguageEntry>>;
@@ -927,15 +928,15 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
 }
 
 /**
- * The statement language data of `declarations`, each entry the declaration's `statementLanguageData` as it states it,
- * a member every declaration authors, null where it states none, so the record holds every admitted id, in its own
+ * The statement language data of `declarations`, each entry the declaration's `statementLanguageData` composed by the
+ * SDK (`composeStatementLanguageData`), null where it leaves it out, so the record holds every admitted id, in its own
  * member order at every level.
  *
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
 function projectStatementLanguageData(declarations: readonly AuthoredDeclaration[]): StatementLanguageDatas {
   return recordOf(inIdOrder(declarations), ({ statementLanguageData }) =>
-    frozenCopy<StatementLanguageEntry>(statementLanguageData),
+    frozenCopy<StatementLanguageEntry>(composeStatementLanguageData(statementLanguageData)),
   );
 }
 
@@ -1022,8 +1023,8 @@ export interface ClientFactsSource {
 
 /** The confirmation part of an engine's statement language data: the language's name and its confirmation row's data. */
 export interface LanguageConfirmationEntry {
-  readonly name: NonNullable<StatementLanguageData>["name"];
-  readonly confirmation: NonNullable<StatementLanguageData>["confirmation"];
+  readonly name: ComposedStatementLanguageData["name"];
+  readonly confirmation: ComposedStatementLanguageData["confirmation"];
 }
 
 /**
@@ -1065,8 +1066,8 @@ export interface ClientDeclaredField {
  *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19), but at the column and
  *   drop slots where it may name a function of its own, whose migration Studio's server writes
  *   (src/lib/provider-host/server-sql-writing.ts);
- * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
- *   never its agent part;
+ * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it leaves the
+ *   data out, never its agent part;
  * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (its package's
  *   declared `facets.monitoring`);
  * - `objectModel`: the object model its declaration states, or null.

@@ -149,7 +149,6 @@
           "reader": "package-function",
           "function": "etcdConfirmation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": null
         },
         "agent": {
@@ -1016,15 +1015,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1496,8 +1487,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "06c0bae4c5dac47f6e4e80a97e874d79b7a9c598d25cb968773583ea3b13fcbc",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "fe292e5c02fd6c6fd5124aef697ebc0df991437840862c3663ee839fd890b96c",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

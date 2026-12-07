@@ -2,9 +2,9 @@ import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
-import { acmereadText } from "../../../helpers/declared-agent-language";
+import { acmereadText, composedTextOf } from "../../../helpers/declared-agent-language";
 import { enginesNamedIn } from "../../../helpers/published-engines";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import {
@@ -22,21 +22,21 @@ import {
 const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
 
 /** The one admission of `data`'s request form, which names no package reader. */
-function admissionOf(data: NonNullable<StatementLanguageData>) {
+function admissionOf(data: ComposedStatementLanguageData) {
   const form = data.agent?.request;
   if (form === undefined) throw new Error("the planted data states no agent part");
   return composeDeclaredAdmission(form, null);
 }
 
 /** The read descriptor of `data`, admitted by its own form. */
-const readDescriptorOf = (data: NonNullable<StatementLanguageData>) =>
+const readDescriptorOf = (data: ComposedStatementLanguageData) =>
   declaredLanguageReadDescriptor(data, admissionOf(data));
 
 /**
  * Statement language data named `acmeread` whose agent part admits `{"read": "topics"}` alone, by a generated sentence,
- * and states the crafted text.
+ * and states the crafted text, as the server catalog composes it.
  */
-function acmereadData(): NonNullable<StatementLanguageData> {
+function acmereadData(): ComposedStatementLanguageData {
   const refusal = (code: string) => ({ code, sentence: `Refused (${code}): ${randomUUID()}.` });
   return {
     name: "acmeread",
@@ -63,7 +63,7 @@ function acmereadData(): NonNullable<StatementLanguageData> {
         common: [],
         reads: [{ value: "topics", refuses: [], checks: [] }],
       },
-      text: acmereadText(),
+      text: composedTextOf(acmereadText()),
       mcp: null,
     },
   };

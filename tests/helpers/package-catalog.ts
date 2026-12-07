@@ -520,7 +520,6 @@ export const ACME_LANGUAGE_DATA: NonNullable<StatementLanguageData> = Object.fre
     operations: Object.freeze([]),
     reader: "names-no-operation",
     decidesAlone: true,
-    safetyAnalysis: false,
     maxTextBytes: 4096,
   }),
   agent: null,

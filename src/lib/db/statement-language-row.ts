@@ -1,5 +1,5 @@
 import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
-import type { ConsoleData, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData, ConsoleData } from "@libredb/provider-sdk/manifest";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { consoleRouteReader } from "@/lib/db/console-route-reader";
 import type { DestructiveVocabulary, OperationReader } from "@/lib/db/destructive-vocabulary";
@@ -32,8 +32,11 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  */
 export type PackageConfirmationReader = (text: string) => ConfirmationReading;
 
-/** The confirmation part of statement language data, the one member a row is compiled from. */
-type ConfirmationPart = Pick<NonNullable<StatementLanguageData>, "confirmation">;
+/**
+ * The confirmation part of statement language data as composed (`composeStatementLanguageData` in the SDK), each claim
+ * the data leaves out at its none: the one member a row is compiled from.
+ */
+type ConfirmationPart = Pick<ComposedStatementLanguageData, "confirmation">;
 
 /**
  * The console an engine states as data, as a row is compiled with it: its Monaco id, also its dialect's id, and the
@@ -167,8 +170,9 @@ function readerOf(
  * The row compiled from statement language data `data` engine `engine` declares beside `console`, with `packageReader`
  * its package's bound confirmation reader or null: its operations as a frozen set, the reader of the kind it names
  * (`readerOf`) with that reader's typed ask, refusal and server refusal where it states them, its decides-alone claim as
- * declared, `safetyAnalysis: false` only where it declares false, since the row's shape reads an absent key as
- * sending, and `maxTextBytes` only where it states a bound. Only a package's own reader states a typed ask, which the
+ * composed, `safetyAnalysis: false` only where the composed data reads false, the data's none whether it states false
+ * or leaves the claim out, since the row's shape reads an absent key as sending, and `maxTextBytes` only where it states
+ * a bound. Only a package's own reader states a typed ask, which the
  * data itself cannot state. A frozen `Set` still answers `add`: its type is `ReadonlySet` and no reader writes it.
  *
  * @throws {Error} `readerOf`'s host defects.

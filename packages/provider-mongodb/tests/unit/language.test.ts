@@ -18,6 +18,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -34,7 +35,7 @@ const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 const data = engine?.statementLanguageData as NonNullable<StatementLanguageData>;
 const agent = data?.agent;
-if (agent == null || agent.mcp === null) throw new Error("The language data states no agent leg or no MCP tool.");
+if (agent == null || agent.mcp === undefined) throw new Error("The language data states no agent leg or no MCP tool.");
 const form = agent.request as Extract<AgentRequestForm, { kind: "text" }>;
 const text = agent.text;
 const mcp = agent.mcp;
@@ -223,7 +224,7 @@ describe("the request form and its reader", () => {
 
 describe("the confirmation part", () => {
   test("the confirmation is the package's reader over the legacy row's operations, and does not decide alone", () => {
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [...MONGO_CONFIRMATION.operations],
       reader: "package-function",
       function: "mongoConfirmation",
@@ -236,7 +237,7 @@ describe("the confirmation part", () => {
       name: "mongoConfirmation",
     });
     expect(record.functions?.mongodb?.mongoConfirmation).toBe(mongoConfirmation);
-    expect(engine?.grants?.grants.decidesAlone).toBe(data.confirmation.decidesAlone);
+    expect(engine?.grants?.grants.decidesAlone).toBe(composeStatementLanguageData(data).confirmation.decidesAlone);
   });
 });
 

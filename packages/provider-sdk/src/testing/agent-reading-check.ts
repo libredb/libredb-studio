@@ -21,6 +21,7 @@ import { checkProviderModule, ProviderDefinitionError } from "../calls/define-pr
 import type { CallRefusal } from "../calls/refusals";
 import { checkAgentFacet, checkAgentReadingRequest } from "../calls/session";
 import type { AgentReadingAnswer, AgentReadingRequest, CallContext, ProviderModule } from "../calls/types";
+import { composeStatementLanguageData } from "../manifest/compose";
 import type { ManifestRefusal } from "../manifest/validate";
 import { kitManifestValidator } from "./manifest-validator";
 
@@ -69,7 +70,8 @@ export async function checkAgentReading(
   const { manifest } = verdict;
   const engine = manifest.engines.find(({ id }) => id === options.engine);
   if (engine === undefined) throw new RangeError(`The manifest declares no engine ${JSON.stringify(options.engine)}.`);
-  const readings = engine.statementLanguageData?.agent?.readings;
+  // The readings as a session holds them, composed from the engine's data (../manifest/compose.ts).
+  const readings = composeStatementLanguageData(engine.statementLanguageData)?.agent?.readings;
   const stated = readings?.find(({ id }) => id === options.reading);
   // A reading the engine does not state is refused by its id before the request's maxRows is read.
   const request: AgentReadingRequest = {

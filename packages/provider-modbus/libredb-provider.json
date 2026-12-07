@@ -132,7 +132,6 @@
           "operations": [],
           "reader": "names-no-operation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": null
         },
         "agent": {
@@ -365,8 +364,7 @@
               "shape": "The request's shape falls outside what a bounded Modbus read may be, which is a decision about the contract rather than about a valid console request; a differently shaped read may still be admitted."
             },
             "writtenIn": "one Modbus read request this editor runs, a JSON object written as the console writes it: {\"read\": [\"name\", ...]} for points the connection's register map names, {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} for one block of one table (coil, discrete_input, holding_register or input_register, a zero-based PDU address, at most 125 registers or 2000 bits), optionally with \"type\", \"wordOrder\" and \"byteOrder\" to decode registers, or {\"identify\": \"basic\"} (basic, regular or extended) for the device identification objects; there is no write, no function code and no 40001-style register number, and the inventory names the register map's points, never a value the device holds"
-          },
-          "mcp": null
+          }
         }
       },
       "editor": {
@@ -416,15 +414,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -687,8 +677,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "dca3baafbf679d315e374cf83ebfd0399b99c1fb662029e5c393ad5ea145e01d",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "67a2814128be7328f733cdd5f1de3e1ae8e36ba6ac2de1fea2a61997b29de75a",
           "connectionFieldClasses": [
             {
               "field": "registerMap",

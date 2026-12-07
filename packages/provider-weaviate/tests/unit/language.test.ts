@@ -17,6 +17,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -33,7 +34,7 @@ const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 const data = engine?.statementLanguageData as NonNullable<StatementLanguageData>;
 const agent = data?.agent;
-if (agent == null || agent.mcp === null) throw new Error("The language data states no agent leg or no MCP tool.");
+if (agent == null || agent.mcp === undefined) throw new Error("The language data states no agent leg or no MCP tool.");
 const form = agent.request as Extract<AgentRequestForm, { kind: "text" }>;
 const text = agent.text;
 const mcp = agent.mcp;
@@ -177,7 +178,7 @@ describe("the confirmation gate's reading", () => {
     // Under the console-route reader Studio reads the class of the one route a statement matches, with the console's
     // own grammar over the console data; operations lists the classes other than read that ask, and there is none.
     expect(data.name).toBe("weaviateapi");
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "console-route",
       decidesAlone: true,

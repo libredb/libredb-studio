@@ -1,4 +1,4 @@
-import type { StatementConfirmation } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementConfirmation } from "@libredb/provider-sdk/manifest";
 import { type ClientCatalog, type ClientEngine, servedEngine } from "@/lib/catalog/client-catalog";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
@@ -77,7 +77,7 @@ const STAND_IN_LANGUAGE = "acmestandinql";
  * The confirmation part a stand-in entry declares when a test changes nothing: it names no operation, reads none,
  * decides alone, lets its statements reach the AI safety analysis and bounds no text.
  */
-const STAND_IN_CONFIRMATION: StatementConfirmation = Object.freeze({
+const STAND_IN_CONFIRMATION: ComposedStatementConfirmation = Object.freeze({
   operations: Object.freeze([]),
   reader: "names-no-operation",
   decidesAlone: true,
@@ -92,7 +92,7 @@ const STAND_IN_CONFIRMATION: StatementConfirmation = Object.freeze({
  *
  * @throws {UnknownProviderError} When the stand-in's catalog serves no stand-in, a defect of the stand-in's catalog.
  */
-export function standInEntry(confirmation: Partial<StatementConfirmation> = {}): ClientEngine {
+export function standInEntry(confirmation: Partial<ComposedStatementConfirmation> = {}): ClientEngine {
   const standIn = servedEngine(standInCatalog().client, STAND_IN_TYPE);
   return {
     ...standIn,
@@ -104,7 +104,7 @@ export function standInEntry(confirmation: Partial<StatementConfirmation> = {}):
 }
 
 /** The browser's copy of the stand-in's catalog with the stand-in's entry `standInEntry(confirmation)`. */
-export function standInClientCatalog(confirmation: Partial<StatementConfirmation> = {}): ClientCatalog {
+export function standInClientCatalog(confirmation: Partial<ComposedStatementConfirmation> = {}): ClientCatalog {
   const { client } = standInCatalog();
   const entry = standInEntry(confirmation);
   return { ...client, engines: client.engines.map((engine) => (engine.id === STAND_IN_TYPE ? entry : engine)) };

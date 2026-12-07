@@ -34,6 +34,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { FIRESTORE_AGENT_SENTENCES } from "../../src/agent-statement";
@@ -96,7 +97,7 @@ const samples = legacy.admission.samples as readonly Sample[];
 
 describe("the confirmation gate's reading", () => {
   test("is the package's own function at the confirmation slot, deciding alone, and no operation asks", () => {
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "package-function",
       function: "fsqueryConfirmation",
@@ -334,7 +335,7 @@ describe("the language's words", () => {
   });
 
   test("Firestore is not served over MCP", () => {
-    expect(agent.mcp).toBeNull();
+    expect(agent.mcp).toBeUndefined();
     // Both claims are left out, each read at its restrictive value, false (#3252).
     expect(engine.mcp.statementRead).toBeUndefined();
     expect(engine.mcp.exposable).toBeUndefined();

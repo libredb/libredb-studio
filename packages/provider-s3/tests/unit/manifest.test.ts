@@ -10,10 +10,9 @@
  * core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -49,12 +48,11 @@ describe("the manifest", () => {
     if (stated === undefined) throw new Error("The manifest states no grants.");
     // The digest of the language data, as Studio's language digest hashes an engine that states no console as data;
     // providers:key printed the same over a built artifact.
-    const digest = createHash("sha256")
-      .update(canonicalJsonText(engine?.statementLanguageData, "statement language"))
-      .digest("hex");
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
+    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
     // The reasons are the legacy row's but those that cited a parked document or the legacy provider's guard: a reason
     // states where its claim is held, and after S3's move the package holds each, so each names the package's modules.

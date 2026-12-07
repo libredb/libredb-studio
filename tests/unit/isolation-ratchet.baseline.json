@@ -20,9 +20,9 @@
     "grantRegister.legacyRows": 0,
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
-    "contract.singleConsumerMembers": 175,
+    "contract.singleConsumerMembers": 176,
     "contract.unclassifiedStampedMembers": 0,
-    "contract.smallestEngineMembers": 51,
+    "contract.smallestEngineMembers": 50,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -368,6 +368,7 @@
       "engines[].sqlStatements.previewTimeWindow",
       "engines[].sqlStatements.previewTimeWindow.examples",
       "engines[].sqlText.grammar.alternateQuoting",
+      "engines[].sqlText.grammar.completionWords",
       "engines[].sqlText.grammar.completionWords.functions",
       "engines[].sqlText.grammar.completionWords.keywords",
       "engines[].sqlText.grammar.confirmCodeForms[]|codeFormComputedCall",
@@ -473,8 +474,7 @@
       "engines[].safeguards.writePaths.transaction",
       "engines[].safeguards.writePaths.transaction.reach",
       "engines[].sqlText",
-      "engines[].sqlWriting",
-      "engines[].statementLanguageData"
+      "engines[].sqlWriting"
     ]
   }
 }

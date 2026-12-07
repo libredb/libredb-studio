@@ -124,7 +124,6 @@
           "operations": [],
           "reader": "names-no-operation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": null
         },
         "agent": {
@@ -293,8 +292,7 @@
               "shape": "The request's shape falls outside what a bounded NETCONF read may be, which is a decision about the contract rather than about a valid console request; a differently shaped read may still be admitted."
             },
             "writtenIn": "one NETCONF read request this editor runs, a JSON object written as the console writes it: {\"datastore\": \"running\", \"path\": \"ietf-interfaces:interfaces\", \"limit\": 100}, which reads the configuration (running, candidate or startup) or the configuration and state (operational or intended) under a path that names its module on its first node, one more name per level and a list entry's keys after = (interface=eth0), with a key's \"/\" written %2F (interface=ge-0%2F0%2F0). There is no XML, no edit-config or other operation, and no RESTCONF URL. Never draft a read of a node agent mode withholds: nothing checks a draft, and the editor that runs it answers every value, those included. Withheld from agent mode, decided from the YANG modules the device itself serves: the ietf-keystore module whole (the device's keys); the ietf-netconf-acm module whole (its access control groups and rules); every data node a module marks nacm:default-deny-all, with its subtree; every leaf typed crypt-hash (a password hash, of iana-crypt-hash or ietf-system, or a type derived from it); the private-key-type, key-type and password-type choices of ietf-crypto-types (private keys, symmetric keys and passwords); every leafref that may point at a withheld node, which is withheld as that node is; every unresolved leafref, one whose target cannot be found in the device's modules, and every leaf whose type names a typedef no module the device serves declares; and every entry of a list keyed by a withheld leaf. A withheld node answers its path and its reason, never its value; every other node, configuration and state alike, is read. The inventory names each module's top-level nodes, never a value the device holds"
-          },
-          "mcp": null
+          }
         }
       },
       "editor": {
@@ -344,15 +342,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -612,8 +602,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "419c700079ad5b0eb721eda8087c545f2917ab5f1b82cfce23a1a746a695a971",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "eaea41ff90611d08738dbc10d116e41f24089ed6a5f56b19b67eb43821c9a9bc",
           "connectionFieldClasses": [
             {
               "field": "hostKeyFingerprint",

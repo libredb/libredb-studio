@@ -39,7 +39,7 @@ import {
   freezeContext,
   freezeData,
 } from "@libredb/provider-sdk/calls";
-import type { AgentCuratedReading, ComposedCalls } from "@libredb/provider-sdk/manifest";
+import type { ComposedAgentCuratedReading, ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -59,7 +59,7 @@ import {
 export interface AgentSession {
   readonly calls: ComposedCalls;
   readonly readOnlyStatements: boolean;
-  readonly readings: readonly AgentCuratedReading[];
+  readonly readings: readonly ComposedAgentCuratedReading[];
   agentReading?(request: AgentReadingRequest, ctx: CallContext): Promise<AgentReadingAnswer>;
 }
 
@@ -107,7 +107,7 @@ export async function agentReadingCall(
     if (refusals.length > 0) return refusedBefore(refusals, ctx);
   }
   // The request check admitted it, so it names a reading the session states.
-  const reading = session.readings.find(({ id }) => id === request.reading) as AgentCuratedReading;
+  const reading = session.readings.find(({ id }) => id === request.reading) as ComposedAgentCuratedReading;
   freezeContext(ctx);
   freezeData(request);
   const running = startCall(() => sessionReading(session, request, ctx));

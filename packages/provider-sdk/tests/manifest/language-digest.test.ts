@@ -1,19 +1,20 @@
 /**
- * The language data digest (src/lib/db/language-digest.ts): the SHA-256 of an engine declaration's statement language
- * data, `statementLanguageData`, over the canonical text the grammar digest uses (src/lib/db/canonical-json.ts). The
- * canonical text and the digest are read here on hand-made values; the server catalog's composer, which hands a
- * package engine's digest to the grant reader, is the digest's one importer in src.
+ * The language data digest (src/manifest/digests.ts, which Studio's src/lib/db/language-digest.ts re-exports): the
+ * SHA-256 of an engine declaration's statement language data, `statementLanguageData`, over the canonical text the
+ * grammar digest uses (src/sql/canonical-json.ts). The canonical text and the digest are read here on hand-made values;
+ * Studio's server catalog's composer, which hands a package engine's digest to the grant reader, is Studio's digest
+ * module's one importer in src.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { ConsoleData, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import {
   canonicalLanguageDataText,
   type DigestedEngine,
   engineLanguageSha256,
   languageDataSha256,
-} from "@/lib/db/language-digest";
+} from "@libredb/provider-sdk/digests";
 
 /** Statement language data, not null. */
 type Data = NonNullable<StatementLanguageData>;
@@ -29,7 +30,6 @@ function languageData(change: (data: Editable) => void = () => {}): Data {
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: null,
     },
     agent: null,
@@ -141,7 +141,6 @@ describe("the language data digest", () => {
       agent: null,
       confirmation: {
         maxTextBytes: null,
-        safetyAnalysis: false,
         decidesAlone: true,
         reader: "names-no-operation",
         operations: [],
@@ -151,7 +150,7 @@ describe("the language data digest", () => {
     const digest = languageDataSha256(data);
 
     expect(canonicalLanguageDataText(data)).toBe(
-      '{"agent":null,"confirmation":{"decidesAlone":true,"maxTextBytes":null,"operations":[],"reader":"names-no-operation","safetyAnalysis":false},"name":"acmeql"}',
+      '{"agent":null,"confirmation":{"decidesAlone":true,"maxTextBytes":null,"operations":[],"reader":"names-no-operation"},"name":"acmeql"}',
     );
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect(digest).toBe(createHash("sha256").update(canonicalLanguageDataText(data)).digest("hex"));
@@ -161,7 +160,10 @@ describe("the language data digest", () => {
       languageData((d) => (d.name = "acmeqm")),
       languageData((d) => (d.confirmation = { ...d.confirmation, operations: ["drop"] })),
       languageData((d) => (d.confirmation = { ...d.confirmation, reader: "names-other" as never })),
-      languageData((d) => (d.confirmation = { ...d.confirmation, decidesAlone: false })),
+      languageData((d) => {
+        const { decidesAlone: _stated, ...confirmation } = d.confirmation;
+        d.confirmation = confirmation;
+      }),
       languageData((d) => (d.confirmation = { ...d.confirmation, safetyAnalysis: true })),
       languageData((d) => (d.confirmation = { ...d.confirmation, maxTextBytes: 1 })),
     ];
@@ -211,7 +213,7 @@ describe("the language data digest", () => {
       languageData((d) => (d.agent = requestForm((f) => (f.common[0].rule.characters[0].to = "y")))),
       languageData((d) => (d.agent = requestForm((f) => (f.common[0].rule.refused[0].prefixes = ["-"])))),
       languageData((d) => (d.agent = requestForm((f) => (f.common[1].rule.maximum = 499)))),
-      languageData((d) => (d.agent = requestForm((f) => (f.common[1].rule.default = null)))),
+      languageData((d) => (d.agent = requestForm((f) => delete f.common[1].rule.default))),
       languageData((d) => (d.agent = requestForm((f) => (f.keys = ["limit", "topic"])))),
     ];
     const digests = changed.map((item) => languageDataSha256(item));
@@ -258,7 +260,7 @@ describe("the language data digest", () => {
   test("the agent part's MCP statement tool is digested with the rest of the data: any changed name, flag, byte, fill or part boundary changes the digest, and member order does not", () => {
     const stated = languageDataSha256(languageData((d) => (d.agent = requestForm())));
     const { request, text, mcp } = requestForm();
-    if (mcp === null) throw new Error("The fixture states an MCP statement tool.");
+    if (mcp === undefined) throw new Error("The fixture states an MCP statement tool.");
     const reordered = languageData((d) => {
       d.agent = {
         mcp: {
@@ -296,7 +298,10 @@ describe("the language data digest", () => {
       languageData(
         (d) => (d.agent = requestForm(undefined, undefined, (m) => (m.text.readPast[1] = { fill: "shewn" }))),
       ),
-      languageData((d) => (d.agent = { ...requestForm(), mcp: null })),
+      languageData((d) => {
+        const { mcp: _stated, ...agent } = requestForm();
+        d.agent = agent;
+      }),
     ];
     const digests = changed.map((item) => languageDataSha256(item));
     expect(digests).not.toContain(stated);
@@ -329,7 +334,6 @@ function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleDat
       pathPrefix: "/",
       shortForm: true,
       commentMarkers: ["#"],
-      bodyComments: false,
       maxTextBytes: 4096,
       maxDepth: 32,
       maxNodes: 4096,
@@ -352,7 +356,6 @@ function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleDat
         op: "items/put",
         class: "write",
         params: [{ name: "item", kind: "name" }],
-        query: [],
         body: "required",
       },
     ],
@@ -361,10 +364,13 @@ function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleDat
   return data;
 }
 
-/** An engine stating `data` as its statement language data and, where given, `console` as its console. */
-function engineStating(data: Data | null, console?: ConsoleData): DigestedEngine {
+/**
+ * An engine stating `data` as its statement language data, leaving the member out where it is not given, and, where
+ * given, `console` as its console.
+ */
+function engineStating(data: Data | undefined, console?: ConsoleData): DigestedEngine {
   return {
-    statementLanguageData: data,
+    ...(data === undefined ? {} : { statementLanguageData: data }),
     editor: { language: console === undefined ? {} : { consoleData: console } },
   } as DigestedEngine;
 }
@@ -374,9 +380,9 @@ describe("the engine's language digest", () => {
     const data = languageData();
     // No console: the language data's own digest, so no digest a register row states today changes.
     expect(engineLanguageSha256(engineStating(data))).toBe(languageDataSha256(data));
-    // No statement language data: no digest, with or without a console.
-    expect(engineLanguageSha256(engineStating(null))).toBeNull();
-    expect(engineLanguageSha256(engineStating(null, consoleData()))).toBeNull();
+    // Statement language data left out: no digest, with or without a console.
+    expect(engineLanguageSha256(engineStating(undefined))).toBeNull();
+    expect(engineLanguageSha256(engineStating(undefined, consoleData()))).toBeNull();
 
     // A console beside the data: the canonical text of both, under their member names.
     const stated = engineLanguageSha256(engineStating(data, consoleData()));

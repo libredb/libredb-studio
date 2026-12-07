@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { composeStatementLanguageData, type StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentLanguagePack, languageToolArms } from "@/lib/agent/languages/index";
@@ -115,8 +115,8 @@ describe("the server's declared language registries", () => {
     const data = planted.manifest.engines[0]?.statementLanguageData as NonNullable<StatementLanguageData>;
     const agent = data.agent as NonNullable<typeof data.agent>;
 
-    // The record's data, by reference: the admitted declaration's own.
-    expect(servedLanguageData().at(-1)).toBe(data);
+    // The record's data: the admitted declaration's own, composed.
+    expect(servedLanguageData().at(-1)).toEqual(composeStatementLanguageData(data));
     expect(servedNames()).toEqual(["acmeread"]);
 
     const server = languageServerPack(ACME);
@@ -182,7 +182,7 @@ describe("the server's declared language registries", () => {
     ];
     for (const rows of ungranted) {
       installServerCatalog(catalogOf([planted], rows));
-      expect(servedEngines().get("acmeserved")?.statementLanguageData).toBe(data);
+      expect(servedEngines().get("acmeserved")?.statementLanguageData).toEqual(composeStatementLanguageData(data));
       expect(servedNames()).toEqual([]);
       expect(() => languageServerPack(ACME)).toThrow("no server adapter for acmeread");
       expect(() => agentLanguagePack(ACME)).toThrow("no language pack for acmeread");

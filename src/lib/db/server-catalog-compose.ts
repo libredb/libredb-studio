@@ -57,8 +57,8 @@
  * grant it `readsSqlText: false` and `decidesAlone` under its language data), and its statement language and the
  * claims that loosen the confirmation gate with the digest of the statement language data it declares
  * (`declaredLanguageDataRequest`), so a row grants them only for the data it reviewed, compiles its statement language
- * row from that data (`statementLanguageRow` in ./statement-language-row; none where it declares none) and holds the
- * data itself by reference, reads its
+ * row from that data, composed once by the SDK (`composeStatementLanguageData`: none where it leaves it out), with
+ * `statementLanguageRow` in ./statement-language-row, and holds the composed data itself by reference, reads its
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
  * projection (`projectClientFacts`, through its composer `clientFactsOf`), how its plan is asked read of its declared
  * explain format by the strategy Studio holds for it (`heldPlanOffer` in src/lib/explain), composes its SQL
@@ -94,12 +94,15 @@
 import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import {
-  type AgentCuratedReading,
+  absentReading,
   type Calls,
+  type ComposedAgentCuratedReading,
   type ComposedCalls,
   composeCalls,
   composeMaintenance,
   composeObjectModel,
+  type ComposedStatementLanguageData,
+  composeStatementLanguageData,
   type EngineDeclaration,
   type ProviderManifest,
 } from "@libredb/provider-sdk/manifest";
@@ -378,21 +381,18 @@ function packageDatabaseOffer(
 
 /**
  * The curated readings a package engine's declared session holds its agent reading call to
- * (src/lib/provider-host/core/curated-reading.ts): the ones its statement language data states
- * (`statementLanguageData.agent.readings`), only where `grants` name that data, `grants.statementLanguage` equal to its
+ * (src/lib/provider-host/core/curated-reading.ts): the ones its statement language data, `data` as composed (null
+ * where the engine leaves it out), states (`statementLanguageData.agent.readings`), only where `grants` name that data, `grants.statementLanguage` equal to its
  * name, which a register row grants only for the data it reviewed by its digest; none otherwise, so a reading the row
  * did not review is refused `request-reading-not-stated` at the host core, whatever the package offers. The same rule
  * as the agent's served languages (`servedLanguageData` in ./operations/served-language-data).
  */
 function grantedReadings(
-  engine: EngineDeclaration,
+  data: ComposedStatementLanguageData | null,
   grants: EngineGrants,
-): { readonly readings?: readonly AgentCuratedReading[] } {
-  const data = engine.statementLanguageData;
+): { readonly readings?: readonly ComposedAgentCuratedReading[] } {
   const readings = data?.agent?.readings;
-  if (data === null || data === undefined || readings === undefined || grants.statementLanguage !== data.name) {
-    return {};
-  }
+  if (data === null || readings === undefined || grants.statementLanguage !== data.name) return {};
   return { readings };
 }
 
@@ -477,7 +477,7 @@ function declaredRelatives(manifest: ProviderManifest, engine: EngineDeclaration
         Object.freeze({
           product: entry.product,
           tested: Object.freeze(entry.tested.map(({ version }) => version)),
-          notes: Object.freeze([...(entry.notes ?? [])]),
+          notes: Object.freeze([...(entry.notes ?? absentReading("compatibility[].notes"))]),
         }),
       ),
   );
@@ -672,7 +672,7 @@ interface GrantedLanguage {
 function grantedLanguages(claims: readonly Claim[], register: GrantRegister): GrantedLanguage[] {
   const granted: GrantedLanguage[] = [];
   for (const claim of claims) {
-    const data = claim.engine.statementLanguageData;
+    const data = composeStatementLanguageData(claim.engine.statementLanguageData);
     if (data !== null && packageEngineGrants(claim, register).statementLanguage === data.name) {
       granted.push({ claim, name: data.name, tool: data.agent?.mcp?.tool ?? null });
     }
@@ -800,15 +800,17 @@ const NO_SQL_TEXT_REQUEST: SqlTextRequest = Object.freeze({
 
 /**
  * The SQL text request of admitted declaration `engine` as the grant reader reads it: its `readsSqlText`, exempt forms
- * and redaction as declared, and the digest of the grammar it declares, computed here on the server
- * (./grammar-digest), so no module the browser loads hashes a grammar; or `NO_SQL_TEXT_REQUEST` where its `sqlText` is
- * null.
+ * and redaction as declared, none of the exempt forms where its grammar leaves them out, and the digest of the grammar
+ * it declares, computed here on the server
+ * (./grammar-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes a grammar; or
+ * `NO_SQL_TEXT_REQUEST` where its `sqlText` is null.
  */
 export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextRequest {
   if (engine.sqlText === null) return NO_SQL_TEXT_REQUEST;
   return {
     readsSqlText: engine.sqlText.readsSqlText,
-    confirmExemptForms: engine.sqlText.grammar.confirmExemptForms,
+    confirmExemptForms:
+      engine.sqlText.grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
     redaction: engine.sqlText.redaction,
     grammarSha256: grammarSha256(engine.sqlText.grammar),
   };
@@ -817,7 +819,8 @@ export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextReques
 /**
  * The statement language data request of admitted declaration `engine` as the grant reader reads it: the digest of the
  * data it declares, and of the console it states as data beside it (`engineLanguageSha256`), computed here on the
- * server (./language-digest), so no module the browser loads hashes it, or null where it declares none.
+ * server (./language-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes it, or
+ * null where it declares none.
  */
 export function declaredLanguageDataRequest(engine: EngineDeclaration): LanguageDataRequest {
   return {
@@ -953,6 +956,9 @@ export function composeServerCatalog(
     }
     // The engine's maintenance composed once: the session's declared maintenance and the record's list read it.
     const maintenance = composeMaintenance(engine.facets);
+    // The engine's statement language data composed once, null where it leaves it out: the session's granted readings,
+    // the package's confirmation reader, the record's statement language row and the record's data read it.
+    const statementLanguageData = composeStatementLanguageData(engine.statementLanguageData);
     const source: EngineRecord["source"] = Object.freeze({
       name: pkg.name,
       version: pkg.version,
@@ -974,7 +980,7 @@ export function composeServerCatalog(
           ...(engine.objects === undefined ? {} : { objectModel: composeObjectModel(engine.objects) }),
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
           ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
-          ...grantedReadings(engine, grants),
+          ...grantedReadings(statementLanguageData, grants),
           // The explain formats a session's open may state it measured, which the host core reads its refinement against.
           ...(explainFormats.length === 0 ? {} : { explainFormats }),
         }),
@@ -983,7 +989,6 @@ export function composeServerCatalog(
     // The package's confirmation reader, bound only where its language data names one and the engine's register row
     // reviewed that data (`grants.reviewedLanguage`); otherwise none, and the row compiled below asks about every
     // statement (src/lib/db/statement-language-row.ts).
-    const statementLanguageData = engine.statementLanguageData;
     const confirmationReader =
       statementLanguageData?.confirmation.reader === "package-function" && grants.reviewedLanguage
         ? (text: string) => readPackageConfirmation({ id: id as EngineId, source, grants, statementLanguageData }, text)
@@ -1047,8 +1052,9 @@ export function composeServerCatalog(
           statedConsole(engine.editor.language.monacoId, engine.editor.language.consoleData),
           confirmationReader,
         ),
-        // The data itself, by reference, which the agent's registries compose only where the grants above name it.
-        statementLanguageData: engine.statementLanguageData,
+        // The composed data itself, by reference, which the agent's registries compose only where the grants above name
+        // it.
+        statementLanguageData,
         // Neither explain value is the restrictive one, so the gate reads a package's statements under both (S-8).
         explainReading: "either",
         // The composed list, the one the session's declared maintenance above holds by reference.

@@ -73,16 +73,14 @@ const STATED_CONSOLE = {
   dialect: {
     methods: ["GET"],
     pathPrefix: "/",
-    shortForm: false,
     commentMarkers: ["#"],
-    bodyComments: false,
     maxTextBytes: 4096,
     maxDepth: 32,
     maxNodes: 4096,
     maxNumericLeaves: 262_144,
     maxScalarLeaves: 32_768,
   },
-  routes: [{ method: "GET", template: "items", op: "items", class: "read", params: [], query: [], body: "none" }],
+  routes: [{ method: "GET", template: "items", op: "items", class: "read", body: "none" }],
 };
 
 const scratch = scratchDirectory("libredb-admission-");
@@ -1831,7 +1829,6 @@ describe("the function table", () => {
           reader: "package-function",
           function: "confirmationReader",
           decidesAlone: true,
-          safetyAnalysis: false,
           maxTextBytes: null,
         },
         agent: null,

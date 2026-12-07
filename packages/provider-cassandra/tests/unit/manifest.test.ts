@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -194,7 +195,12 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row but the statementRead reason, which names the package's module", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    expect(engine?.grants?.grants).toEqual({
+      ...legacyRow.grants,
+      ...engineDigests(engine as NonNullable<typeof engine>),
+      metadataEndpoint: false,
+    } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);
     expect(reasons?.sshTunnel).toBe(legacyRow.reasons.sshTunnel);
@@ -206,9 +212,9 @@ describe("the manifest", () => {
     );
     expect(reasons?.statementRead).not.toBe(legacyRow.reasons.statementRead);
     expect(Object.keys(reasons ?? {}).sort()).toEqual(Object.keys(legacyRow.reasons).sort());
-    // The digest of the grammar the register row granted stays: the grammar is the declaration's, unchanged.
+    // The grammar digest the row grants is the declaration's own text's, restated when #3253 left its none members out.
     expect(engine?.grants?.grants.grammarSha256).toBe(
-      "58394dadd8d98cb30432a7a45ee2c8bae297cd4b9ec6c7f872cd22af4a8be6e9",
+      engineDigests(engine as NonNullable<typeof engine>).grammarSha256,
     );
   });
 

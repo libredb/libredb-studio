@@ -36,7 +36,7 @@
  * refused as `AgentLanguageCatalogBootUnfinishedError`, which names that boot, so no registry is composed then.
  */
 import type { InventoryCheckInventory } from "@libredb/provider-sdk/calls";
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
   type EngineRecord,
   servedEngines,
@@ -77,7 +77,7 @@ export class AgentLanguageCatalogBootUnfinishedError extends Error {
 }
 
 /** Each answer, by the Map of served records it was read from. */
-const SERVED = new WeakMap<ReadonlyMap<string, EngineRecord>, readonly NonNullable<StatementLanguageData>[]>();
+const SERVED = new WeakMap<ReadonlyMap<string, EngineRecord>, readonly ComposedStatementLanguageData[]>();
 
 /**
  * The statement language data of every served record whose grant names it, in catalog order, each by reference,
@@ -87,7 +87,7 @@ const SERVED = new WeakMap<ReadonlyMap<string, EngineRecord>, readonly NonNullab
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
  *   server's engine catalog.
  */
-export function servedLanguageData(): readonly NonNullable<StatementLanguageData>[] {
+export function servedLanguageData(): readonly ComposedStatementLanguageData[] {
   if (serverCatalogBootUnfinished()) throw new AgentLanguageCatalogBootUnfinishedError();
   if (serverCatalogBooting()) throw new AgentLanguageCompositionOrderError();
   const served = servedEngines();

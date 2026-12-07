@@ -96,7 +96,6 @@
           "operations": [],
           "reader": "names-no-operation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": null
         },
         "agent": {
@@ -335,11 +334,9 @@
                 "GET"
               ],
               "pathPrefix": "/",
-              "shortForm": false,
               "commentMarkers": [
                 "#"
               ],
-              "bodyComments": false,
               "maxTextBytes": 4096,
               "maxDepth": 32,
               "maxNodes": 4096,
@@ -352,7 +349,6 @@
                 "template": "probe",
                 "op": "probe",
                 "class": "read",
-                "params": [],
                 "query": [
                   {
                     "name": "deviceType",
@@ -385,7 +381,6 @@
                 "template": "current",
                 "op": "current",
                 "class": "read",
-                "params": [],
                 "query": [
                   {
                     "name": "path",
@@ -434,7 +429,6 @@
                 "template": "sample",
                 "op": "sample",
                 "class": "read",
-                "params": [],
                 "query": [
                   {
                     "name": "path",
@@ -499,7 +493,6 @@
                 "template": "assets",
                 "op": "assets",
                 "class": "read",
-                "params": [],
                 "query": [
                   {
                     "name": "type",
@@ -554,7 +547,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               }
             ]
@@ -587,15 +579,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -848,8 +832,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "51a96520acb61d8fb1fac939275a6112fd6ba03eae81aa60794c35b59daaf211",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "2c1fdf42d04874e5a21c8c2be232db51b6fe0f07420e333c3790f640d8e928f0",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

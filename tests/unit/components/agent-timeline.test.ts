@@ -26,10 +26,11 @@ import { enginesNamedIn } from "../../helpers/published-engines";
 import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentRailOf } from "@/lib/agent/posture";
 import type { ClientAgentRail, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
-import type {
-  AgentCuratedReading,
-  AgentRecommendationCard,
-  StatementLanguageData,
+import {
+  type AgentCuratedReading,
+  type AgentRecommendationCard,
+  composeStatementLanguageData,
+  type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { nextStatus, type AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
@@ -2695,7 +2696,9 @@ describe("a stored card of a word Studio's own cards no longer hold", () => {
   /** The card words of `card`, stated by the planted language `acmestoredcard` of the engine `acmestoredengine`. */
   const wordsOf = (card: AgentRecommendationCard) => {
     const packs = clientPacksOf(
-      composeDeclaredLanguages([acmereadCardData("acmestoredcard", "run_acmestoredcard_read", card)]),
+      composeDeclaredLanguages([
+        composeStatementLanguageData(acmereadCardData("acmestoredcard", "run_acmestoredcard_read", card)),
+      ]),
     );
     const rail = agentRailOf({ id: "acmestoredengine", grants: { statementLanguage: "acmestoredcard" } }, packs);
     const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
@@ -3660,7 +3663,9 @@ describe("what a provider package's curated reading wrote, in Studio's own sente
         },
       },
     };
-    const packs = clientPacksOf(composeDeclaredLanguages([{ ...data, agent: { ...agent, readings: [stated] } }]));
+    const packs = clientPacksOf(
+      composeDeclaredLanguages([composeStatementLanguageData({ ...data, agent: { ...agent, readings: [stated] } })]),
+    );
     const rail = agentRailOf({ id: "acmeengine", grants: { statementLanguage: "acmeread" } }, packs);
     const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
     if (words === undefined) throw new Error("the rail of a language that states a reading carries no reading words");
@@ -3774,7 +3779,9 @@ describe("what a provider package's curated reading wrote, in Studio's own sente
 
   test("a declared card's entry quotes the change by its declared line and offers nothing to an editor", () => {
     // The card's words travel as the reading words do: composed into the engine's agent rail and read back from JSON.
-    const packs = clientPacksOf(composeDeclaredLanguages([acmereadCardData("acmecarded", "run_acmecarded_read")]));
+    const packs = clientPacksOf(
+      composeDeclaredLanguages([composeStatementLanguageData(acmereadCardData("acmecarded", "run_acmecarded_read"))]),
+    );
     const rail = agentRailOf({ id: "acmeengine", grants: { statementLanguage: "acmecarded" } }, packs);
     const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
     if (words?.card === undefined) throw new Error("the rail of a language that states a card carries no card words");

@@ -13,13 +13,12 @@
  * core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { spelledName } from "@libredb/provider-sdk/completion";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { influxqlSelectQuery, influxqlTableQuery } from "../../src/influxql-generators";
 import { InfluxqlQuoteError, influxqlSource } from "../../src/influxql-quote";
@@ -76,7 +75,7 @@ describe("the manifest", () => {
     // the legacy leg).
     expect(LEGACY.influxdb.declaration.statementLanguageData).toBeNull();
     expect(engineOf("influxdb").statementLanguageData?.name).toBe("influxql");
-    expect(engineOf("influxdb3").statementLanguageData).toBeNull();
+    expect(engineOf("influxdb3").statementLanguageData).toBeUndefined();
     expect(LEGACY.influxdb.declaration.editor.dialect).toBeNull();
     expect(engineOf("influxdb").editor.dialect?.name).toBe("influxql");
     expect(engineOf("influxdb3").editor.dialect).toBeNull();
@@ -99,15 +98,14 @@ describe("the manifest", () => {
     }
     // The digest is the SHA-256 of the language data's canonical text, as Studio's register census and its
     // providers:key command hash an engine that states no console as data.
-    const digest = createHash("sha256")
-      .update(canonicalJsonText(influxdb.statementLanguageData, "statement language"))
-      .digest("hex");
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(influxdb);
     expect(LEGACY.influxdb.row.grants.languageSha256).toBeNull();
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     expect(stated.grants).toEqual({
       ...LEGACY.influxdb.row.grants,
+      ...digests,
       metadataEndpoint: false,
-      languageSha256: digest,
     } as never);
     // The reasons are the legacy row's but those that named a module of Studio's the switch deleted, a legacy provider
     // method, the browser or a parked document: each now names where the package holds the claim. The digest's own
@@ -143,7 +141,11 @@ describe("the manifest", () => {
     const { row } = LEGACY.influxdb3;
     expect(row.engine).toBe("influxdb3");
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(engineOf("influxdb3").grants?.grants).toEqual({ ...row.grants, metadataEndpoint: false } as never);
+    expect(engineOf("influxdb3").grants?.grants).toEqual({
+      ...row.grants,
+      ...engineDigests(engineOf("influxdb3")),
+      metadataEndpoint: false,
+    } as never);
     expect(row.grants.languageSha256).toBeNull();
     expect(engineOf("influxdb").grants?.grants).toMatchObject({
       writeReach: "none",

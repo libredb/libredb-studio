@@ -7,9 +7,9 @@
  * The tool states its name, its `holdsNoTables` flag and its words, and may state three members more, each composed
  * here and nowhere else: a least timeout with the reason a smaller one is refused (`leastTimeout`), whether its answers
  * carry the provider's warnings (`answersWarnings`), and whether list_connections leaves a connection's database
- * setting out of its row (`withholdsDatabase`). A member left absent, or stated at the value an absent one reads as
- * (null, false, false), composes no member at all, so the shared least holds, an answer carries no warning, and
- * list_connections keeps the setting, as on a module language's facet that states none. Studio fixes the rest, the
+ * setting out of its row (`withholdsDatabase`). A member the tool leaves out is composed by the SDK at its absent reading
+ * (null, false, false), which composes no member of the facet at all, so the shared least holds, an answer carries no
+ * warning, and list_connections keeps the setting, as on a module language's facet that states none. Studio fixes the rest, the
  * restrictive choice each time: the statement arrives as a non-empty string under `statement`; the tool takes no
  * `database` key and no offset, refuses an input key it does not name, and is fenced by the language's own admission,
  * its declared request form.
@@ -29,7 +29,7 @@ import type {
   AgentMcpReadPastCount,
   AgentMcpText,
   AgentText,
-  StatementLanguageAgent,
+  ComposedStatementLanguageAgent,
 } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import { type DeclaredAgentLanguage, filledText } from "./declared-client";
@@ -103,9 +103,7 @@ function readPastText<Count extends keyof ReadPastFills>(
  * The MCP facet of a declared language whose agent part is `agent`, frozen, or null where the part states no MCP
  * statement tool. The tool's name is branded as a declared tool here, and nowhere else.
  */
-export function composeDeclaredMcpFacet(
-  agent: NonNullable<StatementLanguageAgent>,
-): AgentLanguageMcpComposedFacet | null {
+export function composeDeclaredMcpFacet(agent: ComposedStatementLanguageAgent): AgentLanguageMcpComposedFacet | null {
   const { mcp } = agent;
   if (mcp === null) return null;
   const { text, leastTimeout } = mcp;
@@ -125,11 +123,11 @@ export function composeDeclaredMcpFacet(
       rowOverCap: mcpText(text, "rowOverCap", {}),
       reached: filledText(agent.text, "copy", "reached", {}),
     }),
-    ...(leastTimeout === undefined || leastTimeout === null
+    ...(leastTimeout === null
       ? {}
       : { leastTimeout: Object.freeze({ ms: leastTimeout.ms, why: fillAgentText(leastTimeout.why, {}) }) }),
-    ...(mcp.answersWarnings === true ? { answersWarnings: true } : {}),
-    ...(mcp.withholdsDatabase === true ? { withholdsDatabase: true } : {}),
+    ...(mcp.answersWarnings ? { answersWarnings: true } : {}),
+    ...(mcp.withholdsDatabase ? { withholdsDatabase: true } : {}),
   } satisfies AgentLanguageMcpComposedFacet);
 }
 

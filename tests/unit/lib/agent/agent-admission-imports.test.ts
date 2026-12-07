@@ -78,7 +78,7 @@ describe("the agent admission's imports", () => {
     const shipped = shippedLanguageData().map((data) => data.name);
     // The languages every shipped engine's manifest states as data.
     const stated = shippedEngines().flatMap(({ declaration }) =>
-      declaration.statementLanguageData === null ? [] : [declaration.statementLanguageData.name],
+      declaration.statementLanguageData === undefined ? [] : [declaration.statementLanguageData.name],
     );
     expect(stated.length).toBeGreaterThan(0);
     expect([...shipped].sort()).toEqual([...new Set(stated)].sort());

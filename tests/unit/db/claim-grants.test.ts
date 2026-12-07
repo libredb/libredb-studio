@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { LEGACY_KEY, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
 import {
   AGENT_READING_NAMES,
@@ -48,6 +49,7 @@ import {
   packageRow,
   PLANTED_HOST_PATH_FIELDS,
   withLoosestClaims,
+  withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { type Input, valueInputs } from "../../helpers/value-inputs";
 import { shippedEngineIds } from "../../helpers/shipped-engines";
@@ -1633,6 +1635,156 @@ describe("Studio's grant of an engine's statement language data", () => {
       expect([record.id, record.grants.reviewedLanguage]).toEqual([record.id, record.statementLanguageData !== null]);
     }
     expectSomeNotAll(PUBLISHED.map(({ record }) => record.statementLanguageData !== null));
+  });
+});
+
+describe("Studio's grant of an engine that leaves its statement language data out", () => {
+  test("a declaration that leaves its statement language data out is granted what it was granted stating none: no language of its own data, and its text read as SQL", () => {
+    // The engine speaks SQL, requests no statement language and leaves the data out, an engine's only spelling of none
+    // (#3253); its row reviews its grammar, names the SQL language and reads its text as SQL, and reviews no language
+    // data, so no language is granted without the request. The expected values are the ones the same planted engine
+    // stating `statementLanguageData: null` was granted before the member became optional.
+    const manifest = admittedManifest("acmenolanguage", (engine) => {
+      delete (engine as Record<string, unknown>).statementLanguageData;
+    });
+    const [declared] = manifest.engines;
+    if (declared === undefined) throw new Error("the planted manifest of acmenolanguage has no engine");
+    expect(Object.hasOwn(declared, "statementLanguageData")).toBe(false);
+    const pkg = admittedFor("acme-nolanguage", manifest);
+    const row = packageRow(pkg, "acmenolanguage", {
+      statementLanguage: "sql",
+      readsSqlText: true,
+      redaction: { kind: "sql", nameQuote: '"' },
+      grammarSha256: declaredSqlTextRequest(declared).grammarSha256,
+      languageSha256: null,
+    });
+    installServerCatalog(composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row])));
+    const answer = serverEngine("acmenolanguage");
+    if (answer.kind !== "served") throw new Error(`answered ${answer.kind}`);
+    const { grants, statementLanguageData, statementLanguageRow } = answer.engine;
+
+    expect({
+      statementLanguageData,
+      statementLanguageRow,
+      statementLanguage: grants.statementLanguage,
+      requestsStatementLanguage: grants.requestsStatementLanguage,
+      readsSqlText: grants.readsSqlText,
+      decidesAlone: grants.decidesAlone,
+      reviewedGrammar: grants.reviewedGrammar,
+      reviewedLanguage: grants.reviewedLanguage,
+    }).toEqual({
+      statementLanguageData: null,
+      statementLanguageRow: null,
+      statementLanguage: null,
+      requestsStatementLanguage: false,
+      readsSqlText: true,
+      decidesAlone: false,
+      reviewedGrammar: true,
+      reviewedLanguage: false,
+    });
+    forgetServerCatalog();
+  });
+});
+
+describe("Studio's grant of an engine whose pinned segments leave a member out", () => {
+  /** A planted engine's declaration as its manifest states it, each segment a record the edits below may change. */
+  type Planted = Record<string, Record<string, Record<string, unknown>>>;
+  /**
+   * The grants of planted engine `id`, whose manifest is the minimal one changed by `stated`, under a register row that
+   * grants it `grants` and states the two digests `engineDigests` takes of the minimal manifest changed by `reviewed`:
+   * the text the row reviewed.
+   */
+  const grantedUnder = (
+    id: string,
+    reviewed: (engine: Planted) => void,
+    stated: (engine: Planted) => void,
+    grants: Partial<RegisterGrants>,
+  ): EngineGrants => {
+    const reviewedEngine = admittedManifest(id, (engine) => reviewed(engine as unknown as Planted)).engines[0];
+    const manifest = admittedManifest(id, (engine) => stated(engine as unknown as Planted));
+    if (reviewedEngine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
+    const pkg = admittedFor(`${id}-package`, manifest);
+    const row = packageRow(pkg, id, { ...grants, ...engineDigests(reviewedEngine) });
+    installServerCatalog(composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row])));
+    const answer = serverEngine(id);
+    forgetServerCatalog();
+    if (answer.kind !== "served") throw new Error(`answered ${answer.kind}`);
+    return answer.engine.grants;
+  };
+  const FORMS = [["DROP", "SNAPSHOT"]];
+  const grammarOf = (engine: Planted): Record<string, unknown> => engine.sqlText?.grammar as Record<string, unknown>;
+
+  test("a declaration that leaves its exempt forms out requests none and is granted none", () => {
+    const manifest = admittedManifest("acmenoexempt");
+    const [declared] = manifest.engines;
+    if (declared === undefined) throw new Error("the planted manifest of acmenoexempt has no engine");
+    expect(Object.hasOwn(declared.sqlText?.grammar ?? {}, "confirmExemptForms")).toBe(false);
+    expect(declaredSqlTextRequest(declared).confirmExemptForms).toEqual([]);
+
+    // Its row reviewed this very grammar and lists an exempt form: none is granted, since none is requested.
+    const grants = grantedUnder(
+      "acmenoexempt",
+      () => {},
+      () => {},
+      { confirmExemptForms: FORMS },
+    );
+    expect([grants.reviewedGrammar, grants.confirmExemptForms]).toEqual([true, []]);
+  });
+
+  test("a row grants a language only for the data whose digest it states: data that states safetyAnalysis where the reviewed text left it out is unreviewed and granted no language", () => {
+    // The planted engine requests the language its data names, so a reviewed row grants it.
+    const requestingAcmeql = (engine: Planted) => {
+      withStatementLanguageData(engine as never);
+      (engine as Record<string, unknown>).agent = { statementLanguage: "acmeql" };
+    };
+    const languageGrants = (stated: (engine: Planted) => void) => {
+      const { statementLanguage, reviewedLanguage } = grantedUnder(
+        "acmeanalysed",
+        (engine) => requestingAcmeql(engine),
+        (engine) => {
+          requestingAcmeql(engine);
+          stated(engine);
+        },
+        { statementLanguage: "acmeql", decidesAlone: true },
+      );
+      return { statementLanguage, reviewedLanguage };
+    };
+
+    // The reviewed text itself is granted its language.
+    expect(languageGrants(() => {})).toEqual({ statementLanguage: "acmeql", reviewedLanguage: true });
+    expect(
+      languageGrants((engine) => {
+        const confirmation = engine.statementLanguageData?.confirmation;
+        if (confirmation === undefined) throw new Error("the planted engine states no confirmation");
+        (confirmation as Record<string, unknown>).safetyAnalysis = true;
+      }),
+    ).toEqual({ statementLanguage: null, reviewedLanguage: false });
+  });
+
+  test("a grammar that states an exempt form the reviewed text left out is unreviewed and granted no exempt form", () => {
+    const grants = grantedUnder(
+      "acmeexempting",
+      () => {},
+      (engine) => (grammarOf(engine).confirmExemptForms = FORMS),
+      { confirmExemptForms: FORMS },
+    );
+
+    expect([grants.reviewedGrammar, grants.confirmExemptForms]).toEqual([false, []]);
+    // The same row over the text it reviewed, stating the form, grants it.
+    const reviewedStating = grantedUnder(
+      "acmeexempting",
+      (engine) => (grammarOf(engine).confirmExemptForms = FORMS),
+      (engine) => (grammarOf(engine).confirmExemptForms = FORMS),
+      { confirmExemptForms: FORMS },
+    );
+    expect([reviewedStating.reviewedGrammar, reviewedStating.confirmExemptForms]).toEqual([true, FORMS]);
+  });
+
+  test("a grammar that leaves out a confirm form the reviewed text stated is unreviewed", () => {
+    const stating = (engine: Planted) => (grammarOf(engine).confirmForms = [["PURGE", "WIDGET"]]);
+
+    expect(grantedUnder("acmeconfirming", stating, () => {}, {}).reviewedGrammar).toBe(false);
+    expect(grantedUnder("acmeconfirming", stating, stating, {}).reviewedGrammar).toBe(true);
   });
 });
 

@@ -31,6 +31,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -109,7 +110,7 @@ describe("the confirmation gate's reading", () => {
     // neither a one-click nor a typed confirmation is ever asked, as before.
     expect(legacy.confirmation.operations).toEqual([]);
     expect(admission.confirmation).toEqual({ operationsNamed: [], read: corpus.length });
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "names-no-operation",
       decidesAlone: legacy.confirmation.decidesAlone,
@@ -309,7 +310,7 @@ describe("the language's words", () => {
     const { detail, noun } = legacy.grounding.ungrounded;
     expect(`${detail}\n${filled(text.grounding.ungrounded, { noun })}`).toBe(legacy.grounding.ungrounded.text);
     expect(text.writtenIn).toBe(legacyCapabilities.labels.statementLanguage);
-    expect(agent.mcp).toBeNull();
+    expect(agent.mcp).toBeUndefined();
     // The claim is left out, read at its restrictive value, false (#3252).
     expect(engine?.mcp.statementRead).toBeUndefined();
   });

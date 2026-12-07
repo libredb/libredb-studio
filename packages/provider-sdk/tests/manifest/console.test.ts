@@ -37,16 +37,11 @@ function refusalsFor(value: unknown): readonly ManifestRefusal[] {
   return verdict.admitted ? [] : verdict.refusals;
 }
 
-/** One route of `klass`, its params the placeholders its template writes, each a name. */
-const route = (method: string, template: string, klass: string, body = "none"): Json => ({
-  method,
-  template,
-  op: `op/${klass}`,
-  class: klass,
-  params: [...template.matchAll(/\{([^}]*)\}/g)].map((match) => ({ name: match[1] ?? "", kind: "name" })),
-  query: [],
-  body,
-});
+/** One route of `klass`, its params the placeholders its template writes, each a name, left out where it writes none. */
+const route = (method: string, template: string, klass: string, body = "none"): Json => {
+  const params = [...template.matchAll(/\{([^}]*)\}/g)].map((match) => ({ name: match[1] ?? "", kind: "name" }));
+  return { method, template, op: `op/${klass}`, class: klass, ...(params.length > 0 ? { params } : {}), body };
+};
 
 /** A console of two methods: a read, and one route of each class that is not a read. */
 function consoleData(): Json {
@@ -56,7 +51,6 @@ function consoleData(): Json {
       pathPrefix: "/v1/",
       shortForm: true,
       commentMarkers: ["#"],
-      bodyComments: false,
       maxTextBytes: 65_536,
       maxDepth: 32,
       maxNodes: 4096,
@@ -87,7 +81,6 @@ function manifest(change: (draft: Json) => void = () => {}): Json {
       operations: ["write", "destructive", "admin"],
       reader: "console-route",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: 65_536,
     },
     agent: null,
@@ -128,9 +121,8 @@ describe("a console's route classes read by the confirmation gate", () => {
     for (const template of ["..", ".", "items/..", "../items", "items/./{item}", "./{item}"]) {
       const changed = manifest((m) => {
         languageOf(m).consoleData.routes[0].template = template;
-        languageOf(m).consoleData.routes[0].params = template.includes("{item}")
-          ? [{ name: "item", kind: "name" }]
-          : [];
+        if (template.includes("{item}")) languageOf(m).consoleData.routes[0].params = [{ name: "item", kind: "name" }];
+        else delete languageOf(m).consoleData.routes[0].params;
       });
       expect([template, refusalsFor(changed)]).toEqual([
         template,
@@ -148,9 +140,8 @@ describe("a console's route classes read by the confirmation gate", () => {
     for (const template of ["...", ".well-known/{item}", "items/a.b", "items/..x", "v1.2/{item}"]) {
       const changed = manifest((m) => {
         languageOf(m).consoleData.routes[0].template = template;
-        languageOf(m).consoleData.routes[0].params = template.includes("{item}")
-          ? [{ name: "item", kind: "name" }]
-          : [];
+        if (template.includes("{item}")) languageOf(m).consoleData.routes[0].params = [{ name: "item", kind: "name" }];
+        else delete languageOf(m).consoleData.routes[0].params;
       });
       expect([template, refusalsFor(changed)]).toEqual([template, []]);
     }

@@ -157,9 +157,11 @@
  *   Each one outside the never-converted segments that no `STAMPED_MEMBERS` entry names is refused by name, collected
  *   in `Measurement.stamped`, so it fails the working tree test and `--write`.
  * - Never-converted segments: `NEVER_CONVERTED_SEGMENTS`, a closed list of parts of the engine declaration, each with
- *   its reason, whose required members are never converted to optional: a stamped member under one is not refused,
- *   since each segment is held by its own review (the grammar and language digests, the grant review record). A
- *   member is under a segment when it equals it or continues it with `.`, `[]` or `{}`.
+ *   its reason, whose stamped required members need no `STAMPED_MEMBERS` entry, since each segment is held by its own
+ *   review: a required member of the grant review record is never converted to optional, and a member of the SQL
+ *   grammar, the statement language data or the console data is part of the text a grant's digest reviews, so a member
+ *   added or converted there restates every grant's digest in a commit a reviewer reads. A member is under a segment
+ *   when it equals it or continues it with `.`, `[]` or `{}`.
  *   A segment that is no member the contract member walk reaches is stale and fails.
  * - Stamped member entries: `STAMPED_MEMBERS`, a closed list of reviewed verdicts `{ member, fails, probe, reason }`,
  *   sorted by member. `fails` names the test of the rule the member fails (`one spelling`, `direction` or `history`),
@@ -510,7 +512,10 @@ export interface StampedMember {
   readonly reason: string;
 }
 
-/** A part of the engine declaration whose required members are never converted to optional, with the reason. */
+/**
+ * A part of the engine declaration whose stamped required members need no `STAMPED_MEMBERS` entry, held by its own
+ * review, with the reason.
+ */
 export interface NeverConvertedSegment {
   readonly segment: string;
   readonly reason: string;
@@ -556,7 +561,7 @@ export const LANGUAGE_MACHINERY_MODULES = [
   "packages/provider-sdk/src/manifest/declared-request-form.ts",
   "src/lib/db/operations/declared-language-read.ts",
   "src/lib/db/statement-language-row.ts",
-  "src/lib/db/language-digest.ts",
+  "packages/provider-sdk/src/manifest/digests.ts",
 ] as const;
 
 /**
@@ -1337,19 +1342,30 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
 
 /**
  * The never-converted segments, matching a member equal to the segment or under it (`<segment>.`, `<segment>[]`,
- * `<segment>{}`): a required member there is never converted to optional, and one stamped there needs no entry, since
- * each segment is held by its own review.
+ * `<segment>{}`): a required member stamped there needs no entry, since each segment is held by its own review. A
+ * required member of the grant review record is never converted to optional; a stamped required member under one of
+ * the three digest-pinned segments needs no entry, since a member added or converted there restates every grant's
+ * digest in a commit a reviewer reads.
  */
 export const NEVER_CONVERTED_SEGMENTS: readonly NeverConvertedSegment[] = [
   {
     segment: "engines[].grants",
     reason: "the grant review record, where a line a reviewer did not write must not exist",
   },
-  { segment: "engines[].sqlText.grammar", reason: "lexical facts pinned by the grammar digest, grammarSha256" },
-  { segment: "engines[].statementLanguageData", reason: "pinned by the language digest, languageSha256" },
+  {
+    segment: "engines[].sqlText.grammar",
+    reason:
+      "lexical facts pinned by the grammar digest, grammarSha256: a member added or converted here restates every grant's grammar digest in a commit a reviewer reads",
+  },
+  {
+    segment: "engines[].statementLanguageData",
+    reason:
+      "pinned by the language digest, languageSha256: a member added or converted here restates every grant's language digest in a commit a reviewer reads",
+  },
   {
     segment: "engines[].editor.language.consoleData",
-    reason: "pinned by the language digest with the statement language data",
+    reason:
+      "pinned by the language digest with the statement language data: a member added or converted here restates every grant's language digest in a commit a reviewer reads",
   },
 ];
 

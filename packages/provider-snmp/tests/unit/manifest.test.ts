@@ -9,11 +9,10 @@
  * Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { readSnmpAgentRequest } from "../../src/language";
@@ -40,9 +39,10 @@ describe("the manifest", () => {
     // SNMP states no console data, so the digest is the SHA-256 of the language data's canonical text alone, as
     // Studio's register census and its providers:key command hash an engine without a console.
     expect(engine?.editor.language.consoleData).toBeUndefined();
-    const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
+    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The reasons are the legacy row's but four: writeReach names the package's own valve where the legacy reason named
     // the provider's file in Studio's tree, and statementRead, readsSqlText and decidesAlone name the package's own

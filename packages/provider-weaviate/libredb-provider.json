@@ -123,7 +123,6 @@
           "operations": [],
           "reader": "console-route",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 1048576
         },
         "agent": {
@@ -498,8 +497,6 @@
                 "template": "meta",
                 "op": "meta",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "none"
               },
               {
@@ -507,8 +504,6 @@
                 "template": "schema",
                 "op": "schema",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "none"
               },
               {
@@ -522,7 +517,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -555,7 +549,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -573,7 +566,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -581,8 +573,6 @@
                 "template": "aliases",
                 "op": "aliases",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "none"
               },
               {
@@ -596,7 +586,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -604,7 +593,6 @@
                 "template": "nodes",
                 "op": "nodes",
                 "class": "read",
-                "params": [],
                 "query": [
                   {
                     "name": "output",
@@ -645,7 +633,6 @@
                 "template": "objects",
                 "op": "objects",
                 "class": "read",
-                "params": [],
                 "query": [
                   {
                     "name": "class",
@@ -734,7 +721,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "required"
               },
               {
@@ -748,7 +734,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "required"
               },
               {
@@ -762,7 +747,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "required"
               },
               {
@@ -776,7 +760,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "required"
               },
               {
@@ -790,7 +773,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "optional"
               }
             ]
@@ -823,15 +805,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1237,8 +1211,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "c581cdd972268516fb251c6d727a6aa0cedbaff7c162f1c6aec28ec9a9aac555",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "3f4d8912600ae81a05aceea2bf89900295c1b65a16c77059e674d4927c7b8f64",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

@@ -76,7 +76,6 @@ export function consoleRouteLanguageData(name = "acmerest"): NonNullable<Stateme
       operations: ["write", "destructive", "admin"],
       reader: "console-route",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: CONSOLE_ROUTE_TEXT_BYTES,
     },
     agent: null,

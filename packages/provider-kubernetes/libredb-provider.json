@@ -211,7 +211,6 @@
           "reader": "package-function",
           "function": "kubectlConfirmation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 65536
         },
         "agent": {
@@ -723,7 +722,6 @@
                   " bytes this run may carry, so none of it was kept. Profile a smaller namespace, or read the workloads in question with run_read_query."
                 ]
               },
-              "refusals": [],
               "evidence": {
                 "event": "workloads-profiled",
                 "timeline": {
@@ -1652,15 +1650,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -2472,8 +2462,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "40ee6f484d0ebda3890316e243b41a8e7d4e0df178cfa5fc9f06fc731aa0c010",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "1bb4ba1eaf1d66ef019df9aa6c0861c2e4b22529d06749666076dacd98bd95c1",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

@@ -62,23 +62,6 @@ function objectSchemas(node: unknown, pointer: string, found: Map<string, unknow
 }
 
 /**
- * The optional members that were written with an explicit none when the optional-fact rule of
- * `$defs/engineDeclaration`'s description was adopted (#3247), by JSON Pointer: each admits null, false or an empty
- * list besides its absence, so one fact has two spellings of none. The list only shrinks: each one is made to refuse
- * its explicit none, or made required, when its definition is converted, and no member joins it.
- */
-const EXPLICIT_NONE_OPTIONALS = [
-  "/$defs/agentMcpTool/properties/answersWarnings",
-  "/$defs/agentMcpTool/properties/leastTimeout",
-  "/$defs/agentMcpTool/properties/withholdsDatabase",
-  "/$defs/agentRequestRefusedNames/properties/contains",
-  "/$defs/agentTextPosture/properties/plan",
-  "/$defs/compatibilityEntry/properties/notes",
-  "/$defs/editorCompletionColumns/properties/omitTypes",
-  "/$defs/editorCompletionColumns/properties/typeDetails",
-];
-
-/**
  * The optional members whose absence is a third value, not a none default: `declaresForeignKeys` is true, false, or
  * absent where the engine claims neither, so its false is a claim and stays admitted.
  */
@@ -426,6 +409,7 @@ describe("the manifest schema", () => {
       "resourceDiscovery",
       "sample",
       "sqlStatements",
+      "statementLanguageData",
     ]);
   });
 
@@ -565,20 +549,12 @@ describe("the manifest schema", () => {
     const at = "/$defs/engineDeclaration/properties";
 
     expect(explicitNoneOptionals(planted)).toEqual(
-      [
-        ...EXPLICIT_NONE_OPTIONALS,
-        ...TRI_STATES,
-        ...STATED_FALSE_CLAIMS,
-        `${at}/plantedList`,
-        `${at}/plantedNullable`,
-      ].sort(),
+      [...TRI_STATES, ...STATED_FALSE_CLAIMS, `${at}/plantedList`, `${at}/plantedNullable`].sort(),
     );
   });
 
-  test("an optional member admits no explicit spelling of none, but for the closed list of those that did when the rule was adopted, which only shrinks, the tri-state declaresForeignKeys and the claims stated only as false", () => {
-    expect(explicitNoneOptionals(SCHEMA)).toEqual(
-      [...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES, ...STATED_FALSE_CLAIMS].sort(),
-    );
+  test("an optional member admits no explicit spelling of none, but for the tri-state declaresForeignKeys and the claims stated only as false", () => {
+    expect(explicitNoneOptionals(SCHEMA)).toEqual([...TRI_STATES, ...STATED_FALSE_CLAIMS].sort());
   });
 
   test("a claim whose absence reads true admits false alone, and the closed list of such claims is the table's members that read true", () => {
@@ -678,6 +654,10 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
+    // A console with no short form or no body comments, and a route that takes no path parameter or no query key, leave
+    // the member out (#3253).
+    expect(optional("consoleDialect")).toEqual(["bodyComments", "shortForm"]);
+    expect(optional("consoleRoute")).toEqual(["params", "query"]);
     // A model with no row action, no container a bare table name needs, no kind group and no extra walked container, and a
     // dialect row that offers no column profile, leave the member out (#3247); so does a model with no masked kind, a
     // kind with no source, columns, source edits, children, attachment, row writes or count listing, and a walk scope
@@ -844,8 +824,6 @@ describe("the manifest schema", () => {
       "columnRestatementFacts",
       "droppedDefaultRemoval",
       "consoleData",
-      "consoleDialect",
-      "consoleRoute",
       "consoleRouteParam",
       "editorTokenizerWordList",
       "editorTokenizerWordCase",
@@ -897,6 +875,7 @@ describe("the manifest schema", () => {
 
     expect(optional.sort()).toEqual([
       "agentCardLeaf.maxLength",
+      "agentCuratedReading.refusals",
       "agentLanguageText.dataAnalysis",
       "agentLanguageText.writtenIn",
       // Exactly one of the two, a rule the schema cannot state (mcp-read-past-not-one).
@@ -911,6 +890,7 @@ describe("the manifest schema", () => {
       "agentReadingShortfalls.unavailable",
       "agentReadingShortfalls.uncited",
       "agentReadingWorkflow.planStatement",
+      "agentRequestInteger.default",
       "agentRequestObjectForm.reader",
       "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
@@ -919,10 +899,33 @@ describe("the manifest schema", () => {
       "agentTextGrounding.ungroundedPlanning",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
+      "statementConfirmation.decidesAlone",
       "statementConfirmation.function",
+      "statementConfirmation.safetyAnalysis",
       "statementLanguageAgent.card",
+      "statementLanguageAgent.mcp",
       "statementLanguageAgent.readings",
     ]);
+  });
+
+  test("an absent reading under the grammar, the statement language data or the console data is null, false or an empty list", () => {
+    // A grant's digest reviews the text of these three segments as an engine states it, so a member's absent reading is
+    // part of what the digest means: a reading other than the member's none would move what a reviewed text grants
+    // without moving its digest (#3253).
+    const pinned = [
+      "engines[].sqlText.grammar.",
+      "engines[].statementLanguageData",
+      "engines[].editor.language.consoleData.",
+    ];
+    const readings = Object.entries(ABSENT_READINGS).filter(([member]) =>
+      pinned.some((prefix) => member.startsWith(prefix)),
+    );
+    const isNone = (reading: unknown) =>
+      reading === null || reading === false || (Array.isArray(reading) && reading.length === 0);
+
+    expect(readings.filter(([, reading]) => !isNone(reading))).toEqual([]);
+    // Each of the three segments holds a reading, so the filter reads the table.
+    for (const prefix of pinned) expect(readings.some(([member]) => member.startsWith(prefix))).toBe(true);
   });
 
   test("the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id", () => {

@@ -34,7 +34,7 @@
  * `./declared-readings.ts`).
  */
 import { createHash } from "node:crypto";
-import type { StatementLanguageAgent } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageAgent } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { DeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { declaredReadingInput } from "@/lib/db/operations/declared-reading";
@@ -69,7 +69,7 @@ const DECLARED_STATEMENT_INPUT = z.strictObject({
  */
 export function composeDeclaredServerPack(
   name: string,
-  agent: NonNullable<StatementLanguageAgent>,
+  agent: ComposedStatementLanguageAgent,
   answerNotADataRead: string,
   answerContract: string,
   admission: DeclaredAdmission,

@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { AgentRequestForm, ComposedAgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { admitDeclaredRequest, type DeclaredRequestRefusal } from "@libredb/provider-sdk/manifest";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
@@ -40,13 +40,12 @@ export interface ShippedStatementLanguage {
 type StatedEngine = { id: string; statementLanguageData?: StatementLanguageData };
 
 /**
- * The statement language data every engine under `root` states, the null ones left out: every provider package
- * (`providerPackageDirectories`) in directory order, each engine of its `libredb-provider.json` in the manifest's
- * order. A language a package states is read the day the package lands.
+ * The statement language data every engine under `root` states, the engines that leave it out passed over: every
+ * provider package (`providerPackageDirectories`) in directory order, each engine of its `libredb-provider.json` in the
+ * manifest's order. A language a package states is read the day the package lands.
  *
  * @throws {Error} Naming the directory, for a provider package without its manifest; naming the file, for a manifest
- * whose `engines` is not an array; naming the file and the engine, for an engine that states no
- * `statementLanguageData` member, since an engine with no statement language states it as null.
+ * whose `engines` is not an array.
  */
 export function shippedStatementLanguages(root: string = REPOSITORY_ROOT): ShippedStatementLanguage[] {
   const packages = providerPackageDirectories(root).map((directory: string) => {
@@ -58,17 +57,12 @@ export function shippedStatementLanguages(root: string = REPOSITORY_ROOT): Shipp
     }
     const { engines } = JSON.parse(readFileSync(path.join(root, file), "utf8")) as { engines: unknown };
     if (!Array.isArray(engines)) throw new Error(`${file} has no engines array, so its engines cannot be read.`);
-    return { directory, file, engines: engines as StatedEngine[] };
+    return { directory, engines: engines as StatedEngine[] };
   });
-  return packages.flatMap(({ directory, file, engines }) =>
-    engines.flatMap(({ id, statementLanguageData: data }) => {
-      if (data === undefined) {
-        throw new Error(
-          `${file} states no statementLanguageData for the engine ${id}: an engine states its statement language data, null when it has none.`,
-        );
-      }
-      return data === null ? [] : [{ engine: id, directory, data }];
-    }),
+  return packages.flatMap(({ directory, engines }) =>
+    engines.flatMap(({ id, statementLanguageData: data }) =>
+      data === undefined ? [] : [{ engine: id, directory, data }],
+    ),
   );
 }
 
@@ -83,13 +77,14 @@ function described(answer: DeclaredRequestRefusal | null): string {
 }
 
 /**
- * One line for each request of `corpus` that the declared form of `language` and `reader` answer differently, naming
+ * One line for each request of `corpus` that the declared form of `language`, as stated or as composed, and `reader`
+ * answer differently, naming
  * the language, the request as a JSON string and both answers; empty where they agree on every request. A request
  * longer than the form's bound is passed over: that refusal is the agent's own, which the reader never meets.
  */
 export function censusDisagreements(
   language: string,
-  form: AgentRequestForm,
+  form: AgentRequestForm | ComposedAgentRequestForm,
   reader: ProviderReader,
   corpus: Iterable<string>,
 ): string[] {

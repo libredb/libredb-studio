@@ -765,7 +765,8 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/agent/statementLanguage": fixture.language.name,
       // Left out: an engine whose language's family binds no dialect states no overlay (#3252).
       "/engines/0/agent/overlay": undefined,
-      "/engines/0/statementLanguageData/confirmation/safetyAnalysis": false,
+      // Left out, read as false: the language's statements are never sent to the AI safety analysis (#3253).
+      "/engines/0/statementLanguageData/confirmation/safetyAnalysis": undefined,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
       // No SQL text: Studio reads every SQL text claim at its restrictive value (S-3).

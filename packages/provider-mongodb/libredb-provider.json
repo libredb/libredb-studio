@@ -179,7 +179,6 @@
           ],
           "reader": "package-function",
           "function": "mongoConfirmation",
-          "decidesAlone": false,
           "safetyAnalysis": true,
           "maxTextBytes": null
         },
@@ -410,7 +409,6 @@
                   " bytes this run may carry, so none of it was kept. Explain a narrower command, with fewer pipeline stages."
                 ]
               },
-              "refusals": [],
               "evidence": {
                 "event": "command-explained",
                 "timeline": {
@@ -491,7 +489,6 @@
                   " bytes this run may carry, so none of it was kept. Read the fields in question with run_read_query instead."
                 ]
               },
-              "refusals": [],
               "evidence": {
                 "event": "collection-profiled",
                 "timeline": {
@@ -1130,15 +1127,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1390,8 +1379,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": false,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "be980eee59517b0a19d178cbc18668b0570cc368f603c4150588cf26ee304ac3",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "b5d40b380d883e934e8b9d4b5d2d64cd8ad4c78a584ee0dc68553c9b34d41d7e",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

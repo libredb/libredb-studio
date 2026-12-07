@@ -32,10 +32,11 @@
  * each item of `engines`, by its `engine`, into that engine's grant, its `grammarSha256` and `languageSha256` into the
  * grant's `grants`.
  * The engines are in code-unit order of their ids. An engine's `grammarSha256` is the digest of its
- * `sqlText.grammar` (src/lib/db/grammar-digest.ts), null where its `sqlText` is null; its `languageSha256` the digest
- * of its `statementLanguageData`, and of the console it states as data beside it (`engineLanguageSha256`,
- * src/lib/db/language-digest.ts), null where the data is null: the functions the server
- * catalog's composer calls, over the manifest as validated.
+ * `sqlText.grammar`, null where its `sqlText` is null; its `languageSha256` the digest of its `statementLanguageData`,
+ * and of the console it states as data beside it, null where the data is null: both from the SDK's `engineDigests`
+ * (`@libredb/provider-sdk/digests`), over the manifest as validated, whose functions the server catalog's composer
+ * calls through Studio's src/lib/db/grammar-digest.ts and src/lib/db/language-digest.ts, so the command, Studio and a
+ * package author's own script answer one digest from one function.
  *
  * The directory must be absolute, as the lock command's: `bun run` runs the script from the repository root. Any other
  * argument prints the usage; exit 2.
@@ -45,10 +46,9 @@
 import * as fs from "node:fs";
 import path from "node:path";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
-import { grammarSha256 } from "../src/lib/db/grammar-digest";
-import { engineLanguageSha256 } from "../src/lib/db/language-digest";
 import {
   decodeJson,
   MANIFEST_BYTE_CAP,
@@ -123,13 +123,10 @@ export function packageKeys(directory: string): PackageKeys | string {
     return schemaRefusal(pkg, first.rule, first.pointer, verdict.refusals.length - 1).sentence;
   }
   const engines = verdict.manifest.engines
-    .map(
-      (engine): EngineKeys => ({
-        engine: engine.id,
-        grammarSha256: engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
-        languageSha256: engineLanguageSha256(engine),
-      }),
-    )
+    .map((engine): EngineKeys => {
+      const { grammarSha256, languageSha256 } = engineDigests(engine);
+      return { engine: engine.id, grammarSha256, languageSha256 };
+    })
     .sort((a, b) => (a.engine < b.engine ? -1 : a.engine > b.engine ? 1 : 0));
   return { package: { name, version, digest: entry.digest }, engines };
 }

@@ -34,7 +34,7 @@ import { readAgentCardValues } from "@libredb/provider-sdk/calls";
 import type {
   AgentCardField,
   AgentRecommendationCard as DeclaredCard,
-  StatementLanguageData,
+  ComposedStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import { declaredFieldSchema } from "@/lib/db/operations/declared-reading";
@@ -170,7 +170,7 @@ export function composeDeclaredCard(card: DeclaredCard): DeclaredCardComposition
  */
 function servedDeclaredCard(language: string | undefined): DeclaredCard | undefined {
   if (language === undefined) return undefined;
-  const data: readonly NonNullable<StatementLanguageData>[] = servedLanguageData();
+  const data: readonly ComposedStatementLanguageData[] = servedLanguageData();
   return composeDeclaredLanguages(data).find(({ id }) => id === language)?.agent.card;
 }
 

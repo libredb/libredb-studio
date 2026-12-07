@@ -5,6 +5,7 @@
  * package compiles its own manifest's facts with the same function. The facts here are planted, so no engine is named.
  */
 import { describe, expect, test } from "bun:test";
+import { ABSENT_READINGS } from "@libredb/provider-sdk/absent-readings";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 
@@ -123,5 +124,50 @@ describe("grammarFromFacts", () => {
     expect(clauses[0]?.test("SELECT 1 settings x")).toBe(true);
     expect(clauses[1]?.test("SELECT 1 FORMAT Ünicode")).toBe(true);
     expect(Object.isFrozen(clauses)).toBe(true);
+  });
+
+  test("facts that leave the four confirm lists and the completion words out compile to the grammar that states them empty, and completion words that state one list compile with the other empty", () => {
+    const {
+      confirmForms: _forms,
+      confirmCodeForms: _codeForms,
+      confirmFormsWhen: _formsWhen,
+      confirmExemptForms: _exemptForms,
+      completionWords: _words,
+      ...leftOut
+    } = AT_ABSENT_READINGS;
+
+    expect(grammarFromFacts(leftOut as GrammarFacts)).toEqual(grammarFromFacts(AT_ABSENT_READINGS));
+    // One list stated: the other is compiled at its absent reading, so a reader of the compiled words reads both lists.
+    expect(grammarFromFacts({ ...DECLARED, completionWords: { keywords: ["FINAL"] } }).completionWords).toEqual({
+      keywords: ["FINAL"],
+      functions: [],
+    });
+    expect(grammarFromFacts({ ...DECLARED, completionWords: { functions: ["NOW"] } }).completionWords).toEqual({
+      keywords: [],
+      functions: ["NOW"],
+    });
+  });
+
+  test("each grammar list of the absent-readings table has the compiler's own absent reading", () => {
+    // The table's reading of each member is the one the compiler leaves out: facts stating it compile as facts that
+    // leave the member out (#3253).
+    const lists = ["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms"] as const;
+    for (const list of lists) {
+      const reading = ABSENT_READINGS[`engines[].sqlText.grammar.${list}`];
+      const { [list]: _stated, ...leftOut } = DECLARED;
+      expect([list, grammarFromFacts({ ...DECLARED, [list]: reading })]).toEqual([
+        list,
+        grammarFromFacts(leftOut as GrammarFacts),
+      ]);
+    }
+    const words = {
+      keywords: ABSENT_READINGS["engines[].sqlText.grammar.completionWords.keywords"],
+      functions: ABSENT_READINGS["engines[].sqlText.grammar.completionWords.functions"],
+    };
+    const { completionWords: _words, ...noWords } = DECLARED;
+    expect(ABSENT_READINGS["engines[].sqlText.grammar.completionWords"]).toBeNull();
+    expect(grammarFromFacts({ ...DECLARED, completionWords: words })).toEqual(
+      grammarFromFacts(noWords as GrammarFacts),
+    );
   });
 });

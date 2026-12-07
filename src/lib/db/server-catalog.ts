@@ -62,8 +62,8 @@
  *   one and the register row reviewed it, once, when the
  *   record is composed; null where the engine's statements are SQL, or where it states no SQL text and no
  *   statement language data;
- * - `statementLanguageData`: the statement language data the engine's declaration states, by reference, or null, from
- *   its package's admitted declaration. It is no grant: the server's agent registries compose it only where
+ * - `statementLanguageData`: the statement language data the engine's declaration states, composed, or null where it
+ *   leaves it out, from its package's admitted declaration. It is no grant: the server's agent registries compose it only where
  *   `grants.statementLanguage` names
  *   it (`servedLanguageData` in ./operations/served-language-data);
  * - `explainReading`: how the gate reads the statement grammar's explain claim, `"either"` for a package's engine
@@ -158,6 +158,7 @@ import type {
   BilledComputeAlways,
   BilledComputeNamed,
   ComposedObjectModel,
+  ComposedStatementLanguageData,
   CredentialWarning,
   EngineDeclaration,
   FieldName,
@@ -165,7 +166,6 @@ import type {
   Presentation,
   ProviderManifest,
   SqlStatements,
-  StatementLanguageData,
   TlsMode,
 } from "@libredb/provider-sdk/manifest";
 import type { HostEndpointScheme } from "@libredb/provider-sdk/net";
@@ -507,12 +507,12 @@ export interface EngineRecord {
    */
   readonly statementLanguageRow: DestructiveVocabulary | null;
   /**
-   * The statement language data the engine's declaration states, by reference, or null where it states none, from its
-   * package's admitted declaration. It is no grant: the server's agent registries compose it only where
-   * `grants.statementLanguage` names
-   * it (`servedLanguageData` in ./operations/served-language-data).
+   * The statement language data the engine's declaration states, composed by the SDK (`composeStatementLanguageData`),
+   * or null where it leaves it out, from its package's admitted declaration. It is no grant: the server's agent
+   * registries compose it only where `grants.statementLanguage` names it (`servedLanguageData` in
+   * ./operations/served-language-data).
    */
-  readonly statementLanguageData: StatementLanguageData;
+  readonly statementLanguageData: ComposedStatementLanguageData | null;
   /** How the confirmation gate reads the statement grammar's explain claim (`StatementReading.explainReading`). */
   readonly explainReading: StatementReading["explainReading"];
   /**

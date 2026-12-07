@@ -11,10 +11,27 @@
  * the model an opened session holds and the SDK's request checks read; it is exported here and from its own leaf
  * subpath, `@libredb/provider-sdk/compose`, through which a package reads its own manifest's model without the validator
  * beside it. An engine's maintenance composed the same way (`composeMaintenance`) is the maintenance a session holds,
- * and a package's calls composed the same way (`composeCalls`) are the calls a session holds.
+ * and a package's calls composed the same way (`composeCalls`) are the calls a session holds. An engine's statement
+ * language data composed the same way (`composeStatementLanguageData`) is the data Studio's catalogs and the SDK's
+ * testing kit read, none where the engine leaves it out. The digests a grant
+ * register row keys an engine's claims by, of its SQL grammar and of its statement language data (`engineDigests`,
+ * `grammarSha256`, `engineLanguageSha256`), are exported here and from their own subpath,
+ * `@libredb/provider-sdk/digests`, through which Studio's server and a package author's script compute them.
  */
 export { ABSENT_READINGS, type AbsentReadingMember, absentReading } from "./absent-readings";
 export {
+  type ComposedAgentCuratedReading,
+  type ComposedAgentLanguageText,
+  type ComposedAgentMcpTool,
+  type ComposedAgentRequestForm,
+  type ComposedAgentRequestInteger,
+  type ComposedAgentRequestKeyCheck,
+  type ComposedAgentRequestName,
+  type ComposedAgentRequestObjectForm,
+  type ComposedAgentRequestRead,
+  type ComposedAgentRequestRefusedNames,
+  type ComposedAgentRequestRule,
+  type ComposedAgentTextPosture,
   type ComposedCalls,
   type ComposedConsoleCalls,
   type ComposedExecuteCall,
@@ -22,11 +39,25 @@ export {
   type ComposedMaintenanceSpec,
   type ComposedObjectKind,
   type ComposedObjectModel,
+  type ComposedStatementConfirmation,
+  type ComposedStatementLanguageAgent,
+  type ComposedStatementLanguageData,
   type ComposedWalkScope,
   composeCalls,
   composeMaintenance,
   composeObjectModel,
+  composeStatementLanguageData,
 } from "./compose";
+export {
+  canonicalGrammarText,
+  canonicalLanguageDataText,
+  type DigestedDeclaration,
+  type DigestedEngine,
+  engineDigests,
+  engineLanguageSha256,
+  grammarSha256,
+  languageDataSha256,
+} from "./digests";
 export {
   admitDeclaredRequest,
   type DeclaredRequestRefusal,
