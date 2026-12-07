@@ -8,8 +8,8 @@
  * (`--native-target`, or `--no-native-files` for the VSIX) and to prove the kept addon is there, and loads where the
  * channel's runtime can say so.
  *
- * The addons statically link Rust crates whose notices the npm tarball does not carry, so THIRD_PARTY_NOTICES.txt
- * still travels with every artifact.
+ * The addons statically link Rust crates whose notices the npm tarball does not carry, so the package's own
+ * THIRD_PARTY_NOTICES.txt carries them (packages/provider-db2/tests/unit/build.test.ts).
  *
  * Asserted as text where a real build is out of reach in a unit test. The runtime proof is the engine-smoke Db2
  * connection (tests/unit/scripts/engine-smoke.test.ts). The driver's dependency, the builds' externals, the payload,
@@ -47,18 +47,6 @@ describe("the VS Code extension", () => {
 });
 
 describe("third-party notices", () => {
-  const notices = readRepoFile("THIRD_PARTY_NOTICES.txt");
-
-  test("carry db2-node's MIT text and the notices of the crates its addons link", () => {
-    expect(notices).toContain("db2-node 1.0.25 (https://github.com/gurungabit/db2-node, gitHead ae5730e1)");
-    expect(notices).toContain("Copyright (c) 2026 Abit Gurung");
-    for (const crate of ["rustls 0.23.45", "rustls-webpki 0.103.15", "ring 0.17.14", "decnumber-sys 0.1.6"]) {
-      expect(notices).toContain(`\n${crate}\nLicense: `);
-    }
-    // decnumber-sys vendors IBM's decNumber under the ICU license.
-    expect(notices).toContain("International Business Machines Corporation");
-  });
-
   test("are summarised in docs/THIRD_PARTY_LICENSES.md", () => {
     const doc = readRepoFile("docs/THIRD_PARTY_LICENSES.md");
 

@@ -532,7 +532,7 @@ describe("published image variants", () => {
   });
 
   test.each(VARIANTS)("%s ships the third-party notices", (variant) => {
-    // The db2-node tarball carries no notices for the crates in its addons.
+    // The web client's chunks bundle elkjs, whose files carry no license header (scripts/generate-elkjs-notice.mjs).
     expect(instructions(readRepoFile(variant))).toContainEqual(
       expect.stringMatching(/^COPY .*\/usr\/src\/app\/THIRD_PARTY_NOTICES\.txt \.\/THIRD_PARTY_NOTICES\.txt$/),
     );
