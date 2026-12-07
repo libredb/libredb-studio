@@ -18,6 +18,20 @@
  *
  * The errors are the package's own classes (`./errors`), each carrying the contract kind Studio answers it as, in the
  * legacy provider's words.
+ *
+ * Readings Studio's statement guard and object edit were shaped by, moved here from their comments (SQL Server 2022
+ * CU26, as the least-privilege agent principal): `SELECT TOP 1 ... FROM Person.Person WITH (TABLOCKX, HOLDLOCK)`
+ * compiles to one root statement of type `SELECT`, so the admission step admits it, and run inside the agent's
+ * transaction it took twenty `X` object locks on `Person.Person` and blocked an independent writer while the
+ * transaction lived (the same UPDATE completed in 30 ms with no lock held, 2523 ms with it); `SNAPSHOT` and `READ
+ * COMMITTED` both accepted the hint. Against a second session holding an uncommitted UPDATE, `WITH (NOLOCK)` and `WITH
+ * (READUNCOMMITTED)` returned the value of a transaction that then rolled back (`DIRTYVALUE` where the committed value
+ * is `Ken`), and `WITH (READPAST)` answered `count(*) = 2` over three committed rows, with no error; the same reads
+ * without a hint stop at `SET LOCK_TIMEOUT` with error 1222 after 1.5 s where read-committed snapshot is off, and
+ * answer the committed value at once where it is on, as on the fixture database. Before the estimating plan reached the
+ * agent, a `query-optimization` run had `inspect_plan` denied `CAPABILITY_UNSUPPORTED` and finished unanswered. On
+ * 16.0.4265.3 an indexed view loses its clustered index on a byte-identical body replace; and an `ANSI_NULLS OFF`
+ * module applies cleanly while `equal` becomes `not-equal`, with no error.
  */
 
 import mssql from "mssql";

@@ -123,26 +123,26 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // Whether the provider refuses writes on this connection (#1089). A mode, not a credential: it
   // grants nothing, and the browser reads it to draw the Read-only marker.
   readOnly: "public",
-  // Db2's acceptance of a cleartext password (#786). A choice about the transport, not a credential.
+  // An engine's acceptance of a cleartext password (#786). A choice about the transport, not a credential.
   // Identity: it is the consent to send the credential without TLS.
   allowInsecureAuth: "identity",
-  // The warehouse: a compute name, from Databend Cloud's DSN or a Snowflake account. It picks where a statement
+  // The warehouse: a compute name, from a cloud warehouse's DSN or account. It picks where a statement
   // runs and grants nothing; the password, token or key sent with it is the secret, classified above.
   warehouse: "public",
   location: "public",
-  // Snowflake's sign-in method, `keypair` or `pat`: it says which credential is sent, not the credential itself.
+  // A sign-in method such as `keypair` or `pat`: it says which credential is sent, not the credential itself.
   authMethod: "public",
   // A PEM key's contents, the key-pair credential itself.
   privateKey: "secret",
   // What decrypts that key: a secret for the reason the key is.
   privateKeyPassphrase: "secret",
-  // Snowflake's role, a name Snowflake itself prints in its errors and its query history. It decides what the
+  // A role, a name the server itself prints in its errors and its query history. It decides what the
   // statements may do once signed in and grants nothing on its own; the key or token that signs in is the secret.
   role: "public",
-  // The S3 signing region: a region name such as us-east-1, which the server publishes in its own errors. It decides
+  // A signing region: a region name such as us-east-1, which the server publishes in its own errors. It decides
   // how a request is signed and grants nothing; the secret access key that signs is classified above.
   region: "public",
-  // Kubernetes: a server path prefix (also RabbitMQ's Path prefix), a list of namespace names and a certificate host
+  // A cluster's or a broker's server path prefix, a list of namespace names and a certificate host
   // name. Each says where requests go or what the tree shows; the credential that authenticates them is classified
   // above or under ssl. The path and the certificate host name are identity: the path picks the cluster or broker
   // behind one host, and the name is what the server certificate is checked against.

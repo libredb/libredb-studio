@@ -7,8 +7,8 @@ import type { EditorLanguageCode } from "./types";
 const isSqlLanguage = (language: string): language is SqlLanguage => supportedDialects.includes(language);
 
 /**
- * The sql-formatter language of `grammar`: its `formatterLanguage`, else `postgresql`, which every dialect used before
- * one declared its own (SF-041).
+ * The sql-formatter language of `grammar`: its `formatterLanguage`, else the formatter dialect named below, which every
+ * dialect used before one declared its own (SF-041).
  *
  * @throws {Error} Naming the language, when sql-formatter does not format it. Admission holds a package engine's
  * formatter language to the ones sql-formatter formats, so only a grammar no declaration states reaches this.

@@ -17,19 +17,19 @@
  * over the rows the caller serves from an answer that is not a `QueryResult`, and the same test holds it to its agent
  * callers. A provider package's curated readings are not provider methods: Studio asks them through the reading call
  * (`runAgentReading`), and the provider members the cluster readings once were left the published interface with the
- * Kubernetes provider that implemented them:
+ * cluster API provider that implemented them:
  *
  * - **Rows.** An answer with more rows than the read's `maxRows` is refused in the row sentence every provider raises
- *   (`rowBudgetSentence`). A read whose rows are not data rows is held to the byte budget only (`maxRows: null`), as the
- *   host core's read-only execute holds an estimating plan (`mode: "estimate-plan"`), whose rows are the optimizer's
- *   operators (SQL Server's SHOWPLAN answers one per operator, 340 for an ordinary union of one view with itself). A
- *   reading documented with a row ceiling of its own is held to that ceiling instead.
+ *   (`rowBudgetSentence`). A read whose rows are not data rows is held to the byte budget only (`maxRows: null`), as
+ *   the host core's read-only execute holds an estimating plan (`mode: "estimate-plan"`), whose rows are the
+ *   optimizer's operators (one engine's estimated plan answers one per operator, 340 for an ordinary union of one view
+ *   with itself). A reading documented with a row ceiling of its own is held to that ceiling instead.
  * - **Bytes.** The UTF-8 JSON bytes of each served row are summed (`measureRowBytes`, a bigint cell counting as its
  *   decimal text), stopping at the row that carries the sum past `maxResultBytes`, which is refused in the byte
  *   sentence (`byteBudgetSentence`); a row after that one is never serialised. The per-row sum is never more than the
  *   whole array's JSON, which adds brackets and commas, so no answer a provider admitted by measuring the rows it
  *   serves is refused here. It is the size of the rows a prompt, an MCP answer or a hand-over response carries, which
- *   is why MongoDB's BSON measure on the wire is followed by this one.
+ *   is why a document engine's measure of its wire encoding is followed by this one.
  * - **Time.** `runReadOnlyReading` stops waiting at `statementTimeoutMs` and refuses in the time sentence
  *   (`TIME_BUDGET_PREFIX`). The wait starts when the provider's read returns its promise, so it includes the provider's
  *   own connection checkout: a read refused here may not have started yet, and may still start once a connection

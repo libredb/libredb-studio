@@ -26,15 +26,15 @@ export interface DestructiveVocabulary {
    * reads the text.
    *
    * False keeps that test in front of the row as a backstop: a SQL write keyword in a
-   * MongoDB or Redis buffer asks, although the provider would refuse the text. The
-   * backstop is not free on Redis, where a read whose arguments are `update` and then
+   * document or key-value engine's buffer asks, although the provider would refuse the text. The
+   * backstop is not free on a key-value engine, where a read whose arguments are `update` and then
    * `set` (`MGET update set`) meets its `UPDATE ... SET` probe and asks.
    *
-   * True where reading the text as SQL is wrong rather than cautious. A PromQL
+   * True where reading the text as SQL is wrong rather than cautious. A metrics query
    * expression can start with a metric name the server's data chooses, `update`,
    * `delete` and `drop` are legal names, and read as SQL the tree's own selector for
-   * such a metric is a write. A Kafka read request names its topic, which can carry
-   * any of those names too, in text that can only ever read that topic. An etcd command
+   * such a metric is a write. A streaming engine's read request names its topic, which can carry
+   * any of those names too, in text that can only ever read that topic. A key-value command
    * names its keys, which can be spelled like any SQL keyword, and `guard.ts` reads it with
    * the parser the provider runs, so what asks and what runs are one parse (#1089).
    *
@@ -58,7 +58,7 @@ export interface DestructiveVocabulary {
    * `/api/ai/query-safety` and calls no adapter in its place (#1089, E10).
    *
    * Absent means the gate sends the statement, as it does for every engine today. A row declares `false` where the
-   * text carries what a write stores, as an etcd `put` carries its value, which must not leave the deployment
+   * text carries what a write stores, as a key-value `put` carries its value, which must not leave the deployment
    * through the gate.
    */
   readonly safetyAnalysis?: false;

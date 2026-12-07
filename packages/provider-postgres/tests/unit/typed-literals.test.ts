@@ -20,6 +20,15 @@
  * rather than zero. Materialize has no `pg_table_size()` and no `pg_stat_user_tables` and answers `unknown catalog
  * item` for a missing relation, and CockroachDB answers `unknown function`, which Studio reads as an absent panel
  * rather than a fault.
+ *
+ * Type readings Studio's row editor was shaped by, moved here from its comments: on 2026-09-18 PostgreSQL 16.15 handed
+ * `numeric(20,4)` over `pg` as the exact text "1234567890123456.7891"; `real` is 32 bits, and a `real` key still
+ * matches because the server infers the parameter's type from the column and re-reads the decimal at 32-bit precision;
+ * `daterange`, `tsrange` and `tstzrange` arrive as text such as `'[2024-01-01,2024-02-01)'`, whose text is their
+ * identity; `pg` hands `timestamp with time zone` back as a JavaScript `Date`, while `date` and `timestamp without time
+ * zone` arrive as the server's text through the package's per-pool parsers; `numeric` holds an infinity from PostgreSQL
+ * 14 on; a column declared bare `character` is `character(1)`; and `pg` hands a `bit` string back as text such as
+ * `"1010"`.
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";

@@ -85,7 +85,7 @@
  *   (`getOrCreateReadOnlyMetadataSession`), clause C-66; and neither otherwise: the editor's, the metadata session's
  *   and Test Connection's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
  *   exactly where the connection's own read-only switch is on (`readOnly: true`, a seed's or the dialog's), whatever
- *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (Weaviate's
+ *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (a package's
  *   read-only seed stage refuses a seed whose key resolved to nothing), while a read-only statement session's
  *   boundary is the package's, clause C-78; the operator's grant (`managed`) and the literal seed file marker.
  * - `pool`: core's defaults for a session every caller shares, or the owner's share for an owned one

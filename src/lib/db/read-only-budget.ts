@@ -6,18 +6,18 @@
  * another trusting it. The check is fail-closed: the whole call is refused
  * unless every field is a positive integer in range.
  *
- * The upper bound matters doubly on PostgreSQL, where the timeout is
- * interpolated into `SET LOCAL statement_timeout = N` (SET takes no bind
+ * The upper bound matters doubly on an engine whose package interpolates the
+ * timeout into a `SET LOCAL` statement (SET takes no bind
  * parameters), so nothing that is not a positive integer may reach it.
  */
 
 import type { ReadOnlyStatementBudget } from "./types";
 import { QueryError } from "./errors";
 
-/** PostgreSQL's statement_timeout is a 32-bit millisecond setting; the same
+/** One engine's statement timeout is a 32-bit millisecond setting; the same
  * ceiling is applied everywhere: a timeout beyond ~24 days is not a budget.
  * It is also the largest delay `setTimeout` accepts (a larger one fires after
- * 1 ms) and the largest `maxTimeMS` MongoDB takes, so a provider that arms its
+ * 1 ms) and the largest server-side time limit a document engine takes, so a provider that arms its
  * own timer past the budget clamps it here. */
 export const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
@@ -71,7 +71,7 @@ export function measureResultBytes(rows: unknown[]): number {
 
 /**
  * One row's share of the byte budget: the JSON size `measureResultBytes` would count
- * for that row, taken per row because the MySQL profile reads its results as a
+ * for that row, taken per row because one engine's profile reads its results as a
  * stream and refuses on the row that crosses the budget rather than on a completed
  * result. BigInt values count as their decimal text, the same exception
  * `measureResultBytes` makes.

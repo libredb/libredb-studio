@@ -30,6 +30,17 @@
  *
  * The errors are the package's own classes (`./errors`), each carrying the contract kind Studio answers it as, in the
  * legacy provider's words.
+ *
+ * Readings Studio's object edit and metadata pool were shaped by, moved here from their comments: the fixture's
+ * under-limit body control sits at about 975,134 characters, within one guard block of the read bound, which is why the
+ * read bound and the apply bound are two numbers; a server `position` is a 1-based character offset that arrives as a
+ * string; the name resolution refusals (undefined_table, undefined_column, undefined_function, invalid_schema_name) are
+ * enumerated from the server's error-code table; a statement timeout answers HTTP 504 `TIMEOUT_ERROR`, retryable
+ * (#1145), and at apply its SQLSTATE 57014 is not one of Studio's apply verdicts; a dangling `BEGIN` poisons one pooled
+ * client, so every later request on it, from any user on any route, answers "current transaction is aborted" until the
+ * pool's 30-minute idle eviction; and measured on PostgreSQL 18 at a 50 ms round trip, a warm burst of eight tree reads
+ * took 418 ms on one metadata connection, 209 ms on two, 158 ms on three and 106 ms on four. A statement splitter cuts
+ * a `BEGIN ATOMIC` body, which exists on 18.4, into two fragments.
  */
 
 import { randomBytes } from "node:crypto";

@@ -1,6 +1,6 @@
 /**
  * The enabled-provider allowlist, read in one place for every reader: the open check, which refuses a type the list
- * leaves out before anything is built, loaded or dialled (`assertProviderEnabled` in ./open-check), and the SQLite
+ * leaves out before anything is built, loaded or dialled (`assertProviderEnabled` in ./open-check), and the built-in
  * sample, which is neither seeded nor listed when the factory could never open it.
  *
  * It has two sources. A process that sets its enabled set in process (`setEnabledProviders`) reads that list: the VS

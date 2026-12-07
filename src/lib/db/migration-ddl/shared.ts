@@ -1,5 +1,5 @@
 /**
- * Studio's shared migration DDL functions: the PostgreSQL-shaped statements the migration generator falls through to
+ * Studio's shared migration DDL functions: the generic SQL statements the migration generator falls through to
  * when an engine says nothing else, and the foreign key inside CREATE TABLE. Each is a named export, so an engine module
  * shares one by importing it, never by spreading another module's spec, and Studio's migration DDL function table binds
  * each under its vocabulary name, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, for every engine alike. `declinedLine`
@@ -38,7 +38,7 @@ export function declinedLine(line: string, values: Readonly<Record<string, strin
  * the raw field otherwise.
  *
  * `targetDefault` is the VALUE the column defaults to, and a value is not SQL. Measured on
- * MariaDB 12.3.2: `CREATE TABLE t (note varchar(20) DEFAULT abc)` is ERROR 1054 (42S22)
+ * one wire-compatible server: `CREATE TABLE t (note varchar(20) DEFAULT abc)` is ERROR 1054 (42S22)
  * Unknown column 'abc' in 'DEFAULT', while `DEFAULT 'abc'` is accepted. Dialects whose
  * provider declares no expression fall back to the raw field and are unchanged.
  *

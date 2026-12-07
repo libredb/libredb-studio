@@ -10,7 +10,7 @@
  * (docs/providers/CONTRACT.md, clause C-109).
  *
  * `admittedFile`: the file a connection names where its engine record grants `opensLocalFile`, read from the record
- * alone, whichever source serves the engine (SQLite, DuckDB and LibreDB today; any package whose grant reads true),
+ * alone, whichever source serves the engine (three embedded engines today; any package whose grant reads true),
  * resolved against the working directory and refused, by name, when it is one of Studio's own storage files, compared
  * with the storage location this process took (`storageLocation` in `@/lib/data-dir`). A package's `open` is handed
  * it as `admittedFile`.

@@ -435,6 +435,161 @@
         "oracle"
       ],
       "reason": "a timing oracle, the side channel the constant-time comparison closes, not the engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "* as the Kubernetes **livenessProbe** (charts/libredb-studio/values.yaml) and as",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio is deployed on, whose liveness probe the chart wires to the health route, not the engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "* Validate `STORAGE_POSTGRES_SCHEMA` when the PostgreSQL storage provider is configured.",
+      "words": [
+        "postgres",
+        "postgresql"
+      ],
+      "reason": "Studio's own PostgreSQL storage provider and its schema setting, not an engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "readSchemaName(\"STORAGE_POSTGRES_SCHEMA\");",
+      "words": [
+        "postgres"
+      ],
+      "reason": "Studio's own PostgreSQL storage provider and its schema setting, not an engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "\" LibreDB Studio cannot start: STORAGE_POSTGRES_SCHEMA is invalid\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "Studio's own PostgreSQL storage provider and its schema setting, not an engine"
+    },
+    {
+      "file": "src/lib/storage/encryption.ts",
+      "line": "* side. Set STORAGE_ENCRYPTION_KEY from outside that volume (a Kubernetes Secret, an environment",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "a Secret of the platform Studio is deployed on, where an operator keeps the storage key, not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* with the rows only the Kubernetes access review may list (`pendingReview`, each naming its Kubernetes Secret) handed",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* to the review in their place and kept only where it lets the caller use them (src/lib/kubernetes-access/gate.ts).",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* While the review is on, a row of another section that names a Kubernetes Secret is the review's as well, though the",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "import { accessReviewEnabled } from \"@/lib/kubernetes-access/config\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "import { connectionsUnderAccessReview, connectionUnderAccessReview } from \"@/lib/kubernetes-access/gate\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "/** The identity provider's issuer, which keys the Kubernetes access review's groups record with the subject. */",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* Kubernetes Secret is the review's, whichever section holds it. The listing sets every such row apart then, so one",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "connection.kubernetesSecret !== undefined && accessReviewEnabled();",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* The connections `principal` may see: with governance off the seed connections of its role that the Kubernetes access",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* connection its role may see and the Kubernetes access review lets it use, and under governance the connection its",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "queryLanguage: \"sql\" | \"json\" | \"promql\" | \"cypher\" | \"influxql\";",
+      "words": [
+        "cypher",
+        "influxql",
+        "promql"
+      ],
+      "reason": "the published query language union of the contract's vocabulary: language names, not engines (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "* (K24 in `docs/providers/db2.md`).",
+      "words": [
+        "db2"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "* before this change, and `docs/providers/postgres.md` section 3.1.2 records what that",
+      "words": [
+        "postgres"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/lib/db/editor-language/sql.ts",
+      "line": "const language = grammar?.formatterLanguage ?? \"postgresql\";",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the name of a dialect of the sql-formatter library, a third party's vocabulary and the default every dialect used before one declared its own (SF-041), not an engine (N1 Q4)"
     }
   ],
   "jsonMembers": [

@@ -123,7 +123,8 @@ export function runCatalogUnresolvedSentence(catalog: string, connectionId: stri
 
 /**
  * The body's `catalog`: the database a request runs in on a server-level connection (#1530). Beside
- * the connection, since a managed one's fields are discarded, and not `database`, which is Redis's.
+ * the connection, since a managed one's fields are discarded, and not `database`, which a key-value engine reads as its
+ * own field.
  */
 export function requestCatalog(body: Record<string, unknown>): string | undefined {
   const catalog = body.catalog;

@@ -122,7 +122,7 @@ function assertEgressDecided(): void {
 // Enabled providers (LIBREDB_ENABLED_PROVIDERS)
 // ============================================================================
 
-// Read in ./enabled-providers, which the SQLite sample shares; the VS Code backend takes it from this factory surface.
+// Read in ./enabled-providers, which the built-in sample shares; the VS Code backend takes it from the factory.
 export { enabledProviderTypes };
 
 // ============================================================================
@@ -443,8 +443,9 @@ const OPEN_DEADLINE: OpenDeadline<OpenMeta> = {
  * of the factory, as the caches are: each Next.js bundle that loads the factory keeps its own caches and its own opens.
  *
  * Concurrent first calls for one key share one open, so a connection is built, connected and cached once whatever the
- * number of callers: two handles on one DuckDB file, the second replacing the first in the cache, lost a committed row
- * when the first closed (measured on DuckDB's former legacy provider, before its move into packages/provider-duckdb).
+ * number of callers: two handles on one file of a single-writer engine, the second replacing the first in the cache,
+ * lost a committed row when the first closed (measured on that engine's former legacy provider, before its move into
+ * its provider package).
  * Each open admits its own session into its cache, and checks after its open whether a removal or a cache close
  * overtook it (`openCachedSession`).
  */
@@ -496,14 +497,14 @@ function sessionName(connectionId: string, engine: EngineRecord): string {
  * directory, so two unrelated in-memory connections came out with ONE identity and the
  * second was handed the first's open handle (the single-writer borrow Test Connection made while
  * Studio served engines itself) - reading a database nobody pointed it at. It fires on the engines
- * granted a single-writer file: DuckDB accepts `:memory:` (LibreDB does not). An anonymous in-memory
+ * granted a single-writer file: one of them accepts `:memory:` (the other does not). An anonymous in-memory
  * database is per-handle by definition - there is no file to share and no lock to work around, so no
  * stale handle of it is closed and no open beside it is held to read-only.
  *
  * The comparison is EXACT, matching `admittedFile` in `./provider-files`
  * character for character: the admission treats `:memory:` and nothing else as
  * in-memory, and resolves every other spelling - `:MEMORY:`, ` :memory:`, an engine's named
- * in-memory form such as DuckDB's `:memory:named` - as a relative file path, which is the file the provider opens. Two
+ * in-memory form such as `:memory:named` - as a relative file path, which is the file the provider opens. Two
  * connections spelling one of those the same way really do point at one file, and must
  * keep matching. The narrowing here is only ever as wide as the provider's own reading
  * of the value.
@@ -523,13 +524,13 @@ function fileIdentity(connection: EngineConnection): string | null {
  * server's record of that session's open, never a caller's request.
  *
  * A caller that would otherwise open its own handle there opens under this posture: a single-writer engine serves one
- * file through one read-write handle per process (DuckDB's package shares one database per file and configuration and
- * refuses an open under another configuration while a session holds the file; DuckDB's former legacy provider kept a
- * second handle's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
+ * file through one read-write handle per process (one such package shares one database per file and configuration and
+ * refuses an open under another configuration while a session holds the file; its engine's former legacy provider kept
+ * a second handle's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
  * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens its own
  * session under the holder's posture (`src/lib/api/test-connection.ts`), which a package of a single-writer file serves
  * from the database of the session that holds the file; a read-only open beside a writer is refused on some platforms
- * (Windows, for DuckDB's package), so the test asks for none.
+ * (Windows, for one such package), so the test asks for none.
  */
 export function singleWriterFileHolder(
   connection: EngineConnection,
@@ -609,8 +610,8 @@ const METADATA_FRAME = "metadata";
 
 /**
  * The most sessions a metadata session's pool holds, which opens with `min: 0`, so an idle one holds no database
- * connection, and keeps the pool's other defaults. Measured on PostgreSQL 18 at a 50 ms round trip, a warm burst of
- * eight tree reads took 418 ms on one connection, 209 ms on two, 158 ms on three and 106 ms on four: the second
+ * connection, and keeps the pool's other defaults. Measured on one shipped engine at a 50 ms round trip, a warm burst
+ * of eight tree reads took 418 ms on one connection, 209 ms on two, 158 ms on three and 106 ms on four: the second
  * connection saves the most, and each further one is a database session per connection per owner. Under governance an
  * owned metadata session opens with this size too, whatever `provider.poolMaxPerUser` says (docs/GOVERNANCE.md): a
  * provider package's metadata session asks its open for this pool (`PACKAGE_METADATA_PLACE`).
@@ -1457,13 +1458,13 @@ async function openCachedSession(
   // writable handle: a single-writer engine keeps ONE writable handle per file per process. A record's key changes
   // while its handle is open whenever an operator edits a seed's roles across the admin-only line while Studio runs,
   // which flips the file-access posture of an engine that reads it, or an edit changes what the key frames (the
-  // fingerprint, the credentials, the read-only mode) and keeps the file. DuckDB's package shares one database per file
-  // and configuration and refuses an open under another configuration while a session holds the file, and DuckDB's
-  // former legacy provider, given a second read-write handle, checkpointed its own catalog over the file when it closed
-  // and lost the first handle's committed rows. The session state on a closed handle (temporary tables, SET values)
-  // goes with it. A read-only session is no writer and does neither. The record keeps the posture the session opens
-  // under, which Test Connection beside it opens under (`singleWriterFileHolder`), so the package serves the test from
-  // this session's database.
+  // fingerprint, the credentials, the read-only mode) and keeps the file. One such package shares one database per
+  // file and configuration and refuses an open under another configuration while a session holds the file, and its
+  // engine's former legacy provider, given a second read-write handle, checkpointed its own catalog over the file when
+  // it closed and lost the first handle's committed rows. The session state on a closed handle (temporary tables, SET
+  // values) goes with it. A read-only session is no writer and does neither. The record keeps the posture the session
+  // opens under, which Test Connection beside it opens under (`singleWriterFileHolder`), so the package serves the test
+  // from this session's database.
   const identity =
     engine.grants.singleWriterFile && place.execution.readOnly !== true ? fileIdentity(connection) : null;
   const singleWriterFile =
@@ -1577,7 +1578,7 @@ export async function openEngineOnce(
  *
  * - both fields absent → null (the profile runs under the connection's own
  *   credentials, still on a read-only statement path under a declared
- *   boundary: the engine's own read-only session, or on Kubernetes Studio's
+ *   boundary: the engine's own read-only session, or on a cluster API Studio's
  *   request allowlist with the connection token's RBAC);
  * - only one field present → deny, unless the engine's granted
  *   `policy.agentCredentialForm` is a secret-only form, `"token"` or

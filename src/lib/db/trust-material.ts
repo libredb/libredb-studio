@@ -5,7 +5,7 @@
  * Node.js reads the variable itself when the process starts and adds the file's certificates to every TLS connection
  * it opens without a `ca` of its own, so a provider on `node:tls`, `node:https`, `fetch` or a driver built on them
  * needs nothing from here. A provider whose TLS is a library of its own never sees the variable: measured on
- * 2026-11-22, the one such provider is Db2, whose driver verifies with rustls against the operating system's store.
+ * 2026-11-22, there is one such provider, whose driver verifies with rustls against the operating system's store.
  * Core owns that read (FND-2, the provider plugins design section 0.1): this module is the only database code that
  * reads the variable or the file, and the package open context (`@/lib/provider-host/open-context`) hands the
  * material, as data, to a package's `open` when the engine's declaration reads it.

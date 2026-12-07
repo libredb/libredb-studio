@@ -19,7 +19,7 @@
  *
  * The check is core's read of the trust material (`trustMaterialSetting` in
  * `@/lib/db/trust-material`), which keeps the file's CA certificates for the life of the
- * process for the providers whose TLS does not read Node's store (Db2). So the boot read is the
+ * process for the providers whose TLS does not read Node's store. So the boot read is the
  * read every later build of such a provider is handed, as Node's own read at start is the one
  * its TLS keeps, and the files refused here are the files that module refuses: missing,
  * unreadable, empty, holding a block under the legacy `X509 CERTIFICATE` label, holding no

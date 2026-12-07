@@ -13,6 +13,15 @@
  * a `--` comment does not end at a bare carriage return here, as it does on PostgreSQL, SQL Server and DuckDB, so `FROM
  * products -- x` followed by a carriage return and `, orders` reads one table; and `LIMIT 0, 50` is a page of one
  * table, the form MySQL spells.
+ *
+ * Further readings Studio's statement guard and row editor were shaped by: a `$tag$` run is a bind parameter followed
+ * by ordinary code, so a `;` written inside one really ends the statement; `#` prefixes a bind variable; `REPLACE INTO`
+ * leads a statement; `pragma_query_only(0)` is the setter form of a pragma as a table-valued function; a bound written
+ * where the grammar does not take it answers `near "LIMIT": syntax error`; `REAL` is 64 bits and the declared types are
+ * advisory affinities; on 2026-08-25 a second `bun:sqlite` read-write open of a WAL file this process already held
+ * opened and wrote, since SQLite takes its file locks per transaction rather than at open; and on macOS `bun:sqlite`
+ * loads Apple's `/usr/lib/libsqlite3.dylib` rather than Bun's own amalgamation (oven-sh/bun#16717), so no measurement
+ * of this package's covers that build.
  */
 import { describe, expect, test } from "bun:test";
 import {

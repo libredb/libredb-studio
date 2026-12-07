@@ -19,6 +19,9 @@
  * carry a single-quoted argument (`DateTime64(3, 'Europe/Istanbul')`, `Enum8('a' = 1)`); a missing monitoring table
  * answers "Unknown table expression identifier 'system.parts'"; a column default is the bare expression for kind
  * `DEFAULT`; and on 25.8 a table really named `.inner_id.fake` broke a preview that read its dots as qualifiers.
+ *
+ * A bound written where the grammar does not take it answers an "Expected one of: ... LIMIT, OFFSET" list or `Syntax
+ * error: failed at position 38 (501): 501.`; an instant is spelled `DateTime64(6, 'UTC')` or `Date32`.
  */
 import { type AgentCatalogComposer, equalsClause } from "@libredb/provider-sdk/agent";
 

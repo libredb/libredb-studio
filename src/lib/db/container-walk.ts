@@ -64,8 +64,8 @@ export interface ContainerEnumeration {
 /**
  * Every container that can hold an object, walked one level at a time down to the declared depth.
  *
- * An engine with no container level answers a single empty path rather than an empty list: SQLite
- * and friends address every object by a bare name, so there IS one container to scan and it is the
+ * An engine with no container level answers a single empty path rather than an empty list: an embedded
+ * engine and its like address every object by a bare name, so there IS one container to scan and it is the
  * connection itself. An empty list there would inventory nothing at all. That single container is
  * also the session's, trivially, being the only one there is.
  *

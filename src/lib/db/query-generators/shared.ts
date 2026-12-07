@@ -10,8 +10,8 @@
  * addresses a container instead.
  *
  * An empty path is refused rather than rendered. It is a caller that lost the address, and
- * every dialect below would otherwise spell it silently: `FROM ` on SQL, `get ` on LibreDB,
- * `"collection": undefined` on MongoDB. Both generators resolve it before they branch, so
+ * every dialect below would otherwise spell it silently: `FROM ` on SQL, `get ` on a command-line engine,
+ * `"collection": undefined` on a document engine. Both generators resolve it before they branch, so
  * one refusal covers every dialect.
  *
  * Exported for `useTabManager`, which names the tab it opens after the object and has the
@@ -25,8 +25,8 @@ export function objectSegment(path: readonly string[]): string {
 
 /**
  * Render a schema-tree node name for a `#` comment line. A node name is a real
- * key/collection name taken from the server, and a Redis key is an arbitrary
- * byte string — so a name containing a newline used to END the header comment
+ * key/collection name taken from the server, and a key-value engine's key is an arbitrary
+ * byte string - so a name containing a newline used to END the header comment
  * and turn its own remainder into the first RUNNABLE line of the cheatsheet,
  * which the provider then executed (`a\nDEL user:1 x` ran `DEL user:1`). The
  * per-argument defence never engaged, because the injection travelled through
@@ -35,14 +35,14 @@ export function objectSegment(path: readonly string[]): string {
  * JSON quoting is the fix: it escapes CR, LF and the quote character in one
  * lossless step, and for an ordinary name it renders exactly the `"name"` the
  * headers already wrote by hand. Any name entering a comment line must go
- * through this (#427), a PromQL metric's name included (#1085).
+ * through this (#427), a metrics engine's metric name included (#1085).
  */
 export function commentName(name: string): string {
   return JSON.stringify(name);
 }
 
 /**
- * Escape Redis glob metacharacters. Applied ONLY to the prefix half of a MATCH
+ * Escape a key-value engine's glob metacharacters. Applied ONLY to the prefix half of a MATCH
  * pattern, never to a key argument: a real key `a[b:1` groups to `a[b:*`, and an
  * unescaped `[` opens a glob class that matches the wrong set. Escaping a key
  * argument would instead corrupt a literal key that genuinely contains `*` (#427).

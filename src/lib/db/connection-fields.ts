@@ -29,35 +29,35 @@ export type ConnectionField =
   | "connectionString"
   | "serviceName"
   | "instanceName"
-  // Cassandra only, and it is REQUIRED rather than advanced: `cassandra-driver`
-  // refuses to construct a load-balancing policy without a local data centre, so a
-  // connection with this empty cannot open at all.
+  // One engine only, and it is REQUIRED rather than advanced: its driver refuses to
+  // construct a load-balancing policy without a local data centre, so a connection
+  // with this empty cannot open at all.
   | "localDataCenter"
-  // MongoDB only: the database its credentials live in, which the driver otherwise
-  // assumes is the one being opened.
+  // One document engine only: the database its credentials live in, which the driver
+  // otherwise assumes is the one being opened.
   | "authSource"
-  // Elasticsearch only (#708): an API key pair, sent in preference to user/password.
+  // One search engine only (#708): an API key pair, sent in preference to user/password.
   | "apiKeyId"
   | "apiKeySecret"
-  // Db2 (#786), both InfluxDB types (InfluxDB spec I7), Oxia for its token, Databend for its password, and
-  // S3-compatible object storage for the connection itself, and MQTT and RabbitMQ for their passwords: the consent
-  // to connect without TLS, drawn as a checkbox while SSL Mode is disable, under the sentence the type declares in
-  // `fieldHints`. The provider refuses a connection with no TLS unless it is set.
+  // Every engine that declares this field (#786): the consent to connect without TLS, drawn as a checkbox while SSL
+  // Mode is disable, under the sentence the type declares in `fieldHints`. The provider refuses a connection with no
+  // TLS unless it is set, whether the secret at stake is a password, a token or the connection itself.
   | "allowInsecureAuth"
-  // Databend and Snowflake: the warehouse statements run on, one text box. Databend sends it as the
-  // X-DATABEND-WAREHOUSE header, which Databend Cloud requires; Snowflake as the warehouse field of every request
-  // body, optional, the user's default warehouse when empty.
+  // The warehouse statements run on, one text box, for an engine that bills compute by warehouse: one sends it as a
+  // request header its cloud service requires, another as the warehouse field of every request body, optional, the
+  // user's default warehouse when empty.
   | "warehouse"
-  // BigQuery only: the job location, one text box; empty means detected.
+  // One engine only: the job location, one text box; empty means detected.
   | "location"
-  // S3-compatible object storage only: the signing region, one text box.
+  // Object storage only: the signing region, one text box.
   | "region"
-  // Kubernetes: the server path prefix (Rancher's /k8s/clusters/<id>), which RabbitMQ also takes as its Path prefix,
-  // and, Kubernetes only, the namespaces the tree lists and the TLS server name, three text boxes.
+  // A cluster API's server path prefix (a management proxy's per-cluster path), which a message broker also takes
+  // as its Path prefix, and, for the cluster API only, the namespaces the tree lists and the TLS server name, three
+  // text boxes.
   | "apiPath"
   | "namespaces"
   | "tlsServerName"
-  // Snowflake only: the sign-in method (a select), the pasted private key and its passphrase for a key pair, and
+  // One engine only: the sign-in method (a select), the pasted private key and its passphrase for a key pair, and
   // the role every statement runs as.
   | "authMethod"
   | "privateKey"

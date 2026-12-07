@@ -359,7 +359,7 @@ export async function createSSHTunnel(
 
     // ssh2 (1.17.0) dials the bastion with Nagle left on, so under Node every small request
     // through the tunnel waited out the peer's delayed ACK: measured through POST /api/db/query
-    // against PostgreSQL behind OpenSSH, SELECT 1 took a median 46 ms tunnelled and 3 ms direct.
+    // against a database behind OpenSSH, SELECT 1 took a median 46 ms tunnelled and 3 ms direct.
     // Bun was unaffected. 'connect' is ssh2's own event for the socket being up.
     sshClient.on("connect", () => {
       sshClient.setNoDelay(true);

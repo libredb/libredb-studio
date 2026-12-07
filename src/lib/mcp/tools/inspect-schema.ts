@@ -396,8 +396,8 @@ function pageResult(
 
 /**
  * The objects the page is read from: every kind the engine declares with the relation role, in
- * declared order, because not every engine has a "table" kind. MongoDB lists collections and
- * views, Redis keyspaces, the search engines indexes, and a LibreDB store holds collections and
+ * declared order, because not every engine has a "table" kind. A document engine lists collections and
+ * views, a key-value engine keyspaces, the search engines indexes, and a LibreDB store holds collections and
  * keyspaces beside its tables. Each object is later described under its own kind. Each kind is its own tree read, all
  * of them concurrent, and the first failure is the listing's.
  */
