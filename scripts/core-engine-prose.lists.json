@@ -1,0 +1,298 @@
+{
+  "//": "The exclusion lists of scripts/core-engine-prose.ts, whose docblock defines each list. Every entry carries its reason, and an entry that removes nothing is stale and fails tests/unit/core-engine-prose.test.ts. These lists name engine ids and engine words by their nature, so they live in data, as the other registries keyed by engine do.",
+  "productWords": [
+    "libredb"
+  ],
+  "extraSpellings": [
+    {
+      "spelling": "K8s",
+      "engine": "kubernetes"
+    },
+    {
+      "spelling": "T-SQL",
+      "engine": "mssql"
+    },
+    {
+      "spelling": "PL/SQL",
+      "engine": "oracle"
+    },
+    {
+      "spelling": "Scylla",
+      "engine": "cassandra"
+    },
+    {
+      "spelling": "MinIO",
+      "engine": "s3"
+    },
+    {
+      "spelling": "Percona",
+      "engine": "mysql"
+    },
+    {
+      "spelling": "Doris",
+      "engine": "mysql"
+    },
+    {
+      "spelling": "Cloudberry",
+      "engine": "postgres"
+    },
+    {
+      "spelling": "Dragonfly",
+      "engine": "redis"
+    },
+    {
+      "spelling": "CQL",
+      "engine": "cassandra"
+    },
+    {
+      "spelling": "sqlcmd",
+      "engine": "mssql"
+    }
+  ],
+  "excludedPaths": [
+    {
+      "paths": "\\.mdx?$|^docs/|(^|/)README[^/]*$",
+      "reason": "a document: Studio's documents are frozen until M18b writes them end to end"
+    },
+    {
+      "paths": "^(\\.claude|\\.devin|\\.claude-plugin)/|^\\.cursorrules$",
+      "reason": "an agent instruction file, rewritten with the documents in M18b (backlog PP464)"
+    },
+    {
+      "paths": "(^|/)(bun\\.lock|package-lock\\.json|go\\.sum|Cargo\\.lock|Chart\\.lock|THIRD_PARTY_NOTICES\\.txt)$",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "\\.generated\\.[^/]*$",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^operator/(bundle|helm-charts)/",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^patches/",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^tests/unit/isolation-ratchet\\.baseline\\.json$",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^database-compose\\.yml$|^docker/[^/]+/|^docker/postgres\\.yml$",
+      "reason": "the real-engine harness: it starts or drives a real engine by name"
+    },
+    {
+      "paths": "^tests/(live|integration)/|^e2e/|^playwright[^/]*\\.config\\.ts$",
+      "reason": "the real-engine harness: it starts or drives a real engine by name"
+    },
+    {
+      "paths": "^\\.github/workflows/|^scripts/engine-smoke\\.sh$",
+      "reason": "the real-engine harness: it starts or drives a real engine by name"
+    },
+    {
+      "paths": "^tests/unit/isolation-parity-ledger\\.json$|^packages/grant-register/src/register\\.json$|^knip\\.json$",
+      "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
+    },
+    {
+      "paths": "^scripts/isolation-ratchet\\.ts$|^tests/unit/(scripts/)?isolation-ratchet[^/]*\\.test\\.ts$|^tests/unit/lib/no-engine-branches\\.test\\.ts$",
+      "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
+    },
+    {
+      "paths": "^scripts/core-engine-prose\\.(ts|lists\\.json)$|^tests/unit/core-engine-prose\\.(test\\.ts|baseline\\.json)$",
+      "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
+    },
+    {
+      "paths": "\\.metainfo\\.xml$|^packaging/winget/[^/]*\\.locale\\.[^/]*$|\\.nuspec\\.tmpl$|^snap/snapcraft\\.yaml$|^deploy/azure/listing/|^deploy/rancher/pcsc-listing\\.html$|\\.clusterserviceversion\\.yaml$",
+      "reason": "store listing copy that names the served engines, written with the documents in M18b (Q6)"
+    },
+    {
+      "paths": "^charts/libredb-studio/Chart\\.yaml$",
+      "reason": "the chart's keywords and its artifacthub.io/changes release notes: listing copy and history (Q6)"
+    }
+  ],
+  "debt": [
+    {
+      "paths": "^src/lib/explain/",
+      "issue": "#3255",
+      "reason": "the explain modules, named after their engines, move to their packages behind a declared render function"
+    },
+    {
+      "paths": "^src/lib/seed/kubernetes-discovery-(contract|export)\\.ts$|^docker/discover(-kubernetes)?\\.mjs$",
+      "issue": "#3256",
+      "reason": "the discovery contract rows map operator resources and images to engine ids; they move to the manifests"
+    }
+  ],
+  "otherSenses": [
+    {
+      "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/))",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "Studio's own storage, governance store or agent ledger backend, not an engine"
+    },
+    {
+      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore|vscode-extension/package\\.json)",
+      "words": [
+        "kubernetes",
+        "K8s",
+        "kubectl"
+      ],
+      "reason": "the platform Studio is deployed on, discovers from or reviews access with, not the engine"
+    },
+    {
+      "paths": "^tests/.*(kubernetes-(access|discovery)|helm-chart|operator|openshift|rancher|vault|discover|distribution|channel|oidc|access-review|seed/|admin/)|^tests/fixtures/(kubernetes-discovery|seed)",
+      "words": [
+        "kubernetes",
+        "K8s",
+        "kubectl"
+      ],
+      "reason": "the platform Studio is deployed on, discovers from or reviews access with, not the engine"
+    },
+    {
+      "paths": "^(charts|operator|deploy)/|^tests/unit/(helm|operator)",
+      "words": [
+        "prometheus"
+      ],
+      "reason": "Prometheus as the metrics format Studio exposes and its chart scrapes, not the engine"
+    },
+    {
+      "paths": "^src/lib/agent/languages/",
+      "words": [
+        "sqlserver"
+      ],
+      "reason": "the server half of the SQL language pack (SQL_SERVER_PACK, SqlServerDialect), not the product"
+    },
+    {
+      "paths": "^vscode-extension/scripts/bundle-checks\\.mjs$",
+      "words": [
+        "mongodb",
+        "mysql",
+        "mssql",
+        "cassandra"
+      ],
+      "reason": "npm package names of drivers in the extension's bundle rules, not prose about the engine"
+    },
+    {
+      "paths": "^vscode-extension/scripts/coexistence-extensions\\.mjs$",
+      "words": [
+        "mssql",
+        "pgsql"
+      ],
+      "reason": "the ids of third-party VS Code extensions Studio's extension coexists with"
+    }
+  ],
+  "markers": [
+    {
+      "token": "STORAGE_PROVIDER",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "STORAGE_SQLITE_PATH",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "STORAGE_POSTGRES_URL",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "WORKFLOW_POSTGRES_URL",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "GOVERNANCE_POSTGRES_URL",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "better-sqlite3",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the npm package of Studio's own SQLite storage driver"
+    },
+    {
+      "token": "node:sqlite",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the runtime's SQLite module, which Studio's storage reads"
+    },
+    {
+      "token": "SQLITE_EMBEDDED_SAMPLE",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the configuration name of Studio's embedded sample, not the engine"
+    },
+    {
+      "token": "KUBERNETES_",
+      "words": [
+        "kubernetes",
+        "K8s",
+        "kubectl"
+      ],
+      "reason": "a configuration name of Studio's platform discovery or access, not the engine"
+    }
+  ],
+  "exactLines": []
+}

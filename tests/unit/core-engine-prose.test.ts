@@ -1,0 +1,566 @@
+/**
+ * The core engine prose guard: lines of core that name an engine in any letter case, by any word a provider manifest
+ * declares (type id, display name, compatibility product, fence alias) or a spelling of `EXTRA_SPELLINGS`, counted per
+ * tier and held to the committed baseline `tests/unit/core-engine-prose.baseline.json` so they may only fall.
+ *
+ * `scripts/core-engine-prose.ts` is a pure function over a file list and a reader, as the isolation ratchet is, so
+ * every case here plants a small tree in memory with planted manifests and planted exclusion lists, and drives the
+ * command line through a planted `Io`; the last describe block measures the working tree with the committed lists and
+ * holds it to the committed baseline.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  BASELINE_FILE,
+  compareWithBaseline,
+  GATE_COUNTERS,
+  type Io,
+  type Measurement,
+  main,
+  measure,
+  type ProseLists,
+  parseBaseline,
+  PROSE_LISTS_FILE,
+  parseProseLists,
+  REPORT_COUNTERS,
+  renderBaseline,
+} from "../../scripts/core-engine-prose";
+import { realIo } from "../../scripts/isolation-ratchet";
+
+const ROOT = path.resolve(import.meta.dir, "../..");
+const REGENERATE = "run bun run prose:baseline and commit the result";
+
+type Files = Record<string, string>;
+
+/** A planted engine package's manifest, at the path the guard reads manifests from. */
+function manifest(
+  directory: string,
+  engines: readonly { id: string; displayName?: string; fenceAliases?: readonly string[] }[],
+  products: readonly string[] = [],
+): Files {
+  const value = {
+    engines: engines.map(({ id, displayName, fenceAliases }) => ({
+      id,
+      ...(displayName === undefined ? {} : { displayName }),
+      ...(fenceAliases === undefined ? {} : { editor: { fenceAliases } }),
+    })),
+    ...(products.length === 0 ? {} : { compatibility: products.map((product) => ({ product })) }),
+  };
+  return { [`packages/provider-${directory}/libredb-provider.json`]: `${JSON.stringify(value, null, 2)}\n` };
+}
+
+/** One planted engine whose four words differ: id, display name, compatibility product and fence alias. */
+const QUOKKA: Files = manifest(
+  "quokka",
+  [{ id: "quokka", displayName: "Numbat Store", fenceAliases: ["qql"] }],
+  ["Wombat Server"],
+);
+
+/** The lists a planted case starts from: the SDK package is no engine, the product's name is not counted, no entry. */
+const EMPTY_LISTS: ProseLists = {
+  nonEnginePackages: [{ directory: "provider-sdk", reason: "the contract SDK, not an engine" }],
+  productWords: ["libredb"],
+  extraSpellings: [],
+  excludedPaths: [],
+  otherSenses: [],
+  markers: [],
+  exactLines: [],
+  debt: [],
+};
+
+function tree(files: Files) {
+  return {
+    files: Object.keys(files).sort(),
+    read: (file: string) => {
+      const text = files[file];
+      if (text === undefined) throw new Error(`fixture has no file ${file}`);
+      return text;
+    },
+  };
+}
+
+/** The planted tree `files` beside the planted manifests `engines`, measured under `lists` over the empty lists. */
+function measureFiles(files: Files, lists: Partial<ProseLists> = {}, engines: Files = QUOKKA): Measurement {
+  return measure(tree({ ...engines, ...files }), { ...EMPTY_LISTS, ...lists });
+}
+
+/** The words of each counted line, in line order. */
+function wordsPerLine(measured: Measurement): string[][] {
+  return measured.hits.map((hit) => [...hit.words]);
+}
+
+/** A planted command line: the tree `files`, a committed baseline text or none, and what the command wrote and said. */
+function plantedIo(files: Files, committed: string | null) {
+  const out = { written: null as string | null, logs: [] as string[], errors: [] as string[] };
+  const planted = tree(files);
+  const io: Io = {
+    list: () => planted.files,
+    read: planted.read,
+    readBaseline: () => committed,
+    writeBaseline: (text) => {
+      out.written = text;
+    },
+    log: (line) => out.logs.push(line),
+    error: (line) => out.errors.push(line),
+  };
+  return { io, out };
+}
+
+describe("the word list is read from the manifests at run time", () => {
+  test("a planted engine's id, display name, compatibility product and fence alias each count on a source line", () => {
+    const measured = measureFiles({
+      "src/lib/planted.ts": [
+        "// The quokka engine answers here.",
+        "// Shown as Numbat Store in the catalog.",
+        "// A wombat-server speaks the same wire.",
+        "// A block tagged qql runs on it.",
+        "// This line names no engine.",
+        "",
+      ].join("\n"),
+    });
+    expect(measured.words).toEqual(expect.arrayContaining(["quokka", "Numbat Store", "Wombat Server", "qql"]));
+    expect(wordsPerLine(measured)).toEqual([["quokka"], ["numbatstore"], ["wombatserver"], ["qql"]]);
+    expect(measured.hits.map((hit) => `${hit.file}:${hit.line}`)).toEqual([
+      "src/lib/planted.ts:1",
+      "src/lib/planted.ts:2",
+      "src/lib/planted.ts:3",
+      "src/lib/planted.ts:4",
+    ]);
+    expect(measured.baseline.counters["source.lines"]).toBe(4);
+    expect(measured.baseline.counters["source.files"]).toBe(1);
+    expect(measured.baseline.files.source).toEqual(["src/lib/planted.ts"]);
+  });
+
+  test("a word stops counting when no manifest declares it any more", () => {
+    const files = { "src/lib/planted.ts": "// The bilby engine answers here.\n" };
+    expect(measureFiles(files).baseline.counters["source.lines"]).toBe(0);
+    const withBilby = { ...QUOKKA, ...manifest("bilby", [{ id: "bilby", displayName: "Bilby" }]) };
+    expect(measureFiles(files, {}, withBilby).baseline.counters["source.lines"]).toBe(1);
+  });
+
+  test("an extra spelling counts; one a manifest already declares, or whose engine no manifest serves, is stale", () => {
+    const measured = measureFiles(
+      { "src/lib/planted.ts": "// The Quok shorthand.\n" },
+      {
+        extraSpellings: [
+          { spelling: "Quok", engine: "quokka" },
+          { spelling: "QQL", engine: "quokka" },
+          { spelling: "Bandicoot", engine: "bandicoot" },
+        ],
+      },
+    );
+    expect(wordsPerLine(measured)).toEqual([["quok"]]);
+    expect(measured.stale.some((line) => line.includes("QQL"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("Bandicoot") && line.includes("bandicoot"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("Quok") && !line.includes("QQL"))).toBe(false);
+  });
+
+  test("the product's own name does not count, even where a manifest declares it", () => {
+    const engines = { ...QUOKKA, ...manifest("libredb", [{ id: "libredb", displayName: "LibreDB" }]) };
+    const measured = measureFiles({ "src/lib/planted.ts": "// LibreDB keeps its own store.\n" }, {}, engines);
+    expect(measured.words.map((word) => word.toLowerCase())).not.toContain("libredb");
+    expect(measured.baseline.counters["source.lines"]).toBe(0);
+  });
+
+  test("an engine package's own files and a binary file are not read, and the SDK and the grant register are core", () => {
+    const measured = measureFiles({
+      "packages/provider-quokka/src/index.ts": "// quokka\n",
+      "packages/provider-sdk/src/planted.ts": "// quokka\n",
+      "packages/grant-register/src/planted.ts": "// quokka\n",
+      "src/lib/planted.bin": "quokka\0quokka\n",
+    });
+    expect(measured.baseline.files.source).toEqual([
+      "packages/grant-register/src/planted.ts",
+      "packages/provider-sdk/src/planted.ts",
+    ]);
+  });
+
+  test("an engine package with no manifest, or whose engine has no string id, is refused by name", () => {
+    expect(() => measureFiles({ "packages/provider-bilby/src/index.ts": "export {};\n" })).toThrow(
+      "packages/provider-bilby",
+    );
+    expect(() =>
+      measureFiles({ "packages/provider-bilby/libredb-provider.json": '{"engines":[{"displayName":"Bilby"}]}\n' }),
+    ).toThrow("packages/provider-bilby/libredb-provider.json");
+  });
+});
+
+describe("the matching rule", () => {
+  /** Engines whose words sit inside other words: a word before a lower-case letter or inside a longer token. */
+  const EDGE: Files = {
+    ...manifest("spark", [{ id: "spark", displayName: "Apache Spark" }]),
+    ...manifest("s3", [{ id: "s3", displayName: "S3-compatible object storage" }]),
+    ...manifest("postgres", [{ id: "postgres", displayName: "PostgreSQL" }], ["Materialize"]),
+    ...manifest("mssql", [{ id: "mssql", displayName: "SQL Server" }]),
+    ...manifest("redis", [{ id: "redis", displayName: "Redis" }]),
+    ...manifest("oracle", [{ id: "oracle", displayName: "Oracle" }]),
+  };
+
+  test.each([
+    ["a word followed by a lower-case letter", "const sparkline = draw();", []],
+    ["a word inside a longer lower-case word", "redistribute the rows", []],
+    ["a plural", "two oracles agree", []],
+    ["a word preceded by a lower-case letter", "const xpostgres = 1;", []],
+    ["a word ending in a capital before another capital", "CREATE MATERIALIZED VIEW v", []],
+    ["a word ending in a digit before another digit", "the s390x build", []],
+    ["the product word on its own", "Materialize reads it", ["materialize"]],
+    ["a word at a camel-case boundary", "const isPostgres = true;", ["postgres"]],
+    ["a word before an underscore in upper case", "POSTGRES_URL=", ["postgres"]],
+    ["a display name in upper snake case", "SQL_SERVER", ["sqlserver"]],
+    ["a display name in camel case", "SqlServer", ["sqlserver"]],
+    ["a display name in kebab case", "sql-server", ["sqlserver"]],
+    ["a display name with its space", "a SQL Server answer", ["sqlserver"]],
+    ["the longer word where two start at one place", "PostgreSQL", ["postgresql"]],
+    ["a word in upper case", "ORACLE", ["oracle"]],
+    ["a word before a scheme separator", "s3://bucket", ["s3"]],
+    ["two words on one line, which count one line", "spark and redis", ["redis", "spark"]],
+  ] as const)("%s", (_title, line, expected) => {
+    const measured = measureFiles({ "src/lib/planted.ts": `${line}\n` }, {}, EDGE);
+    expect(wordsPerLine(measured)).toEqual(expected.length === 0 ? [] : [[...expected]]);
+    expect(measured.baseline.counters["source.lines"]).toBe(expected.length === 0 ? 0 : 1);
+  });
+});
+
+describe("tiers", () => {
+  test.each([
+    ["src/lib/planted.ts", "source"],
+    ["bin/planted.mjs", "source"],
+    ["scripts/planted.ts", "source"],
+    ["vscode-extension/src/planted.ts", "source"],
+    ["vscode-extension/scripts/planted.mjs", "source"],
+    ["packages/provider-sdk/src/planted.ts", "source"],
+    ["packages/grant-register/src/planted.ts", "source"],
+    ["docker/planted.mjs", "source"],
+    ["docker/planted.sh", "source"],
+    ["docker-entrypoint.sh", "source"],
+    ["tests/unit/planted.test.ts", "tests"],
+    ["e2e/planted.spec.ts", "tests"],
+    ["vscode-extension/test/planted.test.ts", "tests"],
+    ["packages/provider-sdk/tests/planted.test.ts", "tests"],
+    ["packages/grant-register/tests/planted.test.ts", "tests"],
+    ["playwright.config.ts", "tests"],
+    ["playwright.planted.config.ts", "tests"],
+    ["docker/quokka/init.sh", "config"],
+    ["Dockerfile", "config"],
+    ["charts/planted/values.yaml", "config"],
+    [".env.example", "config"],
+    ["package.json", "config"],
+  ] as const)("%s is in the %s tier", (file, tier) => {
+    const measured = measureFiles({ [file]: "the quokka engine\n" });
+    expect(measured.hits.map((hit) => hit.tier)).toEqual([tier]);
+    expect(measured.baseline.counters["source.lines"]).toBe(tier === "source" ? 1 : 0);
+    expect(measured.baseline.counters["config.lines"]).toBe(tier === "config" ? 1 : 0);
+    expect(measured.report["tests.lines"]).toBe(tier === "tests" ? 1 : 0);
+    expect(measured.report["tests.files"]).toBe(tier === "tests" ? 1 : 0);
+  });
+});
+
+describe("exclusions", () => {
+  const REASON = "a planted reason";
+
+  test("an excluded path removes every line of the files it matches, and one that excludes nothing is stale", () => {
+    const measured = measureFiles(
+      { "docs/planted.md": "The quokka engine.\n", "src/lib/planted.ts": "// quokka\n" },
+      {
+        excludedPaths: [
+          { paths: /^docs\//, reason: REASON },
+          { paths: /^nowhere\//, reason: REASON },
+        ],
+      },
+    );
+    expect(measured.hits.map((hit) => hit.file)).toEqual(["src/lib/planted.ts"]);
+    expect(measured.baseline.counters["config.lines"]).toBe(0);
+    expect(measured.stale.some((line) => line.includes("nowhere"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("docs"))).toBe(false);
+  });
+
+  test("another sense removes only its words under its paths, and one that removes nothing is stale", () => {
+    const measured = measureFiles(
+      {
+        "src/lib/store/planted.ts": ["// quokka holds the rows", "// quokka beside qql", ""].join("\n"),
+        "src/lib/planted.ts": "// quokka holds the rows\n",
+      },
+      {
+        otherSenses: [
+          { paths: /^src\/lib\/store\//, words: ["quokka"], reason: "the planted store's name" },
+          { paths: /^src\/lib\/store\//, words: ["Wombat Server"], reason: "a planted sense that never occurs" },
+        ],
+      },
+    );
+    expect(measured.hits.map((hit) => `${hit.file}:${hit.line} ${hit.words.join(",")}`)).toEqual([
+      "src/lib/planted.ts:1 quokka",
+      "src/lib/store/planted.ts:2 qql",
+    ]);
+    expect(measured.stale.some((line) => line.includes("a planted sense that never occurs"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("the planted store's name"))).toBe(false);
+  });
+
+  test("a marker removes its words on the lines that hold its token, and one that removes nothing is stale", () => {
+    const measured = measureFiles(
+      {
+        "src/lib/planted.ts": ["const url = env.QUOKKA_STORE_URL; // quokka", "// the quokka engine", ""].join("\n"),
+      },
+      {
+        markers: [
+          { token: "QUOKKA_STORE_URL", words: ["quokka"], reason: REASON },
+          { token: "NUMBAT_HOME", words: ["Numbat Store"], reason: REASON },
+        ],
+      },
+    );
+    expect(measured.hits.map((hit) => hit.line)).toEqual([2]);
+    expect(measured.stale.some((line) => line.includes("NUMBAT_HOME"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("QUOKKA_STORE_URL"))).toBe(false);
+  });
+
+  test("an exact line removes its words on that trimmed line of that file only, and one that matches nothing is stale", () => {
+    const kept = 'export const SAMPLE = "quokka";';
+    const measured = measureFiles(
+      {
+        "src/lib/planted.ts": `  ${kept}\n`,
+        "src/lib/other.ts": `${kept}\n`,
+      },
+      {
+        exactLines: [
+          { file: "src/lib/planted.ts", line: kept, words: ["quokka"], reason: REASON },
+          { file: "src/lib/planted.ts", line: "gone();", words: ["quokka"], reason: REASON },
+        ],
+      },
+    );
+    expect(measured.hits.map((hit) => hit.file)).toEqual(["src/lib/other.ts"]);
+    expect(measured.stale.some((line) => line.includes("gone();"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes(kept))).toBe(false);
+  });
+
+  test("a debt path moves its source lines to the report counter source.debtLines; one with no line, or naming no issue, is stale", () => {
+    const measured = measureFiles(
+      {
+        "src/lib/explain/quokka.ts": ["// quokka plan", "// qql plan", ""].join("\n"),
+        "src/lib/planted.ts": "// quokka\n",
+      },
+      {
+        debt: [
+          { paths: /^src\/lib\/explain\//, issue: "#3255", reason: REASON },
+          { paths: /^src\/lib\/discovery\//, issue: "#3256", reason: REASON },
+          { paths: /^src\/lib\/planted\.ts$/, issue: "soon", reason: REASON },
+        ],
+      },
+    );
+    expect(measured.baseline.counters["source.lines"]).toBe(0);
+    expect(measured.report["source.debtLines"]).toBe(3);
+    expect(measured.stale.some((line) => line.includes("discovery"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("soon"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("explain"))).toBe(false);
+  });
+
+  test("an entry of any form with an empty reason is stale", () => {
+    const measured = measureFiles(
+      { "docs/planted.md": "quokka\n", "src/lib/planted.ts": "// quokka\n" },
+      { excludedPaths: [{ paths: /^docs\//, reason: "" }] },
+    );
+    expect(measured.stale.some((line) => line.includes("docs") && line.includes("reason"))).toBe(true);
+  });
+
+  test("a planted tree with no entries has nothing stale", () => {
+    expect(measureFiles({ "src/lib/planted.ts": "// quokka\n" }).stale).toEqual([]);
+  });
+});
+
+describe("the gate", () => {
+  const LOWER = { "src/lib/a.ts": "// quokka\n// numbat store\n" };
+
+  test("a rise in source lines is refused by name, and a fall passes", () => {
+    const committed = measureFiles(LOWER).baseline;
+    const risen = measureFiles({ "src/lib/a.ts": "// quokka\n// numbat store\n// qql\n" }).baseline;
+    const fallen = measureFiles({ "src/lib/a.ts": "// quokka\n" }).baseline;
+    const worse = compareWithBaseline(committed, risen).filter((finding) => finding.kind === "worse");
+    expect(worse.map((finding) => finding.message).join("\n")).toContain("source.lines");
+    const fall = compareWithBaseline(committed, fallen);
+    expect(fall.filter((finding) => finding.kind === "worse")).toEqual([]);
+    expect(fall.some((finding) => finding.kind === "better" && finding.message.includes("source.lines"))).toBe(true);
+  });
+
+  test("a new file naming an engine is refused by name at an unchanged line count", () => {
+    const committed = measureFiles(LOWER).baseline;
+    const moved = measureFiles({ "src/lib/a.ts": "// quokka\n", "src/lib/b.ts": "// qql\n" }).baseline;
+    expect(moved.counters["source.lines"]).toBe(committed.counters["source.lines"]);
+    const worse = compareWithBaseline(committed, moved).filter((finding) => finding.kind === "worse");
+    expect(worse.map((finding) => finding.message).join("\n")).toContain("src/lib/b.ts");
+  });
+
+  test("a rise in configuration lines is refused", () => {
+    const committed = measureFiles({ Dockerfile: "# quokka\n" }).baseline;
+    const risen = measureFiles({ Dockerfile: "# quokka\n# qql\n" }).baseline;
+    const worse = compareWithBaseline(committed, risen).filter((finding) => finding.kind === "worse");
+    expect(worse.map((finding) => finding.message).join("\n")).toContain("config.lines");
+  });
+
+  test("test lines are reported and never compared", () => {
+    const committed = measureFiles({ "tests/unit/a.test.ts": "// quokka\n" });
+    const risen = measureFiles({ "tests/unit/a.test.ts": "// quokka\n// qql\n", "tests/unit/b.test.ts": "// qql\n" });
+    expect(risen.report["tests.lines"]).toBe(3);
+    expect(risen.report["tests.files"]).toBe(2);
+    expect(compareWithBaseline(committed.baseline, risen.baseline)).toEqual([]);
+  });
+
+  test("the baseline renders every gate counter and both file lists, and parses back to the same value", () => {
+    const baseline = measureFiles({ ...LOWER, Dockerfile: "# qql\n" }).baseline;
+    const text = renderBaseline(baseline);
+    expect(text.endsWith("}\n")).toBe(true);
+    expect(parseBaseline(text)).toEqual(baseline);
+    const value = JSON.parse(text);
+    expect(Object.keys(value.counters)).toEqual([...GATE_COUNTERS]);
+    expect(value.files).toEqual({ source: ["src/lib/a.ts"], config: ["Dockerfile"] });
+  });
+
+  test("a baseline with an unknown or a missing counter is refused by name", () => {
+    const value = JSON.parse(renderBaseline(measureFiles(LOWER).baseline));
+    expect(() =>
+      parseBaseline(JSON.stringify({ ...value, counters: { ...value.counters, "tests.lines": 1 } })),
+    ).toThrow("tests.lines");
+    const missing = Object.fromEntries(Object.entries(value.counters).filter(([name]) => name !== "config.files"));
+    expect(() => parseBaseline(JSON.stringify({ ...value, counters: missing }))).toThrow("config.files");
+  });
+});
+
+describe("the command line", () => {
+  const FILES: Files = { ...QUOKKA, "src/lib/a.ts": "// quokka\n// qql\n", "tests/unit/a.test.ts": "// qql\n" };
+
+  test("with no argument it prints every gate counter and every report counter", () => {
+    const { io, out } = plantedIo(FILES, null);
+    expect(main([], io, EMPTY_LISTS)).toBe(0);
+    for (const name of GATE_COUNTERS) expect(out.logs.some((line) => line.startsWith(`gate ${name} `))).toBe(true);
+    for (const name of REPORT_COUNTERS) expect(out.logs.some((line) => line.startsWith(`report ${name} `))).toBe(true);
+    expect(out.logs).toContain("gate source.lines 2");
+    expect(out.logs).toContain("report tests.lines 1");
+    expect(out.written).toBeNull();
+  });
+
+  test("--list prints each counted line under the given paths, with its words and tier", () => {
+    const { io, out } = plantedIo(FILES, null);
+    expect(main(["--list", "src/"], io, EMPTY_LISTS)).toBe(0);
+    expect(out.logs).toEqual(["src/lib/a.ts:1\tquokka\tsource", "src/lib/a.ts:2\tqql\tsource"]);
+  });
+
+  test("--write writes the baseline when none exists", () => {
+    const { io, out } = plantedIo(FILES, null);
+    expect(main(["--write"], io, EMPTY_LISTS)).toBe(0);
+    expect(out.written).toBe(renderBaseline(measure(tree(FILES), EMPTY_LISTS).baseline));
+    expect(out.logs.join("\n")).toContain(BASELINE_FILE);
+  });
+
+  test("--write writes a lower baseline", () => {
+    const committed = renderBaseline(measure(tree(FILES), EMPTY_LISTS).baseline);
+    const lower = { ...FILES, "src/lib/a.ts": "// quokka\n" };
+    const { io, out } = plantedIo(lower, committed);
+    expect(main(["--write"], io, EMPTY_LISTS)).toBe(0);
+    expect(out.written).toBe(renderBaseline(measure(tree(lower), EMPTY_LISTS).baseline));
+  });
+
+  test("--write refuses to raise a gate counter, writing nothing", () => {
+    const committed = renderBaseline(measure(tree({ ...FILES, "src/lib/a.ts": "// quokka\n" }), EMPTY_LISTS).baseline);
+    const { io, out } = plantedIo(FILES, committed);
+    expect(main(["--write"], io, EMPTY_LISTS)).toBe(1);
+    expect(out.written).toBeNull();
+    expect(out.errors.join("\n")).toContain("source.lines");
+    expect(out.errors.join("\n")).toContain("never raises");
+  });
+
+  test("--write refuses while an exclusion entry is stale, writing nothing", () => {
+    const lists: ProseLists = { ...EMPTY_LISTS, excludedPaths: [{ paths: /^nowhere\//, reason: "a planted reason" }] };
+    const { io, out } = plantedIo(FILES, null);
+    expect(main(["--write"], io, lists)).toBe(1);
+    expect(out.written).toBeNull();
+    expect(out.errors.join("\n")).toContain("nowhere");
+  });
+
+  test("an unknown argument prints the usage and exits 2", () => {
+    const { io, out } = plantedIo(FILES, null);
+    expect(main(["--raise"], io, EMPTY_LISTS)).toBe(2);
+    expect(out.errors.join("\n")).toContain("Usage");
+  });
+});
+
+describe("the lists file", () => {
+  /** A lists file's text, every list present and empty but the ones `members` sets. */
+  function listsText(members: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+      productWords: ["libredb"],
+      extraSpellings: [],
+      excludedPaths: [],
+      debt: [],
+      otherSenses: [],
+      markers: [],
+      exactLines: [],
+      ...members,
+    });
+  }
+
+  test("each entry is read with its paths as a regular expression", () => {
+    const lists = parseProseLists(
+      listsText({
+        extraSpellings: [{ spelling: "Quok", engine: "quokka" }],
+        excludedPaths: [{ paths: "^docs/", reason: "a planted reason" }],
+        debt: [{ paths: "^src/lib/explain/", issue: "#3255", reason: "a planted reason" }],
+        otherSenses: [{ paths: "^src/lib/store/", words: ["quokka"], reason: "a planted reason" }],
+        markers: [{ token: "QUOKKA_STORE_URL", words: ["quokka"], reason: "a planted reason" }],
+        exactLines: [{ file: "src/lib/a.ts", line: "kept();", words: ["quokka"], reason: "a planted reason" }],
+      }),
+    );
+    expect(lists.productWords).toEqual(["libredb"]);
+    expect(lists.extraSpellings).toEqual([{ spelling: "Quok", engine: "quokka" }]);
+    expect(lists.excludedPaths[0]?.paths.test("docs/a.md")).toBe(true);
+    expect(lists.debt[0]?.paths.test("src/lib/explain/a.ts")).toBe(true);
+    expect(lists.otherSenses[0]?.paths.test("src/lib/store/a.ts")).toBe(true);
+    expect(lists.markers[0]?.token).toBe("QUOKKA_STORE_URL");
+    expect(lists.exactLines[0]?.line).toBe("kept();");
+    expect(lists.nonEnginePackages.map((entry) => entry.directory)).toEqual(["provider-sdk"]);
+  });
+
+  test.each([
+    ["an unknown member", listsText({ engines: [] }), "engines"],
+    ["a missing list", JSON.stringify({ productWords: ["libredb"] }), "extraSpellings"],
+    [
+      "an entry with an unknown member",
+      listsText({ markers: [{ token: "T", words: [], reason: "r", x: 1 }] }),
+      "markers[0]",
+    ],
+    ["an entry missing a member", listsText({ debt: [{ paths: "^a/", reason: "r" }] }), "debt[0]"],
+    [
+      "a path that is not a regular expression",
+      listsText({ excludedPaths: [{ paths: "(", reason: "r" }] }),
+      "excludedPaths[0]",
+    ],
+    [
+      "words that are not strings",
+      listsText({ otherSenses: [{ paths: "^a/", words: [1], reason: "r" }] }),
+      "otherSenses[0]",
+    ],
+  ] as const)("%s is refused by name", (_title, text, name) => {
+    expect(() => parseProseLists(text)).toThrow(name);
+  });
+});
+
+describe("the working tree", () => {
+  test("the working tree names engines in core on no more lines and files than the committed baseline, and a fall passes without a new baseline", () => {
+    const lists = parseProseLists(readFileSync(path.join(ROOT, PROSE_LISTS_FILE), "utf8"));
+    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
+    const measured = measure({ files: io.list(), read: io.read }, lists);
+    const committedText = io.readBaseline();
+    if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
+    const committed = parseBaseline(committedText);
+
+    for (const name of GATE_COUNTERS) {
+      console.log(
+        `gate ${name}: ${measured.baseline.counters[name]} (baseline ${committed.counters[name]}, only falls)`,
+      );
+    }
+    for (const name of REPORT_COUNTERS) console.log(`report ${name}: ${measured.report[name]}`);
+
+    const findings = compareWithBaseline(committed, measured.baseline);
+    for (const finding of findings.filter((each) => each.kind === "better")) console.log(`better ${finding.message}`);
+
+    expect(measured.stale).toEqual([]);
+    expect(findings.filter((finding) => finding.kind === "worse").map((finding) => finding.message)).toEqual([]);
+  }, 30_000);
+});
