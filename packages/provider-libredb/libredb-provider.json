@@ -510,16 +510,13 @@
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
         "singleWriterFile": true,
         "readRootsRequired": false,
-        "agentCredentialForm": "none",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "none"
       },
       "mcp": {
         "exposable": true,
         "statementRead": true,
-        "metadataReadChangesState": true,
         "agentCredentialRequired": false
       },
       "safeguards": {

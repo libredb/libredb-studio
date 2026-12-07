@@ -1479,15 +1479,11 @@
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "pair",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "pair"
       },
       "mcp": {
         "exposable": true,
-        "statementRead": false,
         "metadataReadChangesState": false,
         "agentCredentialRequired": false
       },
@@ -1965,11 +1961,8 @@
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "token",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "token"
       },
       "mcp": {
         "exposable": true,

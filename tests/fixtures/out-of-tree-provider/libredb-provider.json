@@ -265,17 +265,13 @@
       "migrationDdl": null,
       "policy": {
         "writeReach": "open",
-        "readsFileAccessPosture": true,
         "deniedFileAccessRefusal": "In-memory key-value fixture connections require an administrator.",
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "none",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "none"
       },
       "mcp": {
         "exposable": true,
         "statementRead": true,
-        "metadataReadChangesState": true,
         "agentCredentialRequired": false
       },
       "safeguards": {

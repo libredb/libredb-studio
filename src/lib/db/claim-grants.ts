@@ -131,9 +131,7 @@
 import type {
   AgentCredentialFormClaim,
   AgentReading,
-  McpClaims,
   NameQuote,
-  PolicyClaims,
   ServerLevel,
   StatementRedaction,
 } from "@libredb/provider-sdk/manifest";
@@ -147,7 +145,14 @@ import {
 } from "@libredb/grant-register";
 import type { DatabaseConnection } from "@/lib/types";
 import { BODY_CONNECTION_FIELDS, type SeedAgentCredential } from "./connection-fields";
-import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "./engine-catalog/projection";
+import type {
+  AgentClaims,
+  ClaimRequestEntry,
+  ComposedMcpClaims,
+  ComposedPolicyClaims,
+  ConnectionClaims,
+  FacetClaims,
+} from "./engine-catalog/projection";
 import type { AgentCredentialForm, ProviderCapabilities } from "./types";
 import type { WriteReach } from "./write-reach";
 
@@ -584,7 +589,7 @@ function grantedFalse(engine: string, claim: string, requested: unknown, rows: R
 type EngineGrant = { readonly [M in keyof ClaimGrants<string>]: ClaimGrants<string>[M][string] };
 
 /** The grant of the policy claims `policy` that `engine` requests, against `records`. */
-function grantPolicy(engine: string, policy: PolicyClaims, records: ClaimRecords) {
+function grantPolicy(engine: string, policy: ComposedPolicyClaims, records: ClaimRecords) {
   const row = rowOf<WriteReach, WriteReach>(records.writeReach, engine, "open");
   const reach = Math.min(
     writeReachRank(policy.writeReach) ?? refused(engine, "policy.writeReach", policy.writeReach),
@@ -760,7 +765,7 @@ function grantAgentMode(engine: string, facets: FacetClaims, agent: AgentClaims,
 function grantEngine(engine: string, requested: ClaimRequestEntry, records: ClaimRecords): EngineGrant {
   const policy = grantPolicy(engine, requested.policy, records);
   const connection = grantConnection(engine, requested.connection, records);
-  const mcp: McpClaims = requested.mcp;
+  const mcp: ComposedMcpClaims = requested.mcp;
   const agentCredentialRequired = grantedTrue(
     engine,
     "mcp.agentCredentialRequired",

@@ -570,8 +570,6 @@
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
         "agentCredentialForm": "pair",
         "maskingExemptColumns": {
@@ -580,8 +578,6 @@
         }
       },
       "mcp": {
-        "exposable": false,
-        "statementRead": false,
         "metadataReadChangesState": false,
         "agentCredentialRequired": false
       },

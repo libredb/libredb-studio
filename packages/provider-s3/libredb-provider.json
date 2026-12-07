@@ -1741,11 +1741,8 @@
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "dedicated-user",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "dedicated-user"
       },
       "mcp": {
         "exposable": true,

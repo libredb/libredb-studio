@@ -520,25 +520,19 @@ const DENIED_FILE_ACCESS_REFUSAL =
 /**
  * Every claim of the fixture's one engine at its restrictive value, the value under which every gate that reads the
  * claim refuses, withholds or keeps apart the most, on an engine that has an agent credential form, as Kafka's has, and
- * every write path open, the paths the write reach `open` is the summary of.
+ * every write path open, the paths the write reach `open` is the summary of. A claim whose absence reads its
+ * restrictive value is left out, its one spelling of that value (#3252).
  */
 function restrictiveClaims(m: Json): void {
-  Object.assign(policyOf(m), {
-    writeReach: "open",
-    readsFileAccessPosture: true,
-    deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
-    singleWriterFile: false,
-    readRootsRequired: true,
-    agentCredentialForm: "none",
-    maskingExemptColumns: null,
-  });
+  policyOf(m).writeReach = "open";
+  policyOf(m).deniedFileAccessRefusal = DENIED_FILE_ACCESS_REFUSAL;
+  policyOf(m).agentCredentialForm = "none";
+  for (const claim of ["readsFileAccessPosture", "singleWriterFile", "readRootsRequired", "maskingExemptColumns"]) {
+    delete policyOf(m)[claim];
+  }
   safeguardsOf(m).writePaths = openPaths();
-  Object.assign(mcpOf(m), {
-    exposable: false,
-    statementRead: false,
-    metadataReadChangesState: true,
-    agentCredentialRequired: true,
-  });
+  for (const claim of ["exposable", "statementRead", "metadataReadChangesState"]) delete mcpOf(m)[claim];
+  mcpOf(m).agentCredentialRequired = true;
 }
 
 /** The agent segment of the fixture's one engine. */
@@ -1278,27 +1272,14 @@ describe("schema refusals", () => {
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
     ["mcp", (m: Json) => delete m.engines[0].mcp, "/engines/0", "mcp"],
     ["safeguards", (m: Json) => delete m.engines[0].safeguards, "/engines/0", "safeguards"],
-    ...missingRows("policy", policyOf, POLICY, [
-      "writeReach",
-      "readsFileAccessPosture",
-      "deniedFileAccessRefusal",
-      "singleWriterFile",
-      "readRootsRequired",
-      "agentCredentialForm",
-      "maskingExemptColumns",
-    ]),
+    // A policy or MCP claim an engine may leave out is read in the optional claims of the policy and MCP segments.
+    ...missingRows("policy", policyOf, POLICY, ["writeReach", "agentCredentialForm"]),
     ...missingRows("safeguards", safeguardsOf, SAFEGUARDS, ["writePaths", "metadataOnly", "inlineEditRefusedColumns"]),
     ...missingRows("safeguards.writePaths", writePathsOf, WRITE_PATHS, [
       "editor",
       "objectEdit",
       "maintenance",
       "transaction",
-    ]),
-    ...missingRows("mcp", mcpOf, MCP, [
-      "exposable",
-      "statementRead",
-      "metadataReadChangesState",
-      "agentCredentialRequired",
     ]),
     ...missingRows("facets", facetsOf, "/engines/0/facets", ["monitoring"]),
     ...missingRows(
@@ -4239,19 +4220,15 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     restrictiveClaims(restrictive);
 
+    // The minimal fixture states the three claims whose absence reads true as false, and leaves the others out.
     expect(policyOf(manifest())).toEqual({
       writeReach: "open",
       readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
       readRootsRequired: false,
       agentCredentialForm: "pair",
-      maskingExemptColumns: null,
     });
     expect(writePathsOf(manifest())).toEqual(openPaths());
     expect(mcpOf(manifest())).toEqual({
-      exposable: false,
-      statementRead: false,
       metadataReadChangesState: false,
       agentCredentialRequired: false,
     });
@@ -4265,7 +4242,11 @@ describe("schema refusals", () => {
       agentCredentialRequired: false,
     });
     expect(refusalsFor(kafkaManifest())).toEqual([]);
-    expect(policyOf(restrictive)).toMatchObject({ agentCredentialForm: "none", maskingExemptColumns: null });
+    expect(policyOf(restrictive)).toEqual({
+      writeReach: "open",
+      deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
+      agentCredentialForm: "none",
+    });
     expect(refusalsFor(restrictive)).toEqual([]);
   });
 
@@ -4464,8 +4445,15 @@ describe("schema refusals", () => {
     const posture = manifest((m) => (policyOf(m).readsFileAccessPosture = 1));
     const refusalFlag = manifest((m) => (policyOf(m).deniedFileAccessRefusal = false));
 
-    expect(refusalsFor(exposable)).toEqual([refusal("wrong-type", `${MCP}/exposable`)]);
-    expect(refusalsFor(posture)).toEqual([refusal("wrong-type", `${POLICY}/readsFileAccessPosture`)]);
+    // A claim stated only as one value answers wrong-type for another type, beside value-not-allowed for its one value.
+    expect(refusalsFor(exposable)).toEqual([
+      refusal("value-not-allowed", `${MCP}/exposable`),
+      refusal("wrong-type", `${MCP}/exposable`),
+    ]);
+    expect(refusalsFor(posture)).toEqual([
+      refusal("value-not-allowed", `${POLICY}/readsFileAccessPosture`),
+      refusal("wrong-type", `${POLICY}/readsFileAccessPosture`),
+    ]);
     expect(refusalsFor(refusalFlag)).toEqual([refusal("wrong-type", `${POLICY}/deniedFileAccessRefusal`)]);
   });
 
@@ -4478,7 +4466,10 @@ describe("schema refusals", () => {
 
   test("a denied file access refusal that is empty or longer than 2000 characters is refused as out-of-range", () => {
     const refusing = (sentence: string) =>
-      manifest((m) => Object.assign(policyOf(m), { readsFileAccessPosture: true, deniedFileAccessRefusal: sentence }));
+      manifest((m) => {
+        delete policyOf(m).readsFileAccessPosture;
+        policyOf(m).deniedFileAccessRefusal = sentence;
+      });
 
     expect(refusalsFor(refusing(""))).toEqual([refusal("out-of-range", `${POLICY}/deniedFileAccessRefusal`)]);
     expect(refusalsFor(refusing("x".repeat(2001)))).toEqual([
@@ -7053,9 +7044,10 @@ describe("rules the schema cannot state", () => {
     );
   });
 
-  test("a statement read on an engine not exposed to MCP is refused as statement-read-unexposed", () => {
+  test("a statement read beside an exposure claim left out is refused as statement-read-unexposed", () => {
+    // An exposure claim left out reads false, its restrictive value, so the engine is not exposed to MCP.
     const changed = kafkaManifest();
-    mcpOf(changed).exposable = false;
+    delete mcpOf(changed).exposable;
 
     expect(mcpOf(changed).statementRead).toBe(true);
     expect(refusalsFor(changed)).toEqual([refusal("statement-read-unexposed", `${MCP}/statementRead`)]);
@@ -7121,9 +7113,10 @@ describe("rules the schema cannot state", () => {
   test("read roots may be required of any engine", () => {
     // The roots are a member of every seed's connection record, and Studio's grant is what holds an engine to them, so
     // the claim needs no seed-only row.
-    const unseeded = manifest((m) => (policyOf(m).readRootsRequired = true));
+    // Read roots are required where the claim is left out, its restrictive value.
+    const unseeded = manifest((m) => delete policyOf(m).readRootsRequired);
     const otherField = kafkaManifest();
-    policyOf(otherField).readRootsRequired = true;
+    delete policyOf(otherField).readRootsRequired;
     connectionOf(otherField).seedOnly = {
       fields: ["host"],
       scope: "each",
@@ -7135,11 +7128,18 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(otherField)).toEqual([]);
   });
 
-  test("a denied file access refusal on an engine that reads no file-access posture is refused as denied-file-access-unread", () => {
-    const unread = manifest((m) => (policyOf(m).deniedFileAccessRefusal = DENIED_FILE_ACCESS_REFUSAL));
-    const read = manifest((m) =>
-      Object.assign(policyOf(m), { readsFileAccessPosture: true, deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL }),
+  test("a denied file access refusal beside a posture claim left out is admitted, and beside a stated false is refused as denied-file-access-unread", () => {
+    // A posture claim left out reads true, its restrictive value; a stated false asks that no posture be read.
+    const unread = manifest((m) =>
+      Object.assign(policyOf(m), {
+        readsFileAccessPosture: false,
+        deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
+      }),
     );
+    const read = manifest((m) => {
+      delete policyOf(m).readsFileAccessPosture;
+      policyOf(m).deniedFileAccessRefusal = DENIED_FILE_ACCESS_REFUSAL;
+    });
 
     expect(refusalsFor(unread)).toEqual([refusal("denied-file-access-unread", `${POLICY}/deniedFileAccessRefusal`)]);
     expect(refusalsFor(read)).toEqual([]);
@@ -10580,10 +10580,8 @@ describe("one engine declaration", () => {
 
   test("an engine declaration's claims are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    Object.assign(declaration.policy, {
-      deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
-      readRootsRequired: true,
-    });
+    Object.assign(declaration.policy, { deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL });
+    delete declaration.policy.readRootsRequired;
     Object.assign(declaration.mcp, { statementRead: true, agentCredentialRequired: true });
 
     expect(validator.validateEngine(declaration)).toEqual({
@@ -13829,5 +13827,64 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
     expect(refusalsFor(giving(migrationDdlOf(manifest())))).toEqual([refusal("no-variant", MIGRATION)]);
     expect(refusalsFor(giving(refused))).toEqual([refusal("no-variant", MIGRATION)]);
     expect(refusalsFor(manifest((m) => (m.engines[0].migrationDdl = refused)))).toEqual([]);
+  });
+});
+
+describe("the optional claims of the policy and MCP segments", () => {
+  const ENGINE = "/engines/0";
+  // Each converted claim by its pointer, a change that leaves it out and a change that states its default (#3252): a
+  // claim left out is requested at its absent reading, its restrictive value or a none that adds no request, and that
+  // value stated is refused as default-stated. A claim whose absence reads true states its default as true.
+  const converted: readonly (readonly [string, (engine: Json) => void, (engine: Json) => void])[] = [
+    [
+      "policy/readsFileAccessPosture",
+      (engine) => delete engine.policy.readsFileAccessPosture,
+      (engine) => (engine.policy.readsFileAccessPosture = true),
+    ],
+    [
+      "policy/deniedFileAccessRefusal",
+      (engine) => delete engine.policy.deniedFileAccessRefusal,
+      (engine) => (engine.policy.deniedFileAccessRefusal = null),
+    ],
+    [
+      "policy/singleWriterFile",
+      (engine) => delete engine.policy.singleWriterFile,
+      (engine) => (engine.policy.singleWriterFile = false),
+    ],
+    [
+      "policy/readRootsRequired",
+      (engine) => delete engine.policy.readRootsRequired,
+      (engine) => (engine.policy.readRootsRequired = true),
+    ],
+    [
+      "policy/maskingExemptColumns",
+      (engine) => delete engine.policy.maskingExemptColumns,
+      (engine) => (engine.policy.maskingExemptColumns = null),
+    ],
+    ["mcp/exposable", (engine) => delete engine.mcp.exposable, (engine) => (engine.mcp.exposable = false)],
+    ["mcp/statementRead", (engine) => delete engine.mcp.statementRead, (engine) => (engine.mcp.statementRead = false)],
+    [
+      "mcp/metadataReadChangesState",
+      (engine) => delete engine.mcp.metadataReadChangesState,
+      (engine) => (engine.mcp.metadataReadChangesState = true),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        refusal("default-stated", `${ENGINE}/${pointer}`),
+      ]);
+    },
+  );
+
+  test("a manifest that leaves out mcp.agentCredentialRequired is refused as missing-key", () => {
+    // Its restrictive value is true, which the validator refuses beside no seed agent credential, so no absence can
+    // read it: the claim stays required.
+    expect(refusalsFor(manifest((draft) => delete mcpOf(draft).agentCredentialRequired))).toEqual([
+      refusal("missing-key", `${MCP}`, "agentCredentialRequired"),
+    ]);
   });
 });

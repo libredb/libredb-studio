@@ -10,8 +10,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { LEGACY_KEY, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
+import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
-import type { McpClaims, PolicyClaims } from "@libredb/provider-sdk/manifest";
 import {
   AGENT_READING_NAMES,
   type ConnectionFieldRequest,
@@ -34,7 +34,14 @@ import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/ope
 import { type EngineRecord, forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { projectClaimRequests } from "@/lib/db/engine-catalog/projection";
-import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "@/lib/db/engine-catalog/projection";
+import type {
+  AgentClaims,
+  ClaimRequestEntry,
+  ComposedMcpClaims,
+  ComposedPolicyClaims,
+  ConnectionClaims,
+  FacetClaims,
+} from "@/lib/db/engine-catalog/projection";
 import {
   admittedFor,
   admittedManifest,
@@ -86,8 +93,8 @@ const BASE: ClaimRequestEntry = projectClaimRequests([LIBREDB_ENGINE]).libredb;
 
 /** One engine's requests: libredb's with `policy`, `mcp`, `connection`, `facets` and `agent` members changed. */
 function request(
-  policy: Partial<PolicyClaims> = {},
-  mcp: Partial<McpClaims> = {},
+  policy: Partial<ComposedPolicyClaims> = {},
+  mcp: Partial<ComposedMcpClaims> = {},
   connection: Partial<ConnectionClaims> = {},
   facets: Partial<FacetClaims> = {},
   agent: Partial<AgentClaims> = {},
@@ -256,9 +263,9 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("a write reach request is capped at the grant, and read open where no record exists", () => {
-    const recordedGuarded = (writeReach: PolicyClaims["writeReach"]) =>
+    const recordedGuarded = (writeReach: ComposedPolicyClaims["writeReach"]) =>
       grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "guarded" }));
-    const recordedNone = (writeReach: PolicyClaims["writeReach"]) =>
+    const recordedNone = (writeReach: ComposedPolicyClaims["writeReach"]) =>
       grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "none" }));
 
     expect(LIBREDB_ROW.grants.writeReach).toBe("open");
@@ -325,6 +332,93 @@ describe("Studio's grant of each policy and MCP claim", () => {
     },
   );
 
+  /**
+   * The claim requests of a planted engine `id` whose declaration leaves `claim` of `segment` out (#3252), as the
+   * projection composes them.
+   */
+  const leftOutRequests = (id: string, segment: "policy" | "mcp", claim: string): ClaimRequestEntry => {
+    const [leftOut] = admittedManifest(id, (engine) => {
+      delete engine[segment][claim];
+    }).engines;
+    if (leftOut === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
+    return projectClaimRequests([leftOut])[id];
+  };
+  /** `requested` with `claim` of `segment` stated as `value`. */
+  const stating = (
+    requested: ClaimRequestEntry,
+    segment: "policy" | "mcp",
+    claim: string,
+    value: unknown,
+  ): ClaimRequestEntry => ({ ...requested, [segment]: { ...requested[segment], [claim]: value } });
+  // Each converted claim with its restrictive value, a looser value, the row grants under which that looser value is
+  // granted, and the grant, with the open refusals, of a declaration leaving it out under that row and under none.
+  const LEFT_OUT_CLAIMS = [
+    ["policy.readsFileAccessPosture", true, false, { readsFileAccessPosture: false }, [true, null], [true, null]],
+    ["policy.readRootsRequired", true, false, { readRootsRequired: false }, [true, null], [true, null]],
+    ["mcp.metadataReadChangesState", true, false, { metadataReadChangesState: false }, [true, null], [true, null]],
+    ["mcp.exposable", false, true, { exposable: true, agentCredentialRequired: false }, [false, null], [false, null]],
+    ["mcp.statementRead", false, true, { statementRead: true }, [false, null], [false, null]],
+    [
+      "policy.singleWriterFile",
+      false,
+      true,
+      { singleWriterFile: true },
+      [false, UNGRANTED_SINGLE_WRITER_FILE_SENTENCE],
+      [false, null],
+    ],
+    [
+      "policy.maskingExemptColumns",
+      null,
+      PLANTED_MASKING_EXEMPTION,
+      { maskingExemptColumns: PLANTED_MASKING_EXEMPTION },
+      [null, null],
+      [null, null],
+    ],
+  ] as const;
+
+  test.each(LEFT_OUT_CLAIMS)(
+    "a declaration that leaves %s out is granted what its restrictive value is granted, under a row and under none",
+    (member, restrictive, loose, rowGrants, underRow, underNone) => {
+      const [segment, claim] = member.split(".") as ["policy" | "mcp", string];
+      const id = `acmeno${claim.toLowerCase()}`;
+      const requested = leftOutRequests(id, segment, claim);
+      // LibreDB's row, the base, grants one handle per file, which a planted engine does not request.
+      const loosest = rowWith(UNRECORDED, { singleWriterFile: false, ...(rowGrants as Partial<RegisterGrants>) });
+      const granted = (asked: ClaimRequestEntry, row: RegisterRow | null) => {
+        const grants = grantOf(UNRECORDED, asked, row);
+        return [grants[claim as keyof EngineGrants], grants.ungrantedRefusals];
+      };
+
+      // The composed request is the claim's absent reading, its restrictive value.
+      const composed = (requested[segment] as unknown as Record<string, unknown>)[claim];
+      expect(composed).toEqual(absentReading(`engines[].${member}` as AbsentReadingMember));
+      expect(composed).toEqual(restrictive);
+      for (const [row, expected] of [
+        [loosest, underRow],
+        [null, underNone],
+      ] as const) {
+        expect(granted(requested, row)).toEqual([...expected]);
+        expect(grantOf(UNRECORDED, requested, row)).toEqual(
+          grantOf(UNRECORDED, stating(requested, segment, claim, restrictive), row),
+        );
+      }
+      // The row grants the looser value where the declaration states it, so the row is no vacuous subject.
+      expect(granted(stating(requested, segment, claim, loose), loosest)[0]).toEqual(loose);
+    },
+  );
+
+  test("a declaration that leaves its denied file access refusal out requests none: the grant is the row's refusal, null where the row refuses none, and core's own where no row exists", () => {
+    const requested = leftOutRequests("acmenorefusal", "policy", "deniedFileAccessRefusal");
+    const recorded = `Connections of this engine refuse a denied file access, as its record says ${crypto.randomUUID()}`;
+    const refusalOf = (row: RegisterRow | null) => grantOf(UNRECORDED, requested, row).deniedFileAccessRefusal;
+
+    expect(requested.policy.deniedFileAccessRefusal).toBeNull();
+    expect(absentReading("engines[].policy.deniedFileAccessRefusal")).toBeNull();
+    expect(refusalOf(rowWith(UNRECORDED, { deniedFileAccessRefusal: recorded }))).toBe(recorded);
+    expect(refusalOf(rowWith(UNRECORDED, { deniedFileAccessRefusal: null }))).toBeNull();
+    expect(refusalOf(null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
+  });
+
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
     // A record that refuses a denied file access, crafted on libredb, whose committed row refuses none.
@@ -386,7 +480,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
   test("an agent credential form request equal to the record, pair for its null row, is read as the record's, and any other, or one with no record, as none", () => {
     const of = (
       engine: string,
-      agentCredentialForm: PolicyClaims["agentCredentialForm"],
+      agentCredentialForm: ComposedPolicyClaims["agentCredentialForm"],
       against: RegisterRow | null = shippedRow(engine),
     ) => grantOf(engine, request({ agentCredentialForm }), against).agentCredentialForm;
     const dedicated = rowWith(UNRECORDED, { agentCredentialForm: "dedicated-user" });
@@ -408,7 +502,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     const exempting = rowWith(UNRECORDED, { maskingExemptColumns: { ...row } });
     const of = (
       engine: string,
-      maskingExemptColumns: PolicyClaims["maskingExemptColumns"],
+      maskingExemptColumns: ComposedPolicyClaims["maskingExemptColumns"],
       against: RegisterRow | null = shippedRow(engine),
     ) => grantOf(engine, request({ maskingExemptColumns }), against).maskingExemptColumns;
 
@@ -886,7 +980,7 @@ describe("Studio's grant of each connection claim", () => {
 
   test("an engine read as requiring an agent credential whose granted credential is null, or whose granted form is none, is closed to MCP", () => {
     // Seeds that take a pair, requested and crafted on the embedded store, whose committed seeds take none.
-    const open = (policy: Partial<PolicyClaims> = {}, connection: Partial<ConnectionClaims> = {}) =>
+    const open = (policy: Partial<ComposedPolicyClaims> = {}, connection: Partial<ConnectionClaims> = {}) =>
       request(
         { agentCredentialForm: "pair", ...policy },
         { exposable: true, agentCredentialRequired: true },

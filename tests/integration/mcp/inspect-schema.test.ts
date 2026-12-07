@@ -159,12 +159,8 @@ function plantedModel(
   const manifest = admittedManifest(
     id,
     (engine: EditableEngine) => {
-      engine.mcp = {
-        exposable: true,
-        statementRead: false,
-        metadataReadChangesState: false,
-        agentCredentialRequired: false,
-      };
+      // The statement read is left out, read at its restrictive value, false (#3252).
+      engine.mcp = { exposable: true, metadataReadChangesState: false, agentCredentialRequired: false };
       (engine as Record<string, unknown>).objects = {
         containerLevels: LEVELS.slice(2 - levels),
         containerPathShapes: "exact",

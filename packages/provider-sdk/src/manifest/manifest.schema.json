@@ -388,7 +388,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "engineDeclaration": {
-      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as null, false or an empty list. A required member of the grants, the SQL grammar, the statement language data, the console data or the policy, MCP and safeguard claims is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
+      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data, the console data or the safeguards is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
       "type": "object",
       "properties": {
         "id": {
@@ -7023,29 +7023,32 @@
       "additionalProperties": false
     },
     "policyClaims": {
-      "description": "What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description.",
+      "description": "What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading: its restrictive value, or, for the denied file access refusal and the masking exemption, no request of its own.",
       "type": "object",
       "properties": {
         "writeReach": {
           "$ref": "#/$defs/writeReachClaim"
         },
         "readsFileAccessPosture": {
-          "description": "Whether the engine's provider opens its handle under a file-access posture, opening with external file access off where the caller's is denied, so a denied handle and a full-reach one never share a cached provider or a borrowed handle. Restrictive value: true.",
-          "type": "boolean"
+          "description": "Whether the engine's provider opens its handle under a file-access posture, opening with external file access off where the caller's is denied, so a denied handle and a full-reach one never share a cached provider or a borrowed handle. Restrictive value: true, which leaving the member out reads; it is stated only as false, by an engine that asks to be read so.",
+          "type": "boolean",
+          "const": false
         },
         "deniedFileAccessRefusal": {
-          "description": "The sentence a connection whose file access is denied is refused with before anything is opened, where the provider cannot confine that access; null where a denied handle opens confined. Restrictive value: a refusal, so every caller whose file access is denied is refused.",
-          "type": ["string", "null"],
+          "description": "The sentence a connection whose file access is denied is refused with before anything is opened, where the provider cannot confine that access; left out where a denied handle opens confined, which requests no refusal of its own, so the grant is the refusal of the engine's grant, and core's own where no grant exists. Restrictive value: a refusal, so every caller whose file access is denied is refused.",
+          "type": "string",
           "minLength": 1,
           "maxLength": 2000
         },
         "singleWriterFile": {
-          "description": "Whether the engine keeps one handle per database file in a process, so every user of a connection is served the one provider instead of a provider of their own. Restrictive value: false, each user keeping a provider of their own.",
-          "type": "boolean"
+          "description": "Whether the engine keeps one handle per database file in a process, so every user of a connection is served the one provider instead of a provider of their own. Restrictive value: false, each user keeping a provider of their own, which leaving the member out reads; it is stated only as true.",
+          "type": "boolean",
+          "const": true
         },
         "readRootsRequired": {
-          "description": "Whether agent mode and MCP read the engine only beneath read roots a seed declares, refusing a connection that declares none. Restrictive value: true.",
-          "type": "boolean"
+          "description": "Whether agent mode and MCP read the engine only beneath read roots a seed declares, refusing a connection that declares none. Restrictive value: true, which leaving the member out reads; it is stated only as false, by an engine that asks to be read so.",
+          "type": "boolean",
+          "const": false
         },
         "agentCredentialForm": {
           "$ref": "#/$defs/agentCredentialFormClaim"
@@ -7056,12 +7059,7 @@
       },
       "required": [
         "writeReach",
-        "readsFileAccessPosture",
-        "deniedFileAccessRefusal",
-        "singleWriterFile",
-        "readRootsRequired",
-        "agentCredentialForm",
-        "maskingExemptColumns"
+        "agentCredentialForm"
       ],
       "additionalProperties": false
     },
@@ -7071,8 +7069,8 @@
       "enum": ["pair", "token", "service-account-key", "dedicated-user", "none"]
     },
     "maskingExemption": {
-      "description": "The result columns no masking rule of Studio masks on the engine, and why; null where the engine exempts no column. Restrictive value: null, so every column the masking rules match stays masked.",
-      "type": ["object", "null"],
+      "description": "The result columns no masking rule of Studio masks on the engine, and why; left out where the engine exempts no column. Restrictive value: none, so every column the masking rules match stays masked.",
+      "type": "object",
       "properties": {
         "column": {
           "description": "A regular expression over a result column's name, compiled with no flag, that matches whole names only: it opens with ^, closes with an unescaped $ and keeps every alternative inside a group.",
@@ -7096,27 +7094,30 @@
       "enum": ["none", "guarded", "open"]
     },
     "mcpClaims": {
-      "description": "What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. The engines agent and MCP statements run on are Studio's own record, which no manifest states.",
+      "description": "What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading, its restrictive value. The engines agent and MCP statements run on are Studio's own record, which no manifest states.",
       "type": "object",
       "properties": {
         "exposable": {
-          "description": "Whether a connection of the engine may be exposed to MCP clients at all. Restrictive value: false.",
-          "type": "boolean"
+          "description": "Whether a connection of the engine may be exposed to MCP clients at all. Restrictive value: false, which leaving the member out reads; it is stated only as true.",
+          "type": "boolean",
+          "const": true
         },
         "statementRead": {
-          "description": "Whether an MCP client may run a statement on the engine, beside the metadata tools exposable opens. Restrictive value: false.",
-          "type": "boolean"
+          "description": "Whether an MCP client may run a statement on the engine, beside the metadata tools exposable opens. Restrictive value: false, which leaving the member out reads; it is stated only as true.",
+          "type": "boolean",
+          "const": true
         },
         "metadataReadChangesState": {
-          "description": "Whether reading the engine's metadata changes state the engine keeps, though it writes no data, so the metadata tool is not marked read-only. Restrictive value: true.",
-          "type": "boolean"
+          "description": "Whether reading the engine's metadata changes state the engine keeps, though it writes no data, so the metadata tool is not marked read-only. Restrictive value: true, which leaving the member out reads; it is stated only as false, by an engine that asks to be read so.",
+          "type": "boolean",
+          "const": false
         },
         "agentCredentialRequired": {
           "description": "Whether MCP reads the engine only under an agent credential of the seed's own, refusing a connection that has none. Restrictive value: true.",
           "type": "boolean"
         }
       },
-      "required": ["exposable", "statementRead", "metadataReadChangesState", "agentCredentialRequired"],
+      "required": ["agentCredentialRequired"],
       "additionalProperties": false
     },
     "safeguards": {

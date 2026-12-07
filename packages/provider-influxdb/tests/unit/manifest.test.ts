@@ -329,7 +329,8 @@ describe("the manifest", () => {
     expect(engineOf("influxdb").sqlText?.paging).toBeUndefined();
     expect(engineOf("influxdb").sqlText?.readQueryForms).toBeUndefined();
     expect(LEGACY.influxdb.capabilities.supportsResultPagination).toBe(false);
-    expect(engineOf("influxdb").mcp.statementRead).toBe(false);
+    // The claim is left out, read at its restrictive value, false (#3252).
+    expect(engineOf("influxdb").mcp.statementRead).toBeUndefined();
   });
 
   test("InfluxDB 3's SQL statement facts are its legacy provider's quoting, terminator and preview window, and its legacy written-in words", () => {

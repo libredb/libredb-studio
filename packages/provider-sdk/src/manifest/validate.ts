@@ -474,15 +474,18 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
   return ordered(refusals);
 }
 
-/** A member of `ABSENT_READINGS` by the names of its path, with its absent reading. */
-type AbsentReadingPath = readonly [names: readonly string[], reading: null | false | readonly never[]];
+/**
+ * A member of `ABSENT_READINGS` by the names of its path, with its absent reading: null, false or an empty list, or true
+ * for a claim whose restrictive value is true.
+ */
+type AbsentReadingPath = readonly [names: readonly string[], reading: null | boolean | readonly never[]];
 
 /**
  * The members of `ABSENT_READINGS` of an engine, those rooted at `engines[]`, each by the names of its path below the
  * engine; or, for `"package"`, the members of the package, each by the names of its path below the manifest.
  */
 function absentReadingPaths(owner: "engine" | "package"): readonly AbsentReadingPath[] {
-  return Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).flatMap(
+  return Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | boolean | readonly never[]>>).flatMap(
     ([member, reading]): AbsentReadingPath[] => {
       const names = member.split(".");
       const ofEngine = names[0] === "engines[]";
@@ -497,8 +500,10 @@ const ABSENT_READING_PATHS = absentReadingPaths("engine");
 /** The members of `ABSENT_READINGS` of the package (`absentReadingPaths`). */
 const PACKAGE_ABSENT_READING_PATHS = absentReadingPaths("package");
 
-/** Whether `value` is `reading`: every reading is null, false or an empty list, so this is their deep equality. */
-function isReading(value: unknown, reading: null | false | readonly never[]): boolean {
+/**
+ * Whether `value` is `reading`: every reading is null, a boolean or an empty list, so this is their deep equality.
+ */
+function isReading(value: unknown, reading: null | boolean | readonly never[]): boolean {
   return Array.isArray(reading) ? Array.isArray(value) && value.length === 0 : value === reading;
 }
 
@@ -512,7 +517,7 @@ function statedReadings(
   value: unknown,
   names: readonly string[],
   pointer: string,
-  reading: null | false | readonly never[],
+  reading: null | boolean | readonly never[],
 ): SchemaRefusal[] {
   const [segment, ...rest] = names;
   if (segment === undefined) return isReading(value, reading) ? [schemaRefusal("default-stated", pointer)] : [];
@@ -1384,7 +1389,7 @@ function matchesWholeNames(source: string): boolean {
  * The rules of an engine's masking exemption the schema cannot state, at pointers under `at`: its column pattern
  * compiles with no flag, the way Studio's masking compiles it, and, where it compiles, matches whole column names only.
  */
-function maskingExemptionRefusals(exemption: MaskingExemption, at: string): SchemaRefusal[] {
+function maskingExemptionRefusals(exemption: MaskingExemption | null, at: string): SchemaRefusal[] {
   if (exemption === null) return [];
   const pointer = `${at}/policy/maskingExemptColumns/column`;
   if (compiled(exemption.column, "") === null) return [schemaRefusal("pattern-invalid", pointer)];
@@ -1415,7 +1420,9 @@ function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal
   const refusals: SchemaRefusal[] = [];
   const { connection, mcp, policy } = engine;
   const credential = connection.agentCredential ?? absentReading("engines[].connection.agentCredential");
-  if (mcp.statementRead && !mcp.exposable) {
+  const statementRead = mcp.statementRead ?? absentReading("engines[].mcp.statementRead");
+  const exposable = mcp.exposable ?? absentReading("engines[].mcp.exposable");
+  if (statementRead && !exposable) {
     refusals.push(schemaRefusal("statement-read-unexposed", `${at}/mcp/statementRead`));
   }
   if (mcp.agentCredentialRequired && credential === null) {
@@ -1428,10 +1435,17 @@ function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal
   ) {
     refusals.push(schemaRefusal("agent-credential-seed-form-differs", `${at}/connection/agentCredential/form`));
   }
-  if (policy.deniedFileAccessRefusal !== null && !policy.readsFileAccessPosture) {
+  const refusal = policy.deniedFileAccessRefusal ?? absentReading("engines[].policy.deniedFileAccessRefusal");
+  const readsPosture = policy.readsFileAccessPosture ?? absentReading("engines[].policy.readsFileAccessPosture");
+  if (refusal !== null && !readsPosture) {
     refusals.push(schemaRefusal("denied-file-access-unread", `${at}/policy/deniedFileAccessRefusal`));
   }
-  refusals.push(...maskingExemptionRefusals(policy.maskingExemptColumns, at));
+  refusals.push(
+    ...maskingExemptionRefusals(
+      policy.maskingExemptColumns ?? absentReading("engines[].policy.maskingExemptColumns"),
+      at,
+    ),
+  );
   return refusals;
 }
 

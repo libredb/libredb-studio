@@ -70,17 +70,9 @@
       "migrationDdl": null,
       "policy": {
         "writeReach": "open",
-        "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
-        "readRootsRequired": false,
-        "agentCredentialForm": "pair",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "pair"
       },
       "mcp": {
-        "exposable": false,
-        "statementRead": false,
-        "metadataReadChangesState": false,
         "agentCredentialRequired": false
       },
       "safeguards": {

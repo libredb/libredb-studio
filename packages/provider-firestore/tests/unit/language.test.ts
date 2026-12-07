@@ -335,7 +335,8 @@ describe("the language's words", () => {
 
   test("Firestore is not served over MCP", () => {
     expect(agent.mcp).toBeNull();
-    expect(engine.mcp.statementRead).toBe(false);
-    expect(engine.mcp.exposable).toBe(false);
+    // Both claims are left out, each read at its restrictive value, false (#3252).
+    expect(engine.mcp.statementRead).toBeUndefined();
+    expect(engine.mcp.exposable).toBeUndefined();
   });
 });

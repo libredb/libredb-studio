@@ -1806,11 +1806,8 @@
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "token",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "token"
       },
       "mcp": {
         "exposable": true,

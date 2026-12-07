@@ -556,12 +556,9 @@
       },
       "policy": {
         "writeReach": "open",
-        "readsFileAccessPosture": true,
-        "deniedFileAccessRefusal": null,
         "singleWriterFile": true,
         "readRootsRequired": false,
-        "agentCredentialForm": "pair",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "pair"
       },
       "mcp": {
         "exposable": true,

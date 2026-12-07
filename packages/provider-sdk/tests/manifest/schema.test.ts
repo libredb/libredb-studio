@@ -85,6 +85,17 @@ const EXPLICIT_NONE_OPTIONALS = [
 const TRI_STATES = ["/$defs/objectModel/properties/declaresForeignKeys"];
 
 /**
+ * The optional claims whose absence reads true, their restrictive value (`ABSENT_READINGS`), by JSON Pointer: each is
+ * stated only as false, by an engine that asks to be read so, so the false it admits is a stated request and no
+ * spelling of none. The list is the table's members that read true, and grows only with a table row.
+ */
+const STATED_FALSE_CLAIMS = [
+  "/$defs/mcpClaims/properties/metadataReadChangesState",
+  "/$defs/policyClaims/properties/readRootsRequired",
+  "/$defs/policyClaims/properties/readsFileAccessPosture",
+];
+
+/**
  * Every optional member of the document that admits an explicit none, by JSON Pointer, sorted: a property a node's
  * `properties` names and its `required` does not, whose schema admits null, false or an empty list as the validator
  * answers. The walk goes by schema position only, through `properties` values, `$defs` values, `items`,
@@ -430,12 +441,37 @@ describe("the manifest schema", () => {
     const at = "/$defs/engineDeclaration/properties";
 
     expect(explicitNoneOptionals(planted)).toEqual(
-      [...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES, `${at}/plantedList`, `${at}/plantedNullable`].sort(),
+      [
+        ...EXPLICIT_NONE_OPTIONALS,
+        ...TRI_STATES,
+        ...STATED_FALSE_CLAIMS,
+        `${at}/plantedList`,
+        `${at}/plantedNullable`,
+      ].sort(),
     );
   });
 
-  test("an optional member admits no explicit spelling of none, but for the closed list of those that did when the rule was adopted, which only shrinks, and the tri-state declaresForeignKeys", () => {
-    expect(explicitNoneOptionals(SCHEMA)).toEqual([...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES].sort());
+  test("an optional member admits no explicit spelling of none, but for the closed list of those that did when the rule was adopted, which only shrinks, the tri-state declaresForeignKeys and the claims stated only as false", () => {
+    expect(explicitNoneOptionals(SCHEMA)).toEqual(
+      [...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES, ...STATED_FALSE_CLAIMS].sort(),
+    );
+  });
+
+  test("a claim whose absence reads true admits false alone, and the closed list of such claims is the table's members that read true", () => {
+    const document = SCHEMA as { $id: string };
+    const ajv = new Ajv2020({ strict: true, allErrors: true });
+    ajv.compile(document);
+    const readingTrue = Object.entries(ABSENT_READINGS)
+      .filter(([, reading]) => (reading as unknown) === true)
+      .flatMap(([member]) => memberNodes(member).map(({ pointer }) => pointer))
+      .sort();
+
+    expect(readingTrue).toEqual(STATED_FALSE_CLAIMS);
+    for (const pointer of STATED_FALSE_CLAIMS) {
+      const fragment = pointer.split("/").map(encodeURIComponent).join("/");
+      const validate = ajv.compile({ $ref: `${document.$id}#${fragment}` });
+      expect([pointer, [false, true, null].map((value) => validate(value))]).toEqual([pointer, [true, false, false]]);
+    }
   });
 
   test("every member with an absent reading is optional and its shape refuses that reading", () => {
@@ -629,6 +665,16 @@ describe("the manifest schema", () => {
     expect(optional("completionReaders")).toEqual(["readQuotedQualifier"]);
     expect(optional("hostPaging")).toEqual(["unpagedEndings"]);
     expect(optional("readQuerySessionPaging")).toEqual(["pagesWithOffset", "rowLimit"]);
+    // A policy or MCP claim is left out where its absence reads its restrictive value or a none that adds no request:
+    // the agent credential form, the write reach and the agent credential claim stay required (#3252).
+    expect(optional("policyClaims")).toEqual([
+      "deniedFileAccessRefusal",
+      "maskingExemptColumns",
+      "readRootsRequired",
+      "readsFileAccessPosture",
+      "singleWriterFile",
+    ]);
+    expect(optional("mcpClaims")).toEqual(["exposable", "metadataReadChangesState", "statementRead"]);
     // Inside each new member every fact is required.
     for (const name of [
       "autoIncrementKey",

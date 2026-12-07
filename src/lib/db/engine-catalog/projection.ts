@@ -121,6 +121,7 @@ import type {
   EngineLocation,
   FieldName,
   HistoryMask,
+  MaskingExemption,
   McpClaims,
   MigrationDdl,
   MonitoringPanels,
@@ -216,6 +217,32 @@ export type SqlWritingEntry = NonNullable<SqlWriting>;
 export type MigrationDdlEntry = NonNullable<MigrationDdl>;
 
 /**
+ * The policy claims a declaration authors, composed (`policyClaims`): each claim the declaration leaves out at its
+ * absent reading (`absentReading`), its restrictive value, or, for the denied file access refusal and the masking
+ * exemption, null, no request of its own.
+ */
+export interface ComposedPolicyClaims {
+  readonly writeReach: PolicyClaims["writeReach"];
+  readonly readsFileAccessPosture: boolean;
+  readonly deniedFileAccessRefusal: string | null;
+  readonly singleWriterFile: boolean;
+  readonly readRootsRequired: boolean;
+  readonly agentCredentialForm: PolicyClaims["agentCredentialForm"];
+  readonly maskingExemptColumns: MaskingExemption | null;
+}
+
+/**
+ * The MCP claims a declaration authors, composed (`mcpClaims`): each claim the declaration leaves out at its absent
+ * reading (`absentReading`), its restrictive value.
+ */
+export interface ComposedMcpClaims {
+  readonly exposable: boolean;
+  readonly statementRead: boolean;
+  readonly metadataReadChangesState: boolean;
+  readonly agentCredentialRequired: boolean;
+}
+
+/**
  * The connection claims a declaration authors, in the declaration's own member order: its server level and its agent
  * credential composed (`composeConnection`), each null where it states none.
  */
@@ -254,8 +281,8 @@ export type AuthoredAgent = NonNullable<EngineDeclaration["agent"]>;
  * src/lib/db/claim-grants.ts.
  */
 export interface ClaimRequestEntry {
-  readonly policy: PolicyClaims;
-  readonly mcp: McpClaims;
+  readonly policy: ComposedPolicyClaims;
+  readonly mcp: ComposedMcpClaims;
   readonly connection: ConnectionClaims;
   readonly facets: FacetClaims;
   readonly agent: AgentClaims;
@@ -839,8 +866,38 @@ function agentClaims(agent: AuthoredAgent | undefined): AgentClaims {
 }
 
 /**
+ * The policy claims `policy` requests, each claim the segment leaves out read at its absent reading (`absentReading`):
+ * its restrictive value, or, for the denied file access refusal and the masking exemption, null (`ComposedPolicyClaims`).
+ */
+function policyClaims(policy: PolicyClaims): ComposedPolicyClaims {
+  return {
+    writeReach: policy.writeReach,
+    readsFileAccessPosture: policy.readsFileAccessPosture ?? absentReading("engines[].policy.readsFileAccessPosture"),
+    deniedFileAccessRefusal:
+      policy.deniedFileAccessRefusal ?? absentReading("engines[].policy.deniedFileAccessRefusal"),
+    singleWriterFile: policy.singleWriterFile ?? absentReading("engines[].policy.singleWriterFile"),
+    readRootsRequired: policy.readRootsRequired ?? absentReading("engines[].policy.readRootsRequired"),
+    agentCredentialForm: policy.agentCredentialForm,
+    maskingExemptColumns: policy.maskingExemptColumns ?? absentReading("engines[].policy.maskingExemptColumns"),
+  };
+}
+
+/**
+ * The MCP claims `mcp` requests, each claim the segment leaves out read at its absent reading (`absentReading`), its
+ * restrictive value (`ComposedMcpClaims`).
+ */
+function mcpClaims(mcp: McpClaims): ComposedMcpClaims {
+  return {
+    exposable: mcp.exposable ?? absentReading("engines[].mcp.exposable"),
+    statementRead: mcp.statementRead ?? absentReading("engines[].mcp.statementRead"),
+    metadataReadChangesState: mcp.metadataReadChangesState ?? absentReading("engines[].mcp.metadataReadChangesState"),
+    agentCredentialRequired: mcp.agentCredentialRequired,
+  };
+}
+
+/**
  * The policy, MCP, connection and agent mode claim requests of `declarations`, each entry the declaration's `policy`
- * and `mcp` segments, its connection claims, its agent readings, and its agent claims composed (`agentClaims`), members
+ * and `mcp` segments composed (`policyClaims`, `mcpClaims`), its connection claims, its agent readings, and its agent claims composed (`agentClaims`), members
  * every declaration authors, in its own member order at every level. No other member is read: the authored
  * `safeguards`, which no gate reads, included.
  *
@@ -850,8 +907,8 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
   return recordOf(inIdOrder(declarations), ({ policy, mcp, connection, facets, agent }) => {
     const { serverLevel, agentCredential } = composeConnection(connection);
     return frozenCopy<ClaimRequestEntry>({
-      policy,
-      mcp,
+      policy: policyClaims(policy),
+      mcp: mcpClaims(mcp),
       connection: {
         sshTunnel: connection.sshTunnel,
         hostPathFields: connection.hostPathFields,

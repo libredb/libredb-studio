@@ -1008,6 +1008,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: "At its none, false, a per-row operation is sent on one click, skipping the preview's confirmation.",
   },
   {
+    member: "engines[].mcp.agentCredentialRequired",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/claim-grants.test.ts",
+      test: "a claim whose restrictive value is true is granted true where the request or the record is, or no record exists: %s, request %p, record %p",
+    },
+    reason:
+      "At its none, false, MCP reads the engine under the connection's own login and a connection with no agent credential is not refused; its absence cannot read true, since the validator refuses that beside no seed agent credential.",
+  },
+  {
     member: "engines[].migrationDdl.modifyColumn.restate.removeDroppedDefault",
     fails: "direction",
     probe: {
@@ -1334,8 +1344,6 @@ export const NEVER_CONVERTED_SEGMENTS: readonly NeverConvertedSegment[] = [
     segment: "engines[].editor.language.consoleData",
     reason: "pinned by the language digest with the statement language data",
   },
-  { segment: "engines[].policy", reason: CLAIMS },
-  { segment: "engines[].mcp", reason: CLAIMS },
   { segment: "engines[].safeguards", reason: CLAIMS },
 ];
 

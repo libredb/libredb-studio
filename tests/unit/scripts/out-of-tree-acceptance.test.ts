@@ -739,17 +739,18 @@ describe("the out-of-tree fixture", () => {
         .reduce<unknown>((value, segment) => (value as Record<string, unknown>)[segment], manifest);
     const claims: Record<string, unknown> = {
       "/engines/0/policy/writeReach": "open",
-      "/engines/0/policy/readsFileAccessPosture": true,
-      "/engines/0/policy/singleWriterFile": false,
+      // Left out, each claim's one spelling of its restrictive value (#3252).
+      "/engines/0/policy/readsFileAccessPosture": undefined,
+      "/engines/0/policy/singleWriterFile": undefined,
+      "/engines/0/policy/maskingExemptColumns": undefined,
+      "/engines/0/mcp/metadataReadChangesState": undefined,
       "/engines/0/policy/agentCredentialForm": "none",
-      "/engines/0/policy/maskingExemptColumns": null,
       // Requested for its language's granted path: a register row grants each only where the manifest requests it.
       // With no row each is read at its restrictive value (the acceptance), and with a planted row each is granted
       // (tests/unit/lib/agent/fixture-language-served.test.ts).
       "/calls/console/execute/honours": ["readOnly"],
       "/engines/0/mcp/exposable": true,
       "/engines/0/mcp/statementRead": true,
-      "/engines/0/mcp/metadataReadChangesState": true,
       "/engines/0/connection/opensLocalFile": true,
       "/engines/0/connection/hostPathFields": [],
       // Forced: a server level, the restrictive value at governance admission, is refused for a local-file engine; none

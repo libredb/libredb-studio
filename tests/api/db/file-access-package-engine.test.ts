@@ -74,7 +74,8 @@ const FILE_PACKAGE: SessionPackage = {
   engine: ENGINE,
   edit: (engine: EditableEngine) => {
     opensLocalFile(engine);
-    engine.policy = { ...engine.policy, readsFileAccessPosture: true, deniedFileAccessRefusal: null };
+    // Left out, the posture claim reads true and the engine requests no denied file access refusal of its own (#3252).
+    delete engine.policy.readsFileAccessPosture;
     withHostPaging()(engine);
   },
 };

@@ -459,7 +459,6 @@ export function withLoosestClaims(engine: EditableEngine): void {
   engine.policy = {
     writeReach: "none",
     readsFileAccessPosture: false,
-    deniedFileAccessRefusal: null,
     singleWriterFile: true,
     readRootsRequired: false,
     agentCredentialForm: "pair",
