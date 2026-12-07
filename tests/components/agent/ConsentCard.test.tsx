@@ -306,23 +306,23 @@ describe("ConsentCard", () => {
       const planted = plantedEditorEngine();
       const { getByTestId } = renderCard({ engine: planted.engine.id, catalog: planted.catalog });
 
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+      expect(getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("it does not wait for the tick: it is true of the run either way", () => {
       const planted = plantedEditorEngine();
       const { getByTestId } = renderCard({ engine: planted.engine.id, autoExecute: false, catalog: planted.catalog });
 
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+      expect(getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("an engine whose entry states no deadline is not told one, and neither is an unresolved one", () => {
       const { queryByTestId } = renderCard({ engine: "postgres" });
-      expect(queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+      expect(queryByTestId("agent-auto-execute-deadline")).toBeNull();
       cleanup();
 
       const unresolved = renderCard({ engine: null });
-      expect(unresolved.queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+      expect(unresolved.queryByTestId("agent-auto-execute-deadline")).toBeNull();
     });
   });
 
@@ -332,7 +332,7 @@ describe("ConsentCard", () => {
       const { getByTestId } = renderCard({ engine: planted.engine.id, autoExecute: true, catalog: planted.catalog });
 
       expect(getByTestId("agent-consent-bounds").textContent).toContain(planted.consentDeadline.chip);
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+      expect(getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("an engine the catalog does not serve is refused by name", () => {

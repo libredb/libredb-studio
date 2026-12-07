@@ -2867,8 +2867,7 @@ export const AgentRail = React.memo(function AgentRail({
                       The ledger holds no duration for {run.timeline.statementsWithoutDuration} of this run&apos;s
                       charged statements, so that spend is not in the figure above.
                     </>
-                  )}{" "}
-                  On SQLite a statement over its timeout is now killed mid-flight, not refused only once it returns.
+                  )}
                 </span>
               </InfoNote>
             </span>

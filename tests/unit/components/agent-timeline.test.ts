@@ -22,6 +22,7 @@ import {
 } from "@/components/agent/timeline";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
+import { enginesNamedIn } from "../../helpers/published-engines";
 import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentRailOf } from "@/lib/agent/posture";
 import type { ClientAgentRail, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
@@ -264,9 +265,9 @@ describe("foldLedgerEntries", () => {
     "agent-principal-underprivileged":
       "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
     "server-authorization-off":
-      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization (on MongoDB, security.authorization) and connect as a read-only user.",
+      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
     "profile-target-unsupported":
-      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, such as FerretDB on the MongoDB wire or Percona on the MySQL wire, or an in-memory database. Plan mode and the operations workflow still work.",
+      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
     "connection-unresolvable": "This run's database connection no longer resolves on the server.",
     "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
     "read-roots-required":
@@ -284,6 +285,15 @@ describe("foldLedgerEntries", () => {
     "a run that failed %s says so in its own sentence",
     (reason, sentence) => {
       expect(failureDetail(reason)).toBe(sentence);
+    },
+  );
+
+  // A failure sentence is the repair any engine's user follows, so an engine's own spelling of that repair belongs to
+  // its package's refusal text, never to Studio's sentence.
+  test.each(Object.keys(FAILURE_SENTENCE_OF) as AgentRunFailureReason[])(
+    "the sentence a run that failed %s shows names no engine",
+    (reason) => {
+      expect(enginesNamedIn(failureDetail(reason))).toEqual([]);
     },
   );
 

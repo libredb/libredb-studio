@@ -269,7 +269,7 @@ export function ConsentCard({
           decides whether a second, unbounded read joins the run's own.
         */}
         {consentDeadline !== null && (
-          <p data-testid="agent-auto-execute-sqlite" className="ml-5 text-[0.625rem] text-warning/70">
+          <p data-testid="agent-auto-execute-deadline" className="ml-5 text-[0.625rem] text-warning/70">
             {consentDeadline.sentence}
           </p>
         )}

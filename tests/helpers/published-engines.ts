@@ -84,6 +84,21 @@ export function publishedConnectableProductCount(root: string = REPOSITORY_ROOT)
 }
 
 /**
+ * The published external engines' ids and display names and the published wire-compatible products' names that `text`
+ * names, each as a whole word in any letter case, in that order: what copy Studio shows on every engine must leave
+ * empty.
+ */
+export function enginesNamedIn(text: string, root: string = REPOSITORY_ROOT): readonly string[] {
+  const words = [
+    ...publishedExternalEngines(root).flatMap(({ type, name }) => [type, name]),
+    ...publishedWireCompatibleNames(root),
+  ];
+  return words.filter((word) =>
+    new RegExp(`(?<![A-Za-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`, "i").test(text),
+  );
+}
+
+/**
  * The statement languages the listed packages state an agent part for, by name, in the list's order: Studio composes
  * each from its package's manifest when the package is admitted from the bundled providers directory, so a shipped
  * Studio serves it although no bundled declaration states it.
