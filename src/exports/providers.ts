@@ -20,11 +20,15 @@
 // SQL writing and migration functions (the result export's SQL forms, the migration, one row's inline edit bound
 // values), which the embedded workspace asks its host for through `WorkspaceObjectReader.writeEngineSql`, after the same
 // admission.
+// `readStatementVerdict` answers, on a host's server, the verdict on a statement of a provider package engine that reads
+// its own confirmation, the one Studio's run gate reads, which the embedded workspace asks its host for before it asks
+// the person anything, after the same admission.
 export {
   admitBundledProviders,
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
+  readStatementVerdict,
   withOneShotTunnel,
   writeEngineSql,
   writeObjectRequest,
