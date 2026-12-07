@@ -55,7 +55,6 @@ export function withBacktickSqlWriting(engine: EditableEngine): void {
   writing.unescapeLiteral = "unquoteDoubleAndBackslash";
   writing.quoteIdentifier = "identifierBacktickDoubled";
   writing.placeholder = "placeholderQuestion";
-  (engine as Record<string, unknown>).sqlGenerators = null;
   (engine as Record<string, unknown>).sqlStatements = {
     identifierQuoting: "backtick",
     terminator: "semicolon",

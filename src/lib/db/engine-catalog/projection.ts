@@ -1,7 +1,7 @@
 /**
  * Studio's engine catalog, its data-only connection tables, its connection forms, its connection strings, each
  * engine's execution UI and fence aliases, its query dialects, tab type editors and editor languages, each engine's
- * SQL text, SQL writing, migration DDL and SQL generator forms, each engine's policy, MCP, connection and agent mode
+ * SQL text, SQL writing and migration DDL, each engine's policy, MCP, connection and agent mode
  * claim requests, each engine's statement language data, and each engine's client facts, as projections of a set of
  * admitted engine declarations (docs/providers/CONTRACT.md, clauses M-70, M-71, M-72, M-74, M-75, M-77, M-78, M-79,
  * M-80, M-81, M-82, M-83 and M-85).
@@ -62,12 +62,6 @@
  * as its refusal line and reasons, a written form as its transaction wrapper, its CREATE TABLE form, the names of its
  * statement writers and its reasons, which src/lib/db/migration-ddl/index.ts binds to Studio's own functions when it
  * composes each engine's migration DDL row. The segment holds no claim, and no migration DDL fact is shared between
- * engines, so nothing is refused across the set but a second declaration of one id.
- *
- * The SQL generator forms answer, per engine, its whole `sqlGenerators` segment as the declaration states it: null
- * where the engine writes Studio's shared SQL forms, and otherwise the name of each form, null where the shared form
- * stands, and its count expression, which src/lib/db/query-generators/index.ts binds to Studio's own functions when it
- * composes each SQL engine's generator row. The segment holds no claim, and no generator fact is shared between
  * engines, so nothing is refused across the set but a second declaration of one id.
  *
  * The claim requests answer, per engine, its whole `policy` and `mcp` segments and its five connection claims,
@@ -131,7 +125,6 @@ import type {
   ObjectModel,
   PolicyClaims,
   Safeguards,
-  SqlGenerators,
   SqlRequestFunctions,
   SqlText,
   SqlWriting,
@@ -187,7 +180,6 @@ export interface AuthoredDeclaration {
   readonly sqlText: SqlTextEntry | null;
   readonly sqlWriting: SqlWritingEntry | null;
   readonly migrationDdl: MigrationDdlEntry | null;
-  readonly sqlGenerators: SqlGenerators;
   readonly policy: PolicyClaims;
   readonly mcp: McpClaims;
   readonly safeguards: Safeguards;
@@ -219,15 +211,6 @@ export type SqlWritingEntry = NonNullable<SqlWriting>;
  * its reasons.
  */
 export type MigrationDdlEntry = NonNullable<MigrationDdl>;
-
-/**
- * One engine's SQL generator forms as its declaration authors them, the SDK's `SqlGenerators`: null where the engine
- * writes the shared forms, and otherwise each form as its name or null and the count expression.
- */
-export type SqlGeneratorsEntry = SqlGenerators;
-
-/** The SQL generator forms: one frozen entry per engine id, null included, keyed in ascending code-unit order. */
-export type SqlGeneratorForms = Readonly<Record<string, SqlGeneratorsEntry>>;
 
 /** The connection claims a declaration authors, in the declaration's own member order. */
 export type ConnectionClaims = Pick<
@@ -787,16 +770,6 @@ export function projectQueryEditorFacts(
 }
 
 /**
- * The SQL generator forms of `declarations`, each entry the declaration's `sqlGenerators` as it states it, a segment
- * every declaration authors, null where it states none, so the record holds every admitted id.
- *
- * @throws {Error} When two declarations state the same `id`, naming it.
- */
-function projectSqlGenerators(declarations: readonly AuthoredDeclaration[]): SqlGeneratorForms {
-  return recordOf(inIdOrder(declarations), ({ sqlGenerators }) => frozenCopy<SqlGeneratorsEntry>(sqlGenerators));
-}
-
-/**
  * The policy, MCP, connection and agent mode claim requests of `declarations`, each entry the declaration's `policy`
  * and `mcp` segments, its connection claims, its agent readings and its statement language as it states them, and its
  * agent overlay's `dialect.catalogRead.commandShaped`, false where any level of it is null (`AgentClaims`), members
@@ -891,7 +864,6 @@ export interface ClientFactsSource {
    * language's entry for its own editors' completion; null where it states none there.
    */
   readonly besideCompletion: BesideCompletion | null;
-  readonly sqlGenerators: SqlGeneratorsEntry;
   /** The functions its SQL statement facts name for its requests, null where it names none or states no facts. */
   readonly sqlRequestFunctions: SqlRequestFunctions;
   readonly sqlWriting: SqlWritingEntry | null;
@@ -932,10 +904,6 @@ export interface ClientDeclaredField {
  * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
  *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
  *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
- * - `sqlGenerators`: the SQL generator forms its declaration states, each function as its name, null where it writes
- *   Studio's shared forms. Studio runs no package's generator function, so an entry stating forms is refused by name
- *   where a request needs them (`refuseSqlForms`, src/lib/db/query-generators/index.ts, docs/providers/CONTRACT.md, clauses
- *   C-106 and S-22);
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
  *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the
  *   engine names none;
@@ -982,7 +950,6 @@ export interface ClientFactsEntry {
     readonly tabEditor: DialectEditorEntry;
     readonly language: EditorLanguageEntry;
   };
-  readonly sqlGenerators: SqlGeneratorsEntry;
   readonly sqlRequestFunctions: SqlRequestFunctions;
   readonly sqlWriting: SqlWritingEntry | null;
   readonly migrationDdl: MigrationDdlEntry | null;
@@ -1068,7 +1035,6 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       tabEditor,
       language,
     }),
-    sqlGenerators: source.sqlGenerators,
     sqlRequestFunctions: source.sqlRequestFunctions === null ? null : Object.freeze({ ...source.sqlRequestFunctions }),
     sqlWriting: source.sqlWriting,
     migrationDdl: source.migrationDdl,
@@ -1101,7 +1067,6 @@ export function projectClientFacts(
   const editorFacts = projectEditorFacts(ordered);
   const queryEditor = projectQueryEditorFacts(ordered, besideLanguages);
   const languageData = projectStatementLanguageData(ordered);
-  const sqlGenerators = projectSqlGenerators(ordered);
   return recordOf(ordered, ({ id, connection, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) =>
     clientFactsOf({
       id,
@@ -1124,7 +1089,6 @@ export function projectClientFacts(
       },
       queryEditor,
       besideCompletion: besideCompletionOf(editor.language, besideLanguages),
-      sqlGenerators: sqlGenerators[id],
       sqlRequestFunctions: sqlStatements?.requestFunctions ?? null,
       sqlWriting: sqlWriting === null ? null : frozenCopy<SqlWritingEntry>(sqlWriting),
       migrationDdl: migrationDdl === null ? null : frozenCopy<MigrationDdlEntry>(migrationDdl),

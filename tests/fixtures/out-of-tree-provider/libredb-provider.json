@@ -94,8 +94,7 @@
       "agent": {
         "statementLanguage": "listget",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -296,7 +295,6 @@
       "sqlText": null,
       "sqlWriting": null,
       "migrationDdl": null,
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": true,

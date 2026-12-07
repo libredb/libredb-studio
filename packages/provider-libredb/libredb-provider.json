@@ -101,8 +101,7 @@
       "agent": {
         "statementLanguage": "libredbkv",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -545,7 +544,6 @@
           "The embedded engine speaks a JSON command grammar, not SQL DDL."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,

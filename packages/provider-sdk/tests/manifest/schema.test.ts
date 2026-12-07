@@ -377,6 +377,11 @@ describe("the manifest schema", () => {
     expect(optional("agentWalkScope")).toEqual(["alsoWalk"]);
     expect(optional("queryDialectRow")).toEqual(["offersColumnProfiling", "requestFunctions"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
+    // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave
+    // the member out (#3247).
+    expect(optional("catalogRead")).toEqual(["retry"]);
+    expect(optional("profileComposition")).toEqual(["uncountableType"]);
+    expect(optional("previewTimeWindow")).toEqual(["examples"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
     expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);

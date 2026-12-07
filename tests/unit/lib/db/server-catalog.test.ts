@@ -963,8 +963,11 @@ describe("one engine record for every engine", () => {
       false,
       true,
     ]);
-    // The member is the only offer the statement sessions change, and each record's offers are frozen.
-    expect({ ...servedRecord("acmesro").offers, editorStatements: true }).toEqual(servedRecord("acmesunstated").offers);
+    // The statement sessions change the editor statement and the column profile it serves, and nothing else; each
+    // record's offers are frozen.
+    expect({ ...servedRecord("acmesro").offers, editorStatements: true, columnProfile: true }).toEqual(
+      servedRecord("acmesunstated").offers,
+    );
     expect(servedRecord("acmesboth").offers).toBe(servedRecord("acmesunstated").offers);
     expect(servedRecord("acmeseditor").offers).toBe(servedRecord("acmesnone").offers);
     expect(Object.isFrozen(servedRecord("acmesro").offers)).toBe(true);
@@ -1049,7 +1052,7 @@ describe("one engine record for every engine", () => {
       const manifest = admittedManifest(
         engine,
         (declared) => {
-          declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+          declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
           withStatementLanguageData(declared, data);
         },
         [],
@@ -1747,7 +1750,7 @@ describe("the set rules", () => {
    */
   function languagePackage(name: string, engine: string, data: NonNullable<StatementLanguageData>) {
     const manifest = admittedManifest(engine, (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
       withStatementLanguageData(declared, data);
     });
     const pkg = admittedFor(name, manifest);
@@ -1794,7 +1797,7 @@ describe("the set rules", () => {
     compatibility.push({ ...structuredClone(compatibility[0]), engine: "acmetwob" });
     const shared = acmereadData(generatedLanguage(), generatedTool());
     raw.engines.forEach((engine, index) => {
-      engine.agent = { statementLanguage: shared.name, overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: shared.name, overlay: { dialect: null } };
       // One name, each engine its own MCP tool, so only the language rule reads the pair.
       withStatementLanguageData(engine, index === 0 ? shared : acmereadData(shared.name, generatedTool()));
     });
@@ -1920,7 +1923,7 @@ describe("the set rules", () => {
     const data = raw.engines.map(() => acmereadData(generatedLanguage(), shared));
     raw.engines.forEach((engine, index) => {
       const stated = data[index] as NonNullable<StatementLanguageData>;
-      engine.agent = { statementLanguage: stated.name, overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: stated.name, overlay: { dialect: null } };
       withStatementLanguageData(engine, stated);
     });
     const verdict = VALIDATOR.validate(raw);
@@ -2596,7 +2599,7 @@ describe("a package engine's register row", () => {
 
   test("a package record's statement language, decides-alone and text-not-SQL grants are its register row's only for the statement language data the row reviewed, and one changed byte of that data grants none of them", () => {
     const declaring = (data: typeof ACME_LANGUAGE_DATA | null) => (engine: EditableEngine) => {
-      engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
       engine.sqlText.readsSqlText = false;
       if (data !== null) withStatementLanguageData(engine, data);
     };
@@ -2657,7 +2660,7 @@ describe("a package engine's register row", () => {
     const acme = admittedFor(
       "acme-language",
       admittedManifest("acmelanguage", (engine) => {
-        engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null, grounding: null } };
+        engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
       }),
     );
 
@@ -3066,18 +3069,12 @@ describe("a package engine's register row", () => {
     // Every legacy record offers it: its connected provider's capabilities decide.
   });
 
-  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session, it states no SQL generator forms of its own and it withholds no profile, or its dialect row offers the profile and names its count function", () => {
-    // Studio writes the profile's names only with its own forms, so an engine whose forms name a function of its own
-    // is offered none; the SDK's minimal manifest states such forms.
-    const noForms = (engine: EditableEngine) => {
-      (engine as Record<string, unknown>).sqlGenerators = null;
-    };
+  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session and it withholds no profile, or its dialect row offers the profile and names its count function", () => {
     // A JSON engine under Studio's held JSON editor language, with no dialect row or with a row of its own naming
     // that offers the profiler to the menus' language rule.
     const json =
       (row: boolean, counted = false) =>
       (engine: EditableEngine) => {
-        noForms(engine);
         const held = HELD_EDITOR_LANGUAGES.json;
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
@@ -3107,33 +3104,26 @@ describe("a package engine's register row", () => {
           };
         }
       };
-    const offered = planPackage("acme-profile-offered", "acmeprofileoffered", [noForms]);
-    const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", [noForms]);
-    const ownForms = planPackage("acme-profile-forms", "acmeprofileforms", []);
-    const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [noForms], ["readOnly"]);
+    const offered = planPackage("acme-profile-offered", "acmeprofileoffered", []);
+    const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", []);
+    const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [], ["readOnly"]);
     const jsonBare = planPackage("acme-profile-json", "acmeprofilejson", [json(false)]);
     const jsonRow = planPackage("acme-profile-jsonrow", "acmeprofilejsonrow", [json(true)]);
     const jsonCounted = planPackage("acme-profile-jsoncounted", "acmeprofilejsoncounted", [json(true, true)]);
     installServerCatalog(
       composeServerCatalog(
-        [offered, offeredToo, ownForms, readOnly, jsonBare, jsonRow, jsonCounted].map(({ pkg }) => pkg),
+        [offered, offeredToo, readOnly, jsonBare, jsonRow, jsonCounted].map(({ pkg }) => pkg),
         [],
         STUDIO_GRANT_REGISTER,
       ),
     );
     const profiled = (id: string) => servedRecord(id).offers.columnProfile;
     expect(
-      [
-        "acmeprofileoffered",
-        "acmeprofileforms",
-        "acmeprofilero",
-        "acmeprofilejson",
-        "acmeprofilejsonrow",
-        "acmeprofilejsoncounted",
-      ].map((id) => [id, profiled(id)]),
+      ["acmeprofileoffered", "acmeprofilero", "acmeprofilejson", "acmeprofilejsonrow", "acmeprofilejsoncounted"].map(
+        (id) => [id, profiled(id)],
+      ),
     ).toEqual([
       ["acmeprofileoffered", true],
-      ["acmeprofileforms", false],
       ["acmeprofilero", false],
       ["acmeprofilejson", false],
       ["acmeprofilejsonrow", false],
@@ -3149,7 +3139,6 @@ describe("a package engine's register row", () => {
     // A JSON engine whose row names its count function, so the row's offer alone decides; it leaves the offer out, its
     // only spelling of none (#3247).
     const unstated = (engine: EditableEngine) => {
-      (engine as Record<string, unknown>).sqlGenerators = null;
       const held = HELD_EDITOR_LANGUAGES.json;
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "json",
@@ -3175,16 +3164,13 @@ describe("a package engine's register row", () => {
   });
 
   test("a package SQL engine that withholds the column profile is not offered it, and supportsColumnProfiling is false", () => {
-    // The engine would be offered the profile but for its stated withholding: SQL, an execute serving the editor's
-    // session and no SQL generator forms of its own.
-    const noForms = (engine: EditableEngine) => {
-      (engine as Record<string, unknown>).sqlGenerators = null;
-    };
+    // The engine would be offered the profile but for its stated withholding: SQL and an execute serving the editor's
+    // session.
     const withholds = (engine: EditableEngine) => {
       (engine.editor as Record<string, unknown>).withholdsColumnProfile = true;
     };
-    const offered = planPackage("acme-profile-kept", "acmeprofilekept", [noForms]);
-    const withheld = planPackage("acme-profile-withheld", "acmeprofilewithheld", [noForms, withholds]);
+    const offered = planPackage("acme-profile-kept", "acmeprofilekept", []);
+    const withheld = planPackage("acme-profile-withheld", "acmeprofilewithheld", [withholds]);
     installServerCatalog(composeServerCatalog([offered.pkg, withheld.pkg], [], STUDIO_GRANT_REGISTER));
     const capabilities = (id: string) => {
       const record = servedRecord(id);

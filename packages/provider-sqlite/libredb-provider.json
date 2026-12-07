@@ -204,7 +204,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": "declaredSchema",
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -220,8 +219,7 @@
               "incomparableType": {
                 "source": "\\b(jsonb?|xml|point|line|lseg|box|path|polygon|circle)\\b",
                 "flags": "i"
-              },
-              "uncountableType": null
+              }
             },
             "statistics": {
               "probe": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
@@ -253,8 +251,7 @@
                 }
               ]
             }
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -537,7 +534,6 @@
           "Requires table recreation."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": true,

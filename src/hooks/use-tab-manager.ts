@@ -27,8 +27,8 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 /**
  * What `generate` answers, or undefined once a toast has said why there is none.
  *
- * One refusal is the user's to read rather than a defect: an engine whose SQL generator forms name a function Studio
- * does not run, which only a provider package's can, is refused with `GeneratorRefusedError` and Studio's sentence.
+ * One refusal is the user's to read rather than a defect: an engine whose query language or dialect Studio writes no
+ * statement in is refused with `GeneratorRefusedError` and Studio's sentence.
  * Thrown out of a click handler, it left the user with no tab and no word; the toast carries the refusal instead, and
  * nothing opens. Any other error is raised.
  */

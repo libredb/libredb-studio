@@ -60,7 +60,6 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: null,
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the SQL writing names the shared functions the declaration named", () => {

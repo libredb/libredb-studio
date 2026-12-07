@@ -52,7 +52,6 @@ describe("the manifest", () => {
       countExpression: "COUNT_BIG(*)",
       requestFunctions: null,
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the inline edit's bound edit and the export's typed literal are the package's own", () => {

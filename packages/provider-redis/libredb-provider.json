@@ -147,8 +147,7 @@
       "agent": {
         "statementLanguage": "rediscli",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -811,7 +810,6 @@
           "Keys are not tables and have no column definitions to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,

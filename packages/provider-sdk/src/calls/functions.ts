@@ -4,7 +4,7 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirty-eight function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * value a function. The table serves exactly the thirty-seven function slots of `FUNCTION_TABLE_SLOTS`: the twelve of
  * an engine's agent overlay, the reader of its statement language's request form and the inventory check its text
  * form may name, the four request functions of its
  * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
@@ -40,9 +40,9 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
 /**
  * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
  * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
- * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
- * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
- * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
+ * the two profile shape tests, the statistics builder and the capture builder of the agent overlay's dialect, the
+ * reader of a request the statement language's declared form admits, the two functions a dialect row names for its
+ * requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
  * reader its SQL text's command redaction names, the confirmation reader its statement language names, the reader its
  * connection import names, then the function a dialect row names for a row action's request, then the check its
  * statement language's recommendation card names, then the reader its connection string's paste names, then the
@@ -67,7 +67,6 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun",
   "/agent/overlay/dialect/statistics/build",
   "/agent/overlay/dialect/catalogCapture/build",
-  "/agent/overlay/grounding",
   "/statementLanguageData/agent/request/reader",
   "/editor/dialect/requestFunctions/table",
   "/editor/dialect/requestFunctions/select",

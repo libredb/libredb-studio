@@ -381,7 +381,6 @@ function withSqlOverlay(
         statistics: "catalogStatistics",
       },
       declaredSchema: "declaredSchema",
-      retry: null,
       commandShaped: false,
       mapRows: null,
     },
@@ -389,7 +388,6 @@ function withSqlOverlay(
     profileComposition: {
       shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
       incomparableType: { source: "\\bjson\\b", flags: "i" },
-      uncountableType: null,
     },
     statistics: { probe: null, build: "statisticsBuild", limitNote: null },
   };
@@ -397,7 +395,7 @@ function withSqlOverlay(
   change(dialect);
   (manifest.engines[0] as Record<string, unknown>).agent = {
     statementLanguage: "sql",
-    overlay: { dialect, grounding: null },
+    overlay: { dialect },
   };
   return manifest;
 }
@@ -551,36 +549,5 @@ describe("the composed admission's function table", () => {
       );
     }
     expect(ran).toEqual([]);
-  });
-
-  test("a composed manifest naming a function at an overlay slot Studio binds no function for is refused as value-not-allowed, and nothing is loaded", async () => {
-    const cases: [string, (manifest: ReturnType<typeof rawManifest>) => void, string, number][] = [
-      [
-        "grounding",
-        (manifest) => {
-          withSqlOverlay(manifest);
-          (manifest.engines[0] as unknown as { agent: { overlay: Record<string, unknown> } }).agent.overlay.grounding =
-            "groundingOverride";
-        },
-        "/engines/0/agent/overlay/grounding",
-        0,
-      ],
-    ];
-    for (const [slot, state, pointer, more] of cases) {
-      const own = names();
-      const manifest = rawManifest(own.engine);
-      state(manifest);
-      const { row, loads } = withFunctions(own, manifest, { [own.engine]: engineTable() });
-      // oxlint-disable-next-line no-await-in-loop -- one slot at a time.
-      const refused = await refusalOf([row]);
-      expect({
-        slot,
-        code: refused.code,
-        rule: refused.refusal.rule,
-        pointer: refused.refusal.pointer,
-        more: refused.refusal.more,
-        loads: loads(),
-      }).toEqual({ slot, code: "PROVIDER_SCHEMA_INVALID", rule: "value-not-allowed", pointer, more, loads: 0 });
-    }
   });
 });

@@ -129,7 +129,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": true,
               "mapRows": "mapRows"
             },
@@ -137,8 +136,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -349,7 +347,6 @@
           "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double",
         "terminator": "none",
@@ -685,7 +682,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": true,
               "mapRows": "mapRows"
             },
@@ -693,8 +689,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -905,7 +900,6 @@
           "OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick",
         "terminator": "none",

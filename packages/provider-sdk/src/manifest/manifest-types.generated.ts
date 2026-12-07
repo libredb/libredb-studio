@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "3d415a994279d08ce1e72f12e801021e7a4340e0c9bf9b4bd212d6b6d4b3bd9b";
+export const MANIFEST_SCHEMA_SHA256 = "fe28973f13a65aec40b506844d3744c45ec55980a15b790cac4b1469fd02a6a2";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -178,7 +178,6 @@ export interface EngineDeclaration {
   readonly sqlText: SqlText;
   readonly sqlWriting: SqlWriting;
   readonly migrationDdl: MigrationDdl;
-  readonly sqlGenerators: SqlGenerators;
   readonly sqlStatements?: SqlStatements;
   readonly policy: PolicyClaims;
   readonly mcp: McpClaims;
@@ -899,15 +898,13 @@ export interface Agent {
   readonly overlay: AgentOverlay;
 }
 
-/** How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. grounding: a named derivation of the family's grounding, Studio's slot groundingOverride, null where the engine keeps its family's. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block, never beside a grounding derivation. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone. */
+/** How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone. */
 export type AgentOverlay = {
   readonly dialect: SqlDialect;
-  /** The function that derives the engine's grounding from its family's, named by its slot, groundingOverride; null where the engine keeps its family's grounding. */
-  readonly grounding: FunctionName | null;
   readonly planning?: AgentPlanning;
 } | null;
 
-/** What the engine adds to its family's grounding, as data, read only for an engine whose register row grants the statement language its agent segment names: rules, the lines a plan run is told after the statement contract's own, in order, each as written, and relations, whether a run is shown the relations block beside its inventory (false on an engine that keeps no relation between its objects, so a run is not asked to read one). Left out, the engine keeps its family's grounding. Refused beside a non-null grounding derivation (agent-planning-with-grounding). */
+/** What the engine adds to its family's grounding, as data, read only for an engine whose register row grants the statement language its agent segment names: rules, the lines a plan run is told after the statement contract's own, in order, each as written, and relations, whether a run is shown the relations block beside its inventory (false on an engine that keeps no relation between its objects, so a run is not asked to read one). Left out, the engine keeps its family's grounding. */
 export interface AgentPlanning {
   /** Whether a run on the engine is shown the relations block beside its inventory. */
   readonly relations: boolean;
@@ -932,7 +929,7 @@ export type CatalogRead = {
   readonly compose: CatalogCompose;
   /** The function that folds a selector's schema to the name a policy target declares, named by its slot, declaredSchema; null where the name is declared as written. */
   readonly declaredSchema: FunctionName | null;
-  readonly retry: CatalogRetry;
+  readonly retry?: CatalogRetry;
   /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant (M-84) allows, and read at its restrictive value where no grant exists. Restrictive value: false, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does. */
   readonly commandShaped: boolean;
   /** The function that turns the rows of one kind as the engine answered them into the catalog rows that kind reads as, named by its slot, mapRows; null where the composed statement answers the catalog rows itself. */
@@ -947,11 +944,11 @@ export interface CatalogCompose {
   readonly statistics: FunctionName;
 }
 
-/** The one retry a refused catalog read may take, or null where it takes none: matches, named by its slot retryMatches, says whether a database error is the one the retry answers, and rewrite, named by its slot retryRewrite, writes the statement to send instead, which meets the statement fence as any statement does. */
-export type CatalogRetry = {
+/** The one retry a refused catalog read may take, left out where it takes none: matches, named by its slot retryMatches, says whether a database error is the one the retry answers, and rewrite, named by its slot retryRewrite, writes the statement to send instead, which meets the statement fence as any statement does. */
+export interface CatalogRetry {
   readonly matches: FunctionName;
   readonly rewrite: FunctionName;
-} | null;
+}
 
 /** How the engine asks for its estimating plan: a statement prefix, or a session mode the provider sets around the statement it is given unchanged; null where the engine has no estimating plan. One strip built from every engine's prefix removes a prefix the model wrote on every engine, so a prefix opens with EXPLAIN and holds no word that executes the plan. */
 export type PlanEstimate = PlanEstimatePrefix | PlanEstimateSessionMode | null;
@@ -968,11 +965,11 @@ export interface PlanEstimateSessionMode {
   readonly mode: "estimate-plan";
 }
 
-/** How the engine composes a table profile, one aggregate over one scan: the shape tests in the engine's spelling, the type pattern of the columns whose distinct values the engine cannot count, and the type pattern of the columns it cannot count at all, null where it counts every type. Null where the engine composes no profile. */
+/** How the engine composes a table profile, one aggregate over one scan: the shape tests in the engine's spelling, the type pattern of the columns whose distinct values the engine cannot count, and the type pattern of the columns it cannot count at all, left out where it counts every type. Null where the engine composes no profile. */
 export type ProfileComposition = {
   readonly shapeTests: ProfileShapeTests;
   readonly incomparableType: ProfileTypePattern;
-  readonly uncountableType: ProfileTypePattern | null;
+  readonly uncountableType?: ProfileTypePattern;
 } | null;
 
 /** The shape tests of a table profile, each a function over an already quoted column reference named by its slot: emailShapeTest and digitRunShapeTest. */
@@ -1520,7 +1517,7 @@ export type OperationName = string;
 /** The reader of the operations a statement runs: one of core's engine-neutral readers, or the package's own. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses, whose path parameter, decoded, is not one plain segment, or whose canonical form, each path parameter percent-encoded from its decoded value as a package sends it, matches another route. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. package-function: the function the package's table exports by the name function states, which Studio calls on its server only, handed the statement alone, and whose answer names only operations the language lists; Studio calls it only for a text of at most the SDK's CONFIRMATION_TEXT_MAX_BYTES and within maxTextBytes, only where the engine's register row reviewed the language data, and asks for a confirmation of every statement it is not called for, every failure of the call among them. */
 export type OperationReaderKind = "names-no-operation" | "console-route" | "package-function";
 
-/** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans and the other formats a session may state it measured, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl, the SQL generator forms sqlGenerators and the facts of the SQL statements Studio writes and the agent is told to write sqlStatements. */
+/** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans and the other formats a session may state it measured, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the facts of the SQL statements Studio writes and the agent is told to write sqlStatements. */
 export interface Editor {
   /** The one word that keeps an open transaction on the engine, which the notice Studio shows when a statement left a transaction open and it was rolled back names: a letter, then up to 31 letters, digits or underscores. */
   readonly commitKeyword: string;
@@ -2499,18 +2496,6 @@ export type DdlReasons = readonly DdlReason[];
 /** One refusal sentence, 1 to 1024 characters with no line break, since every sentence a writer prints is printed inside a comment line. */
 export type DdlReason = string;
 
-/** What an SQL engine writes apart from Studio's shared SQL forms, or null where it writes the shared forms, quotes a name as its declared identifier quoting or Studio's default says, and counts with COUNT(*). One member per member of Studio's SQL generator row, each function named by the slot it fills. quote: the pure function that quotes a name for the engine, leaving it bare where it round-trips bare and quoting is not forced. */
-export type SqlGenerators = {
-  readonly quote: FunctionName;
-  /** The pure function that writes the tree click's statement on the quoted address; null where the shared form stands. */
-  readonly table: FunctionName | null;
-  /** The pure function that writes Generate Query's statement on the quoted address and its columns; null where the shared form stands. */
-  readonly select: FunctionName | null;
-  /** The pure function that writes Generate Query's statement on the quoted address and its projected column list; null where the shared form stands. */
-  readonly selectList: FunctionName | null;
-  readonly countExpression: CountExpression;
-} | null;
-
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;
 
@@ -2536,7 +2521,7 @@ export type SqlRequestFunctions = {
   readonly select: FunctionName;
 } | null;
 
-/** How the statements Studio writes for the engine quote a name, ahead of the quote function its SQL generator forms name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name. */
+/** How the statements Studio writes for the engine quote a name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name. */
 export type StatementIdentifierQuoting = "double" | "backtick" | "double-always" | "backtick-always" | null;
 
 /** Where Generate Query's SELECT bounds its rows. limit: after the WHERE, as LIMIT 100. top: at the head, as SELECT TOP 100, with no LIMIT, for a grammar that takes no LIMIT clause. fetch-first: after the WHERE, as the standard's FETCH FIRST 100 ROWS ONLY, with no LIMIT, for a grammar that takes neither a LIMIT clause nor TOP. limit is the none value. */
@@ -2545,12 +2530,12 @@ export type SelectRowBound = "limit" | "top" | "fetch-first";
 /** Whether a statement Studio writes for the engine ends with ;. semicolon: it does. none: the engine's grammar takes no terminator, so no statement Studio writes ends with one, and a one-statement selection the editor sends is read through the statement splitter, which drops its trailing ;. */
 export type StatementTerminator = "semicolon" | "none";
 
-/** A preview that reads a recent window of the table, newest first, for an engine where an unwindowed SELECT * reads the oldest rows first or past a limit of its own, or null where the preview is the unwindowed SELECT *. Studio writes the tree click's preview as the note as a comment line, then SELECT * FROM <table> WHERE <column> >= <since> ORDER BY <column> DESC, with no row bound in the text, and Generate Query adds each example as a comment line below it. column: the time column's name, quoted as the engine's quoting says, 1 to 128 UTF-16 code units. since: the window's lower bound as the engine's own expression, written into the statement as stated, 1 to 256 UTF-16 code units holding no ; and no comment opener, --, /* or #, so the window stays one expression of the one statement Studio writes and comments out none of its ORDER BY. note: the comment line above the preview, without its -- , 1 to 512 UTF-16 code units. examples: 0 to 8 comment lines, each without its -- and 1 to 512 UTF-16 code units, in which Studio fills {table} with the quoted table and {column} with the first float or integer column of the described columns, quoted, else value, quoted. Every text is one line with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+/** A preview that reads a recent window of the table, newest first, for an engine where an unwindowed SELECT * reads the oldest rows first or past a limit of its own, or null where the preview is the unwindowed SELECT *. Studio writes the tree click's preview as the note as a comment line, then SELECT * FROM <table> WHERE <column> >= <since> ORDER BY <column> DESC, with no row bound in the text, and Generate Query adds each example as a comment line below it. column: the time column's name, quoted as the engine's quoting says, 1 to 128 UTF-16 code units. since: the window's lower bound as the engine's own expression, written into the statement as stated, 1 to 256 UTF-16 code units holding no ; and no comment opener, --, /* or #, so the window stays one expression of the one statement Studio writes and comments out none of its ORDER BY. note: the comment line above the preview, without its -- , 1 to 512 UTF-16 code units. examples: 1 to 8 comment lines, left out where Generate Query adds none, each without its -- and 1 to 512 UTF-16 code units, in which Studio fills {table} with the quoted table and {column} with the first float or integer column of the described columns, quoted, else value, quoted. Every text is one line with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
 export type PreviewTimeWindow = {
   readonly column: string;
   readonly since: string;
   readonly note: string;
-  readonly examples: readonly string[];
+  readonly examples?: readonly string[];
 } | null;
 
 /** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. */

@@ -222,8 +222,7 @@
       "agent": {
         "statementLanguage": "kubectl",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -1836,7 +1835,6 @@
           "Kubernetes objects follow the schema their API version serves, and Studio writes none, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,

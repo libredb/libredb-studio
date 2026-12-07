@@ -185,18 +185,13 @@ export function withReadQueryForms(statements: string): (engine: EditableEngine)
 }
 
 /**
- * An engine edit that states `sqlStatements`, the SQL statement facts `facts` (a copy), and no SQL generator forms, so
- * the engine writes Studio's shared forms under the facts it states: the minimal manifest's forms name functions Studio
- * holds none for, which would refuse every generator before a fact is read. Stating no forms also switches on the
- * engine's column profile where its execute serves the editor's session (`packageProfileOffer` in
- * src/lib/db/server-catalog-compose.ts), so a test that reads the record's offers reads that one as offered. A row
- * bound of `top` is stated beside the TOP clause the engine's update target reader steps past, as the SDK's validator
+ * An engine edit that states `sqlStatements`, the SQL statement facts `facts` (a copy), so the engine writes Studio's
+ * shared forms under the facts it states. A row bound of `top` is stated beside the TOP clause the engine's update target reader steps past, as the SDK's validator
  * requires.
  */
 export function withSqlStatements(facts: SqlStatements): (engine: EditableEngine) => void {
   return (engine) => {
     (engine as Record<string, unknown>).sqlStatements = structuredClone(facts);
-    (engine as Record<string, unknown>).sqlGenerators = null;
     const sqlText = (engine as { sqlText?: { updateTarget: { selectListHeads: string[] } } | null }).sqlText;
     if (facts.selectRowBound === "top" && sqlText) sqlText.updateTarget.selectListHeads = ["top"];
   };
@@ -436,9 +431,8 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
  * PostgreSQL's agent segment and monitoring panels, read from its provider package's committed manifest
  * (packages/provider-postgres/libredb-provider.json), so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
- * (`kindWordsModel`). The agent segment states its retry and its capture as null: Studio binds no function for a retry
- * (docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating, and an engine planted with these
- * claims exports no function table, so a capture builder it named would be refused as missing. The server level, whose
+ * (`kindWordsModel`). The agent segment leaves its retry out and states its capture as null: an engine planted with
+ * these claims exports no function table, so a retry or a capture builder it named would be refused as missing. The server level, whose
  * two gates read it at opposite values, is requested false, the loosest at governance admission: the SDK admits it true
  * only for an engine whose package offers objects.tree (`server-level-model-unstated`), which a manifest this edit is
  * applied to does not.
@@ -453,7 +447,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
       overlay: {
         dialect: {
           catalogCapture: { kindWords: { kind: string }[] } | null;
-          catalogRead: { commandShaped: boolean; retry: unknown };
+          catalogRead: { commandShaped: boolean; retry?: unknown };
         };
       };
     };
@@ -492,7 +486,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   const { dialect } = postgres.agent.overlay;
   const kindWords = dialect.catalogCapture?.kindWords ?? [];
   dialect.catalogRead.commandShaped = true;
-  dialect.catalogRead.retry = null;
+  delete dialect.catalogRead.retry;
   dialect.catalogCapture = null;
   (engine as Record<string, unknown>).agent = postgres.agent;
   (engine as Record<string, unknown>).objects = kindWordsModel(kindWords);

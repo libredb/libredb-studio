@@ -119,7 +119,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -127,8 +126,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -347,7 +345,6 @@
           "Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "semicolon",

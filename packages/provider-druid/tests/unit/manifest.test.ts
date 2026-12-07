@@ -33,7 +33,6 @@ describe("the manifest", () => {
 
   test("the engine names no SQL generator functions, no run_read_query forms and no caution", () => {
     // The generator forms the legacy declaration named were Studio's defaults but the quote, which sqlStatements states.
-    expect(engine?.sqlGenerators).toBeNull();
     // No statement run_read_query names: the legacy row of src/lib/sql/read-query-forms.ts was null for druid.
     expect(engine?.sqlText?.readQueryForms).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();

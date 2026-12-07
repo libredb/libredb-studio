@@ -17,8 +17,7 @@
  *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
  *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
  *    (`./held-names`), each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
- *    functions (`./sql-writing-names`, clause S-16), and a name stated at a slot of the function table Studio binds no
- *    function for (`./bound-function-slots`, clause M-68): a name none holds, and a name at such a slot, is `PROVIDER_SCHEMA_INVALID`,
+ *    functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
  *    name (clause M-50), held by nothing here: the catalog's set rules refuse a dialect or tab type another package

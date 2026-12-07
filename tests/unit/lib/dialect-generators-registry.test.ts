@@ -29,12 +29,11 @@ function templates(): NonNullable<DialectRequests> {
   };
 }
 
-/** An engine stating no SQL forms whose entry states a dialect of its own, its row stating `generators`. */
+/** An engine whose entry states a dialect of its own, its row stating `generators`. */
 function craftedEngine(generators: NonNullable<DialectRequests>): GeneratorEngine {
   return {
     id: generatedName("acme"),
     client: {
-      sqlGenerators: null,
       sqlRequestFunctions: null,
       editor: {
         queryDialect: generatedName("x"),

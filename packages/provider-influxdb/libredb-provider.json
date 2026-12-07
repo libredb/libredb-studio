@@ -138,8 +138,7 @@
       "agent": {
         "statementLanguage": "influxql",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -1507,7 +1506,6 @@
           "A measurement's tags and fields are created by the points written to it, not declared with columns, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -1796,7 +1794,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -1807,8 +1804,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -2015,7 +2011,6 @@
           "A table's tags and fields are created by the line protocol written to it, and InfluxDB 3's SQL takes no DDL, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "none",

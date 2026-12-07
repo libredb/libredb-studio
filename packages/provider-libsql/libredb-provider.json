@@ -182,7 +182,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": "declaredSchema",
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -198,8 +197,7 @@
               "incomparableType": {
                 "source": "\\b(jsonb?|xml|point|line|lseg|box|path|polygon|circle)\\b",
                 "flags": "i"
-              },
-              "uncountableType": null
+              }
             },
             "statistics": {
               "probe": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
@@ -207,8 +205,7 @@
               "limitNote": "This engine records no per-column distinct count or null fraction at all, so none is shown for any column here, and none can be obtained without reading the data."
             },
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -489,7 +486,6 @@
           "Requires table recreation."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,

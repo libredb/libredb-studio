@@ -55,7 +55,6 @@ describe("the manifest", () => {
   });
 
   test("Generate Query is Studio's default form: no generators and no statement facts", () => {
-    expect(engine?.sqlGenerators).toBeNull();
     expect(engine).not.toHaveProperty("sqlStatements");
   });
 

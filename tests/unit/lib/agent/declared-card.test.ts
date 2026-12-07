@@ -53,7 +53,7 @@ const CARD = (DATA.agent as NonNullable<NonNullable<StatementLanguageData>["agen
 
 /** The engine edit that states `DATA` and requests its language. */
 const statesLanguage = (engine: Record<string, Record<string, unknown>>) => {
-  engine.agent = { statementLanguage: DATA.name, overlay: { dialect: null, grounding: null } };
+  engine.agent = { statementLanguage: DATA.name, overlay: { dialect: null } };
   withStatementLanguageData(engine as never, DATA);
 };
 

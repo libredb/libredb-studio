@@ -143,7 +143,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -152,7 +151,6 @@
             "statistics": null,
             "catalogCapture": null
           },
-          "grounding": null,
           "planning": {
             "relations": false,
             "rules": [
@@ -423,7 +421,6 @@
           "CQL never declared one."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": null,
         "terminator": "semicolon",

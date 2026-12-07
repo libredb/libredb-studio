@@ -191,8 +191,7 @@
       "agent": {
         "statementLanguage": "mongo",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -1325,7 +1324,6 @@
           "Collections are schemaless, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,

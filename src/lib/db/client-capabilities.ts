@@ -288,7 +288,8 @@ function maintenanceMembers(
 
 /**
  * The members `facts`, the SQL statement facts a record states, answers, each under the capability member of
- * `ProviderCapabilities` that carries it; none where the record states none. See `recordCapabilities`.
+ * `ProviderCapabilities` that carries it; none where the record states none. A preview window is composed frozen, its
+ * example lines an empty list where it leaves them out. See `recordCapabilities`.
  */
 function sqlStatementMembers(
   facts: SqlStatements | null,
@@ -315,7 +316,9 @@ function sqlStatementMembers(
   return {
     ...(identifierQuoting === null ? {} : { identifierQuoting }),
     ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
-    ...(previewTimeWindow === null ? {} : { previewTimeWindow }),
+    ...(previewTimeWindow === null
+      ? {}
+      : { previewTimeWindow: Object.freeze({ ...previewTimeWindow, examples: previewTimeWindow.examples ?? [] }) }),
     ...(selectRowBound === "limit" ? {} : { selectRowBound }),
     ...(constantPredicate ? {} : { supportsConstantPredicate: false }),
     ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),

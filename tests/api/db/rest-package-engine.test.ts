@@ -1132,11 +1132,13 @@ describe("the record readers on a provider package's engine", () => {
   test("the profile route refuses a package engine by the record's offer, and the statement analysis an engine that states no SQL text, by name", async () => {
     const seen = hooksFor(REST);
     const nosql = hooksFor(NOSQL);
+    const readOnly = hooksFor(READ_ONLY_SQL);
     const connection = connectionOf(REST);
 
-    expect(await post("profile", { connection, tablePath: ["s1", "thing"], columns: ["key"] })).toEqual(
-      notOffered(NO_PROFILE),
-    );
+    // An engine whose execute serves no editor session is offered no column profile.
+    expect(
+      await post("profile", { connection: connectionOf(READ_ONLY_SQL), tablePath: ["s1", "thing"], columns: ["key"] }),
+    ).toEqual(notOffered(NO_PROFILE));
     // A malformed field is still the caller's, answered first.
     expect(await post("profile", { connection, tablePath: "s1.thing" })).toEqual({
       status: 400,
@@ -1155,7 +1157,7 @@ describe("the record readers on a provider package's engine", () => {
     });
 
     // Nothing opened, and no route answered 501.
-    expect([names(seen), names(nosql)]).toEqual([[], []]);
+    expect([names(seen), names(nosql), names(readOnly)]).toEqual([[], [], []]);
   });
 
   test("provider-meta answers a package engine from its record", async () => {
@@ -1175,7 +1177,6 @@ describe("the record readers on a provider package's engine", () => {
       supportsConnectionString: false,
       defaultPort: null,
       schemaRefreshPattern: "(?!)",
-      supportsColumnProfiling: false,
       supportsSqlFormat: false,
     };
     expect(await post("provider-meta", { connection: connectionOf(MODELLED) })).toEqual({

@@ -106,7 +106,6 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: null,
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the writing states its temporal literal as data, names no column writers, and its bound edit and typed literal are the package's own", () => {

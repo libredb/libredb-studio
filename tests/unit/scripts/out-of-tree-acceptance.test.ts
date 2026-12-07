@@ -761,7 +761,7 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/facets/agentReadings": [],
       // Forced by the statement language's agent part (below): the engine speaks the language it states.
       "/engines/0/agent/statementLanguage": fixture.language.name,
-      "/engines/0/agent/overlay": { dialect: null, grounding: null },
+      "/engines/0/agent/overlay": { dialect: null },
       "/engines/0/statementLanguageData/confirmation/safetyAnalysis": false,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
@@ -843,12 +843,12 @@ describe("the out-of-tree fixture", () => {
     expect(ids).not.toContain(fixture.language.name.toLowerCase());
   });
 
-  test("its manifest states no SQL-family member: sqlText, sqlWriting, migrationDdl and sqlGenerators are null", () => {
+  test("its manifest states no SQL-family member: sqlText, sqlWriting and migrationDdl are null", () => {
     const engine = (JSON.parse(manifestText) as { engines: Record<string, unknown>[] }).engines[0] as Record<
       string,
       unknown
     >;
-    for (const member of ["sqlText", "sqlWriting", "migrationDdl", "sqlGenerators"]) {
+    for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
       expect([member, engine[member]]).toEqual([member, null]);
     }
     // So it names no type name of another engine, as an SQL writing segment would.

@@ -268,13 +268,6 @@
         "dropTable": "dropTableStandard",
         "reasons": []
       },
-      "sqlGenerators": {
-        "quote": "generatorQuote",
-        "table": null,
-        "select": null,
-        "selectList": "generatorSelectList",
-        "countExpression": "COUNT(*)"
-      },
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,

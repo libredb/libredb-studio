@@ -54,7 +54,6 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: { table: "db2Table", select: "db2Select" },
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("Db2 states the read query forms run_read_query served it by", () => {

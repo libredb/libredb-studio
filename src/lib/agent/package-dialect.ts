@@ -27,7 +27,7 @@
  * The overlay's planning (`agent.overlay.planning`, data) is composed here too, by `packageServerFacet`: the
  * derivation of the family's grounding, which adds the declared rules
  * as the plan run's planning rules and sets whether the relations block is shown. It is read under the same grant as
- * the dialect, of any family, and the SDK's validator refuses it beside a grounding derivation.
+ * the dialect, of any family.
  */
 import type {
   AgentCatalogCapture,
@@ -108,7 +108,11 @@ export function servedPackageDialects(): readonly AgentEngineServerDialect[] {
   return [...servedEngines().values()].flatMap((engine) => packageServerDialect(engine) ?? []);
 }
 
-/** The dialect of `engine`, composed from `declared`, the dialect its declaration states; see `packageServerDialect`. */
+/**
+ * The dialect of `engine`, composed from `declared`, the dialect its declaration states; see `packageServerDialect`. A
+ * catalog read that leaves its retry out composes none, and a profile that leaves its uncountable type out composes
+ * none, so the profile counts every type.
+ */
 function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>): AgentEngineServerDialect {
   const writing = engine.sqlWriting;
   if (writing === null) {
@@ -134,7 +138,7 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
             declaredSchema: (schema: string) =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/declaredSchema", [schema]),
           }),
-          ...(declared.catalogRead.retry !== null && {
+          ...(declared.catalogRead.retry !== undefined && {
             retry: Object.freeze({
               matches: (message: string) =>
                 callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/retry/matches", [message]),
@@ -169,7 +173,7 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
               ]),
           }),
           incomparableType: compiled(profile.incomparableType),
-          ...(profile.uncountableType !== null && { uncountableType: compiled(profile.uncountableType) }),
+          ...(profile.uncountableType !== undefined && { uncountableType: compiled(profile.uncountableType) }),
         });
 
   const reading = declared.statistics;

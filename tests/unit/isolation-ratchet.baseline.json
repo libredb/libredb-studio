@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 162,
-    "contract.unclassifiedStampedMembers": 4,
+    "contract.unclassifiedStampedMembers": 0,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -399,11 +399,6 @@
       "runtime.native[].targets[].libraries",
       "runtime.stateDirectory"
     ],
-    "contract.unclassifiedStampedMemberNames": [
-      "engines[].agent.overlay.dialect.catalogRead.retry",
-      "engines[].agent.overlay.dialect.profileComposition.uncountableType",
-      "engines[].agent.overlay.grounding",
-      "engines[].sqlGenerators"
-    ]
+    "contract.unclassifiedStampedMemberNames": []
   }
 }

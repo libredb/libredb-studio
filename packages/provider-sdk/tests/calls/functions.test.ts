@@ -123,8 +123,8 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirty-eight slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(38);
+  test("reads the names an engine states at the table's thirty-seven slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(37);
     expect(FUNCTION_TABLE_SLOTS.slice(-25)).toEqual([
       READER,
       TREE_CLICK,
@@ -159,14 +159,12 @@ describe("readFunctionSlots", () => {
             catalogRead: {
               compose: { columns: "catalog", relations: "catalog", indexes: "indexes", statistics: "stats" },
               declaredSchema: null,
-              retry: null,
               mapRows: "mapRows",
             },
             profileComposition: null,
             statistics: { build: "build" },
             catalogCapture: null,
           },
-          grounding: "grounding",
         },
       },
       statementLanguageData: {
@@ -228,7 +226,6 @@ describe("readFunctionSlots", () => {
         { slot: "/agent/overlay/dialect/catalogRead/compose/statistics", name: "stats" },
         { slot: "/agent/overlay/dialect/catalogRead/mapRows", name: "mapRows" },
         { slot: BUILD, name: "build" },
-        { slot: "/agent/overlay/grounding", name: "grounding" },
         { slot: READER, name: "readRequest" },
         { slot: TREE_CLICK, name: "treeClick" },
         { slot: GENERATE_QUERY, name: "generateQuery" },
@@ -296,7 +293,7 @@ describe("readFunctionSlots", () => {
       },
     });
 
-    expect(readFunctionSlots({ agent: { overlay: { dialect, grounding: null } } })).toEqual({
+    expect(readFunctionSlots({ agent: { overlay: { dialect } } })).toEqual({
       names: [],
       unread: [
         { kind: "unreadable", pointer: "/agent/overlay/dialect/catalogRead" },

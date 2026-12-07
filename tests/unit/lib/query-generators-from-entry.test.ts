@@ -1,9 +1,7 @@
 /**
  * The query generators read an engine's catalog entry, never its type (#2677, part c1): a dialect engine's tree click
- * and Generate Query write its dialect's request templates, a package's included, and its SQL forms are never read; an
- * SQL engine's forms name its package's own functions, which Studio does not run, so an entry stating forms is refused
- * by Studio's sentence where a request needs them (docs/providers/CONTRACT.md, clauses C-106 and S-22); and an entry
- * stating no forms writes the shared ones.
+ * and Generate Query write its dialect's request templates, a package's included,  and an SQL engine's entry writes the
+ * shared SQL forms.
  *
  * Every engine is read from a browser's copy of a catalog (tests/helpers/generator-engine.ts), the bundled one or one
  * serving planted package engines whose ids are generated at run time, so this file names no engine.
@@ -24,12 +22,9 @@ import {
   languageWriters,
   requestFunctionNamed,
   requestWrittenOnServer,
-  SQL_GENERATORS_REFUSED_SENTENCE,
-  refuseSqlForms,
-  sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
-import { offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
+import { offersCountQuery, type PreviewTimeWindow, type ProviderCapabilities } from "@/lib/db/types";
 import {
   containerSpellingOf,
   generateCountQuery,
@@ -77,8 +72,6 @@ describe("the generators read the engine's catalog entry", () => {
     const { engine, capabilities } = plantedEditorEngine();
     const row = engine.client.editor.dialect;
     if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
-    // Vacuity: the planted engine's own forms name functions Studio does not run, so a read of them would refuse.
-    expect(sqlGeneratorRefusal(engine)).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
     expect(capabilities.queryDialect as string | undefined).toBe(engine.client.editor.queryDialect ?? "");
     for (const at of PATHS) {
       expect(generateTableQuery(at, engine, capabilities)).toBe(writtenRequest(row.generators.table, at));
@@ -196,43 +189,21 @@ describe("the generators read the engine's catalog entry", () => {
     expect(Object.keys(plain.client.editor.dialect?.requestFunctions ?? {}).sort()).toEqual(["select", "table"]);
   });
 
-  test("an entry with no generator offers none, by name", () => {
-    const { named, shared } = plantedSqlEngines();
-    expect(SQL_GENERATORS_REFUSED_SENTENCE).toBe(
-      "Studio writes no statement for this engine's objects: its provider names SQL generator functions of its own, which Studio does not run.",
-    );
-    expect(named.capabilities.queryLanguage).toBe("sql");
-    expect(named.capabilities.queryDialect).toBeUndefined();
-    expect(generatorRefusalFor(named.engine, named.capabilities)).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
-    const calls: readonly (readonly [string, () => unknown])[] = [
-      ["generateTableQuery", () => generateTableQuery(["Orders"], named.engine, named.capabilities)],
-      ["generateSelectQuery", () => generateSelectQuery(["Orders"], [ID], named.engine, named.capabilities)],
-      ["generateCountQuery", () => generateCountQuery(["Orders"], named.engine, named.capabilities)],
-      ["quoteIdentifier", () => quoteIdentifier("Orders", named.engine, named.capabilities)],
-      ["quoteTypedName", () => quoteTypedName("Ürün", named.engine, named.capabilities)],
-      ["quoteObjectPath", () => quoteObjectPath(["Orders"], named.engine, named.capabilities)],
-    ];
-    for (const [name, call] of calls) {
-      const error = raisedBy(call);
-      expect([name, error instanceof GeneratorRefusedError]).toEqual([name, true]);
-      expect([name, (error as Error).message]).toEqual([name, SQL_GENERATORS_REFUSED_SENTENCE]);
-      expect((error as Error).name).toBe("GeneratorRefusedError");
-    }
-    // No container spelling is declared, so none is read: the forms are not either.
-    expect(containerSpellingOf(named.engine, named.capabilities)).toBeUndefined();
-
-    // An entry stating no forms writes the shared ones with Studio's default quoting, and is refused nothing.
-    expect(sqlGeneratorRefusal(shared.engine)).toBeNull();
+  test("an SQL entry with no dialect writes the shared forms with Studio's default quoting, and is refused nothing", () => {
+    const { shared } = plantedSqlEngines();
+    expect(shared.capabilities.queryLanguage).toBe("sql");
+    expect(shared.capabilities.queryDialect).toBeUndefined();
     expect(generatorRefusalFor(shared.engine, shared.capabilities)).toBeNull();
-    expect(refuseSqlForms(shared.engine)).toBeUndefined();
     expect(generateTableQuery(["Orders"], shared.engine, shared.capabilities)).toBe('SELECT * FROM "Orders";');
     expect(generateSelectQuery(["Orders"], [ID], shared.engine, shared.capabilities)).toBe(
       'SELECT\n  "Id"\nFROM "Orders"\nWHERE 1=1\nLIMIT 100;',
     );
     expect(quoteIdentifier("Orders", shared.engine, shared.capabilities)).toBe('"Orders"');
+    // No container spelling is declared, so none is read.
+    expect(containerSpellingOf(shared.engine, shared.capabilities)).toBeUndefined();
     // No engine and no capabilities is no connection: nothing is refused.
     expect(generatorRefusalFor(null, shared.capabilities)).toBeNull();
-    expect(generatorRefusalFor(named.engine, undefined)).toBeNull();
+    expect(generatorRefusalFor(shared.engine, undefined)).toBeNull();
   });
 
   test("a query language other than SQL that no dialect or row of Studio's writes is refused by Studio's sentence, never written as SQL", () => {
@@ -295,7 +266,7 @@ describe("the generators read the engine's catalog entry", () => {
 
 describe("a package SQL engine's stated statement facts", () => {
   /** A window in neutral words: a column and a bound no engine of Studio's writes. */
-  const WINDOW: NonNullable<SqlStatements["previewTimeWindow"]> = {
+  const WINDOW: PreviewTimeWindow = {
     column: "acme_at",
     since: "acme_now() - 7",
     note: "Reads the newest window of the table.",
@@ -530,7 +501,9 @@ describe("a package SQL engine's stated statement facts", () => {
       const declared = legacy({
         ...(facts.identifierQuoting === null ? {} : { identifierQuoting: facts.identifierQuoting }),
         ...(facts.terminator === "none" ? { statementTerminator: "none" as const } : {}),
-        ...(facts.previewTimeWindow === null ? {} : { previewTimeWindow: facts.previewTimeWindow }),
+        ...(facts.previewTimeWindow === null
+          ? {}
+          : { previewTimeWindow: { ...facts.previewTimeWindow, examples: facts.previewTimeWindow.examples ?? [] } }),
         ...(facts.selectRowBound === "limit" ? {} : { selectRowBound: facts.selectRowBound }),
         ...(facts.constantPredicate ? {} : { supportsConstantPredicate: false }),
         ...(facts.multiRowInsert ? {} : { supportsMultiRowInsert: false }),

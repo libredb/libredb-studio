@@ -29,7 +29,7 @@ type QueryTabType = QueryTab["type"];
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { DatabaseObject, ObjectSourceDocument } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import { DIALECT_GENERATORS_REFUSED_SENTENCE, SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { offersCountQuery } from "@/lib/db/types";
 import { plantedSqlEngines } from "../helpers/generator-engine";
@@ -2474,33 +2474,6 @@ describe("the generators read the active engine's catalog entry", () => {
     expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
       DIALECT_GENERATORS_REFUSED_SENTENCE,
       DIALECT_GENERATORS_REFUSED_SENTENCE,
-    ]);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(executeFn).not.toHaveBeenCalled();
-  });
-
-  test("an engine whose SQL forms Studio does not run opens no tab, and says why", async () => {
-    const { catalog, named } = plantedSqlEngines();
-    const executeFn = mock(() => {});
-    const { result } = renderHook(
-      () =>
-        useTabManager({
-          activeConnection: makeConnection({ type: named.engine.id as DatabaseConnection["type"] }),
-          metadata: { capabilities: named.capabilities },
-          schema: [],
-        }),
-      { catalog },
-    );
-    // Vacuity: the composed capabilities offer Generate Count Query, so the count reaches the forms as well.
-    expect(offersCountQuery(named.capabilities, named.engine.client.editor.dialect)).toBe(true);
-    act(() => result.current.handleTableClick(["app", "Orders"], executeFn));
-    act(() => result.current.handleGenerateSelect(["app", "Orders"]));
-    act(() => result.current.handleGenerateCount(["app", "Orders"]));
-    expect(result.current.tabs).toHaveLength(1);
-    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      SQL_GENERATORS_REFUSED_SENTENCE,
-      SQL_GENERATORS_REFUSED_SENTENCE,
-      SQL_GENERATORS_REFUSED_SENTENCE,
     ]);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(executeFn).not.toHaveBeenCalled();

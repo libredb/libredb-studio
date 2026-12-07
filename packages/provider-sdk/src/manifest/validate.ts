@@ -184,7 +184,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-dialect-missing",
   "agent-dialect-unspoken",
   "agent-dialect-without-sql-writing",
-  "agent-planning-with-grounding",
   "statement-language-name-differs",
   "statement-language-data-sql",
   "confirmation-operations-unread",
@@ -1444,7 +1443,7 @@ const PLAN_EXECUTING_WORD = /\bANALY[SZ]E\b/i;
 function profilePatternRefusals(profile: NonNullable<ProfileComposition>, at: string): SchemaRefusal[] {
   return (["incomparableType", "uncountableType"] as const).flatMap((member) => {
     const pattern = profile[member];
-    return pattern !== null && compiled(pattern.source, pattern.flags) === null
+    return pattern !== undefined && compiled(pattern.source, pattern.flags) === null
       ? [schemaRefusal("pattern-invalid", `${at}/${member}/source`)]
       : [];
   });
@@ -1489,21 +1488,15 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 
 /**
  * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, its planning rules never beside a grounding derivation, which derives
- * the whole grounding they would add to, a dialect exactly where that language is the SQL family's and only beside an
- * `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
+ * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
+ * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { statementLanguage, overlay } = engine.agent;
   const pointer = `${at}/agent/overlay`;
   if (statementLanguage === null) return overlay === null ? [] : [schemaRefusal("agent-overlay-unspoken", pointer)];
   if (overlay === null) return [schemaRefusal("agent-overlay-missing", pointer)];
-  return [
-    ...(overlay.planning !== undefined && overlay.grounding !== null
-      ? [schemaRefusal("agent-planning-with-grounding", `${pointer}/planning`)]
-      : []),
-    ...agentDialectRefusals(engine, overlay.dialect, pointer),
-  ];
+  return agentDialectRefusals(engine, overlay.dialect, pointer);
 }
 
 /** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking a language. */
@@ -3851,8 +3844,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
     case "agent-dialect-without-sql-writing":
       return `The dialect at ${at} stands beside no SQL writing, whose literal writer each of its composers is handed.`;
-    case "agent-planning-with-grounding":
-      return `The planning rules at ${at} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`;
     case "statement-language-name-differs":
       return `The statement language data's name at ${at} is not the statement language the engine's agent segment names.`;
     case "statement-language-data-sql":

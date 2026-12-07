@@ -11,7 +11,7 @@ import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions
 import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
-import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
@@ -300,16 +300,16 @@ describe("the row menu draws refused statements", () => {
       onGenerateSelect,
       onGenerateCount,
       onProfileObject,
-      statementsRefused: SQL_GENERATORS_REFUSED_SENTENCE,
+      statementsRefused: DIALECT_GENERATORS_REFUSED_SENTENCE,
     });
     fireEvent.contextMenu(row(/orders/));
     const menu = screen.getByRole("menu");
     for (const name of ["Generate Query", "Generate Count Query"]) {
       const item = within(menu).getByRole("menuitem", { name });
       expect(item.getAttribute("aria-disabled")).toBe("true");
-      expect(item.getAttribute("title")).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
+      expect(item.getAttribute("title")).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);
       const described = document.getElementById(item.getAttribute("aria-describedby") ?? "");
-      expect(described?.textContent).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
+      expect(described?.textContent).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);
       await userEvent.click(item);
       expect(screen.getByRole("menu")).toBe(menu);
     }

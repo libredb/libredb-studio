@@ -36,7 +36,6 @@ export function plantedSqlAgent(
             statistics: "catalogStatistics",
           },
           declaredSchema: "declaredSchema",
-          retry: null,
           commandShaped: false,
           mapRows: null,
         },
@@ -44,7 +43,6 @@ export function plantedSqlAgent(
         profileComposition: {
           shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
           incomparableType: { source: "\\bacmeblob\\b", flags: "i" },
-          uncountableType: null,
         },
         statistics: { probe, build: "statisticsBuild", limitNote },
         catalogCapture:
@@ -56,7 +54,6 @@ export function plantedSqlAgent(
                 kindWords: capture.kindWords.map(({ word, kind }) => ({ word, kind })),
               },
       },
-      grounding: null,
     },
   };
 }

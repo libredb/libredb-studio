@@ -86,11 +86,11 @@ mock.module("@/lib/query-events/sink", () => ({
 const { POST } = await import("@/app/api/db/profile/route");
 const { clearProviderCache } = await import("@/lib/db/factory");
 
-/** An engine that states no SQL generator forms of its own and no paging: its session is sent the page. */
+/** An engine that states no paging: its session is sent the page. */
 const SESSION = "acmepfsession";
 /** The same, stating the paging Studio writes under a grammar its register row reviews, which grants its own words. */
 const HOST = "acmepfhost";
-/** The SDK's minimal manifest's engine, whose SQL generator forms name functions of its own. */
+/** The SDK's minimal manifest's engine, withholding its column profile. */
 const MINIMAL = "acmepfminimal";
 /** A JSON engine whose dialect row names its package's request functions, a count among them, and offers Profile. */
 const DOCS = "acmepfdocs";
@@ -105,7 +105,7 @@ const DOC_REQUESTS = Object.freeze({
 /**
  * An engine edit giving the engine Studio's held JSON editor language and a dialect row of its own that offers Profile
  * and Generate Count Query and names request functions, so its package's entry exports the three, each calling the hook
- * of its own name; it states no SQL text, SQL writing, migration DDL or SQL generator forms.
+ * of its own name; it states no SQL text, SQL writing or migration DDL.
  */
 const writesDocumentRequests = (engine: EditableEngine) => {
   const held = HELD_EDITOR_LANGUAGES.json;
@@ -123,22 +123,19 @@ const writesDocumentRequests = (engine: EditableEngine) => {
     },
     language: { queryLanguage: "json", monacoId: "json", accent: held.accent, console: held.console },
   };
-  for (const member of ["sqlText", "sqlWriting", "migrationDdl", "sqlGenerators"]) {
+  for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
     (engine as Record<string, unknown>)[member] = null;
   }
 };
 
-/** An engine edit stating no SQL generator forms of its own, so Studio writes its names with its own. */
-const noGeneratorForms = (engine: EditableEngine) => {
-  (engine as Record<string, unknown>).sqlGenerators = null;
+/** An engine edit withholding the column profile its engine would otherwise be offered. */
+const withholdsProfile = (engine: EditableEngine) => {
+  (engine.editor as Record<string, unknown>).withholdsColumnProfile = true;
 };
 const HOST_PACKAGE: SessionPackage = {
   name: "acme-pf-host",
   engine: HOST,
-  edit: (engine) => {
-    noGeneratorForms(engine);
-    withHostPaging()(engine);
-  },
+  edit: withHostPaging(),
 };
 
 const providers = scratchDirectory("studio-profile-package-");
@@ -149,9 +146,9 @@ beforeAll(async () => {
   engines = await admitSessionPackages(
     providers,
     [
-      { name: "acme-pf-session", engine: SESSION, edit: noGeneratorForms },
+      { name: "acme-pf-session", engine: SESSION },
       HOST_PACKAGE,
-      { name: "acme-pf-minimal", engine: MINIMAL },
+      { name: "acme-pf-minimal", engine: MINIMAL, edit: withholdsProfile },
       { name: "acme-pf-docs", engine: DOCS, edit: writesDocumentRequests },
     ],
     { [HOST]: { grammarSha256: declaredGrammarSha256(HOST_PACKAGE), ownWords: "scrubbed" } },

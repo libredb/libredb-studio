@@ -739,7 +739,7 @@ describe("a session opened on a provider package", () => {
       ),
     );
     const engine = manifest.engines[0];
-    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null, grounding: null } };
+    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null } };
     engine.statementLanguageData = acmereadReadingData();
     manifest.calls.agent = { reading: OFFERED };
     let called = 0;

@@ -90,12 +90,11 @@ describe("the manifest", () => {
     expect(engine?.sqlText?.paging?.clause).toBe("limit-offset");
   });
 
-  test("the column profile is offered as the legacy record offered it: the query language is SQL, the console execute serves the editor's session and no SQL generator forms are stated", () => {
-    // Studio offers a package engine the column profile exactly where these three hold (`packageProfileOffer` in
+  test("the column profile is offered as the legacy record offered it: the query language is SQL and the console execute serves the editor's session", () => {
+    // Studio offers a package engine the column profile exactly where these hold (`packageProfileOffer` in
     // src/lib/db/server-catalog-compose.ts at e840ad020); every legacy record offered it.
     expect(engine?.editor.language.queryLanguage).toBe("sql");
     expect(manifest.calls.console.execute).not.toHaveProperty("sessions");
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the object model states zero container levels and the four kinds, and that the engine declares foreign keys", () => {

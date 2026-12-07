@@ -72,7 +72,7 @@
  *   which the maintenance routes read before any open;
  * - `client`: the engine's client facts, what the browser reads of it, every member declared data
  *   (`ClientFactsEntry` in ./engine-catalog/projection): its display name, location, connection form, connection
- *   tables, connection string, editor facts, explain format, its SQL generator forms, its SQL writing, its migration DDL, its statement language's
+ *   tables, connection string, editor facts, explain format, its SQL writing, its migration DDL, its statement language's
  *   confirmation part, its monitoring panels and its object model, composed by one composer (`clientFactsOf`) from its
  *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
  * - `relatives`: the compatible products the engine's package declares as its relatives (`DeclaredRelative`), the
@@ -369,9 +369,9 @@ export interface EngineOffers {
   readonly testCautions: boolean;
   /**
    * A column profile (`POST /api/db/profile`), which runs on the engine's editor session and writes the names in its
-   * statements with the SQL generator forms of the engine's catalog entry. A provider
+   * statements with Studio's shared SQL forms. A provider
    * package's record offers it exactly where its declaration's query language is SQL, its execute serves the editor's
-   * session, its declaration states no SQL generator forms of its own and its editor facts state no
+   * session and its editor facts state no
    * `withholdsColumnProfile` (`packageProfileOffer` in ./server-catalog-compose). The route refuses an engine whose record does not offer it by name before any open, and
    * provider-meta withholds the profiler from it (`recordCapabilities` in ./client-capabilities).
    */
@@ -411,7 +411,7 @@ export interface EngineOffers {
 
 /**
  * Studio's record of one engine the server serves; see the module's docblock for each
- * member. It holds the connection form, the connection string, the SQL generator forms, the SQL writing's names and the
+ * member. It holds the connection form, the connection string, the SQL writing's names and the
  * migration DDL only as declared data in `client`, the composed SQL writing row only as `sqlWriting` states, the
  * declared SQL text only as `sqlText` states, and no composed migration DDL row, which only the browser composes.
  */

@@ -415,7 +415,6 @@
           "BigQuery accepts a primary key only as PRIMARY KEY (...) NOT ENFORCED."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick",
         "terminator": "semicolon",

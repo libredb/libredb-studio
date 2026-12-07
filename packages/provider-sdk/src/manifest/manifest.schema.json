@@ -426,9 +426,6 @@
         "migrationDdl": {
           "$ref": "#/$defs/migrationDdl"
         },
-        "sqlGenerators": {
-          "$ref": "#/$defs/sqlGenerators"
-        },
         "sqlStatements": {
           "$ref": "#/$defs/sqlStatements"
         },
@@ -478,7 +475,6 @@
         "sqlText",
         "sqlWriting",
         "migrationDdl",
-        "sqlGenerators",
         "policy",
         "mcp",
         "safeguards"
@@ -2356,32 +2352,21 @@
       "additionalProperties": false
     },
     "agentOverlay": {
-      "description": "How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. grounding: a named derivation of the family's grounding, Studio's slot groundingOverride, null where the engine keeps its family's. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block, never beside a grounding derivation. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone.",
+      "description": "How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone.",
       "type": ["object", "null"],
       "properties": {
         "dialect": {
           "$ref": "#/$defs/sqlDialect"
         },
-        "grounding": {
-          "description": "The function that derives the engine's grounding from its family's, named by its slot, groundingOverride; null where the engine keeps its family's grounding.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "planning": {
           "$ref": "#/$defs/agentPlanning"
         }
       },
-      "required": ["dialect", "grounding"],
+      "required": ["dialect"],
       "additionalProperties": false
     },
     "agentPlanning": {
-      "description": "What the engine adds to its family's grounding, as data, read only for an engine whose register row grants the statement language its agent segment names: rules, the lines a plan run is told after the statement contract's own, in order, each as written, and relations, whether a run is shown the relations block beside its inventory (false on an engine that keeps no relation between its objects, so a run is not asked to read one). Left out, the engine keeps its family's grounding. Refused beside a non-null grounding derivation (agent-planning-with-grounding).",
+      "description": "What the engine adds to its family's grounding, as data, read only for an engine whose register row grants the statement language its agent segment names: rules, the lines a plan run is told after the statement contract's own, in order, each as written, and relations, whether a run is shown the relations block beside its inventory (false on an engine that keeps no relation between its objects, so a run is not asked to read one). Left out, the engine keeps its family's grounding.",
       "type": "object",
       "properties": {
         "relations": {
@@ -2468,7 +2453,7 @@
           ]
         }
       },
-      "required": ["compose", "declaredSchema", "retry", "commandShaped", "mapRows"],
+      "required": ["compose", "declaredSchema", "commandShaped", "mapRows"],
       "additionalProperties": false
     },
     "catalogCompose": {
@@ -2492,8 +2477,8 @@
       "additionalProperties": false
     },
     "catalogRetry": {
-      "description": "The one retry a refused catalog read may take, or null where it takes none: matches, named by its slot retryMatches, says whether a database error is the one the retry answers, and rewrite, named by its slot retryRewrite, writes the statement to send instead, which meets the statement fence as any statement does.",
-      "type": ["object", "null"],
+      "description": "The one retry a refused catalog read may take, left out where it takes none: matches, named by its slot retryMatches, says whether a database error is the one the retry answers, and rewrite, named by its slot retryRewrite, writes the statement to send instead, which meets the statement fence as any statement does.",
+      "type": "object",
       "properties": {
         "matches": {
           "$ref": "#/$defs/functionName"
@@ -2550,7 +2535,7 @@
       "additionalProperties": false
     },
     "profileComposition": {
-      "description": "How the engine composes a table profile, one aggregate over one scan: the shape tests in the engine's spelling, the type pattern of the columns whose distinct values the engine cannot count, and the type pattern of the columns it cannot count at all, null where it counts every type. Null where the engine composes no profile.",
+      "description": "How the engine composes a table profile, one aggregate over one scan: the shape tests in the engine's spelling, the type pattern of the columns whose distinct values the engine cannot count, and the type pattern of the columns it cannot count at all, left out where it counts every type. Null where the engine composes no profile.",
       "type": ["object", "null"],
       "properties": {
         "shapeTests": {
@@ -2560,17 +2545,10 @@
           "$ref": "#/$defs/profileTypePattern"
         },
         "uncountableType": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/profileTypePattern"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/profileTypePattern"
         }
       },
-      "required": ["shapeTests", "incomparableType", "uncountableType"],
+      "required": ["shapeTests", "incomparableType"],
       "additionalProperties": false
     },
     "profileShapeTests": {
@@ -4119,7 +4097,7 @@
       "enum": ["names-no-operation", "console-route", "package-function"]
     },
     "editor": {
-      "description": "The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans and the other formats a session may state it measured, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl, the SQL generator forms sqlGenerators and the facts of the SQL statements Studio writes and the agent is told to write sqlStatements.",
+      "description": "The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans and the other formats a session may state it measured, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the facts of the SQL statements Studio writes and the agent is told to write sqlStatements.",
       "type": "object",
       "properties": {
         "commitKeyword": {
@@ -7044,53 +7022,6 @@
       "maxLength": 1024,
       "pattern": "^[^\\r\\n\\u2028\\u2029]+$"
     },
-    "sqlGenerators": {
-      "description": "What an SQL engine writes apart from Studio's shared SQL forms, or null where it writes the shared forms, quotes a name as its declared identifier quoting or Studio's default says, and counts with COUNT(*). One member per member of Studio's SQL generator row, each function named by the slot it fills. quote: the pure function that quotes a name for the engine, leaving it bare where it round-trips bare and quoting is not forced.",
-      "type": ["object", "null"],
-      "properties": {
-        "quote": {
-          "$ref": "#/$defs/functionName"
-        },
-        "table": {
-          "description": "The pure function that writes the tree click's statement on the quoted address; null where the shared form stands.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "select": {
-          "description": "The pure function that writes Generate Query's statement on the quoted address and its columns; null where the shared form stands.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "selectList": {
-          "description": "The pure function that writes Generate Query's statement on the quoted address and its projected column list; null where the shared form stands.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "countExpression": {
-          "$ref": "#/$defs/countExpression"
-        }
-      },
-      "required": ["quote", "table", "select", "selectList", "countExpression"],
-      "additionalProperties": false
-    },
     "countExpression": {
       "description": "The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement.",
       "type": "string",
@@ -7167,7 +7098,7 @@
       "additionalProperties": false
     },
     "statementIdentifierQuoting": {
-      "description": "How the statements Studio writes for the engine quote a name, ahead of the quote function its SQL generator forms name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name.",
+      "description": "How the statements Studio writes for the engine quote a name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name.",
       "type": ["string", "null"],
       "enum": ["double", "backtick", "double-always", "backtick-always", null]
     },
@@ -7182,7 +7113,7 @@
       "enum": ["semicolon", "none"]
     },
     "previewTimeWindow": {
-      "description": "A preview that reads a recent window of the table, newest first, for an engine where an unwindowed SELECT * reads the oldest rows first or past a limit of its own, or null where the preview is the unwindowed SELECT *. Studio writes the tree click's preview as the note as a comment line, then SELECT * FROM <table> WHERE <column> >= <since> ORDER BY <column> DESC, with no row bound in the text, and Generate Query adds each example as a comment line below it. column: the time column's name, quoted as the engine's quoting says, 1 to 128 UTF-16 code units. since: the window's lower bound as the engine's own expression, written into the statement as stated, 1 to 256 UTF-16 code units holding no ; and no comment opener, --, /* or #, so the window stays one expression of the one statement Studio writes and comments out none of its ORDER BY. note: the comment line above the preview, without its -- , 1 to 512 UTF-16 code units. examples: 0 to 8 comment lines, each without its -- and 1 to 512 UTF-16 code units, in which Studio fills {table} with the quoted table and {column} with the first float or integer column of the described columns, quoted, else value, quoted. Every text is one line with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C).",
+      "description": "A preview that reads a recent window of the table, newest first, for an engine where an unwindowed SELECT * reads the oldest rows first or past a limit of its own, or null where the preview is the unwindowed SELECT *. Studio writes the tree click's preview as the note as a comment line, then SELECT * FROM <table> WHERE <column> >= <since> ORDER BY <column> DESC, with no row bound in the text, and Generate Query adds each example as a comment line below it. column: the time column's name, quoted as the engine's quoting says, 1 to 128 UTF-16 code units. since: the window's lower bound as the engine's own expression, written into the statement as stated, 1 to 256 UTF-16 code units holding no ; and no comment opener, --, /* or #, so the window stays one expression of the one statement Studio writes and comments out none of its ORDER BY. note: the comment line above the preview, without its -- , 1 to 512 UTF-16 code units. examples: 1 to 8 comment lines, left out where Generate Query adds none, each without its -- and 1 to 512 UTF-16 code units, in which Studio fills {table} with the quoted table and {column} with the first float or integer column of the described columns, quoted, else value, quoted. Every text is one line with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C).",
       "type": ["object", "null"],
       "properties": {
         "column": {
@@ -7205,6 +7136,7 @@
         },
         "examples": {
           "type": "array",
+          "minItems": 1,
           "maxItems": 8,
           "items": {
             "type": "string",
@@ -7214,7 +7146,7 @@
           }
         }
       },
-      "required": ["column", "since", "note", "examples"],
+      "required": ["column", "since", "note"],
       "additionalProperties": false
     },
     "policyClaims": {

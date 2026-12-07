@@ -279,10 +279,8 @@ function packagePlanOffer(
 /**
  * Whether Studio offers the column profile of a package engine (`POST /api/db/profile`): exactly where `queryLanguage`,
  * its declaration's query language, is SQL, the one language the route writes a package's statements in,
- * `editorStatements`, its execute serving the editor's session, which the route runs its reads on (clause C-118),
- * `generatorForms`, the SQL generator forms its declaration states, is null, so the route writes its names with
- * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
- * for a package (`refuseSqlForms` in ./query-generators refuses it), and `withholds`, its declaration's
+ * where it writes its names with Studio's own SQL forms, `editorStatements`, its execute serving the editor's session,
+ * which the route runs its reads on (clause C-118), and `withholds`, its declaration's
  * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
  * not keeps the profile off its tables. An engine whose `dialect` row, composed once (`dialectEntryOf` in
  * ./engine-catalog/projection), offers the profile and names its package's
@@ -294,12 +292,11 @@ function packagePlanOffer(
 function packageProfileOffer(
   queryLanguage: string,
   editorStatements: boolean,
-  generatorForms: EngineDeclaration["sqlGenerators"],
   withholds: EngineDeclaration["editor"]["withholdsColumnProfile"],
   dialect: QueryDialectEntry | null,
 ): boolean {
   if (!editorStatements || withholds !== undefined) return false;
-  if (queryLanguage === "sql") return generatorForms === null;
+  if (queryLanguage === "sql") return true;
   return dialect !== null && dialect.offersColumnProfiling && dialect.requestFunctions?.count !== undefined;
 }
 
@@ -1054,7 +1051,6 @@ export function composeServerCatalog(
           packageProfileOffer(
             engine.editor.language.queryLanguage,
             executeServesEditor(pkg.manifest.calls),
-            engine.sqlGenerators,
             engine.editor.withholdsColumnProfile,
             engine.editor.dialect === null ? null : dialectEntryOf(engine.editor.dialect),
           ),

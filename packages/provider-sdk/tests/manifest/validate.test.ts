@@ -356,23 +356,6 @@ const languageOf = (m: Json): Json => m.engines[0].editor.language;
 /** The pointer of the fixture's one engine's editor language. */
 const LANGUAGE = "/engines/0/editor/language";
 
-/** The SQL generator forms of the fixture's one engine. */
-const sqlGeneratorsOf = (m: Json): Json => m.engines[0].sqlGenerators;
-
-/** The pointer of the fixture's one engine's SQL generator forms. */
-const SQL_GENERATORS = "/engines/0/sqlGenerators";
-
-/** An SQL generator segment naming every form by its slot, counting with `count`. */
-function namedSqlGenerators(count = "COUNT_BIG(*)"): Json {
-  return {
-    quote: "generatorQuote",
-    table: "generatorTable",
-    select: "generatorSelect",
-    selectList: "generatorSelectList",
-    countExpression: count,
-  };
-}
-
 /** The policy claims of the fixture's one engine. */
 const policyOf = (m: Json): Json => m.engines[0].policy;
 
@@ -929,13 +912,13 @@ function sqlDialect(): Json {
 }
 
 /**
- * The fixture's one engine as an SQL engine whose overlay gives `sqlDialect()` and a grounding override, its object model
- * stating the capture's kind words (`statingKinds`).
+ * The fixture's one engine as an SQL engine whose overlay gives `sqlDialect()`, its object model stating the capture's
+ * kind words (`statingKinds`).
  */
 function withSqlDialect(m: Json): void {
   statingKinds(m, ["table", "view", "sequence"]);
   agentOf(m).statementLanguage = "sql";
-  agentOf(m).overlay = { dialect: sqlDialect(), grounding: "groundingOverride" };
+  agentOf(m).overlay = { dialect: sqlDialect() };
 }
 
 /** The fixture's one engine as `withSqlDialect` makes it, then changed by `change`. */
@@ -1072,7 +1055,6 @@ describe("schema refusals", () => {
       (m: Json) => (editorOf(m).dialect = { ...dialect(), historyMask: { credentialFlags: ["--token"], bogus: 1 } }),
       "/engines/0/editor/dialect/historyMask",
     ],
-    ["in an SQL generator segment", (m: Json) => (sqlGeneratorsOf(m).bogus = "generatorBogus"), SQL_GENERATORS],
     ["in an editor language", (m: Json) => (languageOf(m).bogus = "sql"), LANGUAGE],
   ])("an unknown key %s is refused as unknown-key at its pointer", (_where, change, pointer) => {
     expect(refusalsFor(manifest(change))).toEqual([refusal("unknown-key", pointer, "bogus")]);
@@ -1300,16 +1282,8 @@ describe("schema refusals", () => {
       ["note", "clause"],
     ),
     ["migrationDdl", (m: Json) => delete m.engines[0].migrationDdl, "/engines/0", "migrationDdl"],
-    ["sqlGenerators", (m: Json) => delete m.engines[0].sqlGenerators, "/engines/0", "sqlGenerators"],
     ["editor.language", (m: Json) => delete editorOf(m).language, "/engines/0/editor", "language"],
     ...missingRows("editor.language", languageOf, LANGUAGE, ["queryLanguage", "monacoId", "accent", "console"]),
-    ...missingRows("sqlGenerators", sqlGeneratorsOf, SQL_GENERATORS, [
-      "quote",
-      "table",
-      "select",
-      "selectList",
-      "countExpression",
-    ]),
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
     ["mcp", (m: Json) => delete m.engines[0].mcp, "/engines/0", "mcp"],
     ["safeguards", (m: Json) => delete m.engines[0].safeguards, "/engines/0", "safeguards"],
@@ -1354,7 +1328,7 @@ describe("schema refusals", () => {
         return agentOf(m).overlay;
       },
       OVERLAY,
-      ["dialect", "grounding"],
+      ["dialect"],
     ),
     ...missingRows(
       "agent.overlay.dialect",
@@ -1372,7 +1346,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).catalogRead;
       },
       `${DIALECT}/catalogRead`,
-      ["compose", "declaredSchema", "retry", "commandShaped", "mapRows"],
+      ["compose", "declaredSchema", "commandShaped", "mapRows"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogRead.compose",
@@ -1399,7 +1373,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).profileComposition;
       },
       `${DIALECT}/profileComposition`,
-      ["shapeTests", "incomparableType", "uncountableType"],
+      ["shapeTests", "incomparableType"],
     ),
     ...missingRows(
       "agent.overlay.dialect.profileComposition.shapeTests",
@@ -2403,8 +2377,8 @@ describe("schema refusals", () => {
       expect(refusalsFor(stating({ ...none(), terminator: "none" }))).toEqual([]);
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: every().previewTimeWindow }))).toEqual([]);
       expect(refusalsFor(stating({ ...none(), writtenIn: every().writtenIn }))).toEqual([]);
-      // A window with no example lines, and at each bound's longest.
-      const longest = { column: "c".repeat(128), since: "s".repeat(256), note: "n".repeat(512), examples: [] };
+      // A window with no example lines, which leaves them out, and at each bound's longest.
+      const longest = { column: "c".repeat(128), since: "s".repeat(256), note: "n".repeat(512) };
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: longest }))).toEqual([]);
       const eight = Array.from({ length: 8 }, () => "e".repeat(512));
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: { ...longest, examples: eight } }))).toEqual([]);
@@ -2571,7 +2545,7 @@ describe("schema refusals", () => {
         delete facts[member];
         expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", STATEMENTS, member)]);
       }
-      for (const member of ["column", "since", "note", "examples"]) {
+      for (const member of ["column", "since", "note"]) {
         const facts = every();
         delete facts.previewTimeWindow[member];
         expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", WINDOW, member)]);
@@ -3634,22 +3608,6 @@ describe("schema refusals", () => {
     ]);
   });
 
-  test("an SQL generator segment naming every form, one naming only its quoting, and a null one are admitted", () => {
-    const named = manifest((m) => (m.engines[0].sqlGenerators = namedSqlGenerators()));
-    const quoteOnly = manifest((m) =>
-      Object.assign(sqlGeneratorsOf(m), { selectList: null, countExpression: "COUNT(*)" }),
-    );
-    const none = manifest((m) => (m.engines[0].sqlGenerators = null));
-
-    expect(sqlGeneratorsOf(manifest())).toEqual({ ...namedSqlGenerators("COUNT(*)"), table: null, select: null });
-    expect(refusalsFor(manifest())).toEqual([]);
-    expect(sqlGeneratorsOf(kafkaManifest())).toBeNull();
-    expect(refusalsFor(kafkaManifest())).toEqual([]);
-    expect(refusalsFor(named)).toEqual([]);
-    expect(refusalsFor(quoteOnly)).toEqual([]);
-    expect(refusalsFor(none)).toEqual([]);
-  });
-
   test("an engine declaration may state sqlText, sqlWriting and migrationDdl as null", () => {
     const members = ["sqlText", "sqlWriting", "migrationDdl"] as const;
     const stating = (nullMembers: readonly string[]) =>
@@ -4073,49 +4031,6 @@ describe("schema refusals", () => {
     expect(refusalSentence(refusal("caution-sentence-one-unslotted", `${at}/0/sentenceOne`))).toBe(
       "The one-count sentence at /engines/0/cautions/0/sentenceOne has no slot for its caution's one value.",
     );
-  });
-
-  test("an SQL generator segment that is not an object or null is refused as wrong-type", () => {
-    const text = manifest((m) => (m.engines[0].sqlGenerators = "generatorQuote"));
-
-    expect(refusalsFor(text)).toEqual([refusal("wrong-type", SQL_GENERATORS)]);
-  });
-
-  test("an SQL generator form named in another form is refused at the form", () => {
-    const quote = manifest((m) => (sqlGeneratorsOf(m).quote = "Generator_quote"));
-    const table = manifest((m) => (sqlGeneratorsOf(m).table = "Generator_quote"));
-    const flag = manifest((m) => (sqlGeneratorsOf(m).table = false));
-    const quoteNull = manifest((m) => (sqlGeneratorsOf(m).quote = null));
-
-    expect(refusalsFor(quote)).toEqual([refusal("pattern-mismatch", `${SQL_GENERATORS}/quote`)]);
-    expect(refusalsFor(table)).toEqual([refusal("no-variant", `${SQL_GENERATORS}/table`)]);
-    expect(refusalsFor(flag)).toEqual([refusal("no-variant", `${SQL_GENERATORS}/table`)]);
-    expect(refusalsFor(quoteNull)).toEqual([refusal("wrong-type", `${SQL_GENERATORS}/quote`)]);
-  });
-
-  test("a count expression that is not one aggregate call over every row is refused as pattern-mismatch, and one longer than 64 characters as out-of-range", () => {
-    const counting = (count: unknown) => manifest((m) => (sqlGeneratorsOf(m).countExpression = count));
-    for (const count of [
-      "COUNT(*); DROP TABLE t",
-      "COUNT(*) AS n",
-      "COUNT(*)\n",
-      "COUNT(1)",
-      "COUNT (*)",
-      "COUNT(DISTINCT x)",
-      "(*)",
-      "1COUNT(*)",
-      "COUNT(*)(*)",
-      "",
-    ]) {
-      expect(refusalsFor(counting(count))).toEqual([refusal("pattern-mismatch", `${SQL_GENERATORS}/countExpression`)]);
-    }
-    for (const count of ["COUNT(*)", "COUNT_BIG(*)", "count(*)", `${"C".repeat(61)}(*)`]) {
-      expect(refusalsFor(counting(count))).toEqual([]);
-    }
-    expect(refusalsFor(counting(`${"C".repeat(62)}(*)`))).toEqual([
-      refusal("out-of-range", `${SQL_GENERATORS}/countExpression`),
-    ]);
-    expect(refusalsFor(counting(null))).toEqual([refusal("wrong-type", `${SQL_GENERATORS}/countExpression`)]);
   });
 
   test("an editor language with Studio's query language, Monaco language and accent is admitted, and a console language too", () => {
@@ -4746,14 +4661,13 @@ describe("schema refusals", () => {
     const bare = dialected((m) => {
       Object.assign(sqlDialectOf(m).catalogRead, {
         declaredSchema: null,
-        retry: null,
         commandShaped: false,
         mapRows: null,
       });
-      sqlDialectOf(m).profileComposition.uncountableType = null;
+      delete sqlDialectOf(m).catalogRead.retry;
+      delete sqlDialectOf(m).profileComposition.uncountableType;
       Object.assign(sqlDialectOf(m).statistics, { probe: null, limitNote: null });
       sqlDialectOf(m).catalogCapture.kindWords = [];
-      agentOf(m).overlay.grounding = null;
     });
     const sessionMode = dialected(
       (m) => (sqlDialectOf(m).planEstimate = { kind: "session-mode", mode: "estimate-plan" }),
@@ -4767,10 +4681,7 @@ describe("schema refusals", () => {
         catalogCapture: null,
       }),
     );
-    const kafka = kafkaManifest();
-    agentOf(kafka).overlay.grounding = "groundingOverride";
-
-    for (const admitted of [shaped, bare, sessionMode, composesNothing, kafka, manifest(), kafkaManifest()]) {
+    for (const admitted of [shaped, bare, sessionMode, composesNothing, manifest(), kafkaManifest()]) {
       expect(refusalsFor(admitted)).toEqual([]);
       expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
     }
@@ -7529,7 +7440,7 @@ describe("rules the schema cannot state", () => {
   });
 
   test("an agent overlay on an engine that speaks no statement language is refused as agent-overlay-unspoken", () => {
-    const changed = manifest((m) => (agentOf(m).overlay = { dialect: null, grounding: null }));
+    const changed = manifest((m) => (agentOf(m).overlay = { dialect: null }));
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-overlay-unspoken", OVERLAY)]);
   });
@@ -7548,26 +7459,15 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
   });
 
-  test("an overlay's planning rules and its relations block are data under the agentText character rule, and are refused beside a grounding derivation as agent-planning-with-grounding", () => {
+  test("an overlay's planning rules and its relations block are data under the agentText character rule", () => {
     const PLANNING = `${OVERLAY}/planning`;
     const planning = { relations: false, rules: ["Name each table as space.table.", "Read one table per statement."] };
-    // The plant's dialect states a grounding derivation, so each admitted case keeps its family's grounding instead.
-    const stated = dialected((m) => Object.assign(agentOf(m).overlay, { planning, grounding: null }));
+    const stated = dialected((m) => (agentOf(m).overlay.planning = planning));
     expect(refusalsFor(stated)).toEqual([]);
     expect(stated.engines[0]?.agent.overlay?.planning).toEqual(planning);
 
-    const beside = dialected((m) => (agentOf(m).overlay.planning = planning));
-    expect(refusalsFor(beside)).toEqual([refusal("agent-planning-with-grounding", PLANNING)]);
-    expect(refusalSentence(refusal("agent-planning-with-grounding", PLANNING))).toBe(
-      `The planning rules at ${PLANNING} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`,
-    );
-
     const rules = (list: unknown) =>
-      refusalsFor(
-        dialected((m) =>
-          Object.assign(agentOf(m).overlay, { planning: { relations: true, rules: list }, grounding: null }),
-        ),
-      );
+      refusalsFor(dialected((m) => (agentOf(m).overlay.planning = { relations: true, rules: list })));
     expect(rules([])).toEqual([refusal("too-few", `${PLANNING}/rules`)]);
     expect(rules(Array.from({ length: 9 }, (_, index) => `Rule ${index}.`))).toEqual([
       refusal("too-many", `${PLANNING}/rules`),
@@ -10719,18 +10619,6 @@ describe("one engine declaration", () => {
     });
   });
 
-  test("an engine declaration's SQL generators are refused at their own pointer under validateEngine", () => {
-    const declaration = kafkaManifest().engines[0] as Json;
-    declaration.sqlGenerators = { ...namedSqlGenerators("COUNT(1)"), table: null };
-
-    expect(validator.validateEngine(declaration)).toEqual({
-      admitted: false,
-      refusals: [refusal("pattern-mismatch", "/sqlGenerators/countExpression")],
-    });
-    declaration.sqlGenerators.countExpression = "COUNT(*)";
-    expect<unknown>(validator.validateEngine(declaration)).toEqual({ admitted: true, engine: declaration });
-  });
-
   test("an engine declaration's claims are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
     Object.assign(declaration.policy, {
@@ -13200,4 +13088,60 @@ describe("the optional facts of the object model and the editor's dialect", () =
       expect(refusalsFor(modelled(stateNone))).toEqual([refusal(rule, `${ENGINE}/${pointer}`)]);
     },
   );
+});
+
+describe("the optional facts of the agent overlay and the SQL statements", () => {
+  const DIALECT = "/engines/0/agent/overlay/dialect";
+  const WINDOW = "/engines/0/sqlStatements/previewTimeWindow";
+  /** The fixture's engine stating SQL statement facts at their none values but a preview window, then `members`. */
+  const windowed = (members: Json = {}) =>
+    manifest((m) => {
+      m.engines[0].sqlStatements = {
+        identifierQuoting: null,
+        terminator: "semicolon",
+        previewTimeWindow: { column: "acme_at", since: "acme_now() - 7", note: "Reads the newest window.", ...members },
+        writtenIn: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: null,
+      };
+    });
+  // Each converted member by its pointer, the rule its explicit none is refused as, the manifest that leaves it out and
+  // the manifest that states its explicit none (#3247): absence is the member's only spelling of none.
+  const converted: readonly (readonly [string, SchemaRefusalRule, () => Json, () => Json])[] = [
+    [
+      `${DIALECT}/catalogRead/retry`,
+      "wrong-type",
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.retry),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.retry = null)),
+    ],
+    [
+      `${DIALECT}/profileComposition/uncountableType`,
+      "wrong-type",
+      () => dialected((m) => delete sqlDialectOf(m).profileComposition.uncountableType),
+      () => dialected((m) => (sqlDialectOf(m).profileComposition.uncountableType = null)),
+    ],
+    [`${WINDOW}/examples`, "too-few", () => windowed(), () => windowed({ examples: [] })],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (pointer, rule, leftOut, statedNone) => {
+      expect(refusalsFor(leftOut())).toEqual([]);
+      expect(refusalsFor(statedNone())).toEqual([refusal(rule, pointer)]);
+    },
+  );
+
+  // Studio bound no grounding derivation and ran no package's SQL generator function, so no engine stated either and
+  // a package that did was refused; both are gone from the schema and refused as any unknown key is (#3247).
+  test("a manifest stating a grounding derivation or SQL generator forms is refused as an unknown key", () => {
+    expect(refusalsFor(dialected((m) => (agentOf(m).overlay.grounding = null)))).toEqual([
+      refusal("unknown-key", "/engines/0/agent/overlay", "grounding"),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.engines[0].sqlGenerators = null)))).toEqual([
+      refusal("unknown-key", "/engines/0", "sqlGenerators"),
+    ]);
+  });
 });

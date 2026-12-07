@@ -150,8 +150,8 @@ describe("POST /api/db/provider-meta", () => {
         },
       ]);
     }
-    // Where the declaration states nothing, nothing is offered: no explain, no cancel, no transaction, no object tree, no
-    // maintenance, no model.
+    // Where the declaration states nothing, nothing is offered but the column profile its SQL execute serves: no
+    // explain, no cancel, no transaction, no object tree, no maintenance, no model.
     const plain = bodies.find(([id]) => id === PLANTED_CAPABILITY_ENGINES.plain)?.[2];
     expect(plain).toStrictEqual({
       engine: { id: PLANTED_CAPABILITY_ENGINES.plain, displayName: expect.any(String) },
@@ -166,7 +166,6 @@ describe("POST /api/db/provider-meta", () => {
         supportsConnectionString: false,
         defaultPort: null,
         schemaRefreshPattern: "(?!)",
-        supportsColumnProfiling: false,
         supportsSqlFormat: false,
         supportsQueryCancel: false,
         supportsTransactions: false,

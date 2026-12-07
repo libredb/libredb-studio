@@ -742,22 +742,11 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   },
 ];
 
-/** The reason of every stamped member the rule found unread when it was adopted. */
-const UNCLASSIFIED_STAMPED =
-  "stamped when the optional-fact rule was adopted (#3247); classified or made optional by its second pull request";
-
 /**
  * The reviewed verdicts on stamped required members, sorted by member: each stamped member outside the never-converted
  * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
  */
 export const STAMPED_MEMBERS: readonly StampedMember[] = [
-  { member: "engines[].agent.overlay.dialect.catalogRead.retry", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].agent.overlay.dialect.profileComposition.uncountableType",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].agent.overlay.grounding", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].agent.overlay.planning.relations",
     fails: "one spelling",
@@ -968,7 +957,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a kind's names reach machine surfaces unmasked.",
   },
-  { member: "engines[].sqlGenerators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlStatements.previewTimeWindow",
     fails: "direction",

@@ -117,7 +117,6 @@ function withSqlOverlay(engine: EditableEngine, capture = false): void {
             statistics: "catalogStatistics",
           },
           declaredSchema: "declaredSchema",
-          retry: null,
           commandShaped: false,
           mapRows: null,
         },
@@ -125,12 +124,10 @@ function withSqlOverlay(engine: EditableEngine, capture = false): void {
         profileComposition: {
           shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
           incomparableType: { source: "\\bjson\\b", flags: "i" },
-          uncountableType: null,
         },
         statistics: { probe: null, build: "statisticsBuild", limitNote: null },
         catalogCapture: capture ? { kinds: ["columns", "indexes"], build: "captureBuild", kindWords: [] } : null,
       },
-      grounding: null,
     },
   };
 }

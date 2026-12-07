@@ -239,8 +239,7 @@
       "agent": {
         "statementLanguage": "rabbitread",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -785,7 +784,6 @@
           "A stream holds messages, not rows with declared columns, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,

@@ -193,7 +193,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -202,7 +201,6 @@
             "statistics": null,
             "catalogCapture": null
           },
-          "grounding": null,
           "planning": {
             "relations": false,
             "rules": [
@@ -421,7 +419,6 @@
           "Collections hold schemaless JSON documents, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",

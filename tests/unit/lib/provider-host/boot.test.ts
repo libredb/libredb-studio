@@ -450,7 +450,7 @@ describe("boot admission of the bundled and the operator's providers directories
     const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const data = [acmereadData(language), acmereadData(language), acmereadData(language)] as const;
     const stating = (index: 0 | 1 | 2) => (engine: Record<string, Record<string, unknown>>) => {
-      engine.agent = { statementLanguage: language, overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: language, overlay: { dialect: null } };
       withStatementLanguageData(engine as EditableEngine, data[index]);
     };
     const granting = (index: 0 | 1 | 2) => ({
@@ -1182,7 +1182,7 @@ describe("boot admission", () => {
     // Each package's own data of the one name, so each row reviews its own data's digest.
     const data = [acmereadData(language), acmereadData(language)] as const;
     const stating = (index: 0 | 1) => (engine: Record<string, Record<string, unknown>>) => {
-      engine.agent = { statementLanguage: language, overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: language, overlay: { dialect: null } };
       withStatementLanguageData(engine as EditableEngine, data[index]);
     };
     const [first, second, quiet] = writePackages(providers, [{ engine: stating(0) }, { engine: stating(1) }, {}]) as [
@@ -1235,7 +1235,7 @@ describe("boot admission", () => {
       const providers = freshProviders();
       const data = tools.map((tool) => acmereadData(`acme${generated()}`, tool));
       const stating = (stated: (typeof data)[number]) => (engine: Record<string, Record<string, unknown>>) => {
-        engine.agent = { statementLanguage: stated.name, overlay: { dialect: null, grounding: null } };
+        engine.agent = { statementLanguage: stated.name, overlay: { dialect: null } };
         withStatementLanguageData(engine as EditableEngine, stated);
       };
       const written = writePackages(providers, [...data.map((stated) => ({ engine: stating(stated) })), {}]);

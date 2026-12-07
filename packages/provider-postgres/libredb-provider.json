@@ -210,8 +210,7 @@
               "incomparableType": {
                 "source": "\\b(jsonb?|xml|point|line|lseg|box|path|polygon|circle)\\b",
                 "flags": "i"
-              },
-              "uncountableType": null
+              }
             },
             "statistics": {
               "probe": null,
@@ -248,8 +247,7 @@
                 }
               ]
             }
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -722,7 +720,6 @@
         "dropTable": "dropTableStandard",
         "reasons": []
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,

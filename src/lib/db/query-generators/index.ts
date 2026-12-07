@@ -6,9 +6,8 @@ import type { DialectGenerators, GeneratorEngine, LanguageGenerators } from "./t
 /**
  * The query generators' registry: every text one engine writes in the browser for a tree click, Generate Query or
  * Generate Count Query is a dialect's request templates its row states, or a language's row declared here, and
- * `src/lib/query-generators.ts` reads it here, by the engine's catalog entry for a dialect (`dialectGeneratorsOf`) and
- * for the SQL generator forms it refuses (`refuseSqlForms`), by the declaration's query language otherwise, never by a
- * type, and names no engine itself. The one exception is a package engine whose dialect row or SQL statement facts name
+ * `src/lib/query-generators.ts` reads it here, by the engine's catalog entry for a dialect (`dialectGeneratorsOf`), by
+ * the declaration's query language otherwise, never by a type, and names no engine itself. The one exception is a package engine whose dialect row or SQL statement facts name
  * request functions: its tree click and Generate Query, its row actions and each other request they name a function
  * for, are written by its package's own functions, called on Studio's server only
  * (src/lib/provider-host/dialect-requests.ts), and `requestWrittenOnServer` and `requestFunctionNamed` tell a caller so
@@ -35,47 +34,14 @@ export const LANGUAGE_GENERATORS: Readonly<Partial<Record<EngineQueryLanguage, L
 } satisfies Partial<Record<EngineQueryLanguage, LanguageGenerators>>);
 
 /**
- * The sentence an engine whose catalog entry states SQL generator forms is refused with: each form names a function of
- * its package's (its quoting always does), and Studio runs no package's generator function.
- */
-export const SQL_GENERATORS_REFUSED_SENTENCE =
-  "Studio writes no statement for this engine's objects: its provider names SQL generator functions of its own, which Studio does not run.";
-
-/**
- * A statement Studio writes no form for: an engine whose SQL generator forms name a function Studio does not run, whose
- * dialect row Studio holds no generators for, or whose query language is not SQL and is written by no dialect or row.
+ * A statement Studio writes no form for: an engine whose dialect row Studio holds no generators for, or whose query
+ * language is not SQL and is written by no dialect or row.
  */
 export class GeneratorRefusedError extends Error {
   constructor(sentence: string) {
     super(sentence);
     this.name = "GeneratorRefusedError";
   }
-}
-
-/**
- * Why Studio writes no SQL form for `engine`, or null: `SQL_GENERATORS_REFUSED_SENTENCE` where its entry states SQL
- * generator forms, which always name a function Studio does not run (a package's forms name its quoting at least), and
- * null where the entry states no forms (Studio's shared forms). Pure, so it is asked before `refuseSqlForms` and never
- * by catching its error. Where a package's own generator function runs is decided with the first package that fills a
- * slot (docs/providers/CONTRACT.md, clause S-22).
- */
-export function sqlGeneratorRefusal(engine: GeneratorEngine): string | null {
-  return engine.client.sqlGenerators === null ? null : SQL_GENERATORS_REFUSED_SENTENCE;
-}
-
-/**
- * Refuses `engine` where its catalog entry states SQL generator forms, and answers nothing where it states none, so it
- * writes the shared forms. This is the one place an engine's SQL forms are read (docs/providers/CONTRACT.md, clause
- * M-81): a connection's forms follow its engine's entry, never a type or the port its declaration names. A provider
- * package's forms name its own functions, which Studio does not run, so an entry stating forms is refused by name
- * (clauses C-106 and S-22); the browser, the server and the VS Code extension's backend all ask it here, where an SQL
- * form is about to be written.
- *
- * @throws {GeneratorRefusedError} With `sqlGeneratorRefusal`'s sentence, where it answers one.
- */
-export function refuseSqlForms(engine: GeneratorEngine): void {
-  const refusal = sqlGeneratorRefusal(engine);
-  if (refusal !== null) throw new GeneratorRefusedError(refusal);
 }
 
 /**

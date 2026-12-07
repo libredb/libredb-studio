@@ -1,12 +1,10 @@
 /**
- * The SQL engines' own generator forms are read from the engine's catalog entry, never by the `defaultPort` a
- * declaration names (FND-1): `refuseSqlForms` refuses each engine whose entry states forms of its own, and each
- * of the seven generator functions takes the served engine, so a value the catalog does not serve is refused by name by
+ * The SQL engines' generator rows are read from the engine's catalog entry, never by the `defaultPort` a declaration
+ * names (FND-1): each of the seven generator functions takes the served engine, so a value the catalog does not serve is refused by name by
  * `servedEngine` before any generator runs, whatever the declaration says.
  */
 import { describe, expect, test } from "bun:test";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import { refuseSqlForms } from "@/lib/db/query-generators";
 import type { GeneratorEngine } from "@/lib/db/query-generators/types";
 import {
   containerSpellingOf,
@@ -46,17 +44,9 @@ const ROW_PORTS: readonly number[] = [3306, 1433, 1521, 8888];
 
 const ID: ColumnSchema = { name: "id", type: "NUMBER", nullable: false, isPrimary: true };
 
-describe("refuseSqlForms", () => {
-  // No legacy engine's entry states SQL generator forms since MySQL's and Oracle's moves into their provider packages,
-  // so none is refused here (backlog PP395).
-  test.each(["postgres"] as const)("refuses nothing for %s, which writes the shared forms", (type) => {
-    expect(refuseSqlForms(generatorEngine(type))).toBeUndefined();
-  });
-
-  test.each(OUTSIDE_THE_UNION)("refuses %s by name before any form is read", (_label, value) => {
-    expect(refusalThrownBy(() => refuseSqlForms(servedEngine(bundledGeneratorCatalog(), value)))).toEqual(
-      refusalOf(value),
-    );
+describe("a value the catalog does not serve", () => {
+  test.each(OUTSIDE_THE_UNION)("refuses %s by name before any generator runs", (_label, value) => {
+    expect(refusalThrownBy(() => servedEngine(bundledGeneratorCatalog(), value))).toEqual(refusalOf(value));
   });
 });
 
@@ -64,7 +54,7 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   // No legacy engine quotes with a row of its own since MySQL's and Oracle's moves into their provider packages
   // (backlog PP395).
   test("an engine with no row, or no engine, gets the default whatever port the declaration names", () => {
-    // A planted SQL package engine that states no SQL generator forms, so it has no row.
+    // A planted SQL package engine with no dialect, so it has no row.
     const shared = plantedSqlEngines().shared.engine;
     for (const port of ROW_PORTS) {
       expect(quoteIdentifier("Order Items", generatorEngine("libredb"), caps({ defaultPort: port }))).toBe(

@@ -139,7 +139,7 @@ export interface PlantedSqlOverlayOptions {
   readonly mapRows?: NonNullable<AgentCatalogRead["mapRows"]>;
   /**
    * The catalog read's retry, its match exported as `retryMatches` and its rewrite as `retryRewrite`; none by default,
-   * so the catalog read states `retry: null`.
+   * so the catalog read leaves it out.
    */
   readonly retry?: NonNullable<AgentCatalogRead["retry"]>;
   /** Functions replacing the defaults, by name. */

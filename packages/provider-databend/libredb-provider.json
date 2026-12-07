@@ -467,7 +467,6 @@
           "Databend's CREATE TABLE has no primary-key constraint."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",

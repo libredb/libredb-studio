@@ -94,7 +94,7 @@ function withModuleLanguageAgent(engine: EditableEngine): void {
   withLoosestClaims(engine);
   (engine as Record<string, unknown>).agent = {
     statementLanguage: "libredbkv",
-    overlay: { dialect: null, grounding: null },
+    overlay: { dialect: null },
   };
 }
 

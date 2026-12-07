@@ -3960,12 +3960,6 @@ describe("a provider package's engine", () => {
   });
 
   describe("objects/selectStatement", () => {
-    // A copy of the hooked engine's record whose catalog entry states no SQL forms of its own, so Studio's shared forms
-    // write its tree click: the planted manifest names generator functions of its package, which Studio refuses to run.
-    servesRecord(hooked.engine, (record) => ({
-      ...record,
-      client: Object.freeze({ ...record.client, sqlGenerators: null }),
-    }));
     const THING = { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" };
 
     /** The handlers after an open of a hooked connection of `id`, with the hook calls cleared. */

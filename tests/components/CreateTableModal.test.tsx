@@ -214,8 +214,6 @@ describe("CreateTableModal", () => {
       edit: (engine) => {
         withPlantedSqlWriting(engine);
         withWritingForms()(engine);
-        // Studio's shared SQL forms write its names, as its declared identifier quoting says (S-20).
-        (engine as Record<string, unknown>).sqlGenerators = null;
       },
     });
     const { capabilities } = planted;

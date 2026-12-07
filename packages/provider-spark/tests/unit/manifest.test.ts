@@ -46,7 +46,7 @@ describe("the manifest", () => {
     // The legacy engine states no SQL generator functions, no paging and no run_read_query forms, and neither does the
     // package; it states no caution at open, and no credential warning.
     expect(legacyDeclaration.sqlGenerators).toBeNull();
-    expect(engine?.sqlGenerators).toBeNull();
+    expect(Object.hasOwn(engine ?? {}, "sqlGenerators")).toBe(false);
     expect(engineRecord().sqlText.paging).toBeUndefined();
     expect(engineRecord().sqlText.readQueryForms).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
