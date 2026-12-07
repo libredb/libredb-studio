@@ -244,8 +244,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -344,7 +343,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -386,16 +384,13 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": "cassandraFrozenDeclaration",
           "typedLiteral": "cassandraLiteral",
-          "columnWriters": null,
           "createTableKey": {
             "note": "-- CQL requires exactly one PRIMARY KEY per table, and a result set carries no key of\n-- its own. This export chose the first column as a placeholder: confirm it is unique\n-- per row before running this statement.\n",
             "clause": "cassandraCreateTableKeyClause"
           }
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "not-offered",

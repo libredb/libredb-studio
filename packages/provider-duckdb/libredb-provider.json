@@ -372,8 +372,7 @@
             "DESCRIBE",
             "SHOW"
           ],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -482,7 +481,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -524,7 +522,6 @@
             "-Infinity": "'-Infinity'"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
           "typedLiteral": "duckdbLiteral",
           "compositeLiterals": {
@@ -552,11 +549,8 @@
               "source": "^(tinyint|smallint|integer|bigint|hugeint|utinyint|usmallint|uinteger|ubigint|uhugeint|float|double|decimal(\\(.*\\))?)$",
               "flags": "i"
             }
-          },
-          "columnWriters": null,
-          "createTableKey": null
+          }
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {

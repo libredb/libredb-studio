@@ -410,7 +410,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -452,13 +451,9 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "mssqlLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "mssqlLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {

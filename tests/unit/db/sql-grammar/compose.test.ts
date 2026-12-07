@@ -159,6 +159,22 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     expect(words.grammar.completionWords).toEqual({ functions: ["NOW"], keywords: [] });
   });
 
+  test("an entry without selectListHeads composes an empty set", () => {
+    // An engine whose grammar takes no clause at the head of a select list leaves the member out (#3247); the
+    // composition writes its none, so a reader never meets an absent list.
+    const updateTarget = structuredClone(LIBREDB_TEXT.updateTarget);
+    Reflect.deleteProperty(updateTarget, "selectListHeads");
+    const row = composeSqlGrammar("libredb", { ...LIBREDB_TEXT, updateTarget });
+    expect(row.updateTarget.selectListHeads).toBeInstanceOf(Set);
+    expect([...row.updateTarget.selectListHeads]).toEqual([]);
+    expect(Object.isFrozen(row.updateTarget.selectListHeads)).toBe(true);
+    const topped = composeSqlGrammar("libredb", {
+      ...LIBREDB_TEXT,
+      updateTarget: { ...updateTarget, selectListHeads: ["top"] },
+    });
+    expect([...topped.updateTarget.selectListHeads]).toEqual(["top"]);
+  });
+
   test("each trailing limit clause is compiled once, when its row is composed", () => {
     const entry = libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] });
     const row = composeSqlGrammar("libredb", entry);

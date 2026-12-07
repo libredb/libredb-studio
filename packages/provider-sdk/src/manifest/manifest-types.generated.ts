@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "07c0b7e1b3b87c6cf1e0387b4fb6d9214e7223b08faff2776c3129aebaa24b7d";
+export const MANIFEST_SCHEMA_SHA256 = "83ed4297425b4804b1013e7fe4a16c88fd1490a32e3617e5133d7b5a3a058e48";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2114,12 +2114,12 @@ export interface NoRedaction {
 /** The character that opens the engine's quoted identifier, whose closed names redaction keeps; null where the engine has none. */
 export type NameQuote = '"' | "`" | "[" | null;
 
-/** The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. Each list is empty where the engine adds none. */
+/** The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. Each other list is empty where the engine adds none. selectListHeads is left out where the grammar takes none, and the reader then refuses a select list that opens with such a clause: stating a head makes the reader accept more, while each of the other three makes it refuse more, so those three stay required with their permissive none written out. */
 export interface UpdateTargetWords {
   readonly dashCommentNeedsSeparator: boolean;
   readonly extraQueryOpeners: readonly SqlKeyword[];
   readonly extraSetOperators: readonly SqlKeyword[];
-  readonly selectListHeads: readonly SelectListHead[];
+  readonly selectListHeads?: readonly SelectListHead[];
 }
 
 /** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. */
@@ -2145,7 +2145,7 @@ export interface QuotedQualifierReading {
   readonly quote: '"';
 }
 
-/** The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, but at export.typedLiteral, export.declareFromSample, inlineEdit.boundEdit and export.createTableKey.clause (the SDK's PACKAGE_SQL_WRITING_SLOTS), where a package's engine names a function of its own, which its function table exports and Studio calls on its server, so the result export's SQL forms and the inline edit's bound values of such an engine are written there. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing. */
+/** The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, and what its inline edit and its result export read, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, but at export.typedLiteral, export.declareFromSample, inlineEdit.boundEdit and export.createTableKey.clause (the SDK's PACKAGE_SQL_WRITING_SLOTS), where a package's engine names a function of its own, which its function table exports and Studio calls on its server, so the result export's SQL forms and the inline edit's bound values of such an engine are written there. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing. */
 export type SqlWriting = {
   readonly escapeLiteral: FunctionName;
   readonly unescapeLiteral: FunctionName;
@@ -2156,8 +2156,6 @@ export type SqlWriting = {
   readonly temporalLiteral: FunctionName | TemporalLiteralForms | null;
   readonly inlineEdit: InlineEditFacts;
   readonly export: ExportFacts;
-  /** The pure function that writes the request inserting documents at an address, for an engine whose console text is a request rather than a statement; null where the test data generator writes an INSERT. */
-  readonly insertDocuments: FunctionName | null;
   readonly forms?: WritingForms;
 } | null;
 
@@ -2188,7 +2186,7 @@ export type KeyTypeName = string;
 /** The type names that make a key column float64, or all where every key column of the engine is float64. */
 export type Float64TypeNames = KeyTypeNames | "all";
 
-/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, beside a typedLiteral of the package's own or alone. */
+/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. createTableKey, which an engine may leave out, states the key a CREATE TABLE needs. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, beside a typedLiteral of the package's own or alone. */
 export interface ExportFacts {
   readonly ddlTypes: DdlTypeSpellings;
   /** The bare declared type names the engine stands behind, written through as they are; empty where every bare name is re-spelled from its family. */
@@ -2199,15 +2197,11 @@ export interface ExportFacts {
   readonly binaryLiteral: FunctionName;
   readonly nonFinite: NonFiniteLiterals;
   readonly insertForm: InsertForm;
-  /** The pure function that rewrites a declared type before a CREATE TABLE takes it; null where no type is rewritten. */
-  readonly rewriteDeclared: FunctionName | null;
   /** The pure function that answers a column's type from its declared type and its first value, or none to leave it; null where no type is read from a value. A package's engine names its own function here, which its function table exports and Studio calls on its server; its name may not be a shared function of another slot. */
   readonly declareFromSample: FunctionName | null;
   /** The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell, or where compositeLiterals alone writes the composite cells. A package's engine names its own function here, which its function table exports and Studio calls on its server, answering a literal, null, or the sentence of a cell it cannot write; its name may not be a shared function of another slot. */
   readonly typedLiteral: FunctionName | null;
-  /** The pure function that prepares one literal writer per column from the declared types; null where no column has a writer of its own. */
-  readonly columnWriters: FunctionName | null;
-  readonly createTableKey: CreateTableKey;
+  readonly createTableKey?: CreateTableKey;
   readonly compositeLiterals?: CompositeLiterals;
 }
 
@@ -2362,12 +2356,13 @@ export interface TypeVocabulary {
   readonly numericWrapper: TypePattern;
 }
 
-/** The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind. */
+/** The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind, but boolean, which is left out where no name is a boolean. */
 export interface TypeFamilies {
   readonly text: DeclaredTypeNames;
   readonly integer: DeclaredTypeNames;
   readonly numeric: DeclaredTypeNames;
-  readonly boolean: DeclaredTypeNames;
+  /** The bare declared type names of the boolean kind, each once; left out where no name is a boolean. */
+  readonly boolean?: readonly DeclaredTypeName[];
   readonly timestamp: DeclaredTypeNames;
   readonly binary: DeclaredTypeNames;
 }
@@ -2395,11 +2390,11 @@ export type NonFiniteLiteral = string;
 /** How an INSERT is written. values: INSERT INTO t (...) VALUES (...). select: INSERT INTO t (...) SELECT .... */
 export type InsertForm = "values" | "select";
 
-/** A key a CREATE TABLE needs that a result cannot supply: the note written above the statement, and the pure function, clause, that writes the key's definition from the quoted column names; null where the engine takes a table without one. A package's engine names a function of its own at clause, which its function table exports and Studio calls on its server, so the result export's SQL forms of such an engine are written there. */
-export type CreateTableKey = {
+/** A key a CREATE TABLE needs that a result cannot supply: the note written above the statement, and the pure function, clause, that writes the key's definition from the quoted column names; left out where the engine takes a table without one. A package's engine names a function of its own at clause, which its function table exports and Studio calls on its server, so the result export's SQL forms of such an engine are written there. */
+export interface CreateTableKey {
   readonly note: CommentLines;
   readonly clause: FunctionName;
-} | null;
+}
 
 /** Whole SQL comment lines, each -- and a space, then text with no line break, then a line feed, up to 1024 characters in all, so the text written above a statement never becomes one. */
 export type CommentLines = string;
@@ -2407,12 +2402,10 @@ export type CommentLines = string;
 /** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. At columnDef, dropIndex, dropForeignKey, addColumn, dropColumn and modifyColumn (the SDK's PACKAGE_MIGRATION_DDL_SLOTS) a package's engine may name a function of its own instead, which its function table exports and Studio calls on its server, so its migration is written there; such a name may not be a shared function of another slot. Every other slot of a package's engine names a shared function or states a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
 export type MigrationDdl = MigrationDdlRefused | MigrationDdlWritten | null;
 
-/** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement, no transaction wrapper, and the reasons the line gives. */
+/** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement and the reasons the line gives. It states no transaction wrapper, since an engine that writes no table DDL has nothing to wrap. */
 export interface MigrationDdlRefused {
   readonly tableDdl: "refused";
   readonly refusal: MigrationRefusal;
-  /** Always null: an engine that writes no table DDL has nothing to wrap. */
-  readonly transactionWrapper: null;
   readonly reasons: DdlReasons;
 }
 

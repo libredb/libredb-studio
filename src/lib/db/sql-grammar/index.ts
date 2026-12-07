@@ -91,8 +91,9 @@ function quotedQualifierReaderOf(
 /**
  * Engine `id`'s grammar row, composed from `entry`, its projected SQL text: the grammar by `grammarFromFacts`;
  * `readsSqlText` as declared; the update target's flag, its two word lists and its select list heads as sets in the
- * declared order; and each completion reader written from its data, or null. The row holds no redaction. The row and
- * every record in it are frozen, a trailing limit clause apart, whose `lastIndex` is the engine's to write.
+ * declared order, the heads a declaration leaves out composed as an empty set; and each completion reader written from
+ * its data, or null. The row holds no redaction. The row and every record in it are frozen, a trailing limit clause
+ * apart, whose `lastIndex` is the engine's to write.
  *
  * @throws {Error} Naming the engine, the name and the slot, for a completion reader named as text at either slot.
  */
@@ -105,7 +106,7 @@ export function composeSqlGrammar(id: string, entry: SqlTextEntry): SqlGrammarSp
       dashCommentNeedsSeparator: updateTarget.dashCommentNeedsSeparator,
       extraQueryOpeners: Object.freeze(new Set(updateTarget.extraQueryOpeners)),
       extraSetOperators: Object.freeze(new Set(updateTarget.extraSetOperators)),
-      selectListHeads: Object.freeze(new Set(updateTarget.selectListHeads)),
+      selectListHeads: Object.freeze(new Set(updateTarget.selectListHeads ?? [])),
     }),
     completion: Object.freeze({
       formatSegment: segmentFormatterOf(id, completion.formatSegment),

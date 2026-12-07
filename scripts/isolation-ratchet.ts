@@ -1029,15 +1029,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/sql/update-target.test.ts", test: "refuses a set operation" },
     reason: "At its none, an empty list, a refusal is skipped.",
   },
-  { member: "engines[].sqlText.updateTarget.selectListHeads", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.export.columnWriters", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.export.createTableKey", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.export.rewriteDeclared", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
   {
     member: "engines[].sqlWriting.forms.createTable.autoIncrement.sequence",
     fails: "direction",
@@ -1047,7 +1038,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the form writes a key the engine accepts with no generated value.",
   },
-  { member: "engines[].sqlWriting.insertDocuments", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlWriting.temporalLiteral.date",
     fails: "direction",

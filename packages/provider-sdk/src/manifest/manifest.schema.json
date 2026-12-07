@@ -5897,7 +5897,7 @@
       "enum": ["\"", "`", "[", null]
     },
     "updateTargetWords": {
-      "description": "The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. Each list is empty where the engine adds none.",
+      "description": "The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. Each other list is empty where the engine adds none. selectListHeads is left out where the grammar takes none, and the reader then refuses a select list that opens with such a clause: stating a head makes the reader accept more, while each of the other three makes it refuse more, so those three stay required with their permissive none written out.",
       "type": "object",
       "properties": {
         "dashCommentNeedsSeparator": {
@@ -5924,10 +5924,11 @@
           "items": {
             "$ref": "#/$defs/selectListHead"
           },
+          "minItems": 1,
           "uniqueItems": true
         }
       },
-      "required": ["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators", "selectListHeads"],
+      "required": ["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators"],
       "additionalProperties": false
     },
     "selectListHead": {
@@ -6012,7 +6013,7 @@
       "additionalProperties": false
     },
     "sqlWriting": {
-      "description": "The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, but at export.typedLiteral, export.declareFromSample, inlineEdit.boundEdit and export.createTableKey.clause (the SDK's PACKAGE_SQL_WRITING_SLOTS), where a package's engine names a function of its own, which its function table exports and Studio calls on its server, so the result export's SQL forms and the inline edit's bound values of such an engine are written there. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing.",
+      "description": "The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, and what its inline edit and its result export read, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, but at export.typedLiteral, export.declareFromSample, inlineEdit.boundEdit and export.createTableKey.clause (the SDK's PACKAGE_SQL_WRITING_SLOTS), where a package's engine names a function of its own, which its function table exports and Studio calls on its server, so the result export's SQL forms and the inline edit's bound values of such an engine are written there. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing.",
       "type": ["object", "null"],
       "properties": {
         "escapeLiteral": {
@@ -6055,17 +6056,6 @@
         "export": {
           "$ref": "#/$defs/exportFacts"
         },
-        "insertDocuments": {
-          "description": "The pure function that writes the request inserting documents at an address, for an engine whose console text is a request rather than a statement; null where the test data generator writes an INSERT.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "forms": {
           "$ref": "#/$defs/writingForms"
         }
@@ -6077,8 +6067,7 @@
         "placeholder",
         "temporalLiteral",
         "inlineEdit",
-        "export",
-        "insertDocuments"
+        "export"
       ],
       "additionalProperties": false
     },
@@ -6170,7 +6159,7 @@
       ]
     },
     "exportFacts": {
-      "description": "What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, beside a typedLiteral of the package's own or alone.",
+      "description": "What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. createTableKey, which an engine may leave out, states the key a CREATE TABLE needs. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, beside a typedLiteral of the package's own or alone.",
       "type": "object",
       "properties": {
         "ddlTypes": {
@@ -6206,17 +6195,6 @@
         "insertForm": {
           "$ref": "#/$defs/insertForm"
         },
-        "rewriteDeclared": {
-          "description": "The pure function that rewrites a declared type before a CREATE TABLE takes it; null where no type is rewritten.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "declareFromSample": {
           "description": "The pure function that answers a column's type from its declared type and its first value, or none to leave it; null where no type is read from a value. A package's engine names its own function here, which its function table exports and Studio calls on its server; its name may not be a shared function of another slot.",
           "oneOf": [
@@ -6230,17 +6208,6 @@
         },
         "typedLiteral": {
           "description": "The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell, or where compositeLiterals alone writes the composite cells. A package's engine names its own function here, which its function table exports and Studio calls on its server, answering a literal, null, or the sentence of a cell it cannot write; its name may not be a shared function of another slot.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "columnWriters": {
-          "description": "The pure function that prepares one literal writer per column from the declared types; null where no column has a writer of its own.",
           "oneOf": [
             {
               "$ref": "#/$defs/functionName"
@@ -6265,11 +6232,8 @@
         "binaryLiteral",
         "nonFinite",
         "insertForm",
-        "rewriteDeclared",
         "declareFromSample",
-        "typedLiteral",
-        "columnWriters",
-        "createTableKey"
+        "typedLiteral"
       ],
       "additionalProperties": false
     },
@@ -6708,7 +6672,7 @@
       "additionalProperties": false
     },
     "typeFamilies": {
-      "description": "The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind.",
+      "description": "The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind, but boolean, which is left out where no name is a boolean.",
       "type": "object",
       "properties": {
         "text": {
@@ -6721,7 +6685,14 @@
           "$ref": "#/$defs/declaredTypeNames"
         },
         "boolean": {
-          "$ref": "#/$defs/declaredTypeNames"
+          "description": "The bare declared type names of the boolean kind, each once; left out where no name is a boolean.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredTypeName"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
         },
         "timestamp": {
           "$ref": "#/$defs/declaredTypeNames"
@@ -6730,7 +6701,7 @@
           "$ref": "#/$defs/declaredTypeNames"
         }
       },
-      "required": ["text", "integer", "numeric", "boolean", "timestamp", "binary"],
+      "required": ["text", "integer", "numeric", "timestamp", "binary"],
       "additionalProperties": false
     },
     "declaredTypeNames": {
@@ -6789,8 +6760,8 @@
       "enum": ["values", "select"]
     },
     "createTableKey": {
-      "description": "A key a CREATE TABLE needs that a result cannot supply: the note written above the statement, and the pure function, clause, that writes the key's definition from the quoted column names; null where the engine takes a table without one. A package's engine names a function of its own at clause, which its function table exports and Studio calls on its server, so the result export's SQL forms of such an engine are written there.",
-      "type": ["object", "null"],
+      "description": "A key a CREATE TABLE needs that a result cannot supply: the note written above the statement, and the pure function, clause, that writes the key's definition from the quoted column names; left out where the engine takes a table without one. A package's engine names a function of its own at clause, which its function table exports and Studio calls on its server, so the result export's SQL forms of such an engine are written there.",
+      "type": "object",
       "properties": {
         "note": {
           "$ref": "#/$defs/commentLines"
@@ -6823,7 +6794,7 @@
       ]
     },
     "migrationDdlRefused": {
-      "description": "Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement, no transaction wrapper, and the reasons the line gives.",
+      "description": "Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement and the reasons the line gives. It states no transaction wrapper, since an engine that writes no table DDL has nothing to wrap.",
       "type": "object",
       "properties": {
         "tableDdl": {
@@ -6832,15 +6803,11 @@
         "refusal": {
           "$ref": "#/$defs/migrationRefusal"
         },
-        "transactionWrapper": {
-          "description": "Always null: an engine that writes no table DDL has nothing to wrap.",
-          "type": "null"
-        },
         "reasons": {
           "$ref": "#/$defs/ddlReasons"
         }
       },
-      "required": ["tableDdl", "refusal", "transactionWrapper", "reasons"],
+      "required": ["tableDdl", "refusal", "reasons"],
       "additionalProperties": false
     },
     "migrationDdlWritten": {

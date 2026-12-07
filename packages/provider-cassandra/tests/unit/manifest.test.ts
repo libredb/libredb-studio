@@ -88,8 +88,9 @@ describe("the manifest", () => {
       typedLiteral: "typedLiteral",
       createTableKey: { clause: "createTableKeyClause" },
     });
+    // The rewrite member is gone from the SQL writing since #3247: no package could name a function there.
+    expect(Object.hasOwn(engine?.sqlWriting?.export ?? {}, "rewriteDeclared")).toBe(false);
     expect(engine?.sqlWriting?.export).toMatchObject({
-      rewriteDeclared: null,
       declareFromSample: "cassandraFrozenDeclaration",
       typedLiteral: "cassandraLiteral",
       createTableKey: {

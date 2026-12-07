@@ -255,7 +255,6 @@ function everySqlWritingHook(m: Json): void {
   Object.assign(writing, {
     placeholder: "placeholder",
     temporalLiteral: "temporalLiteral",
-    insertDocuments: "insertDocuments",
   });
   Object.assign(writing.inlineEdit, { float64TypeNames: "all", boundEdit: "boundEdit" });
   Object.assign(writing.export, {
@@ -266,10 +265,8 @@ function everySqlWritingHook(m: Json): void {
     ],
     nonFinite: { NaN: "'NaN'::FLOAT", Infinity: "CAST('Infinity' AS DOUBLE)", "-Infinity": "-9e999" },
     insertForm: "select",
-    rewriteDeclared: "rewriteDeclared",
     declareFromSample: "declareFromSample",
     typedLiteral: "typedLiteral",
-    columnWriters: "columnWriters",
     createTableKey: { note: "-- One key.\n-- Confirm it.\n", clause: "createTableKeyClause" },
   });
 }
@@ -350,7 +347,6 @@ function refusedMigrationDdl(): Json {
   return {
     tableDdl: "refused",
     refusal: "-- ExampleDB: Cannot generate table DDL. A bucket holds documents, not rows with declared columns.",
-    transactionWrapper: null,
     reasons: ["A bucket holds documents, not rows with declared columns."],
   };
 }
@@ -1237,7 +1233,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators", "selectListHeads"].map(
+    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators"].map(
       (member) =>
         [
           `sqlText.updateTarget.${member}`,
@@ -1264,7 +1260,6 @@ describe("schema refusals", () => {
       "temporalLiteral",
       "inlineEdit",
       "export",
-      "insertDocuments",
     ]),
     ...missingRows("sqlWriting.inlineEdit", (m) => sqlWritingOf(m).inlineEdit, `${SQL_WRITING}/inlineEdit`, [
       "instantTypeNames",
@@ -1280,11 +1275,8 @@ describe("schema refusals", () => {
       "binaryLiteral",
       "nonFinite",
       "insertForm",
-      "rewriteDeclared",
       "declareFromSample",
       "typedLiteral",
-      "columnWriters",
-      "createTableKey",
     ]),
     ...missingRows(
       "sqlWriting.export.ddlTypes",
@@ -1308,7 +1300,7 @@ describe("schema refusals", () => {
       "sqlWriting.export.typeVocabulary.bareTypeFamily",
       (m) => vocabularyOf(m).bareTypeFamily,
       `${VOCABULARY}/bareTypeFamily`,
-      ["text", "integer", "numeric", "boolean", "timestamp", "binary"],
+      ["text", "integer", "numeric", "timestamp", "binary"],
     ),
     ...missingRows(
       "sqlWriting.export.typeVocabulary.floatType",
@@ -2568,7 +2560,7 @@ describe("schema refusals", () => {
 
     test("a TOP row bound is stated beside the TOP clause the engine's update target reader steps past", () => {
       const BOUND = `${STATEMENTS}/selectRowBound`;
-      const unread = (facts: Json) => stating(facts, (m) => (sqlTextOf(m).updateTarget.selectListHeads = []));
+      const unread = (facts: Json) => stating(facts, (m) => delete sqlTextOf(m).updateTarget.selectListHeads);
       // Generate Query writes SELECT TOP 100, and a reader that does not step past TOP refuses every edit of its rows.
       expect(refusalsFor(unread({ ...none(), selectRowBound: "top" }))).toEqual([
         refusal("select-row-bound-unread", BOUND),
@@ -3145,7 +3137,7 @@ describe("schema refusals", () => {
     for (const name of ["Text", "a  b", "decimal(10)", " text", "text ", "a\tb", ""]) {
       const alone = manifest((m) => (sqlWritingOf(m).export.standsAlone = [name]));
       const spelled = manifest((m) => (sqlWritingOf(m).export.bareSpelling = [{ name, spelling: "bit(64)" }]));
-      const family = manifest((m) => vocabularyOf(m).bareTypeFamily.boolean.push(name));
+      const family = manifest((m) => (vocabularyOf(m).bareTypeFamily.boolean = [name]));
 
       expect(refusalsFor(alone)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/standsAlone/0`)]);
       expect(refusalsFor(spelled)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/bareSpelling/0/name`)]);
@@ -3369,7 +3361,7 @@ describe("schema refusals", () => {
       { ...written, tableDdl: "partial" },
       { ...written, bogus: "bogus" },
       ...WRITTEN_MIGRATION_DDL_MEMBERS.map((member) => without(written, member)),
-      ...["tableDdl", "refusal", "transactionWrapper", "reasons"].map((member) => without(refused, member)),
+      ...["tableDdl", "refusal", "reasons"].map((member) => without(refused, member)),
     ];
 
     for (const value of changed) {
@@ -6734,7 +6726,7 @@ describe("rules the schema cannot state", () => {
     const families = manifest((m) => {
       const family = vocabularyOf(m).bareTypeFamily;
       family.binary.push("varchar");
-      family.boolean.push("decimal");
+      family.boolean = ["decimal"];
       family.timestamp.push("decimal");
     });
     const spellings = manifest(
@@ -6750,8 +6742,8 @@ describe("rules the schema cannot state", () => {
       sqlWritingOf(m).export.standsAlone = ["decimal"];
     });
     const reordered = manifest((m) => {
-      const { text, integer, numeric, boolean, timestamp, binary } = vocabularyOf(m).bareTypeFamily;
-      vocabularyOf(m).bareTypeFamily = { binary: [...binary, "varchar"], timestamp, boolean, numeric, integer, text };
+      const { text, integer, numeric, timestamp, binary } = vocabularyOf(m).bareTypeFamily;
+      vocabularyOf(m).bareTypeFamily = { binary: [...binary, "varchar"], timestamp, numeric, integer, text };
     });
     const timestamp = vocabularyOf(manifest()).bareTypeFamily.timestamp.length;
     const binary = vocabularyOf(manifest()).bareTypeFamily.binary.length;
@@ -13076,5 +13068,70 @@ describe("recommendation cards", () => {
     const rules = SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-card-"));
     expect(rules).toHaveLength(10);
     for (const rule of rules) expect(refusalSentence(refusal(rule, CARD)), rule).toContain(CARD);
+  });
+});
+
+describe("the optional facts of the SQL text and the SQL writing", () => {
+  const ENGINE = "/engines/0";
+  // Each converted member by its pointer, the rule its explicit none is refused as, a change that removes it and a
+  // change that states its explicit none (#3247): absence is the member's only spelling of none.
+  const converted: readonly (readonly [string, SchemaRefusalRule, (engine: Json) => void, (engine: Json) => void])[] = [
+    [
+      "sqlText/updateTarget/selectListHeads",
+      "too-few",
+      (engine) => delete engine.sqlText.updateTarget.selectListHeads,
+      (engine) => (engine.sqlText.updateTarget.selectListHeads = []),
+    ],
+    [
+      "sqlWriting/export/typeVocabulary/bareTypeFamily/boolean",
+      "too-few",
+      (engine) => delete engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean,
+      (engine) => (engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean = []),
+    ],
+    [
+      "sqlWriting/export/createTableKey",
+      "wrong-type",
+      (engine) => delete engine.sqlWriting.export.createTableKey,
+      (engine) => (engine.sqlWriting.export.createTableKey = null),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (pointer, rule, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        refusal(rule, `${ENGINE}/${pointer}`),
+      ]);
+    },
+  );
+
+  // Each deleted member by the object that held it and its key: no engine stated it and no package could, so it is
+  // gone from the schema and refused as any unknown key is (#3247).
+  test.each([
+    ["sqlWriting/export", "rewriteDeclared"],
+    ["sqlWriting/export", "columnWriters"],
+    ["sqlWriting", "insertDocuments"],
+  ])("a manifest stating %s/%s is refused as an unknown key", (owner, key) => {
+    const stated = manifest((draft) => {
+      const holder = owner.split("/").reduce((node: Json, member) => node[member], draft.engines[0]);
+      holder[key] = null;
+    });
+    expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${ENGINE}/${owner}`, key)]);
+  });
+
+  test("a refused migration states no transaction wrapper, and one that states it matches no form of the migration", () => {
+    const refused = (wrapper: boolean) =>
+      manifest((draft) => {
+        draft.engines[0].migrationDdl = {
+          tableDdl: "refused",
+          refusal: "-- ExampleDB: Cannot generate table DDL. A topic holds no columns.",
+          ...(wrapper ? { transactionWrapper: null } : {}),
+          reasons: ["A topic holds no columns."],
+        };
+      });
+    expect(refusalsFor(refused(false))).toEqual([]);
+    // The refused form is a branch of the migration's oneOf, so a key it does not name fails every branch.
+    expect(refusalsFor(refused(true))).toEqual([refusal("no-variant", `${ENGINE}/migrationDdl`)]);
   });
 });

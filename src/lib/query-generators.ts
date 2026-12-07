@@ -638,7 +638,7 @@ export function generateCountQuery(
 
 /**
  * The address a request carries for the object at `path`, from the row of the language the declaration names: what a
- * request written outside the generators, such as Generate Test Data's document insert, puts beside its operation.
+ * request written outside the generators puts beside its operation.
  * Raises for a language whose requests carry no address of their own, rather than writing a request to nowhere.
  */
 export function requestAddress(

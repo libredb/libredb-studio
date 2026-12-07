@@ -860,7 +860,7 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "Recorded as the answer change mongodb/testDataGeneration (lead decision S-1): MongoDB's manifest states insertDocuments null and no writing forms, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
+      "now": "Recorded as the answer change mongodb/testDataGeneration (lead decision S-1): MongoDB's manifest states no document writer, its SQL writing holding no insertDocuments member and no writing forms, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -9002,7 +9002,7 @@
       "surface": "testDataGeneration",
       "openedBy": "#3146",
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "MongoDB's manifest states insertDocuments null and no writing forms, so a MongoDB collection is not offered Generate Test Data, and nothing else changes: the tree's menus.",
+      "now": "MongoDB's manifest states no document writer, its SQL writing holding no insertDocuments member and no writing forms, so a MongoDB collection is not offered Generate Test Data, and nothing else changes: the tree's menus.",
       "why": "The document insert was Studio's own writer, which only package code could restate now, and the test data dialog is published, synchronous and handed no connection, so it cannot ask Studio's server for a package's request; the dialog is withheld rather than offered broken, and nothing a person runs is refused or rewritten (lead decision S-1 of the parity sweep)."
     },
     {

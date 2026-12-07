@@ -318,7 +318,7 @@ describe("readFunctionSlots", () => {
     const shared = {
       sqlWriting: {
         inlineEdit: { boundEdit: null },
-        export: { declareFromSample: null, typedLiteral: null, createTableKey: null },
+        export: { declareFromSample: null, typedLiteral: null },
       },
       migrationDdl: {
         tableDdl: "written",

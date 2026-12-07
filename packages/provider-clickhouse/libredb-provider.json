@@ -278,8 +278,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -403,7 +402,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -445,7 +443,6 @@
             "-Infinity": "-inf"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
           "typedLiteral": null,
           "compositeLiterals": {
@@ -472,11 +469,8 @@
               "source": "^(U?Int\\d+|Float\\d+|BFloat16|Decimal\\d*(\\(.*\\))?)$",
               "flags": ""
             }
-          },
-          "columnWriters": null,
-          "createTableKey": null
+          }
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "not-offered",

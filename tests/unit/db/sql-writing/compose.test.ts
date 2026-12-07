@@ -54,13 +54,10 @@ type OwnKind =
   | "quoteIdentifiers"
   | "placeholders"
   | "temporalLiterals"
-  | "insertDocuments"
   | "boundEdits"
   | "binaryLiterals"
-  | "rewriteDeclareds"
   | "declareFromSamples"
   | "typedLiterals"
-  | "columnWriters"
   | "createTableKeyClauses";
 
 /** Each slot kind of the table, with the name an entry gives at that slot, or null where it fills none. */
@@ -71,13 +68,10 @@ const SLOT_NAMES: Readonly<Record<OwnKind, (entry: SqlWritingEntry) => string | 
   placeholders: (entry) => entry.placeholder,
   // Templates stated as data name no function.
   temporalLiterals: (entry) => (typeof entry.temporalLiteral === "string" ? entry.temporalLiteral : null),
-  insertDocuments: (entry) => entry.insertDocuments,
   boundEdits: (entry) => entry.inlineEdit.boundEdit,
   binaryLiterals: (entry) => entry.export.binaryLiteral,
-  rewriteDeclareds: (entry) => entry.export.rewriteDeclared,
   declareFromSamples: (entry) => entry.export.declareFromSample,
   typedLiterals: (entry) => entry.export.typedLiteral,
-  columnWriters: (entry) => entry.export.columnWriters,
   createTableKeyClauses: (entry) => entry.export.createTableKey?.clause ?? null,
 };
 
@@ -88,13 +82,10 @@ const ROW_FUNCTIONS: Readonly<Record<OwnKind, (row: SqlWritingSpec) => unknown>>
   quoteIdentifiers: (row) => row.quoteIdentifier,
   placeholders: (row) => row.placeholder,
   temporalLiterals: (row) => row.temporalLiteral,
-  insertDocuments: (row) => row.insertDocuments,
   boundEdits: (row) => row.inlineEdit.boundEdit,
   binaryLiterals: (row) => row.export.binaryLiteral,
-  rewriteDeclareds: (row) => row.export.rewriteDeclared,
   declareFromSamples: (row) => row.export.declareFromSample,
   typedLiterals: (row) => row.export.typedLiteral,
-  columnWriters: (row) => row.export.columnWriters,
   createTableKeyClauses: (row) => row.export.createTableKey?.clause,
 };
 
@@ -105,13 +96,10 @@ const KIND_SLOTS: Readonly<Record<OwnKind, { readonly slot: SqlWritingSlot; read
   quoteIdentifiers: { slot: "quoteIdentifier", path: "sqlWriting.quoteIdentifier" },
   placeholders: { slot: "placeholder", path: "sqlWriting.placeholder" },
   temporalLiterals: { slot: "temporalLiteral", path: "sqlWriting.temporalLiteral" },
-  insertDocuments: { slot: "insertDocuments", path: "sqlWriting.insertDocuments" },
   boundEdits: { slot: "boundEdit", path: "sqlWriting.inlineEdit.boundEdit" },
   binaryLiterals: { slot: "binaryLiteral", path: "sqlWriting.export.binaryLiteral" },
-  rewriteDeclareds: { slot: "rewriteDeclared", path: "sqlWriting.export.rewriteDeclared" },
   declareFromSamples: { slot: "declareFromSample", path: "sqlWriting.export.declareFromSample" },
   typedLiterals: { slot: "typedLiteral", path: "sqlWriting.export.typedLiteral" },
-  columnWriters: { slot: "columnWriters", path: "sqlWriting.export.columnWriters" },
   createTableKeyClauses: { slot: "createTableKeyClause", path: "sqlWriting.export.createTableKey.clause" },
 };
 
@@ -132,20 +120,14 @@ function naming(entry: SqlWritingEntry, kind: OwnKind, name: string): SqlWriting
       return { ...entry, placeholder: name };
     case "temporalLiterals":
       return { ...entry, temporalLiteral: name };
-    case "insertDocuments":
-      return { ...entry, insertDocuments: name };
     case "boundEdits":
       return { ...entry, inlineEdit: { ...entry.inlineEdit, boundEdit: name } };
     case "binaryLiterals":
       return exportFacts({ binaryLiteral: name });
-    case "rewriteDeclareds":
-      return exportFacts({ rewriteDeclared: name });
     case "declareFromSamples":
       return exportFacts({ declareFromSample: name });
     case "typedLiterals":
       return exportFacts({ typedLiteral: name });
-    case "columnWriters":
-      return exportFacts({ columnWriters: name });
     case "createTableKeyClauses":
       return exportFacts({ createTableKey: { note: "", clause: name } });
   }
@@ -165,7 +147,6 @@ const PACKAGE_ENGINE = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 describe("Studio's SQL writing, composed from the declarations", () => {
   test("a hook the declaration states as null is left out, and a placeholder or temporal literal stated as null is null", () => {
     const libredb = LIBREDB_ROW;
-    expect(LIBREDB_WRITING.insertDocuments).toBeNull();
     expect(Object.keys(libredb)).toEqual([
       "escapeLiteral",
       "unescapeLiteral",
@@ -222,14 +203,46 @@ describe("Studio's SQL writing, composed from the declarations", () => {
         ...LIBREDB_WRITING,
         temporalLiteral: null,
         inlineEdit: { ...LIBREDB_WRITING.inlineEdit, boundEdit: null },
-        export: { ...LIBREDB_WRITING.export, columnWriters: null, typedLiteral: null },
+        export: { ...LIBREDB_WRITING.export, declareFromSample: null, typedLiteral: null },
       },
       {},
     );
     expect(bare.temporalLiteral).toBeNull();
     expect(Object.hasOwn(bare.inlineEdit, "boundEdit")).toBe(false);
-    expect(Object.hasOwn(bare.export, "columnWriters")).toBe(false);
+    expect(Object.hasOwn(bare.export, "declareFromSample")).toBe(false);
     expect(Object.hasOwn(bare.export, "typedLiteral")).toBe(false);
+  });
+
+  test("a writing row without boolean type names or a CREATE TABLE key composes none of either", () => {
+    // An engine with no bare boolean type name and none that needs a CREATE TABLE key leaves both members out
+    // (#3247); the composition writes their none: no name read as a boolean, and no key hook.
+    const exportFacts = structuredClone(LIBREDB_WRITING.export);
+    Reflect.deleteProperty(exportFacts, "createTableKey");
+    const { bareTypeFamily } = exportFacts.typeVocabulary;
+    Reflect.deleteProperty(bareTypeFamily, "boolean");
+    const row = composeSqlWriting(
+      "libredb",
+      {
+        ...LIBREDB_WRITING,
+        export: { ...exportFacts, typeVocabulary: { ...exportFacts.typeVocabulary, bareTypeFamily } },
+      },
+      {},
+    );
+    expect(Object.values(row.export.typeVocabulary.bareTypeFamily)).not.toContain("boolean");
+    expect(Object.hasOwn(row.export, "createTableKey")).toBe(false);
+    // A stated boolean family is read: each of its names is a boolean.
+    const named = composeSqlWriting(
+      "libredb",
+      {
+        ...LIBREDB_WRITING,
+        export: {
+          ...exportFacts,
+          typeVocabulary: { ...exportFacts.typeVocabulary, bareTypeFamily: { ...bareTypeFamily, boolean: ["bit"] } },
+        },
+      },
+      {},
+    );
+    expect(named.export.typeVocabulary.bareTypeFamily.bit).toBe("boolean");
   });
 
   test("a temporal literal stated as data writes a text of its kind's ISO shape through its template, and answers none for any other", () => {
@@ -315,8 +328,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     const refusal = (name: string, path: string) =>
       `libredb names the SQL writing function "${name}" at sqlWriting.${path}, which is none of Studio's shared SQL writing functions.`;
     for (const compose of composers) {
-      expect(() => compose({ ...libredb, export: { ...libredb.export, columnWriters: "columnWriters" } })).toThrow(
-        refusal("columnWriters", "export.columnWriters"),
+      expect(() => compose({ ...libredb, temporalLiteral: "temporalLiteral" })).toThrow(
+        refusal("temporalLiteral", "temporalLiteral"),
       );
       expect(() => compose({ ...libredb, escapeLiteral: "binaryLiteral" })).toThrow(
         refusal("binaryLiteral", "escapeLiteral"),
@@ -332,8 +345,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       expect(() => compose({ ...libredb, quoteIdentifier: "toString" })).toThrow(
         refusal("toString", "quoteIdentifier"),
       );
-      expect(() => compose({ ...libredb, insertDocuments: "typedLiteral" })).toThrow(
-        refusal("typedLiteral", "insertDocuments"),
+      expect(() => compose({ ...libredb, placeholder: "typedLiteral" })).toThrow(
+        refusal("typedLiteral", "placeholder"),
       );
     }
   });
@@ -407,7 +420,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       ["quoteIdentifiers", `acme${randomUUID().slice(0, 8)}`],
       ["quoteIdentifiers", "toString"],
       ["placeholders", "constructor"],
-      ["insertDocuments", "insertDocuments"],
+      ["temporalLiterals", "temporalLiteral"],
     ];
     for (const [kind, name] of cases) {
       expect(() => composeSharedSqlWriting(PACKAGE_ENGINE, naming(entry, kind, name))).toThrow(refused(kind, name));

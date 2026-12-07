@@ -1312,7 +1312,7 @@ describe("what the catalog composes", () => {
         "escapeLiteral",
         "sqlWriting.escapeLiteral",
       ],
-      [(w) => ((w.export as Record<string, unknown>).columnWriters = own), own, "sqlWriting.export.columnWriters"],
+      [(w) => ((w.export as Record<string, unknown>).binaryLiteral = own), own, "sqlWriting.export.binaryLiteral"],
       [
         (w) => ((w as Record<string, unknown>).quoteIdentifier = "binaryStandardHex"),
         "binaryStandardHex",

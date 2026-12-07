@@ -19,13 +19,7 @@ import {
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 
 /** The export hooks Studio's `ExportSpec` holds, each defined only by an engine that states it. */
-const EXPORT_HOOKS = [
-  "columnWriters",
-  "createTableKey",
-  "declareFromSample",
-  "rewriteDeclared",
-  "typedLiteral",
-] as const;
+const EXPORT_HOOKS = ["createTableKey", "declareFromSample", "typedLiteral"] as const;
 
 describe("SQL writing with no connection", () => {
   test("no connection reads the named no-connection spec", () => {

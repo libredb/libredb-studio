@@ -266,7 +266,6 @@ export function composeMigrationDdl(
     return Object.freeze({
       tableDdl: "refused",
       refusal: entry.refusal,
-      transactionWrapper: null,
       reasons: Object.freeze([...entry.reasons]),
     });
   }

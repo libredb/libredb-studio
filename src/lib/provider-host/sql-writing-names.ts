@@ -42,21 +42,18 @@ const SLOT_NAMES: { readonly [S in SqlWritingSlot]: readonly [string, (writing: 
   ],
   boundEdit: ["/sqlWriting/inlineEdit/boundEdit", (writing) => writing.inlineEdit.boundEdit],
   binaryLiteral: ["/sqlWriting/export/binaryLiteral", (writing) => writing.export.binaryLiteral],
-  rewriteDeclared: ["/sqlWriting/export/rewriteDeclared", (writing) => writing.export.rewriteDeclared],
   declareFromSample: ["/sqlWriting/export/declareFromSample", (writing) => writing.export.declareFromSample],
   typedLiteral: ["/sqlWriting/export/typedLiteral", (writing) => writing.export.typedLiteral],
-  columnWriters: ["/sqlWriting/export/columnWriters", (writing) => writing.export.columnWriters],
   createTableKeyClause: [
     "/sqlWriting/export/createTableKey/clause",
     (writing) => writing.export.createTableKey?.clause ?? null,
   ],
-  insertDocuments: ["/sqlWriting/insertDocuments", (writing) => writing.insertDocuments],
 };
 
 /**
  * The JSON Pointer, relative to the engine, of every SQL writing name `engine` states that is none of Studio's shared
  * functions at its slot, in the manifest's member order; none for an engine whose `sqlWriting` is null, none for a slot
- * stated as null, a create table key stated as null included, none for a temporal literal stated as templates, and none
+ * stated as null, a create table key left out included, none for a temporal literal stated as templates, and none
  * at a slot a package's engine may name a function of its own at (`PACKAGE_SQL_WRITING_SLOTS`).
  */
 export function unsharedSqlWritingPointers(engine: SqlWritingNaming): readonly string[] {

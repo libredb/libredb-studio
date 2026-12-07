@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 163,
-    "contract.unclassifiedStampedMembers": 25,
+    "contract.unclassifiedStampedMembers": 19,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -419,13 +419,7 @@
       "engines[].objects.objectKinds[].group",
       "engines[].objects.rowActions",
       "engines[].objects.tablesNeedContainer",
-      "engines[].sqlGenerators",
-      "engines[].sqlText.updateTarget.selectListHeads",
-      "engines[].sqlWriting.export.columnWriters",
-      "engines[].sqlWriting.export.createTableKey",
-      "engines[].sqlWriting.export.rewriteDeclared",
-      "engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean",
-      "engines[].sqlWriting.insertDocuments"
+      "engines[].sqlGenerators"
     ]
   }
 }

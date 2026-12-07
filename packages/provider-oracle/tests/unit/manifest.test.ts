@@ -120,7 +120,7 @@ describe("the manifest", () => {
       timestamp: "TO_TIMESTAMP('{text}', 'YYYY-MM-DD HH24:MI:SS')",
     });
     expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBe("oracleBoundEdit");
-    expect(engine?.sqlWriting?.export.columnWriters).toBeNull();
+    expect(Object.hasOwn(engine?.sqlWriting?.export ?? {}, "columnWriters")).toBe(false);
     expect(engine?.sqlWriting?.export.typedLiteral).toBe("oracleLiteral");
     // The rest of the writing facts are the declaration's own, every one a shared function.
     expect(engine?.sqlWriting?.escapeLiteral).toBe("literalStandard");

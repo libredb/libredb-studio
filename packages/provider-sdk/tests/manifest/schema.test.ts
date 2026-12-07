@@ -341,7 +341,11 @@ describe("the manifest schema", () => {
         .sort();
 
     expect(optional("sqlWriting")).toEqual(["forms"]);
-    expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
+    expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey"]);
+    // An engine whose grammar takes no clause at the head of a select list leaves selectListHeads out, and one with no
+    // bare boolean type name leaves its family out (#3247).
+    expect(optional("updateTargetWords")).toEqual(["selectListHeads"]);
+    expect(optional("typeFamilies")).toEqual(["boolean"]);
     expect(optional("editor")).toEqual([
       "explainFormatAlternatives",
       "implicitCommit",

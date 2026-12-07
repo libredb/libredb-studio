@@ -338,8 +338,7 @@
           "extraQueryOpeners": [],
           "extraSetOperators": [
             "MINUS"
-          ],
-          "selectListHeads": []
+          ]
         },
         "completion": {
           "formatSegment": {
@@ -565,7 +564,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -607,13 +605,9 @@
             "-Infinity": "-BINARY_DOUBLE_INFINITY"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "oracleLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "oracleLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {

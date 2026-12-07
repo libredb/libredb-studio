@@ -667,8 +667,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -758,7 +757,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -800,13 +798,9 @@
             "-Infinity": "'-inf'::FLOAT"
           },
           "insertForm": "select",
-          "rewriteDeclared": null,
           "declareFromSample": "snowflakeDeclareFromSample",
-          "typedLiteral": "snowflakeLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "snowflakeLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "not-offered",

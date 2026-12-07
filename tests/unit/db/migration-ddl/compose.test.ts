@@ -48,7 +48,6 @@ const REFUSED: { readonly id: string; readonly entry: RefusedEntry } = {
   entry: {
     tableDdl: "refused",
     refusal: "-- Acme: Cannot generate table DDL. The planted engine writes no DDL.",
-    transactionWrapper: null,
     reasons: ["The planted engine writes no DDL."],
   },
 };
@@ -94,7 +93,10 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "dropTable",
       "reasons",
     ]);
-    expect(POSTGRES_ROW.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
+    expect(POSTGRES_ROW.tableDdl === "written" && POSTGRES_ROW.transactionWrapper).toEqual({
+      begin: "BEGIN;",
+      commit: "COMMIT;",
+    });
   });
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
@@ -103,10 +105,9 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     expect(composed).toEqual({
       tableDdl: "refused",
       refusal: entry.refusal,
-      transactionWrapper: null,
       reasons: [...entry.reasons],
     });
-    expect(Object.keys(composed)).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
+    expect(Object.keys(composed)).toEqual(["tableDdl", "refusal", "reasons"]);
   });
 
   test("a written declaration's CREATE TABLE is written with its key writers or refused with its line writer", () => {

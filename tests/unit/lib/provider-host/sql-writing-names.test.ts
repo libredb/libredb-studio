@@ -47,15 +47,12 @@ const SLOTS: readonly (readonly [string, (writing: Draft, name: string) => void]
   ["/sqlWriting/temporalLiteral", (w, name) => (w.temporalLiteral = name)],
   ["/sqlWriting/inlineEdit/boundEdit", (w, name) => (w.inlineEdit.boundEdit = name)],
   ["/sqlWriting/export/binaryLiteral", (w, name) => (w.export.binaryLiteral = name)],
-  ["/sqlWriting/export/rewriteDeclared", (w, name) => (w.export.rewriteDeclared = name)],
   ["/sqlWriting/export/declareFromSample", (w, name) => (w.export.declareFromSample = name)],
   ["/sqlWriting/export/typedLiteral", (w, name) => (w.export.typedLiteral = name)],
-  ["/sqlWriting/export/columnWriters", (w, name) => (w.export.columnWriters = name)],
   [
     "/sqlWriting/export/createTableKey/clause",
     (w, name) => (w.export.createTableKey = { note: "-- One key.\n", clause: name }),
   ],
-  ["/sqlWriting/insertDocuments", (w, name) => (w.insertDocuments = name)],
 ];
 
 /** The pointers of the slots a package's engine may name a function of its own at, the SDK's `PACKAGE_SQL_WRITING_SLOTS`. */

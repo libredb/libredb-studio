@@ -58,7 +58,7 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
     expect(slots).toContain("boundEdit");
     expect(slots).toContain("binaryLiteral");
     expect(slots).toContain("createTableKeyClause");
-    expect(slots.length).toBe(13);
+    expect(slots.length).toBe(10);
     expect(Object.keys(SHARED_SQL_WRITING_FUNCTIONS).sort()).toEqual([...slots].sort());
 
     const form = new RegExp(SCHEMA.$defs.functionName?.pattern ?? "");
@@ -82,7 +82,6 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
       ],
       placeholder: ["placeholderAtP", "placeholderColon", "placeholderDollar", "placeholderQuestion"],
       temporalLiteral: [],
-      insertDocuments: [],
       boundEdit: [],
       binaryLiteral: [
         "binaryBinaryHex",
@@ -93,10 +92,8 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
         "binaryUnhex",
         "binaryZeroX",
       ],
-      rewriteDeclared: [],
       declareFromSample: [],
       typedLiteral: [],
-      columnWriters: [],
       createTableKeyClause: [],
     });
     // No inherited member of a list or of the record is a name.

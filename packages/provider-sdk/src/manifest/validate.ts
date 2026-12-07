@@ -849,7 +849,7 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
   if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
     return [schemaRefusal("sql-requests-beside-dialect", `${pointer}/requestFunctions`)];
   }
-  if (facts.selectRowBound === "top" && engine.sqlText?.updateTarget.selectListHeads.includes("top") !== true) {
+  if (facts.selectRowBound === "top" && engine.sqlText?.updateTarget.selectListHeads?.includes("top") !== true) {
     return [schemaRefusal("select-row-bound-unread", `${pointer}/selectRowBound`)];
   }
   const statesNone =
@@ -912,7 +912,7 @@ function sqlWritingRuleRefusals(
   }
   const families = new Set<string>();
   for (const kind of vocabularies.typeFamilyKinds) {
-    typeVocabulary.bareTypeFamily[kind].forEach((name, index) => {
+    (typeVocabulary.bareTypeFamily[kind] ?? []).forEach((name, index) => {
       if (families.has(name)) {
         refusals.push(schemaRefusal("type-name-duplicate", `${base}/typeVocabulary/bareTypeFamily/${kind}/${index}`));
       }

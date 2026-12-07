@@ -205,8 +205,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -301,7 +300,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -343,18 +341,13 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- Apache Druid: Cannot generate table DDL. Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task.",
-        "transactionWrapper": null,
         "reasons": [
           "Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task."
         ]
