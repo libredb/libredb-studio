@@ -11,10 +11,10 @@
  * -alpine-slim image, `--no-native-files` for the VSIX), to prove the kept addon and library are there, and to load
  * them where the channel's runtime can say so.
  *
- * Asserted as text where a real image or Windows build is out of reach in a unit test. The runtime proofs are the
- * image build asserts and load probes, the Windows zip probe and the engine-smoke DuckDB query
- * (tests/unit/scripts/engine-smoke.test.ts). The driver's dependency, the builds' externals, the payload and the
- * AppImage are held for every package that declares native files, by tests/unit/packaging-native-addons.test.ts,
+ * Asserted as text where a real image build is out of reach in a unit test. The runtime proofs are the image build
+ * asserts and load probes and the engine-smoke DuckDB query (tests/unit/scripts/engine-smoke.test.ts). The driver's
+ * dependency, the builds' externals, the payload, the AppImage and the Windows zip's load probe are held for every
+ * package that declares native files, by tests/unit/packaging-native-addons.test.ts,
  * tests/unit/packaging-bundled-providers.test.ts and tests/integration/packaging-native-addons.test.ts.
  */
 import { describe, expect, test } from "bun:test";
@@ -75,16 +75,6 @@ describe("the images", () => {
       expect(dockerfile).not.toContain("./node_modules/detect-libc");
     },
   );
-});
-
-describe("the Windows zip", () => {
-  test("load-probes the package's driver with the bundled node.exe", () => {
-    const workflow = readRepoFile(".github/workflows/release-artifacts.yml");
-
-    expect(workflow).toContain(
-      `(cd "$SMOKE_DIR" && ./node/node.exe -e "require('./providers/${DRIVER_DIR}/api.cjs'); console.log('duckdb probe ok')")`,
-    );
-  });
 });
 
 describe("the VS Code extension", () => {

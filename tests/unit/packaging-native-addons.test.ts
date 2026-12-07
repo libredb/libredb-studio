@@ -6,8 +6,9 @@
  *
  * Every word the guard refuses is read from the manifests of the repository's provider packages that declare
  * `runtime.native`: the package's name and directory, each declared native package, and the basename and the directory
- * of every declared `file` and the basename of every library. The callers are asserted as text, since a real payload
- * or AppImage build is out of reach in a unit test; the behaviour of the step and the probe is their own tests', and
+ * of every declared `file` and the basename of every library. The callers are asserted as text, since a real payload,
+ * AppImage or Windows zip build is out of reach in a unit test; the behaviour of the step and the probe is their own
+ * tests', and
  * tests/integration/packaging-native-addons.test.ts packs, keeps, requires and loads the real packages on the running
  * platform.
  */
@@ -75,8 +76,32 @@ const NATIVE_WORDS: readonly string[] = [
   ),
 ].sort();
 
-/** The packaging files the guard scans, each brought to naming no native word by the change that added it here. */
-const SCANNED = ["scripts/build-standalone-payload.sh", "scripts/build-desktop-appimage.sh"];
+/** The lines of a file from the first line holding `from` up to the line before the first later one holding `to`. */
+interface ScannedPart {
+  readonly file: string;
+  readonly from?: string;
+  readonly to?: string;
+}
+
+/** The packaging files and parts the guard scans, each brought to naming no native word by the change that added it. */
+const SCANNED: readonly ScannedPart[] = [
+  { file: "scripts/build-standalone-payload.sh" },
+  { file: "scripts/build-desktop-appimage.sh" },
+  { file: ".github/workflows/release-artifacts.yml", from: "\n  windows-package:\n", to: "\n  publish:\n" },
+];
+
+/** A scanned part's lines, each with its line number in the whole file. */
+function scannedLines(part: ScannedPart): readonly { readonly number: number; readonly text: string }[] {
+  const text = readRepoFile(part.file);
+  const start = part.from === undefined ? 0 : text.indexOf(part.from);
+  const end = part.to === undefined ? text.length : text.indexOf(part.to, start);
+  if (start < 0 || end < 0) throw new Error(`${part.file}: the part from ${part.from} to ${part.to} is not found`);
+  const first = text.slice(0, start).split("\n").length;
+  return text
+    .slice(start, end)
+    .split("\n")
+    .map((line, index) => ({ number: first + index, text: line }));
+}
 
 describe("the provider packages' native files in the packaging", () => {
   test("the repository holds a provider package that declares native files, so the guard has words to refuse", () => {
@@ -85,12 +110,12 @@ describe("the provider packages' native files in the packaging", () => {
   });
 
   test("no packaging script, image build file, launcher module or release step names a native file, a native package or a package that declares one", () => {
-    const hits = SCANNED.flatMap((file) =>
-      readRepoFile(file)
-        .split("\n")
-        .flatMap((line, index) =>
-          NATIVE_WORDS.filter((word) => line.includes(word)).map((word) => `${file}, line ${index + 1}: ${word}`),
+    const hits = SCANNED.flatMap((part) =>
+      scannedLines(part).flatMap((line) =>
+        NATIVE_WORDS.filter((word) => line.text.includes(word)).map(
+          (word) => `${part.file}, line ${line.number}: ${word}`,
         ),
+      ),
     );
     expect(hits).toEqual([]);
   });
@@ -153,6 +178,24 @@ describe("the payload builder and the AppImage builder", () => {
       expect(script).not.toMatch(/find "\$(?:BUNDLED_PROVIDERS_DIR|STAGE_PAYLOAD\/providers)"/);
       expect(script).not.toMatch(/-f "\$(?:BUNDLED_PROVIDERS_DIR|STAGE_PAYLOAD\/providers)/);
     }
+  });
+
+  test("the release job's Windows zip smoke runs the load probe on the extracted zip with the bundled node.exe", () => {
+    const workflow = readRepoFile(".github/workflows/release-artifacts.yml");
+    const job = workflow.slice(workflow.indexOf("\n  windows-package:\n"), workflow.indexOf("\n  publish:\n"));
+    const smoke = job.slice(job.indexOf("- name: Smoke test the final zip via libredb-studio.exe"));
+
+    expect(smoke).toContain("- name: Smoke test the final zip via libredb-studio.exe");
+    expect(smoke).toContain(
+      '(cd "$SMOKE_DIR" && ./node/node.exe "$(cygpath -w "$GITHUB_WORKSPACE/scripts/lib/probe-native-addons.mjs")" providers --native-target win32-x64)',
+    );
+    // The probe runs before the launcher boots the server, so a missing or broken addon fails the step by name.
+    expect(smoke.indexOf("probe-native-addons.mjs")).toBeLessThan(smoke.indexOf("exec ./libredb-studio.exe"));
+    // Studio's own storage driver is no provider's, so its probe stays.
+    expect(smoke).toContain(
+      `(cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")`,
+    );
+    expect(smoke).not.toMatch(/\.\/node\/node\.exe -e "[^"]*require\('\.\/providers\//);
   });
 
   test("the release job installs the dependencies the bundled step needs before it builds the AppImage", () => {

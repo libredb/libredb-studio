@@ -11,10 +11,10 @@
  * The addons statically link Rust crates whose notices the npm tarball does not carry, so THIRD_PARTY_NOTICES.txt
  * still travels with every artifact.
  *
- * Asserted as text where a real image or Windows build is out of reach in a unit test. The runtime proofs are the
- * image build asserts and load probes, the Windows zip probe and the engine-smoke Db2 connection
- * (tests/unit/scripts/engine-smoke.test.ts). The driver's dependency, the builds' externals, the payload and the
- * AppImage are held for every package that declares native files, by tests/unit/packaging-native-addons.test.ts,
+ * Asserted as text where a real image build is out of reach in a unit test. The runtime proofs are the image build
+ * asserts and load probes and the engine-smoke Db2 connection (tests/unit/scripts/engine-smoke.test.ts). The driver's
+ * dependency, the builds' externals, the payload, the AppImage and the Windows zip's load probe are held for every
+ * package that declares native files, by tests/unit/packaging-native-addons.test.ts,
  * tests/unit/packaging-bundled-providers.test.ts and tests/integration/packaging-native-addons.test.ts.
  */
 import { describe, expect, test } from "bun:test";
@@ -64,16 +64,6 @@ describe("the standalone payload", () => {
     expect(build).toContain('cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"');
     expect(build.indexOf("cp THIRD_PARTY_NOTICES.txt")).toBeGreaterThan(build.indexOf("prune-standalone-payload.sh"));
     expect(smoke).toContain('test -f "$SMOKE_DIR/THIRD_PARTY_NOTICES.txt"');
-  });
-});
-
-describe("the Windows zip", () => {
-  test("load-probes the package's driver with the bundled node.exe", () => {
-    const workflow = readRepoFile(".github/workflows/release-artifacts.yml");
-
-    expect(workflow).toContain(
-      `(cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('./providers/${DRIVER_DIR}/index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")`,
-    );
   });
 });
 
