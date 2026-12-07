@@ -7,9 +7,9 @@
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { recordExplainSupport } from "@/lib/db/client-capabilities";
+import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import type { ExplainFormat } from "@/lib/db/types";
-import { EXPLAIN_FORMATS, type ExplainMode, type ExplainStrategy, getExplainStrategy } from "@/lib/explain";
+import { type ExplainMode, type ExplainStrategy, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import type { Plan } from "@/lib/explain/types";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
@@ -20,18 +20,6 @@ import { countCodeStatements } from "@/lib/sql/statement-splitter";
  * any prefix and refuses a statement that carries more than one.
  */
 const PLAN_STATEMENT_SLACK_BYTES = 256;
-
-/**
- * How an engine's plan is asked and when: `asked` is `statement` where the server builds a plan statement of the
- * engine's own language and `request` where the editor's statement is sent with the execute request field `plan`;
- * `background` is whether the editor asks an estimate beside every run, and `liveEstimate` whether it asks one while
- * the person types.
- */
-interface PlanOffer {
-  readonly asked: "statement" | "request";
-  readonly background: boolean;
-  readonly liveEstimate: boolean;
-}
 
 /** A plan statement built of a statement, or a decline with the sentence a person reads, null where it has none. */
 type PlanStatementAnswer = { readonly statement: string } | { readonly declined: string | null };
@@ -56,8 +44,7 @@ export function planGrammar(engine: EngineRecord): SqlGrammar {
  * admission refuses for every format an engine declares and a session states.
  */
 function heldStrategy(engine: EngineRecord, format: string): ExplainStrategy {
-  const held = EXPLAIN_FORMATS.find((candidate): candidate is ExplainFormat => candidate === format);
-  const strategy = getExplainStrategy(held);
+  const strategy = getExplainStrategy(format);
   if (strategy === null) {
     throw new Error(
       `The engine record ${engine.id} asked a plan in the format ${JSON.stringify(format)}, which LibreDB Studio holds no explain strategy for: a host defect`,
@@ -66,16 +53,15 @@ function heldStrategy(engine: EngineRecord, format: string): ExplainStrategy {
   return strategy;
 }
 
-/** How `engine`'s plan is asked and when, from the format its record declares, or null where its record offers none. */
+/**
+ * How `engine`'s plan is asked and when (`PlanOffer`), from the format its record declares, the offer its catalog entry
+ * serves the browser, or null where its record offers none.
+ *
+ * @throws {Error} A host defect, naming the format, for a format Studio holds no strategy for (`heldPlanOffer`).
+ */
 export function planOfferOf(engine: EngineRecord): PlanOffer | null {
   const format = recordExplainSupport(engine).explainFormat;
-  if (format === undefined) return null;
-  const strategy = heldStrategy(engine, format);
-  return {
-    asked: strategy.planByRequest === true ? "request" : "statement",
-    background: strategy.backgroundPlan !== false,
-    liveEstimate: strategy.liveEstimate === true,
-  };
+  return format === undefined ? null : heldPlanOffer(format);
 }
 
 /**

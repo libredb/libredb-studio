@@ -60,7 +60,7 @@ function isQueryResult(value: unknown): value is QueryResult {
 
 export function hydrateAgentArtifact(
   payload: unknown,
-  explainFormat: ExplainFormat | undefined,
+  explainFormat: string | undefined,
   /**
    * The presentation the run recorded for this artifact, when it recorded one. It
    * comes from the ledger the rail is already reading, not from this payload: the

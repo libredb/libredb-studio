@@ -1059,6 +1059,25 @@ describe("record capabilities", () => {
     }
   });
 
+  test("a connection's explain format is text", () => {
+    const planned = plantedSqlEngine({ edit: withPlan() });
+    // A name no table of Studio's holds: the format is the package's own name, answered as it is stated.
+    const stated = `acme-plan-${randomUUID().slice(0, 8)}`;
+    const record: EngineRecord = {
+      ...planned.record,
+      client: { ...planned.record.client, editor: { ...planned.record.client.editor, explainFormat: stated } },
+    };
+    expect(recordExplainSupport(record)).toStrictEqual({ supportsExplain: true, explainFormat: stated });
+    expect(composedCapabilities(record)).toStrictEqual({
+      ...planned.capabilities,
+      explainFormat: stated,
+    });
+    expect(sessionExplainSupport(planned.record, { explainFormat: stated })).toStrictEqual({
+      supportsExplain: true,
+      explainFormat: stated,
+    });
+  });
+
   test("a package engine whose declared model states no object kinds gets capabilities with no objectKinds member, its absence reading as no kinds", () => {
     const planted = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.bare);
     // The SDK admits the model, and the session declares it: the model is stated, not absent.
@@ -1095,7 +1114,7 @@ describe("record capabilities", () => {
     expect(JSON.parse(JSON.stringify(answer))).toStrictEqual(answer);
   });
 
-  test("a record whose query language or explain format Studio does not hold, or whose model states more container levels than the tree draws, is refused by name as a host defect", () => {
+  test("a record whose query language Studio does not hold, or whose model states more container levels than the tree draws, is refused by name as a host defect", () => {
     const catalog = plantedCapabilitiesCatalog();
     const plain = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.plain);
     const plainSession = servedPackage(plain).session;
@@ -1107,10 +1126,6 @@ describe("record capabilities", () => {
     expect(recordCapabilities(plain, null, plainSession).queryLanguage).toBe("sql");
     expect(() => recordCapabilities(withEditor({ queryLanguage: "acmenolanguage" }), null, plainSession)).toThrow(
       'The engine "acmecapsplain" declares the query language "acmenolanguage", which LibreDB Studio holds no tab type for and admission refuses: a host defect.',
-    );
-    // The format is held whether or not the record offers an explain.
-    expect(() => recordCapabilities(withEditor({ explainFormat: "acme-plan" }), null, plainSession)).toThrow(
-      'The engine "acmecapsplain" declares the explain format "acme-plan", which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.',
     );
     const level = { id: "schema", label: "Acme level", labelPlural: "Acme levels" } as const;
     const threeLevels = { ...PLANTED_RICH_MODEL, containerLevels: [level, level, level] };

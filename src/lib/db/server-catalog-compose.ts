@@ -60,7 +60,8 @@
  * row from that data (`statementLanguageRow` in ./statement-language-row; none where it declares none) and holds the
  * data itself by reference, reads its
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
- * projection (`projectClientFacts`, through its composer `clientFactsOf`), composes its SQL
+ * projection (`projectClientFacts`, through its composer `clientFactsOf`), how its plan is asked read of its declared
+ * explain format by the strategy Studio holds for it (`heldPlanOffer` in src/lib/explain), composes its SQL
  * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
@@ -119,7 +120,7 @@ import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
 import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
+import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
@@ -893,7 +894,7 @@ export function composeServerCatalog(
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
   const forms = projectConnectionForms(declarations);
-  const clientFacts = projectClientFacts(declarations, HELD_LANGUAGE_IDS);
+  const clientFacts = projectClientFacts(declarations, heldPlanOffer, HELD_LANGUAGE_IDS);
   const engines = new Map<string, EngineRecord>();
   for (const claim of claims) {
     const { pkg, engine } = claim;

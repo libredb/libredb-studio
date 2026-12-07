@@ -85,8 +85,7 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  * stating that language's data states no words among its SQL statement facts.
  *
  * @throws {Error} A host defect: when the record's package declares no engine of the record's id, when its query
- * language is one Studio holds no tab type for, when its explain format is one Studio holds no strategy for, or when
- * its model states more container levels than the tree draws, or when its model names an address name list its
+ * language is one Studio holds no tab type for, or when its model states more container levels than the tree draws, or when its model names an address name list its
  * completion table does not hold, each of which admission refuses.
  */
 export function agentEngineDeclarations(engine: EngineRecord): AgentEngineDeclarations {

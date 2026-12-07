@@ -1067,10 +1067,11 @@ export interface ProviderCapabilities {
   queryDialect?: string;
   supportsExplain: boolean;
   /**
-   * Present iff supportsExplain is true (enforced by provider tests).
+   * Present iff supportsExplain is true (enforced by provider tests): the format the connection's plans are asked in,
+   * the provider package's own name for it, as its engine declares it or its session states it.
    * Undefined = no explain support; the UI hides the Explain button and tab.
    */
-  explainFormat?: ExplainFormat;
+  explainFormat?: string;
   supportsExternalQueryLimiting: boolean;
   /**
    * The create-table grammar Studio writes for this engine. Absent: no Create Table button, no

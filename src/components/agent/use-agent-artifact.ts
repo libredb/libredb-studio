@@ -4,7 +4,6 @@ import { appFetch } from "@/lib/config/base-path";
 import { useCallback, useRef, useState } from "react";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { AgentChartSpec } from "@/lib/agent/types";
-import type { ExplainFormat } from "@/lib/db/types";
 import { type AgentArtifactHydration, hydrateAgentArtifact } from "./hydration";
 
 /**
@@ -39,7 +38,7 @@ export interface AgentArtifactReference {
 
 export interface AgentArtifactOptions {
   /** The connected provider's plan format, for a plan artifact. */
-  readonly explainFormat: ExplainFormat | undefined;
+  readonly explainFormat: string | undefined;
   /** Called once an artifact is hydrated, so the caller can show that surface. */
   readonly onShown: (surface: AgentArtifactHydration["surface"]) => void;
   /** The app's own words about why a result could not be shown. */

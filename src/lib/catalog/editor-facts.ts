@@ -2,14 +2,15 @@
  * The editor's per-engine facts, read from the served engines' entries in the page's engine catalog (`ClientCatalog`,
  * ./client-catalog; `useEngineCatalog` in src/hooks/use-client-catalog.ts) and never from a generated record or by
  * type: the tab type an engine's tabs open under, the Monaco language a tab type renders in, the accent an agent
- * answer's statement block takes in a Monaco language, and the execution UI (the rolled-back notice's commit keyword
- * and the consent card's deadline). Query history's mask is the dialect row of the same entry
+ * answer's statement block takes in a Monaco language, the execution UI (the rolled-back notice's commit keyword
+ * and the consent card's deadline), and how the engine's plan is asked and when (`planOfferOf`). Query history's mask is the dialect row of the same entry
  * (`historyMaskOf` in src/lib/history-mask.ts). The server composes each entry from its package's declaration
  * (docs/providers/CONTRACT.md, clauses S-23, M-50 and C-116).
  *
  * No reader of the entry's explain format is here: a provider may answer a connection's explain format per connection
  * (some engines measure theirs at connect), so the editor keeps reading the
- * connection's own answer from provider-meta (clause M-49), which for a package engine is its entry's value. The
+ * connection's own answer from provider-meta (clause M-49), which for a package engine is its entry's value. How the
+ * plan is asked is the engine's, not the connection's, so it is read from the entry. The
  * dialect row's four offers and the editor language registry's stated facts are read from the generated records still,
  * and move onto the entry in a later change.
  *
@@ -31,6 +32,7 @@
  */
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
+import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { ExecutionUiSpec } from "@/lib/db/execution-ui/types";
 import type { QueryTab } from "@/lib/types";
 import type { ClientCatalog, ClientEngine } from "./client-catalog";
@@ -127,4 +129,12 @@ export function languageAccent(catalog: ClientCatalog, language: string): string
 /** The execution UI the active engine's entry states, or `NO_CONNECTION_EXECUTION_UI` with no connection open. */
 export function executionUiOf(engine: ClientEngine | null): ExecutionUiSpec {
   return engine === null ? NO_CONNECTION_EXECUTION_UI : engine.client.editor.executionUi;
+}
+
+/**
+ * How the active engine's plan is asked and when, as its entry states it (`PlanOffer`): null where its entry states no
+ * explain format, and with no connection open.
+ */
+export function planOfferOf(engine: ClientEngine | null): PlanOffer | null {
+  return engine === null ? null : engine.client.editor.plan;
 }
