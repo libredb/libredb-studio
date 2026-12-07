@@ -845,9 +845,10 @@ export interface DiscoveredResource {
  *
  * - `connection`: the connection's fields, held as a discovered container's are (1 to `DISCOVERED_FIELDS_MAX` texts,
  *   never `host`, `port` or `connectionString`); `port`, an integer of 1 to 65535, left out for the engine's default
- *   port (`connection.defaults.port`); and `member`, the RFC 1123 label of the pod of the Service the connection
- *   dials, left out to dial the Service itself. Studio writes the host from the Service it checked, so no answer names
- *   a host. Whether each field is one its engine's connection takes is Studio's to read.
+ *   port (`connection.defaults.port`); and `member`, the name of the pod of the Service the connection dials, an RFC
+ *   1123 subdomain of at most 253 characters, left out to dial the Service itself. Studio writes the host from the
+ *   Service it checked, `<member>.<service>`, so no answer names a host, and refuses a host that is no DNS name by its
+ *   own rule, naming the label or the length at fault. Whether each field is one its engine's connection takes is Studio's to read.
  * - `missing`: a key of the kind's `secret.kept` the Secret lacks, which Studio names as the reason it skipped the row.
  * - `refused`: the id of one of the engine's declared `resourceDiscovery.refusals`, whose sentence Studio shows with
  *   its slots filled from names, never from a Secret value.
@@ -871,8 +872,14 @@ export type ResourceConnectionFunction = (resource: DiscoveredResource) => Resou
 /** The form of a Secret key a resource connection names as missing, the manifest schema's `resourceSecretKey`. */
 const RESOURCE_SECRET_KEY = /^[A-Za-z0-9._-]{1,253}$/;
 
-/** The form of the pod a resource connection dials, an RFC 1123 label. */
-const RESOURCE_MEMBER = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+/**
+ * The form of the pod a resource connection dials, an RFC 1123 subdomain, as a pod's name is: the label and length
+ * rules of the host built on it are Studio's host rule's, so a refusal names the label or the length at fault.
+ */
+const RESOURCE_MEMBER = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
+
+/** The longest pod name a resource connection may name, an object name's bound. */
+const RESOURCE_MEMBER_MAX_CHARACTERS = 253;
 
 /** The highest port a resource connection may name. */
 const RESOURCE_PORT_MAX = 65_535;
@@ -1968,10 +1975,10 @@ function discoveredFieldsOf(answer: Record<string, unknown>): Readonly<Record<st
  * A resource connection, held to its form and bounds and copied into Studio's own frozen record: a plain record whose
  * own `kind` is `missing` beside exactly `key`, a text of the Secret key form; `refused` beside exactly `id`, a text of
  * the refusal code form of at most 32 characters; or `connection` beside `fields`, read as a discovered connection's
- * are, and, each only where stated, `port`, an integer of 1 to 65535, and `member`, an RFC 1123 label. Every member is
- * read by its own data descriptor, so a getter is refused and never called. Whether the key is one the kind keeps, the
- * id one the engine declares and each field one its connection takes is Studio's to read, since the engine is not
- * handed here.
+ * are, and, each only where stated, `port`, an integer of 1 to 65535, and `member`, an RFC 1123 subdomain of at most
+ * 253 characters. Every member is read by its own data descriptor, so a getter is refused and never called. Whether
+ * the key is one the kind keeps, the id one the engine declares and each field one its connection takes is Studio's to
+ * read, since the engine is not handed here, and so is whether the host Studio builds on the member is a DNS name.
  */
 function resourceConnectionOf(answer: unknown): ResourceConnection | FunctionAnswerRefusal {
   if (!isPlainRecord(answer)) return "wrong-form";
@@ -2013,7 +2020,12 @@ function resourceConnectionOf(answer: unknown): ResourceConnection | FunctionAns
   }
   if (statesMember) {
     const member = readOwn(answer, "member");
-    if (member.kind !== "data" || typeof member.value !== "string" || !RESOURCE_MEMBER.test(member.value)) {
+    if (
+      member.kind !== "data" ||
+      typeof member.value !== "string" ||
+      member.value.length > RESOURCE_MEMBER_MAX_CHARACTERS ||
+      !RESOURCE_MEMBER.test(member.value)
+    ) {
       return "wrong-form";
     }
     connection.member = member.value;
