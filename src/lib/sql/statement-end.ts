@@ -104,7 +104,7 @@ function isStatementText(kind: SqlSpanKind): boolean {
  *
  * 1. **A span that never closes** - an unterminated block comment or literal, or
  *    a quote behind an odd backslash run, which `spans.ts` reports as
- *    undeterminable because MySQL escapes with backslashes and PostgreSQL does
+ *    undeterminable because one dialect escapes with backslashes and another does
  *    not, so the two readings end the statement in different places. (A `$` in a
  *    bare identifier reaches this too under the tagged reading: `a$b$c` opens a
  *    dollar-quote tag that never closes; a row with `dollarTags: false` reads it
@@ -112,9 +112,8 @@ function isStatementText(kind: SqlSpanKind): boolean {
  *    after the statement's own `;`, which is a syntax error rather than too many
  *    rows.
  * 2. **A `#` line comment in the trailing run, and ONLY where no dialect was
- *    named.** `#` is a comment marker in MySQL, MariaDB and ClickHouse and
- *    ordinary code in the rest - `#tmp` is a T-SQL temp table, `ID#` a legal
- *    Oracle identifier, `flags # 5` a PostgreSQL XOR, `#id` a SQLite bind
+ *    named.** `#` is a comment marker in some dialects and ordinary code in the rest - `#tmp` is a batch dialect's
+ *    temp table, `ID#` a legal identifier, `flags # 5` an XOR, `#id` a bind
  *    variable - and nothing in the TEXT tells the two apart (`#note` and `#tmp`
  *    are the same characters). Cutting on the wrong one emits
  *    `SELECT * FROM LIMIT 500 #tmp`. A caller that names its dialect has told
@@ -122,7 +121,7 @@ function isStatementText(kind: SqlSpanKind): boolean {
  *    (#292); there the `#` run is reported as part of the statement rather than
  *    trimmed off it, because the reading that costs least when wrong is the
  *    LONGER one: a bound written after a `#` is then still found
- *    (`… FROM #tmp ORDER BY id FETCH NEXT 10 ROWS ONLY` is a bounded T-SQL page,
+ *    (`… FROM #tmp ORDER BY id FETCH NEXT 10 ROWS ONLY` is a bounded page in that batch dialect,
  *    and a caller that could not see that bound would add a second), while the
  *    opposite mistake only reports a bound the caller responds to by leaving the
  *    statement alone - which is what it does here anyway.

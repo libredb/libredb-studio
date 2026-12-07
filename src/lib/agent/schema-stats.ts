@@ -26,7 +26,7 @@
  * standing defect class in this repository is claiming a precision you do not have:
  *
  *  1. Every number that reaches a model is labelled an estimate, and the two ways
- *     PostgreSQL spells "I do not know" — `reltuples` of -1 (never counted, PG14+)
+ *     one engine spells "I do not know" - `reltuples` of -1 (never counted, since its release 14)
  *     and `n_distinct` of 0 — become ABSENCE here rather than a number.
  *  2. A `n_distinct` ratio (negative, a fraction of the row count) is converted only
  *     where there is a row estimate to convert it against, and the result is labelled
@@ -65,7 +65,7 @@ export type AgentStatisticsUnavailableCode =
    * is true and `statisticsShown` is false.
    */
   | "DIALECT_HAS_NO_STATISTICS"
-  /** The engine holds no statistics at all yet: SQLite before its first `ANALYZE`. */
+  /** The engine holds no statistics at all yet: an embedded engine before its first `ANALYZE`. */
   | "STATISTICS_NEVER_COLLECTED"
   /** A read did not complete: refused, denied, out of budget, or a database error. */
   | "STATISTICS_READ_REFUSED"
@@ -103,16 +103,15 @@ const unavailable = (reasonCode: AgentStatisticsUnavailableCode): AgentSchemaSta
 /**
  * Reads what this engine estimates about its own tables, through the audited path.
  *
- * The SQLite probe is not optional and is not decoration: `sqlite_stat1` does not
- * exist until an explicit `ANALYZE` has run, and SQLite resolves table names when it
+ * An embedded engine's probe is not optional and is not decoration: its statistics table does not
+ * exist until an explicit `ANALYZE` has run, and that engine resolves table names when it
  * PREPARES a statement, so the statistics read fails outright on a database nobody
  * has analysed. That failure is a fact about the database, not about the run, and
  * running the probe first is what lets it be reported as "no statistics" instead of
  * as a database error the model would try to repair.
  *
- * The cost is therefore ONE statement on PostgreSQL and SQL Server and TWO on SQLite
- * and libSQL, which probes the same way, out of the same per-run statement budget
- * every other read is drawn from.
+ * The cost is therefore ONE statement on an engine without the probe and TWO on an engine
+ * that probes, out of the same per-run statement budget every other read is drawn from.
  */
 export async function readSchemaStatistics(context: AgentToolContext): Promise<AgentSchemaStatistics> {
   const dialect = context.connection.type;
@@ -292,7 +291,7 @@ export function packSchemaStatistics(
     return "Estimated table statistics were read for this run, but its inventory carries no tables, so there is nothing to report them against.";
   }
 
-  // SQLite's per-column gap is not worth stating to a reader that is being shown no
+  // An engine's per-column gap is not worth stating to a reader that is being shown no
   // column either way: it would be the only sentence about columns in a context whose
   // point is that it carries none.
   const reading = engineServerDialect(statistics.dialect).statistics;

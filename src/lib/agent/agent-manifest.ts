@@ -102,11 +102,12 @@ export const AGENT_LANGUAGE_COPY: Readonly<Record<AgentModuleLanguageId, AgentLa
 
 /**
  * The operation each language's `inspect_plan` drives, which is the id a run's plan artifacts are recorded under;
- * null for a language with no plan to read (no kubectl variant offers `inspect_plan`). It is projected from the module
- * languages alone: a language declared as data has no plan to read (`composeDeclaredClientPack` fixes its
- * `planEstimateOperation` at null), so the set below is the same over every registry. Kept here, client-safe, so
- * every reader that asks whether an artifact is a plan reads one record rather than a set of its own, and a
- * language's plans count wherever plans are counted. `agent-manifest.test.ts` holds each entry to the
+ * null for a language with no plan to read (a command-line language whose variants offer no `inspect_plan`). It is
+ * projected from the module languages alone: a language declared as data has no plan to read
+ * (`composeDeclaredClientPack` fixes its `planEstimateOperation` at null), so the set below is the same over every
+ * registry. Kept here, client-safe, so every reader that asks whether an artifact is a plan reads one record rather
+ * than a set of its own, and a language's plans count wherever plans are counted. `agent-manifest.test.ts` holds each
+ * entry to the
  * `inspect_plan` definition the run is offered.
  */
 export const AGENT_PLAN_ESTIMATE_OPERATION: Readonly<Record<AgentModuleLanguageId, AgentOperationId | null>> =
@@ -187,7 +188,7 @@ export type AgentPlanDeliverable = { readonly kind: "statement"; readonly noun: 
  * One workflow on one statement language: what it is offered, what it is told, and what it is judged by.
  *
  * Tool overrides are keyed by the variant rather than by the language, because a language's tools are not uniform
- * across its workflows: what one kubectl workflow is offered says nothing about what another is.
+ * across its workflows: what one workflow of a command-line language is offered says nothing about what another is.
  */
 export interface AgentWorkflowVariant {
   /** The tools an agent-mode run is offered, in the order they are sent. */

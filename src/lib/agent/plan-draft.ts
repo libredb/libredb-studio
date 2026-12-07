@@ -66,7 +66,7 @@ const REFUSAL_LINE = /^\s*NO STATEMENT:\s*(.*)$/i;
  * Measured on two local models asked for the same plan. One wrote the engine tag
  * on its own line and the statement under it, backticks and all left out:
  *
- *     sqlite
+ *     <engine tag>
  *     SELECT table_name FROM information_schema.tables WHERE table_schema = 'public';
  *
  * and lost the cell to `no-statement` — the plan-mode bar — for a formatting slip around
@@ -145,8 +145,8 @@ function fencedBlock(
   if (sql.length === 0 || !isQueryFenceTag(tag, fenceTags)) return null;
   // A block the model tagged for ANOTHER engine is not this run's deliverable (#396
   // review). `isQueryFenceTag` answers "is this a query", which is yes for `mysql` on
-  // a PostgreSQL connection — and the recorder stamps the event with the CONNECTION's
-  // dialect, so taking it would file the model's MySQL as PostgreSQL and report the
+  // a connection of another engine - and the recorder stamps the event with the CONNECTION's
+  // dialect, so taking it would file the model's statement under this connection's dialect and report the
   // run as answered. An untagged fence and a bare `sql` name no engine and so cannot
   // contradict one; only an explicit engine can.
   const named = fenceTagEngine(tag, fenceTags);
@@ -258,7 +258,7 @@ function closingProse(text: string): {
     Collected here rather than re-scanned afterwards, and that is what makes the relaxed
     reading safe: a fence the model tagged for ANOTHER engine is rejected on purpose
     (`fencedBlock`), and a reader that went back over the whole text would find the SELECT
-    inside that rejected fence and take it anyway — filing the model's MySQL as this
+    inside that rejected fence and take it anyway - filing the model's statement for another engine as this
     connection's dialect, which is the exact mislabelling the rejection exists to prevent.
     Caught by the eval that pins it.
   */
@@ -329,8 +329,8 @@ function closingProse(text: string): {
  *
  * Under THIS CONNECTION'S grammar, the one its engine's record reads statements under,
  * a provider package's engine's included. Where a statement ends is exactly the question
- * the grammar record answers per engine, and the answers differ on shipped ones: `//` is a line comment in CQL and
- * ClickHouse and an operator name or a syntax error everywhere else, so a draft whose
+ * the grammar record answers per engine, and the answers differ on shipped ones: `//` is a line comment in two
+ * shipped dialects and an operator name or a syntax error everywhere else, so a draft whose
  * comment carried a `;` was cut at that `;` and the run recorded HALF its statement -
  * scored as a shortfall against a model that wrote a good one. The grammar record is a
  * pure lookup over a frozen table, so it costs this file's browser boundary nothing;

@@ -77,7 +77,7 @@ export function resolveInventoryAddress(
  *
  * The pair matters as much as the entry. An earlier version composed from the
  * model's own spelling, so an unqualified `orders` that resolved to `sales.orders`
- * composed `FROM "orders"`, leaving PostgreSQL's `search_path` to decide which
+ * composed `FROM "orders"`, leaving the engine's search path to decide which
  * relation was actually read while the ledger said `sales.orders` had been
  * profiled. Found by review on #345; the profile now targets what it resolved.
  */
@@ -107,7 +107,7 @@ export interface ResolvedProfileTarget {
  *
  * Everything #345 bought is unchanged, because the address rule already makes those refusals
  * for its own reasons. A NAMED qualifier is still part of the answer and is still never
- * matched against a bare entry: `sales.orders` is not a suffix of `["orders"]`, so SQLite's
+ * matched against a bare entry: `sales.orders` is not a suffix of `["orders"]`, so an engine's
  * unqualified `orders` cannot be targeted as `other.orders`. And a spelling two entries
  * answer to at the same length is still refused rather than guessed between, which is the
  * case where a guess profiles the table the caller did not name.

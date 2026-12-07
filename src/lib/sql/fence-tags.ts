@@ -56,7 +56,7 @@ export function isGenericFenceTag(tag: string): boolean {
  * The distinction this draws is the one `isQueryFenceTag` cannot: that predicate asks
  * whether a block holds a query at all, and answers yes for `mysql` on a PostgreSQL
  * connection. A reader that then records the block under the connection's own dialect
- * has relabelled the model's MySQL as PostgreSQL — it says the run drafted something
+ * has relabelled the model's statement for that engine as this one's - it says the run drafted something
  * for this database that the run explicitly wrote for another one, which is the
  * false-self-description defect this repository keeps finding.
  *

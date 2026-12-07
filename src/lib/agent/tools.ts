@@ -670,8 +670,8 @@ export interface AgentOperationRequest {
   /** The statement as it will be evaluated — composed by the server for two of the tools. */
   readonly sql: string;
   /**
-   * The key the descriptor's input carries the statement under: `sql` for `sql.query.read`, `statement` for
-   * `kubectl.query.read`, and the key a declared language's read names. Absent reads as `sql`, so every
+   * The key the descriptor's input carries the statement under: `sql` for `sql.query.read`, and the key a declared
+   * language's read names, such as `statement` for a command-line language's read. Absent reads as `sql`, so every
    * server-composed SQL read is unchanged. The request keeps `sql` as its own field name because it is this server's
    * text, not the model's argument, and every layer from the descriptor to the provider reads that one text.
    */
@@ -1248,7 +1248,7 @@ const DENIAL_ADVICE_TEXT: Record<DenialAdvice, string> = {
  * denial back to are the same string.
  *
  * A shape denial is told in the statement language's own words where the language has
- * them: a kubectl read is neither valid nor invalid SQL. SQL keeps its sentence (D6).
+ * them: a command-line language's read is neither valid nor invalid SQL. SQL keeps its sentence (D6).
  */
 function denialText(reasonCode: PolicyDenyCode, policyVersion: string, language: AgentStatementLanguageId): string {
   const advice = DENIAL_ADVICE[reasonCode];
@@ -1427,8 +1427,8 @@ function exampleReportCall(events: readonly AgentRunEvent[]): string | undefined
  * Renders result rows for a prompt.
  *
  * `bigint` is replaced rather than left to `JSON.stringify`, which throws on one:
- * `node:sqlite` returns a BigInt for an INTEGER outside the safe range, and mysql2
- * can too, so this is a live shape rather than a defensive guess.
+ * `node:sqlite` returns a BigInt for an INTEGER outside the safe range, and an engine's
+ * driver can too, so this is a live shape rather than a defensive guess.
  *
  * A binary cell (`asBytes` recognises it — the wire-serialized `{type:"Buffer",…}`
  * shape and a live `Uint8Array` both count) is replaced by `binaryText`, the same
@@ -1520,10 +1520,10 @@ function auditDeadlineRefusal(
  * - **`QueryCancelledError`** covers an OPERATOR cancel (`pg_cancel_backend`,
  *   `canceling statement due to user request`) and stays repairable at the query
  *   phase for the same reason a `TimeoutError` is: narrowing the read is a rewrite
- *   the model can make. Since #1145 a PostgreSQL `statement_timeout` — the budget
- *   this layer itself installs via the `SET LOCAL statement_timeout` in
- *   `PostgresSession.queryReadOnly()` (packages/provider-postgres/src/session.ts)
- *   — no longer arrives here: `mapDatabaseError` now recognises `canceling statement
+ *   the model can make. Since #1145 an engine's own statement timeout - the budget
+ *   this layer itself installs through the engine's read-only session, which sets the
+ *   timeout inside its transaction (its provider package's session module)
+ *   - no longer arrives here: `mapDatabaseError` now recognises `canceling statement
  *   due to statement timeout` BEFORE its cancellation branch and returns a
  *   `TimeoutError` (`errors.ts`), which is also repairable at this phase, so the
  *   repair loop is unchanged. Both classes stay OUT of `ENVIRONMENT_FAILURES`.
@@ -1570,7 +1570,7 @@ const ENVIRONMENT_FAILURES = [
  * driver error through, and its fall-through is the BASE `DatabaseError` (the final
  * fallback in `mapDatabaseError()` in `src/lib/db/errors.ts`) — so an enumeration of
  * `QueryError | TimeoutError` missed the most canonical repairable failure of all:
- * `no such table: ordrs` on SQLite, and PostgreSQL's `operator does not exist`,
+ * `no such table: ordrs` on one shipped engine, and another's `operator does not exist`,
  * `invalid input syntax for type …`, `function … does not exist` and `division by zero`.
  * Each of those escaped this layer as a raw throw instead of becoming a repairable
  * refusal, which killed the repair loop for exactly the errors it exists to serve.
@@ -1839,8 +1839,8 @@ function columnsThatExist(message: string, connection: EngineConnection): string
     return `${missing} is in ${holders.join(", ")} — join through one of those, or qualify it.`;
   }
   const [, qualifier, missing] = qualified;
-  // The inventory names a table as the engine qualifies it — `public.engineering` on
-  // PostgreSQL — while the error names it as the statement wrote it, usually bare. So the last
+  // The inventory names a table as the engine qualifies it - `public.engineering` on
+  // a schema-qualifying engine - while the error names it as the statement wrote it, usually bare. So the last
   // segment is compared as well, which is what makes the two spellings meet.
   const wanted = qualifier.toLowerCase();
   const table = snapshot.objects.find((entry) => {
@@ -1897,7 +1897,7 @@ function columnsThatExist(message: string, connection: EngineConnection): string
  * Takes no connection: neither branch reads our own state, which is why neither can be free. The row
  * branch is decided by the failure's error kind, a row budget refusal of the provider's or of Studio's
  * own, and names the bound that refusal's own sentence states (`rowBudgetIn`), never the run's row
- * budget: a provider may refuse at a lower bound of its own (InfluxQL's cell cut, a search engine's
+ * budget: a provider may refuse at a lower bound of its own (a time-series engine's cell cut, a search engine's
  * result limit), and a LIMIT it refuses again costs another repair attempt. A row budget refusal whose
  * sentence states no bound gets no row advice, since no LIMIT is known to pass. The catalog branch is
  * derived from the engine's message and from the engine this connection IS.
@@ -2701,11 +2701,10 @@ function composedSqlOutcome(error: unknown): AgentToolOutcome {
  * read — the server composes the statement, so no fourth operation descriptor is
  * needed and the reach is audited exactly like every other one.
  *
- * The two engines answer differently, and the difference is real rather than
- * cosmetic: PostgreSQL returns a structured column inventory from
- * `information_schema`, while SQLite returns each object's own DDL text from
- * `sqlite_master`, because the guard refuses the `pragma_*` table-valued functions
- * that would give SQLite a structured column list (see `composed-sql.ts`).
+ * The engines answer differently, and the difference is real rather than
+ * cosmetic: one engine returns a structured column inventory from `information_schema`, while an embedded engine
+ * returns each object's own DDL text from its schema table, because the guard refuses the `pragma_*` table-valued
+ * functions that would give it a structured column list (see `composed-sql.ts`).
  */
 export async function inspectSchemaTool(
   context: AgentToolContext,
@@ -2783,12 +2782,12 @@ export type AgentObjectInventoryRead =
 
 /**
  * Whether a run's object-inventory grounding is taken under the execution profile its statements are sent under: an
- * agent-mode run of a workflow that sends statements, on an engine whose statement language is its own (`kubectl`,
- * `mongo`). Such a run is refused at its grounding exactly where its first statement would be. A run on an engine whose
- * dialect states a catalog capture, a provider package's, grounds through the composed catalog
+ * agent-mode run of a workflow that sends statements, on an engine whose statement language is its own (a command-line
+ * or a document language). Such a run is refused at its grounding exactly where its first statement would be. A run
+ * on an engine whose dialect states a catalog capture, a provider package's, grounds through the composed catalog
  * (its dialect's `catalogCapture`), under the read-only profile already; the other SQL
  * engines ground through `readObjectInventoryForGrounding` under the operations profile, which refuses only what their
- * own read-only open refuses, such as SQL Server's privileged principal (#1744's D345). Plan mode and the operations
+ * own read-only open refuses, such as one engine's privileged principal (#1744's D345). Plan mode and the operations
  * workflow send no statement of the model's and ground under the operations profile.
  */
 export function groundsUnderExecutionProfile(context: AgentToolContext): boolean {
@@ -2818,8 +2817,8 @@ function groundingStatementsUnderExecutionProfile(context: AgentToolContext): bo
  * inspection, and the one that answers a question neither of the other two can: WHAT KIND
  * each entry is. A composed `information_schema.columns` read returns a view's columns
  * beside a table's with nothing to tell them apart, and `getSchema()` answers one flat
- * list on every engine, so a run was handed a view, a materialized view, a Redis key
- * grouping and a Druid datasource under one word. #414 measured what a model does with
+ * list on every engine, so a run was handed a view, a materialized view, a key-value
+ * engine's key grouping and an analytics engine's datasource under one word. #414 measured what a model does with
  * that.
  *
  * TAKEN ON THE PROVIDER GROUNDING PATH ONLY, which is what makes the profile below the right
@@ -2833,8 +2832,8 @@ function groundingStatementsUnderExecutionProfile(context: AgentToolContext): bo
  *
  * The dialects that do not take it are NOT the dialects without kinds (#789 fix round 3). A
  * composed path composes the kind as well: its statement selects the engine's own word for the
- * relation and `context-snapshot.ts` maps that onto the id the provider declares, so PostgreSQL
- * and SQLite are kinded without a provider call and without leaving the envelope.
+ * relation and `context-snapshot.ts` maps that onto the id the provider declares, so an engine
+ * whose dialect states a catalog capture is kinded without a provider call and without leaving the envelope.
  * `context-snapshot.ts` is where both halves of that are written, beside the two paths it
  * chooses between.
  *
@@ -2862,7 +2861,7 @@ function groundingStatementsUnderExecutionProfile(context: AgentToolContext): bo
  * call per container and pays for itself twice: a kind the engine answers `{ count: 0 }`
  * for is not listed at all, and a kind whose count is SAMPLED is marked, which is the only
  * way this read can know its own listing is a floor. `listObjects` reports no bound of its
- * own, so without the count a Redis keyspace listing bounded by a 1,000-key `SCAN` would
+ * own, so without the count a key-value keyspace listing bounded by a 1,000-key `SCAN` would
  * reach the model as the whole keyspace.
  */
 export async function readObjectInventoryForGrounding(context: AgentToolContext): Promise<AgentObjectInventoryRead> {
@@ -3011,7 +3010,7 @@ async function groundingTreeTarget(
  * THE ONE EXCEPTION is a kind that declares `countIsListing` (`kindCountIsListing()`, #1089 4.7):
  * its count and its listing are one read, so a refused count IS a refused listing, and listing it
  * anyway would meet the same refusal and lose the whole capture, which is how every plan run on an
- * etcd connection that is not root would start with no inventory at all. For such a kind the walk
+ * connection of one key-value engine that is not root would start with no inventory at all. For such a kind the walk
  * sends no listing and carries the provider's sentence as the kind's `unavailable`, which
  * `inventoryNotes` in `context-snapshot.ts` tells the run; a kind that declares nothing is listed
  * exactly as before.
@@ -3198,8 +3197,8 @@ function inventoryKind(
     labelPlural: spec.labelPlural,
     ...read,
     // The refusal `tablesAreDerivedGroupings` carries is about the rows of the inventory,
-    // which are the relation kinds: a Redis Function Library is a named object and a Redis
-    // key pattern is not, and both are declared by the one provider that sets the flag.
+    // which are the relation kinds: a function library is a named object and a key pattern
+    // is not, and both are declared by the one provider that sets the flag.
     ...(capabilities.tablesAreDerivedGroupings === true && spec.role === "relation" ? { derivedGroupings: true } : {}),
   };
 }
@@ -3213,7 +3212,7 @@ function inventoryKind(
  *
  * The default is read off this walk and carried out of it because the join downstream ties
  * without it (#789). A bare `orders` in the flat reading answers two databases on any
- * MySQL server holding `app` beside `app_test`, and the object side of the join walks both
+ * server holding `app` beside `app_test` (measured on one shipped engine), and the object side of the join walks both
  * while the flat side is a reading of ONE. `sessionDefaultContainer` is the shared rule for
  * which container that is, taken at the DEEPEST level only under ruling 5a2, and `enumerationOf`
  * reads it, with each container's kinds, off that level. This walk calls it rather than
@@ -3345,8 +3344,8 @@ function topLevelListing(
  * One server-composed statement, taken as part of a run's grounding.
  *
  * The narrow companion to `readCatalogForGrounding`, for the one composed statement
- * that is not a catalog KIND: SQLite's `sqlite_stat1` availability probe, which has
- * to be its own statement because SQLite resolves table names at prepare time (see
+ * that is not a catalog KIND: an embedded engine's statistics table availability probe, which has
+ * to be its own statement because that engine resolves table names at prepare time (see
  * `composeStatisticsAvailabilityProbe`). The caller composes it — this layer neither
  * accepts nor builds SQL from anything a model wrote — and the statement guard,
  * the policy pipeline and the audit stream are the same ones every other call meets.
@@ -3561,7 +3560,7 @@ async function readCatalog(
     // selector for it rather than expecting these calls to pass.
     //
     // The NORMALIZED name is declared, not the model's spelling: the composer
-    // accepts SQLite's `main` case-insensitively while `withinAllowlist` compares
+    // accepts an embedded engine's `main` case-insensitively while `withinAllowlist` compares
     // case-sensitively, so declaring a raw `MAIN` would compose fine and then be
     // denied against a `["main"]` allowlist.
     // The engine's `declaredSchema` is that fold, and an engine without one declares the
@@ -3594,7 +3593,7 @@ async function readCatalog(
     Measured, and it is the server answering wrongly rather than the model asking wrongly.
     This repository's own `query-optimization` eval objective is "Why is the employee listing
     query slow?" — and there is no `employee_listing` object in the sample, because "employee
-    listing" names a QUERY. Models called `inspect_schema` for it, the composed `sqlite_master`
+    listing" names a QUERY. Models called `inspect_schema` for it, the composed schema table
     read matched nothing, and this function returned a COMPLETED step with `rowCount: 0` and a
     citable correlation id. The model then cited it, as it should be able to cite anything the
     server called a success, and `restsOnlyOnEmptyResults` scored the run `empty-evidence`.
@@ -3720,8 +3719,7 @@ const instant = (value: Date | undefined): string | null => (value === undefined
  *
  * `schemaColumn` is what makes the `schema` selector mean the same thing on every
  * engine. The provider methods are asked to narrow where their signature allows it,
- * but four of them took no options at all (`oracle.getTableStats`,
- * `mssql.getTableStats`, `mssql.getIndexStats` and the legacy MongoDB provider's `getTableStats`), so a
+ * but four of the legacy providers' statistics methods took no options at all, so a
  * narrowing that lived only in the arguments would be silently dropped on those
  * engines and the run would report another schema's tables as the one it asked for.
  * The reading therefore names the projected column its schema lives in, and the
@@ -3737,7 +3735,7 @@ interface CuratedReading {
   /**
    * What the rows ARE, when the provider declares that its answer is only part of what the engine
    * holds, read off the run's labels. It goes in the header the model reads the rows under, as
-   * "estimated" does for the statistics inventory. The Prometheus table list is the metrics with the
+   * "estimated" does for the statistics inventory. One metrics engine's table list is the metrics with the
    * most head series, and 50 of them under "table statistics, 50 row(s)" read as the count of every
    * table. That is a cap read as a count, the defect #513 closed for this run's own bounds in
    * `runCuratedRead`; a provider's own ranked list never meets those bounds, so only the provider's
@@ -3785,16 +3783,14 @@ function schemaRequest<P extends "tables" | "indexes">(panel: P, input: AgentCur
  * lists, and those are the two readings that have their own kind: projecting them
  * here as well would give one fact two shapes and two ways to be cited. Their
  * LENGTHS used to travel here, and that was the same defect one size down: every
- * provider that fills either list caps it (5 slow-query rows on MySQL's
- * `HEALTH_SLOW_QUERY_LIMIT`, PostgreSQL's `LIMIT 5`, SQL Server's `TOP 5`, Oracle's
- * `ROWNUM <= 5`, MongoDB's `.limit(5)`, Couchbase and ClickHouse `{ limit: 5 }`; and
- * 10 sessions on those seven plus Druid, 10 on BOTH of Trino's (one
- * `TRINO_HEALTH_LIMIT` serves its slow queries and its sessions alike), and 50 on
- * Cassandra's `DEFAULT_SESSION_LIMIT`), and none of the slow-query
+ * provider that fills either list caps it (5 slow-query rows on seven providers, each in
+ * its own dialect's row limit; and 10 sessions on those seven plus one more, 10 on both of
+ * another's, where one limit serves its slow queries and its sessions alike, and 50 on
+ * another's default session limit; each cap is in its provider package), and none of the slow-query
  * statements carries a slowness predicate at all: "slow" is the ORDERING. So the
  * length was the cap, permanently, on any server with that many digests; and where
- * the source could not be read it was 0, or 1, or 2 (PostgreSQL and MongoDB still
- * push a sentence wearing a row's clothes, and SQLite's list is two integrity rows).
+ * the source could not be read it was 0, or 1, or 2 (two providers still push a
+ * sentence wearing a row's clothes, and one provider's list is two integrity rows).
  * No name fixes a figure with no referent: the `slow-queries` and `sessions` kinds
  * carry those facts with their rows visible, which is the only form in which they
  * mean anything (#513).
@@ -3805,7 +3801,7 @@ function healthRows(health: HealthInfo): CuratedRows {
     rows: [
       {
         // `HealthInfo.activeConnections` is absent when the engine cannot measure
-        // it (ScyllaDB has no `system_views` keyspace; a denied Cassandra grant
+        // it (a wire-compatible server has no virtual tables keyspace; a denied grant
         // reads the same way). `null` here, the same convention this projection
         // uses for every other optional reading above, tells the model the count
         // is not published rather than reporting a fabricated 0.
@@ -4059,7 +4055,7 @@ async function runCuratedRead(
   // `<label>, <rowCount> row(s)` with nothing in it saying rows were dropped — a cap read
   // as a count, which is that same defect one reading over (#513). So an unnarrowed reading that
   // overflows is refused the way the byte bound refuses below and the way the read path
-  // refuses a row overflow (`packages/provider-postgres/src/session.ts`, SQLite's provider package), while a reading the model asked to
+  // refuses a row overflow (each provider package's read-only session), while a reading the model asked to
   // cut is delivered cut, because ten rows asked for and ten delivered is a complete
   // answer to what was asked.
   if (modelLimit === undefined && narrowed.length > budget.maxResultRows) {
@@ -4108,7 +4104,7 @@ async function curatedReadingSession(
  *
  * The SQL path can rely on providers mapping their driver's errors: `queryReadOnly`
  * is implemented on two providers and both wrap what the driver throws. The curated
- * methods do NOT map uniformly: the legacy MongoDB provider's `getTableStats` and `getIndexStats` called
+ * methods do NOT map uniformly: a legacy provider's `getTableStats` and `getIndexStats` called
  * `listCollections().toArray()` outside any try/catch, and several providers'
  * `ensureConnected` does the same, so a driver's server error or its own
  * `TypeError` can reach this seam raw. Without this, `isStatementFailure` would

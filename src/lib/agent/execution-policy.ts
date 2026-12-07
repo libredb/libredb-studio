@@ -47,16 +47,16 @@ import type { AgentRunWorkflowType } from "./types";
  *
  * The checkbox promises a replay with no statement timeout, and the plumbing cannot
  * express an absent one: `assertReadOnlyBudget` requires every field to be a positive
- * integer, and it must, because PostgreSQL interpolates this value into
+ * integer, and it must, because an engine's read-only session interpolates this value into
  * `SET LOCAL statement_timeout = N` (SET takes no bind parameters), so anything that
  * is not an integer would be text reaching a statement. Weakening that check to admit
  * `undefined` or `0` would trade a real guard for a cosmetic one.
  *
- * So the timeout is an explicit ceiling instead: 2 147 483 647 ms — PostgreSQL's own
- * 32-bit limit for the setting, and the same figure the check tops out at — which is
+ * So the timeout is an explicit ceiling instead: 2 147 483 647 ms - that engine's own
+ * 32-bit limit for the setting, and the same figure the check tops out at - which is
  * a little over 24 days. Nothing a user waits for reaches it, so the promise holds in
  * practice; what does not hold is the word "no", and that is stated here rather than
- * implied. On SQLite's in-process sessions the field is a post-execution reading rather than a
+ * implied. On an embedded engine's in-process sessions the field is a post-execution reading rather than a
  * preemption (the driver has no interrupt to call), so at this value it never refuses either.
  */
 const HANDOVER_STATEMENT_TIMEOUT_MS = 2_147_483_647;
@@ -253,11 +253,11 @@ function workflowBudget(input: {
  *
  *   What grounding actually costs, counted rather than rounded, because this record is
  *   what a `STATEMENT_BUDGET_EXCEEDED` is traced back to. A catalog capture is three
- *   statements on PostgreSQL and two on SQLite, one on every other engine;
- *   `readSchemaStatistics` adds one on PostgreSQL and SQL Server and two on SQLite and
- *   libSQL (each probes `sqlite_stat1` before reading it) and runs in PLAN mode only.
- *   So the worst case before the first turn is FOUR on PostgreSQL and SQLite in plan
- *   mode (three on libSQL, two on SQL Server), and three in agent mode, which is the mode where the reading ceiling
+ *   statements on one engine and two on another, one on every other engine;
+ *   `readSchemaStatistics` adds one on two engines and two on the two engines that
+ *   probe their statistics table before reading it, and runs in PLAN mode only.
+ *   So the worst case before the first turn is FOUR in plan mode (three or two on the
+ *   others), and three in agent mode, which is the mode where the reading ceiling
  *   is what binds, so 18 − 3 leaves more than the twelve readings the row was sized for.
  *   Six rather than four is deliberate slack in a row nothing has yet been measured
  *   against: this is the workflow whose statements come from a closed set, so an
@@ -347,7 +347,7 @@ export const AGENT_WORKFLOW_BUDGETS: Readonly<Record<AgentRunWorkflowType, Agent
  *
  * Each settled step records what the run has spent, and a resumed drive opens its allowance with that figure, so a
  * resume continues the run's allowance rather than starting a fresh one, as the statement count and the database time
- * do. An engine that charges it reads it off the budget it is handed; Firestore is the one engine that charges it.
+ * do. An engine that charges it reads it off the budget it is handed; one shipped engine charges it.
  */
 export const AGENT_RUN_READ_ALLOWANCE = 10_000;
 

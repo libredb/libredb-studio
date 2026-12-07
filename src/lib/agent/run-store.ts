@@ -18,9 +18,8 @@
  * **The substrate is the durable backend T1 selects**, reached through the four
  * stream methods every sanctioned world implements (`AgentLedgerWorld`). Nothing
  * here knows which world it has: the zero-config local backend and the opt-in
- * multi-replica Postgres one satisfy the same seam, so the ledger inherits
- * whichever durability the operator configured instead of introducing a second
- * storage mechanism next to it.
+ * multi-replica one satisfy the same seam, so the ledger inherits whichever durability the operator configured
+ * instead of introducing a second storage mechanism next to it.
  *
  * Three deliberate boundaries, each of which a reader would otherwise have to
  * infer:
@@ -745,9 +744,8 @@ export class AgentRunStore {
    *
    * **Scope:** the local `AgentLedgerWorld` provides single-process claim
    * serialization. Cross-process/distributed claim atomicity is outside this PR
-   * and depends on the future Postgres world implementation (B16); the local
-   * world is single-process by construction, and backlog B5 records
-   * the Postgres case.
+   * and depends on the future multi-replica world implementation (B16); the local
+   * world is single-process by construction, and backlog B5 records the multi-replica case.
    *
    * An expired claim is no claim. The expiry must outlive the run's own deadline,
    * so a still-live drive is never mistaken for a stale one.

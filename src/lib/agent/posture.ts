@@ -255,8 +255,8 @@ export function agentRailOf(
 /**
  * The engines whose grounding is a composed catalog read, as the product names them: each engine of `catalog` whose
  * entry declares a catalog capture (`ClientEngine.declaredCatalogCapture`) by its display name, in the catalog's order.
- * The join is `namedList` and not `join(" and ")`: with three engines a local join printed "PostgreSQL and SQLite and
- * DuckDB" here and on the login hero, which had a copy of the same line. One helper serves both.
+ * The join is `namedList` and not `join(" and ")`: with three engines a local join printed "A and B and C" here and on
+ * the login hero, which had a copy of the same line. One helper serves both.
  */
 function catalogCaptureNames(catalog: ClientCatalog): string {
   const declared = catalog.engines
@@ -316,7 +316,7 @@ function planPosture(language: RailLanguage | null, catalog: ClientCatalog): Age
  * the provider factory's alone - and would now describe a run this build does not open.
  *
  * It says "a boundary it declares" and not "database-native": the engines it lists are not
- * all bounded by the database. The SQL engines are, by a read-only session; Kubernetes is
+ * all bounded by the database. The SQL engines are, by a read-only session; a cluster engine is
  * bounded by Studio's request allowlist and the identity's RBAC. Each executable engine's
  * own posture names its boundary, so this arm only promises that one is declared.
  */
@@ -402,9 +402,10 @@ function notReviewedPosture(engine: PostureEngine, engineLabel: string): AgentPo
 /**
  * Agent mode on a connection whose last run was refused for the connection itself: its user, its credential or the
  * server behind it. The engine runs agent mode, so the reads posture would be true of the engine and false of this
- * connection: measured 2026-10-17 on an admin MongoDB seed, the strip said "Reads only, enforced by the server" before
- * Start, and Start then refused the run. The sentence is the refusal's own, so the strip, the card and the timeline
- * say one thing. The operations workflow is named as still running only where it opens (`operationsWorkflowOpens`):
+ * connection: measured 2026-10-17 on an admin seed of a document engine, the strip said "Reads only, enforced by the
+ * server" before Start, and Start then refused the run. The sentence is the refusal's own, so the strip, the card and
+ * the timeline say one thing. The operations workflow is named as still running only where it opens
+ * (`operationsWorkflowOpens`):
  * an engine that offers agent mode no curated reading does not open it.
  */
 function refusedPosture(engine: PostureEngine, engineLabel: string, refusal: string): AgentPosture {

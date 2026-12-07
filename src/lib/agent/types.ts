@@ -284,7 +284,7 @@ export const AGENT_WORKFLOW_PRESENTS_ANSWER: Readonly<Record<AgentRunWorkflowTyp
  * the run's engine offers (Studio's grant of its agent readings, its engine record's `grants.agentReadings`),
  * served on the engine's read-only metadata session, which does not require read-only statements
  * (`getOrCreateReadOnlyMetadataSession` in `src/lib/db/factory.ts`). A refusal that ignored this axis
- * would withhold from MySQL, Oracle, SQL Server, MongoDB, Redis and the rest a workflow
+ * would withhold from most relational, document and key-value engines a workflow
  * that runs on them today (#411). Where it does not open is decided by the other axis,
  * the `agent-readings` requirement in `agent-manifest.ts`: an engine that offers no
  * reading is refused the workflow in agent mode.
@@ -435,7 +435,7 @@ export type AgentRunFailureReason =
   /**
    * The engine runs agent mode, and the profile cannot be granted against THIS target:
    * a server on the engine's wire protocol whose read-only enforcement is not measured
-   * (FerretDB on the MongoDB wire, Percona on the MySQL wire), or an in-memory database.
+   * (a compatible server on a document or a relational engine's wire), or an in-memory database.
    *
    * Split out of `engine-unsupported` because that sentence ("it offers no read-only
    * execution profile") is false of the engine and sends the user away from one that
@@ -452,7 +452,7 @@ export type AgentRunFailureReason =
    * same `ExecutionProfileError` for a credential that is half-configured, sealed under
    * a key that no longer decrypts, or set alongside a connection string. Told the engine
    * sentence, an operator who had rotated the secret key read something false about
-   * their PostgreSQL and nothing about the one field they could fix. The error's reason
+   * their database and nothing about the one field they could fix. The error's reason
    * codes (`AGENT_CREDENTIAL_UNRESOLVABLE`, `AGENT_CREDENTIAL_WITH_CONNECTION_STRING`)
    * already carried the distinction; this is where it becomes visible.
    */
@@ -472,12 +472,12 @@ export type AgentRunFailureReason =
    *
    * Split out of `engine-unsupported` the same way and for the same reason B47 split
    * `agent-credential-unusable` out of it. `PROFILE_PRIVILEGES_TOO_BROAD` is the one code
-   * that reaches it: raised by PostgreSQL for a superuser, by SQL Server for a principal
-   * that is unverified or too broad, and by MongoDB for a user whose privileges reach past
+   * that reaches it: raised by an engine's execution profile for a superuser, for a principal
+   * that is unverified or too broad, or for a user whose privileges reach past
    * reads of the connection's own database. Folded into the engine reason, every one of
    * those told the user to investigate a different connection while the fix was one user:
-   * measured on the SQL Server fixture, where `sa`, the only credential this repository's
-   * own `database-compose.yml` ships, is refused by the profile, and the least-privilege
+   * measured on one engine's fixture, where the administrator, the only credential this repository's
+   * own `database-compose.yml` ships for it, is refused by the profile, and the least-privilege
    * `libredb_agent` principal beside it is accepted.
    *
    * Ledgers written before the two reasons below existed recorded those causes here too,
@@ -487,8 +487,8 @@ export type AgentRunFailureReason =
   /**
    * The database principal this run would have executed as LACKS a privilege the
    * read-only path itself needs, so the execution profile refused it rather than run
-   * without that layer: SQL Server's admission step compiles a candidate under
-   * `SHOWPLAN`, so a plain reader cannot be admitted. It also covers a MongoDB connection
+   * without that layer: one engine's admission step compiles a candidate under a
+   * plan privilege, so a plain reader cannot be admitted. It also covers a document engine's connection
    * that authenticated no user at all, which holds no read privilege to run under.
    *
    * Its own reason because the repair is the opposite of `agent-principal-refused`'s:
@@ -498,7 +498,7 @@ export type AgentRunFailureReason =
   | "agent-principal-underprivileged"
   /**
    * The server does not enforce authorization, so no user is held read-only there and
-   * the profile refused the connection whoever its user is. Measured on MongoDB started
+   * the profile refused the connection whoever its user is. Measured on a document engine started
    * without authorization: a user holding only the `read` role wrote, while its own
    * privileges still read as read-only (issue #1614).
    *
@@ -646,7 +646,7 @@ export type { AgentChartSpec } from "@/lib/types";
  * `kind` is the whole point of the widening. An entry with no kind was handed to a model
  * under whatever noun the engine's labels supplied, so a view arrived under the word
  * "table" and a run drafted an `INSERT` against it, which is the class #414 measured on
- * Redis. Absent means the object surface did not answer for this entry, and absent is
+ * a key-value engine. Absent means the object surface did not answer for this entry, and absent is
  * rendered as nothing at all rather than as "table": a missing fact must not be filled in
  * with the most common value.
  *
@@ -677,17 +677,17 @@ export interface AgentInventoryObject {
    * object surface supplied segments, because four consumers resolve a model's spelling
    * against it: `planTableProfile` reads a bare name as an unqualified target and lets the
    * engine's search path choose the relation (#345), and `er-diagram.ts` compares it to
-   * still-qualified foreign key targets. Ruling 2 of #789 lets the two differ - a
-   * PostgreSQL routine's last path segment carries its overload form while its label is
+   * still-qualified foreign key targets. Ruling 2 of #789 lets the two differ - an
+   * overloaded routine's last path segment carries its overload form while its label is
    * the bare name - so the label is carried beside the address rather than instead of it.
    */
   readonly label?: string;
   /**
    * Present where this connection may read only part of the object, so a read of the whole object
    * is refused: a listed object that carried `DatabaseObject.readRanges` (#1089 4.7), which is an
-   * etcd group the user's grants do not cover. Absent means only that the listing carried no
-   * `readRanges`: on etcd, the user's grants cover the group. No other engine declares a partial
-   * read, so on any other engine absence does not state that a read is granted.
+   * key group the user's grants do not cover. Absent means only that the listing carried no
+   * `readRanges`: on an engine that declares partial reads, the user's grants cover the group. On an engine
+   * that declares none, absence does not state that a read is granted.
    *
    * A mark and never the ranges: they are the connection's grants and a piece may name a key, so
    * the walk derives this from them and copies none of them (E13).
@@ -730,8 +730,8 @@ export interface AgentUnlistedParentsNotNamed {
  * what the model is told about this kind is TRUE, none of which lives on the spec:
  *
  *  - `sampledFrom` is the provider's own sentence from `KindCount`'s fourth state, and its
- *    presence means every count and every listing of this kind is a FLOOR. Redis counts
- *    its key groupings from a bounded `SCAN` and LibreDB its keyspaces from a bounded key
+ *    presence means every count and every listing of this kind is a FLOOR. A key-value engine counts
+ *    its key groupings from a bounded `SCAN` or its keyspaces from a bounded key
  *    walk; a run told "17 key patterns" over either has been handed a sample as a
  *    population, which is #414 in one number.
  *  - `derivedGroupings` says the rows of this kind are prefix groupings this SERVER
@@ -742,7 +742,7 @@ export interface AgentUnlistedParentsNotNamed {
  *  - `unavailable` is the provider's own sentence for a kind the walk could not read at all: a
  *    kind that declares `countIsListing` and whose count was refused, so its listing was never
  *    sent (#1089 4.7). Its presence means none of the kind is among the objects, and that
- *    absence is no absence in the database; it is what lets plan mode ground an etcd user who
+ *    absence is no absence in the database; it is what lets plan mode ground a key-value engine's user who
  *    is not root, where listing that kind would have lost the whole capture. It is also every
  *    kind's sentence where the provider declared through `inventoryNeedsConfiguration` that
  *    nothing can be listed without configuration the connection lacks (U189), and the packing
@@ -983,9 +983,9 @@ export type AgentToolRefusal =
    * none, the whole sentence the model was told. Required, because no ledger written before this class carries it.
    *
    * These used to settle nothing, which left a lone `tool-invoked` on the timeline with no outcome and no reason: the
-   * model was told why and the user was not. Measured 2026-10-17, MongoDB runs met 19 of their 21 refusals here (a
-   * command envelope is checked before the engine), against 2 on PostgreSQL. Nothing reached a database, so no
-   * statement and no repair attempt is counted for it.
+   * model was told why and the user was not. Measured 2026-10-17, runs on a document engine met 19 of their 21
+   * refusals here (a command envelope is checked before the engine), against 2 on a relational engine. Nothing
+   * reached a database, so no statement and no repair attempt is counted for it.
    */
   | { readonly class: "not-sent"; readonly reasonCode: string; readonly detail: string };
 
@@ -1074,7 +1074,8 @@ export type AgentGuidanceNotice =
    * A run that has just taken a curated reading's evidence, told what its report will be judged on in the reading's
    * declared held notice (`evidence.heldNotice` of a reading its language states as data). The `plan-bar` pattern:
    * delivered as a `user` message riding on the turn about to be taken, once per run, and bounded across a resume by the
-   * ledger. Named for kubectl's usage reading, the first to say it, so a ledger written then reads as it did.
+   * ledger. Named for a command-line language's usage reading, the first to say it, so a ledger written then reads as
+   * it did.
    */
   | "usage-bar"
   /**
@@ -1232,7 +1233,7 @@ export type AgentRunEvent =
        *
        * `heldSnapshotForConnection` is consulted before any capture and has no expiry:
        * newest reading wins, eviction is by use, nothing re-reads. Measured 2026-08-22,
-       * twice in one session — MongoDB's schema inference was changed, the schema tree
+       * twice in one session - a document engine's schema inference was changed, the schema tree
        * showed the new dotted paths immediately, and two plan runs afterwards still
        * grouped by the old field. Their ledgers carried NO context event at all, so the
        * record could not distinguish "held, hours old" from "captured just now", and the
@@ -1287,10 +1288,9 @@ export type AgentRunEvent =
        * was not: the refusal branch pushed a sentence into the prompt and returned, so a
        * plan run whose capture was refused left four events and nothing between the
        * second and the third. The measured cost at the time was the grounding refusal
-       * B52 later fixed — 536 rows against a 200-row budget on a live AlloyDB Omni —
-       * where the reason code, the numbers and the
-       * catalog read were all computed, handed to the model, and then dropped. And a
-       * missing event is worse here than missing telemetry: it reads as work that was
+       * B52 later fixed - 536 rows against a 200-row budget on a live wire-compatible server -
+       * where the reason code, the numbers and the catalog read were all computed, handed to the model, and then
+       * dropped. And a missing event is worse here than missing telemetry: it reads as work that was
        * not needed rather than knowledge that was lost.
        *
        * `detail` is the capture's OWN sentence — the same one the model was given — so
@@ -1553,7 +1553,7 @@ export type AgentRunEvent =
        * records state for the tab type the engine's record states (`servedEditorLanguageOf`, #1089).
        *
        * Recorded because the rail renders the answer card with no engine, so without it the
-       * card had only `guardApplicable` to go on and drew every etcd or PromQL draft as "unknown".
+       * card had only `guardApplicable` to go on and drew every key-value command or metrics query draft as "unknown".
        * OPTIONAL for the reason `guardApplicable` is: a ledger recorded before it carries none.
        */
       readonly language?: EditorLanguage;
@@ -1565,7 +1565,7 @@ export type AgentRunEvent =
        * an inconsistency: the validation is written now and always carries it, while
        * the event is also read back out of `.workflow-data` ledgers recorded before
        * #414. An absent value reads as `true` there, and truthfully — plan mode was
-       * grounded on PostgreSQL and SQLite alone, so every draft those runs recorded
+       * grounded on two SQL engines alone, so every draft those runs recorded
        * was SQL and every one of them was examined. Widening `readOnly` or renaming
        * anything here was the alternative, and it breaks those ledgers: the store's
        * `parseEntry` establishes only that a line is JSON, is an object and carries a
@@ -2023,7 +2023,7 @@ export interface AgentRunRecord {
   /**
    * WHICH DATABASE that connection addressed when this run opened, as
    * `connectionIdentity` fingerprints it: engine, host, port, database, service,
-   * instance, role, BigQuery location and the SSH tunnel it is reached through, and deliberately not the
+   * instance, role, the declared location and the SSH tunnel it is reached through, and deliberately not the
    * password.
    *
    * The id above names the RECORD; this names the database behind it, and the two
