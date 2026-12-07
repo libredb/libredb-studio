@@ -116,11 +116,6 @@
       "paths": "^src/lib/explain/",
       "issue": "#3255",
       "reason": "the explain modules, named after their engines, move to their packages behind a declared render function"
-    },
-    {
-      "paths": "^src/lib/seed/kubernetes-discovery-(contract|export)\\.ts$|^docker/discover(-kubernetes)?\\.mjs$",
-      "issue": "#3256",
-      "reason": "the discovery contract rows map operator resources and images to engine ids; they move to the manifests"
     }
   ],
   "otherSenses": [
