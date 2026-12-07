@@ -40,7 +40,7 @@ describe("the manifest", () => {
   });
 
   test("Studio writes the page as LIMIT and OFFSET, so run_read_query is served with MySQL's read query forms", () => {
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.sqlText?.readQueryForms).toEqual({
       statements: "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE",
     });
@@ -51,7 +51,6 @@ describe("the manifest", () => {
       identifierQuoting: "backtick",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
       // carried several rows.
@@ -80,7 +79,6 @@ describe("the manifest", () => {
     // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
     expect(ddl.dropIndex).toBe("mysqlDropIndex");
     expect(ddl.dropForeignKey).toBe("mysqlDropForeignKey");
-    expect(ddl.reasons).toEqual([]);
     // The slots the shared functions write as MySQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
     expect(ddl.addColumn).toBe("addColumnStandard");

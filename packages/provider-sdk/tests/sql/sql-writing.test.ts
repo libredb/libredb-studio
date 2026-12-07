@@ -58,7 +58,7 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
     expect(slots).toContain("boundEdit");
     expect(slots).toContain("binaryLiteral");
     expect(slots).toContain("createTableKeyClause");
-    expect(slots.length).toBe(10);
+    expect(slots.length).toBe(9);
     expect(Object.keys(SHARED_SQL_WRITING_FUNCTIONS).sort()).toEqual([...slots].sort());
 
     const form = new RegExp(SCHEMA.$defs.functionName?.pattern ?? "");
@@ -70,7 +70,7 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
       expect(names.filter((name) => !form.test(name))).toEqual([]);
       expect(names.filter((name) => slots.includes(name))).toEqual([]);
     }
-    // The five slots Studio holds shared functions for, each list in alphabetical order; the other eight list none.
+    // The five slots Studio holds shared functions for, each list in alphabetical order; the other four list none.
     expect(SHARED_SQL_WRITING_FUNCTIONS).toEqual({
       escapeLiteral: ["literalBackslash", "literalDoubleAndBackslash", "literalStandard", "literalUnicode"],
       unescapeLiteral: ["unquoteBackslash", "unquoteDoubleAndBackslash", "unquoteStandard", "unquoteUnicode"],
@@ -81,7 +81,6 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
         "identifierDoubleQuoted",
       ],
       placeholder: ["placeholderAtP", "placeholderColon", "placeholderDollar", "placeholderQuestion"],
-      temporalLiteral: [],
       boundEdit: [],
       binaryLiteral: [
         "binaryBinaryHex",

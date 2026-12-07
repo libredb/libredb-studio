@@ -2626,7 +2626,6 @@ describe("a package engine whose requests its package writes on the server", () 
         identifierQuoting: null,
         terminator: "semicolon",
         previewTimeWindow: null,
-        writtenIn: null,
         selectRowBound: "limit",
         constantPredicate: true,
         multiRowInsert: true,

@@ -368,6 +368,23 @@ describe("redactStatement", () => {
     ).toEqual({ statement, statement_fingerprint: createHash("sha256").update(statement, "utf8").digest("hex") });
   });
 
+  test("a SQL redaction keeps a name in the name quote its engine states, and masks it as a literal under a name quote of null", () => {
+    // Both readings of `sqlText.redaction.nameQuote` on one statement, each granted by a row that states the same
+    // redaction: stated, the quoted name is kept and the literal masked; at its none, null, the value the grant's own
+    // redaction record spells, every quoted run is masked, so the event log keeps less of the text.
+    const text = 'SELECT "Order Id" FROM "T" WHERE a = \'x\'';
+    const fingerprinted = (statement: string) => ({
+      statement,
+      statement_fingerprint: createHash("sha256").update(statement, "utf8").digest("hex"),
+    });
+    expect(redactRecordStatement(text, slashCommentRecord({ kind: "sql", nameQuote: '"' }))).toEqual(
+      fingerprinted('SELECT "Order Id" FROM "T" WHERE a = ?'),
+    );
+    expect(redactRecordStatement(text, slashCommentRecord({ kind: "sql", nameQuote: null }))).toEqual(
+      fingerprinted("SELECT ? FROM ? WHERE a = ?"),
+    );
+  });
+
   test("a number ends where the span reader opens a literal, so no text of the literal is kept", () => {
     expect(redactRecordStatement("SELECT 1.q'[it's]' FROM dual", proceduralRecord()).statement).toBe(
       "SELECT ?? FROM dual",

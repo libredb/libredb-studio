@@ -54,16 +54,11 @@ describe("the manifest", () => {
           '-- libSQL: Cannot alter column "{name}". SQLite cannot retype a column; recreate the table and copy the rows.',
       },
       dropColumn: "dropColumnStandard",
-      reasons: [
-        "SQLite cannot retype a column; recreate the table and copy the rows.",
-        "SQLite declares one only in CREATE TABLE; recreate the table and copy the rows.",
-        "Requires table recreation.",
-      ],
     });
   });
 
   test("the capability answers the legacy provider gave are stated as data: the page, the refresh pattern, Create Table, inline edit and test data", () => {
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE|REINDEX)\\b", flags: "i" });
     expect(engine?.sqlWriting?.forms).toEqual({
       // SQLite's grammar, which libSQL embeds: the legacy provider returned SQLite's object by import.

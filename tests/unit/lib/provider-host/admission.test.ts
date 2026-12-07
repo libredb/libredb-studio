@@ -1465,8 +1465,8 @@ describe("the import and the record", () => {
     expect(await outcome(verified(decliningWritten))).toBe("admitted");
   });
 
-  test("a package naming a completion reader is refused as value-not-allowed at that slot", async () => {
-    type Completion = { formatSegment: string | null; readQuotedQualifier: string | null };
+  test("a package naming a completion reader is refused as wrong-type at that slot", async () => {
+    type Completion = { formatSegment: string | null; readQuotedQualifier?: string };
     const completionOf = (manifest: Manifest): Completion =>
       (manifest.engines[0] as { sqlText: { completion: Completion } }).sqlText.completion;
     const reader = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -1478,19 +1478,19 @@ describe("the import and the record", () => {
     const refusal = refusalOf(await admit(verified(ownWritten)));
     expect(refusal).toEqual({
       code: "PROVIDER_SCHEMA_INVALID",
-      rule: "value-not-allowed",
+      rule: "wrong-type",
       name: own.name,
       version: "1.0.0",
       pointer: "/engines/0/sqlText/completion/readQuotedQualifier",
       more: 0,
-      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/sqlText/completion/readQuotedQualifier`,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: wrong-type at /engines/0/sqlText/completion/readQuotedQualifier`,
     });
     // The refusal carries the pointer and never the name, and the entry never ran.
     expect(JSON.stringify(refusal).includes(reader)).toBe(false);
     expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
 
-    // The SDK's minimal manifest names no completion reader, and is admitted.
-    expect(completionOf(manifestFor(own.id))).toEqual({ formatSegment: null, readQuotedQualifier: null });
+    // The SDK's minimal manifest names no completion reader and leaves its quoted qualifier reading out, and is admitted.
+    expect(completionOf(manifestFor(own.id))).toEqual({ formatSegment: null });
     const plain = names();
     expect(await outcome(verified(write({ name: plain.name, id: plain.id, manifest: manifestFor(plain.id) })))).toBe(
       "admitted",

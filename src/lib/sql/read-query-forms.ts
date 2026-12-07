@@ -1,3 +1,4 @@
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   HostPaging as DeclaredHostPaging,
   ReadQueryForms as DeclaredReadQueryForms,
@@ -100,7 +101,8 @@ export function composeReadQueryForms(
   return Object.freeze({
     statements,
     paging: sessionPaging.paging,
-    pagesWithOffset: sessionPaging.pagesWithOffset,
+    pagesWithOffset:
+      sessionPaging.pagesWithOffset ?? absentReading("engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset"),
     ...(rowLimit === undefined ? {} : { rowLimit: Object.freeze({ own: rowLimit.own, add: rowLimit.add }) }),
   });
 }

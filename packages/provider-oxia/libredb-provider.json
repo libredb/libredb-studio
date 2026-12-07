@@ -1134,8 +1134,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -1258,16 +1257,12 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Oxia: Cannot generate table DDL. Oxia stores opaque values under string keys and has no schema, so there is no column definition to change.",
-        "reasons": [
-          "Oxia stores opaque values under string keys and has no schema, so there is no column definition to change."
-        ]
+        "refusal": "-- Oxia: Cannot generate table DDL. Oxia stores opaque values under string keys and has no schema, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "none",

@@ -758,8 +758,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -882,16 +881,12 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Sparkplug B: Cannot generate table DDL. A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change.",
-        "reasons": [
-          "A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change."
-        ]
+        "refusal": "-- Sparkplug B: Cannot generate table DDL. A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "none",

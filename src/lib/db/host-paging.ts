@@ -23,6 +23,7 @@
  * A statement the writer did not bound runs the same at every offset, so the host never sends one with a non-zero
  * offset: `unwrittenOffsetRefusal` is Studio's refusal of that request, not-sent, before anything is sent.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { HostPaging as DeclaredHostPaging } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -65,7 +66,11 @@ export function composeHostPaging(
   return Object.freeze({
     clause: declared.clause,
     grammar,
-    unpagedEndings: Object.freeze(declared.unpagedEndings.map(({ source, flags }) => new RegExp(source, flags))),
+    unpagedEndings: Object.freeze(
+      (declared.unpagedEndings ?? absentReading("engines[].sqlText.paging.unpagedEndings")).map(
+        ({ source, flags }) => new RegExp(source, flags),
+      ),
+    ),
   });
 }
 

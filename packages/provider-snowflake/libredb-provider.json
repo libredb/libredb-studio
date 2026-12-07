@@ -633,12 +633,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         }
       },
       "sqlWriting": {
@@ -763,11 +761,6 @@
           "insertForm": "select",
           "declareFromSample": "snowflakeDeclareFromSample",
           "typedLiteral": "snowflakeLiteral"
-        },
-        "forms": {
-          "createTable": null,
-          "inlineRowEdit": "not-offered",
-          "testData": "not-offered"
         }
       },
       "migrationDdl": {
@@ -790,16 +783,12 @@
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "modifyColumnStandard",
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "Snowflake: Cannot generate index DDL. Snowflake has indexes only on hybrid tables; write the index change by hand."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

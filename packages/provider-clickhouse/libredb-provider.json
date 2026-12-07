@@ -239,8 +239,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
           "clause": "limit-offset",
@@ -401,7 +400,6 @@
             "-Infinity": "-inf"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null,
           "compositeLiterals": {
             "array": {
@@ -428,11 +426,6 @@
               "flags": ""
             }
           }
-        },
-        "forms": {
-          "createTable": null,
-          "inlineRowEdit": "not-offered",
-          "testData": "not-offered"
         }
       },
       "migrationDdl": {
@@ -483,12 +476,7 @@
             }
           }
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand.",
-          "The engine has no foreign-key constraint.",
-          "REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "policy": {
         "writeReach": "open",

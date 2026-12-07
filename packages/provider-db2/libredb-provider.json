@@ -270,8 +270,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine), or VALUES",
@@ -405,11 +404,9 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         },
         "forms": {
-          "createTable": null,
           "inlineRowEdit": "offered",
           "testData": "offered"
         }
@@ -432,16 +429,12 @@
         "modifyColumn": {
           "decline": "-- Db2 LUW: Cannot alter column \"{name}\". Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "double",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

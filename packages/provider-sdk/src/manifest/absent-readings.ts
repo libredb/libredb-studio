@@ -118,9 +118,17 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].objects.rowActions": NONE,
   "engines[].objects.tablesNeedContainer": false,
   "engines[].sqlStatements.previewTimeWindow.examples": NONE,
+  "engines[].sqlStatements.writtenIn": null,
+  "engines[].sqlText.completion.readQuotedQualifier": null,
+  "engines[].sqlText.paging.unpagedEndings": NONE,
+  "engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset": false,
   "engines[].sqlText.updateTarget.selectListHeads": NONE,
   "engines[].sqlWriting.export.createTableKey": null,
+  "engines[].sqlWriting.export.declareFromSample": null,
   "engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean": NONE,
+  "engines[].sqlWriting.forms.createTable": null,
+  "engines[].sqlWriting.forms.createTable.autoIncrement": null,
+  "engines[].sqlWriting.forms.createTable.columnConstraints": false,
   "engines[].statementLanguageData.agent.readings": NONE,
 } as const);
 

@@ -676,10 +676,14 @@ describe("record capabilities", () => {
     );
     expect(sequenced.createTable?.autoIncrement).toStrictEqual({ clause: "ACME_SERIAL PRIMARY KEY", sequence: true });
     expect([sequenced.supportsInlineRowEdit, sequenced.supportsTestDataGeneration]).toEqual([true, false]);
-    // A form stating no auto-increment key offers none, and two offers withheld answer false.
+    // A form that leaves its auto-increment key out offers none, and two offers withheld answer false.
     const keyless = answerOf(
       withWritingForms({
-        createTable: { ...PLANTED_CREATE_TABLE_FORM, autoIncrement: null },
+        createTable: {
+          keyType: PLANTED_CREATE_TABLE_FORM.keyType,
+          types: PLANTED_CREATE_TABLE_FORM.types,
+          columnConstraints: true,
+        },
         inlineRowEdit: "not-offered",
         testData: "offered",
       }),
@@ -690,8 +694,8 @@ describe("record capabilities", () => {
       types: ["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"],
     });
     expect([keyless.supportsInlineRowEdit, keyless.supportsTestDataGeneration]).toEqual([false, true]);
-    // A form stating null, no forms, and no SQL writing at all: no Create action and neither offer.
-    const formless = answerOf(withWritingForms({ createTable: null, inlineRowEdit: "offered", testData: "offered" }));
+    // Forms that leave the Create Table form out, no forms, and no SQL writing at all: no Create action and neither offer.
+    const formless = answerOf(withWritingForms({ inlineRowEdit: "offered", testData: "offered" }));
     expect(Object.hasOwn(formless, "createTable")).toBe(false);
     for (const answer of [
       plantedSqlEngine().capabilities,
@@ -701,6 +705,23 @@ describe("record capabilities", () => {
         expect([member, Object.hasOwn(answer, member)]).toEqual([member, false]);
       }
     }
+  });
+
+  test("forms that state no Create Table form offer none, and a form that leaves its auto-increment and column constraints out offers neither", () => {
+    // A form and its two members an engine does not have are left out (#3252); the composition writes their none.
+    const answerOf = (edit: (engine: EditableEngine) => void) => plantedSqlEngine({ edit }).capabilities;
+    const formless = answerOf(withWritingForms({ inlineRowEdit: "offered", testData: "not-offered" }));
+    expect(Object.hasOwn(formless, "createTable")).toBe(false);
+    expect([formless.supportsInlineRowEdit, formless.supportsTestDataGeneration]).toEqual([true, false]);
+    const { keyType, types } = PLANTED_CREATE_TABLE_FORM;
+    const plain = answerOf(
+      withWritingForms({ createTable: { keyType, types }, inlineRowEdit: "offered", testData: "offered" }),
+    );
+    expect(plain.createTable).toStrictEqual({
+      columnConstraints: false,
+      keyType: "ACME_INT",
+      types: ["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"],
+    });
   });
 
   test("a Create Table form's identifier byte bound is composed as maxIdentifierBytes, and none where the form leaves it out", () => {
@@ -980,7 +1001,7 @@ describe("record capabilities", () => {
   test("a limit clause offers no next page", () => {
     const limited = plantedSqlEngine({
       edit: (engine) => {
-        engine.sqlText.paging = { clause: "limit", unpagedEndings: [] };
+        engine.sqlText.paging = { clause: "limit" };
       },
     });
     const unpaged = plantedSqlEngine();
@@ -1104,7 +1125,7 @@ describe("record capabilities", () => {
       writing === undefined ||
       writing === null ||
       writing.forms === undefined ||
-      writing.forms.createTable === null
+      writing.forms.createTable === undefined
     ) {
       throw new Error("the planted engine states a Create Table form");
     }

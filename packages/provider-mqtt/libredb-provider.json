@@ -416,8 +416,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -540,16 +539,12 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- MQTT: Cannot generate table DDL. A broker keeps no schema and no catalog, so there is no column definition to change.",
-        "reasons": [
-          "A broker keeps no schema and no catalog, so there is no column definition to change."
-        ]
+        "refusal": "-- MQTT: Cannot generate table DDL. A broker keeps no schema and no catalog, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "none",

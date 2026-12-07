@@ -3,20 +3,18 @@
  * its caution and the calls its record serves, read as the SDK's validator reads it, the members a test below names
  * held to the legacy texts it was composed from.
  *
- * The four legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (543ead32f), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/trino.json, `legacy-register-row.json`
- * is Trino's row of packages/grant-register/src/register.json, `legacy-capabilities.json` is what the legacy
- * `TrinoProvider` answered from `getCapabilities()` and `getLabels()`, and `legacy-migration-ddl.json` is what each of
- * the legacy migration DDL functions (src/lib/db/providers/sql/trino/migration-ddl.ts) wrote, the column change for a
- * column named `price`. The package imports nothing of Studio's core, so a test below that holds a member to its legacy
- * text reads it from those copies.
+ * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (543ead32f), as
+ * Studio held them: `legacy-register-row.json` is Trino's row of packages/grant-register/src/register.json,
+ * `legacy-capabilities.json` is what the legacy `TrinoProvider` answered from `getCapabilities()` and `getLabels()`,
+ * and `legacy-migration-ddl.json` is what each of the legacy migration DDL functions
+ * (src/lib/db/providers/sql/trino/migration-ddl.ts) wrote, the column change for a column named `price`. The package
+ * imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyDdl from "../fixtures/legacy-migration-ddl.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -78,7 +76,6 @@ describe("the manifest", () => {
       identifierQuoting: legacy.identifierQuoting as "double",
       terminator: legacy.statementTerminator as "none",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -89,10 +86,14 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     // The legacy `prepareQuery` wrote a page as OFFSET m LIMIT n, the only order Trino's grammar reads.
-    expect(engine?.sqlText?.paging).toEqual({ clause: "offset-limit", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "offset-limit" });
     expect(engine?.sqlText?.readQueryForms).toBeUndefined();
+    // The legacy form less its column constraints: a form whose engine takes none and has no auto-increment key leaves
+    // both out (#3252).
+    const { columnConstraints, ...createTable } = legacy.createTable;
+    expect(columnConstraints).toBe(false);
     expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: { autoIncrement: null, ...legacy.createTable },
+      createTable,
       inlineRowEdit: legacy.supportsInlineRowEdit ? "offered" : "not-offered",
       testData: legacy.supportsTestDataGeneration ? "offered" : "not-offered",
     });
@@ -148,7 +149,6 @@ describe("the manifest", () => {
       "dropColumnStandard",
       "dropTableStandard",
     ]);
-    expect(ddl.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
   });
 
   test("the composite literal forms write ARRAY, MAP and ROW as the legacy writer did", () => {

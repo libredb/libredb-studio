@@ -898,8 +898,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -1022,16 +1021,12 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Qdrant: Cannot generate table DDL. A collection's payloads are schemaless and its vectors are declared through Qdrant's own collection API, not SQL DDL, so there is no column definition to change.",
-        "reasons": [
-          "A collection's payloads are schemaless and its vectors are declared through Qdrant's own collection API, not SQL DDL, so there is no column definition to change."
-        ]
+        "refusal": "-- Qdrant: Cannot generate table DDL. A collection's payloads are schemaless and its vectors are declared through Qdrant's own collection API, not SQL DDL, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "none",

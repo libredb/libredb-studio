@@ -377,8 +377,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -501,16 +500,12 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- LibreDB: Cannot generate table DDL. The embedded engine speaks a JSON command grammar, not SQL DDL.",
-        "reasons": [
-          "The embedded engine speaks a JSON command grammar, not SQL DDL."
-        ]
+        "refusal": "-- LibreDB: Cannot generate table DDL. The embedded engine speaks a JSON command grammar, not SQL DDL."
       },
       "policy": {
         "writeReach": "open",

@@ -98,7 +98,6 @@ describe("the manifest", () => {
       identifierQuoting: "double-always",
       terminator: "none",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "fetch-first",
       constantPredicate: true,
       multiRowInsert: true,
@@ -135,7 +134,6 @@ describe("the manifest", () => {
     expect(ddl.columnDef).toBe("oracleColumnDef");
     expect(ddl.addColumn).toBe("oracleAddColumn");
     expect(ddl.modifyColumn).toBe("oracleModifyColumn");
-    expect(ddl.reasons).toEqual([]);
     // The slots the shared functions write as Oracle takes them stay the declaration's.
     expect(ddl.transactionWrapper).toBeNull();
     expect(ddl.createIndex).toBe("createIndexStandard");

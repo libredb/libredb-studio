@@ -217,12 +217,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         }
       },
       "sqlWriting": {
@@ -345,13 +343,7 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
-        },
-        "forms": {
-          "createTable": null,
-          "inlineRowEdit": "not-offered",
-          "testData": "not-offered"
         }
       },
       "migrationDdl": {
@@ -384,19 +376,12 @@
         "modifyColumn": {
           "decline": "-- BigQuery: Cannot alter column \"{name}\". BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules, and nothing else; write the change by hand."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules, and nothing else; write the change by hand.",
-          "BigQuery: Cannot generate index DDL. BigQuery has search and vector indexes only; write the index change by hand.",
-          "The engine has no foreign-key constraint.",
-          "BigQuery accepts a primary key only as PRIMARY KEY (...) NOT ENFORCED."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "backtick",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

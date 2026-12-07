@@ -490,8 +490,7 @@
           }
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"
@@ -633,7 +632,6 @@
             "-Infinity": "'-Infinity'"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "postgresLiteral"
         },
         "forms": {
@@ -681,8 +679,7 @@
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "modifyColumnStandard",
-        "dropTable": "dropTableStandard",
-        "reasons": []
+        "dropTable": "dropTableStandard"
       },
       "policy": {
         "writeReach": "open",

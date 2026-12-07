@@ -1,8 +1,11 @@
 import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
+import { composeSqlWriting } from "@/lib/db/sql-writing";
 import {
   buildResultExport,
+  buildSqlExport,
   deriveTableName,
   FALLBACK_TABLE_NAME,
   type ResultExportFile,
@@ -16,7 +19,10 @@ import { resolveColumns } from "@/lib/export/csv";
 import { sqlExportWrittenOnServer } from "@/lib/export/sql-export-chunks";
 import { UnwritableValue } from "@/lib/export/typed-literals";
 import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
-import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+import {
+  committedPackageEngineDeclaration,
+  servingCommittedPackagesWithFunctions,
+} from "../../../helpers/committed-package-catalog";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
@@ -1341,5 +1347,72 @@ describe("a CREATE TABLE export's key", () => {
         "-- per row before running this statement.\n" +
         'CREATE TABLE users (\n  "id" int,\n  "name" text,\n  PRIMARY KEY ("id")\n);',
     );
+  });
+});
+
+describe("buildSqlExport: an export fact an engine states, and its none", () => {
+  /** The SQL writing `directory`'s package declares for `id`, in the form its manifest states it. */
+  const declared = (directory: string, id: string) =>
+    committedPackageEngineDeclaration(directory, id).sqlWriting as unknown as SqlWritingEntry;
+  /** The text `format` exports of `rows` under `columnTypes`, written by the row composed from `entry`. */
+  const exported = (
+    format: "sql-insert" | "sql-ddl",
+    entry: SqlWritingEntry,
+    rows: readonly Record<string, unknown>[],
+    columnTypes: Record<string, string>,
+    own: Parameters<typeof composeSqlWriting>[2] = {},
+  ) =>
+    buildSqlExport(
+      format,
+      { rows, fields: Object.keys(columnTypes), tabName: "t", engine: undefined, columnTypes },
+      composeSqlWriting("probe", entry, own),
+    ).content;
+
+  test("a declared type the engine states stands alone is declared as it is, and one where it states none is re-spelled from its family", () => {
+    // Both readings of `export.standsAlone` on MySQL's writing: stated, a bare text and year name declare themselves;
+    // at its none, an empty list, Studio re-spells each from its family, which the engine accepts as another type.
+    const mysql = declared("provider-mysql", "mysql");
+    const rows = [{ t: "x", y: 2026 }];
+    const columnTypes = { t: "mediumtext", y: "year" };
+    expect(exported("sql-ddl", mysql, rows, columnTypes)).toBe("CREATE TABLE t (\n  `t` mediumtext,\n  `y` year\n);");
+    expect(exported("sql-ddl", { ...mysql, export: { ...mysql.export, standsAlone: [] } }, rows, columnTypes)).toBe(
+      "CREATE TABLE t (\n  `t` TEXT,\n  `y` BIGINT\n);",
+    );
+  });
+
+  test("a bare type name the engine states a spelling for is declared in that spelling, and one where it states none is declared bare", () => {
+    // Both readings of `export.bareSpelling` on MySQL's writing: stated, a bare `datetime` and `bit` are declared at the
+    // width the driver hands back; at its none, an empty list, `datetime` is re-spelled from its family and `bit` kept,
+    // each a bare name the engine narrows below the value its driver hands back.
+    const mysql = declared("provider-mysql", "mysql");
+    const rows = [{ d: "2026-12-07 10:00:00.123456", b: 1 }];
+    const columnTypes = { d: "datetime", b: "bit" };
+    expect(exported("sql-ddl", mysql, rows, columnTypes)).toBe(
+      "CREATE TABLE t (\n  `d` datetime(6),\n  `b` bit(64)\n);",
+    );
+    expect(exported("sql-ddl", { ...mysql, export: { ...mysql.export, bareSpelling: [] } }, rows, columnTypes)).toBe(
+      "CREATE TABLE t (\n  `d` DATETIME,\n  `b` bit\n);",
+    );
+  });
+
+  test("a cell the engine's typed literal writes is written by it, and one where it states none is written by the generic writer", () => {
+    // Both readings of `export.typedLiteral` on LibreDB's writing, the function the package names handed as Studio's
+    // server hands it: named, the cell of its declared type is written as the engine reads that type; at its none,
+    // null, the generic writer quotes it as text.
+    const libredb = declared("provider-libredb", "libredb");
+    const marker = randomUUID();
+    const rows = [{ tag: marker }];
+    const columnTypes = { tag: "TAG" };
+    const acmeTyped = (value: unknown, type: string | undefined) => (type === "TAG" ? `TAG '${String(value)}'` : null);
+    expect(
+      exported(
+        "sql-insert",
+        { ...libredb, export: { ...libredb.export, typedLiteral: "acmeTyped" } },
+        rows,
+        columnTypes,
+        { typedLiteral: acmeTyped } as Parameters<typeof composeSqlWriting>[2],
+      ),
+    ).toBe(`INSERT INTO t ("tag") VALUES (TAG '${marker}');`);
+    expect(exported("sql-insert", libredb, rows, columnTypes)).toBe(`INSERT INTO t ("tag") VALUES ('${marker}');`);
   });
 });

@@ -57,7 +57,6 @@ describe("the manifest", () => {
       sessionPaging: {
         paging:
           "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read",
-        pagesWithOffset: false,
       },
     });
   });
@@ -97,11 +96,8 @@ describe("the manifest", () => {
         clause: "cassandraCreateTableKeyClause",
       },
     });
-    expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engine?.sqlWriting?.forms).toBeUndefined();
     // The rest of the writing facts are the declaration's own, each a shared function's name.
     expect(engine?.sqlWriting?.escapeLiteral).toBe("literalStandard");
     expect(engine?.sqlWriting?.unescapeLiteral).toBe("unquoteStandard");
@@ -132,13 +128,6 @@ describe("the manifest", () => {
     expect(ddl.addColumn).toBe("cassandraAddColumn");
     expect(ddl.columnDef).toBe("cassandraColumnDef");
     expect(ddl.dropColumn).toBe("cassandraDropColumn");
-    expect(legacyDeclaration.migrationDdl.reasons).toEqual([
-      NO_CREATE_TABLE,
-      NO_COLUMN_MODIFICATION,
-      NO_FOREIGN_KEY_CLAUSE,
-      NO_FOREIGN_KEY_TO_DROP,
-    ]);
-    expect(ddl.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
     // The slots the shared functions write as CQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toBeNull();
     expect(ddl.createIndex).toBe("createIndexStandard");

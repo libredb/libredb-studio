@@ -753,10 +753,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   },
 ];
 
-/** The reason of every member the widened guard found held only at its none value and not yet read (#3252). */
-const UNCLASSIFIED_STAMPED =
-  "held only at its none value by an engine or package when the guard was widened to members several state (#3252); not yet read against the rule";
-
 /**
  * The reviewed verdicts on stamped required members, sorted by member: each stamped member outside the never-converted
  * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
@@ -1020,8 +1016,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a migration silently keeps a dropped default.",
   },
-  { member: "engines[].migrationDdl.reasons", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].migrationDdl.transactionWrapper", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].migrationDdl.transactionWrapper",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/migration-ddl/compose.test.ts",
+      test: "a migration is written inside the transaction wrapper the engine states, and unwrapped where it states none",
+    },
+    reason:
+      "At its none, null, a written migration is not wrapped in a transaction, so an engine whose DDL is transactional is left half applied when a statement fails.",
+  },
   {
     member: "engines[].objects.agentWalkScope",
     fails: "direction",
@@ -1108,9 +1112,36 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, false, Studio offers the count, the profile and per-row maintenance on rows that are no objects it can address.",
   },
-  { member: "engines[].sqlStatements.constantPredicate", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlStatements.identifierQuoting", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlStatements.multiRowInsert", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlStatements.constantPredicate",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/lib/query-generators.test.ts",
+      test: "an explicit true and an absent declaration both keep WHERE 1=1",
+    },
+    reason:
+      "Its none, false, is the claim that the engine has no constant predicate, while the reading natural to a member left out, and what its schema and the capability left out read, is true.",
+  },
+  {
+    member: "engines[].sqlStatements.identifierQuoting",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators.test.ts",
+      test: "a SELECT quotes a name in the quoting the engine's statement facts state, and in double quotes where they state none",
+    },
+    reason:
+      "At its none, null, Studio writes a name in its shared double quotes, which an engine quoting in backticks reads in a select list as a string, with no error.",
+  },
+  {
+    member: "engines[].sqlStatements.multiRowInsert",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/data-import-functions.test.ts",
+      test: "writes one INSERT per row where the engine declares no multi-row insert",
+    },
+    reason:
+      "Its none, false, is the claim that the engine takes one row per INSERT, while the reading natural to a member left out, and what its schema and the capability left out read, is true.",
+  },
   {
     member: "engines[].sqlStatements.previewTimeWindow",
     fails: "direction",
@@ -1120,18 +1151,46 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, Studio writes its shared unwindowed preview, which the engine answers silently.",
   },
-  { member: "engines[].sqlStatements.requestFunctions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlStatements.writtenIn", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlText.completion.formatSegment", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlText.completion.readQuotedQualifier", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlText.paging.unpagedEndings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    member: "engines[].sqlStatements.requestFunctions",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators.test.ts",
+      test: "a tree click writes Studio's shared SELECT where the engine's statement facts name no request functions, and is refused in the browser where they name its package's",
+    },
+    reason:
+      "At its none, null, Studio writes and runs its shared SELECT, which an engine needing its own request answers with a wrong or unsafe result and no error.",
   },
-  { member: "engines[].sqlText.readsSqlText", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlText.redaction.nameQuote", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlText.completion.formatSegment",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/sql-completions.test.ts",
+      test: "a completion that states its quoting delimits a reserved or mixed-case name, and one that states none writes it as the connection quotes it",
+    },
+    reason:
+      "At its none, null, a suggested name is written in the connection's shared quoting, which leaves a reserved word bare.",
+  },
+  {
+    member: "engines[].sqlText.readsSqlText",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/db/claim-grants.test.ts",
+      test: "a SQL text claim is granted from the engine's register row only for the grammar that row reviewed, and at its restrictive value otherwise",
+    },
+    reason:
+      "Its none, false, is the claim that loosens the confirmation gate, while the reading natural to a member left out is true, the value Studio grants without a row.",
+  },
+  {
+    member: "engines[].sqlText.redaction.nameQuote",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/lib/query-events/redact.test.ts",
+      test: "a SQL redaction keeps a name in the name quote its engine states, and masks it as a literal under a name quote of null",
+    },
+    reason:
+      "Its none, null, is how the never-converted grant record and the register spell a SQL redaction with no name quote, and the claim is compared with that record by ===, so a member left out would spell one redaction two ways.",
+  },
   {
     member: "engines[].sqlText.updateTarget.dashCommentNeedsSeparator",
     fails: "direction",
@@ -1156,15 +1215,35 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/sql/update-target.test.ts", test: "refuses a set operation" },
     reason: "At its none, an empty list, a refusal is skipped.",
   },
-  { member: "engines[].sqlWriting.export.bareSpelling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.export.declareFromSample", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.export.standsAlone", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.export.typedLiteral", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.forms.createTable", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].sqlWriting.forms.createTable.autoIncrement",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    member: "engines[].sqlWriting.export.bareSpelling",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/export/result-export.test.ts",
+      test: "a bare type name the engine states a spelling for is declared in that spelling, and one where it states none is declared bare",
+    },
+    reason:
+      "At its none, an empty list, a CREATE TABLE export declares a bare type name the engine narrows below the value its driver hands back, accepted silently.",
+  },
+  {
+    member: "engines[].sqlWriting.export.standsAlone",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/export/result-export.test.ts",
+      test: "a declared type the engine states stands alone is declared as it is, and one where it states none is re-spelled from its family",
+    },
+    reason:
+      "At its none, an empty list, Studio re-spells every declared type from its family, which the engine accepts as another type than the data's, silently.",
+  },
+  {
+    member: "engines[].sqlWriting.export.typedLiteral",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/export/result-export.test.ts",
+      test: "a cell the engine's typed literal writes is written by it, and one where it states none is written by the generic writer",
+    },
+    reason:
+      "At its none, null, the generic writer writes the cell, which an engine reading the literal through a session setting can store as another value with no error.",
   },
   {
     member: "engines[].sqlWriting.forms.createTable.autoIncrement.sequence",
@@ -1176,19 +1255,55 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: "At its none, false, the form writes a key the engine accepts with no generated value.",
   },
   {
-    member: "engines[].sqlWriting.forms.createTable.columnConstraints",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    member: "engines[].sqlWriting.inlineEdit.boundEdit",
+    fails: "direction",
+    probe: {
+      file: "tests/hooks/use-inline-editing.test.ts",
+      test: "an edited value is written through the package's bound edit where the engine names one, and bound unchanged where it names none",
+    },
+    reason:
+      "At its none, null, an edited value is bound unchanged, which an engine reading the text through a session setting can store as another value with no error.",
   },
-  { member: "engines[].sqlWriting.inlineEdit.boundEdit", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlWriting.inlineEdit.exactDecimalTypeNames",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/hooks/use-inline-editing.test.ts",
+      test: "a DATE key and a rounded DECIMAL key are refused where the engine names their types instant and exact decimal, and carried back where it names none",
+    },
+    reason:
+      "At its none, an empty list, the inline edit skips its refusal of a decimal key the driver rounded, which can address the neighbouring row.",
   },
-  { member: "engines[].sqlWriting.inlineEdit.instantTypeNames", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.placeholder", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlWriting.temporalLiteral", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlWriting.inlineEdit.instantTypeNames",
+    fails: "direction",
+    probe: {
+      file: "tests/hooks/use-inline-editing.test.ts",
+      test: "a DATE key and a rounded DECIMAL key are refused where the engine names their types instant and exact decimal, and carried back where it names none",
+    },
+    reason:
+      "At its none, an empty list, the inline edit skips its refusal of a key the driver rendered from an instant, whose sub-second part is gone.",
+  },
+  {
+    member: "engines[].sqlWriting.placeholder",
+    fails: "direction",
+    probe: {
+      file: "tests/hooks/use-inline-editing.test.ts",
+      test: "an edited value is bound where the engine states its placeholder, and quoted into the statement where it states none",
+    },
+    reason:
+      "At its none, null, an edited value is quoted into the statement in place of a bind, its safety resting on the literal writer alone.",
+  },
+  {
+    member: "engines[].sqlWriting.temporalLiteral",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/sql-writing/compose.test.ts",
+      test: "a temporal literal stated as data writes a text of its kind's ISO shape through its template, and answers none for any other",
+    },
+    reason:
+      "At its none, null, a date or timestamp text is quoted plainly, which a session setting can misread with no error.",
+  },
   {
     member: "engines[].sqlWriting.temporalLiteral.date",
     fails: "direction",

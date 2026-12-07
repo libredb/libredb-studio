@@ -299,12 +299,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine), VALUES, or EXPLAIN"
@@ -447,7 +445,6 @@
             "-Infinity": "-9e999"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         },
         "forms": {
@@ -492,11 +489,7 @@
         "modifyColumn": {
           "decline": "-- SQLite: Cannot alter column \"{name}\" type directly. Requires table recreation."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "A foreign key is declarable only as a CREATE TABLE constraint; recreate the table and copy the rows.",
-          "Requires table recreation."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "policy": {
         "writeReach": "open",

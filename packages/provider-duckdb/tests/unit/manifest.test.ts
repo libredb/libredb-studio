@@ -53,10 +53,6 @@ describe("the manifest", () => {
     expect(ddl.dropForeignKey).toEqual({
       decline: "-- DuckDB: Cannot drop a foreign key directly. Requires table recreation.",
     });
-    expect(ddl.reasons).toEqual([
-      "ALTER TABLE cannot add one yet; recreate the table and copy the rows.",
-      "Requires table recreation.",
-    ]);
   });
 
   test("the export writes a list, a MAP and a STRUCT cell by its composite form, and an INTERVAL by the package's typed literal", () => {
@@ -81,7 +77,7 @@ describe("the manifest", () => {
     // legacy capabilities (src/lib/db/providers/sql/duckdb/index.ts and create-table.ts at 1689df5c3).
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE)\\b", flags: "i" });
     expect(engine?.editor.explainFormat).toBe("duckdb-json");
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.sqlText?.readQueryForms).toEqual({
       statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     });

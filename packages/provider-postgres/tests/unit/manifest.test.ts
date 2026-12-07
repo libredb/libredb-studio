@@ -48,7 +48,7 @@ describe("the manifest", () => {
   });
 
   test("Studio writes the page as LIMIT and OFFSET, so run_read_query is served with PostgreSQL's read query forms", () => {
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.sqlText?.readQueryForms).toEqual({
       statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     });

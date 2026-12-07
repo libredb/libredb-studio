@@ -85,14 +85,16 @@ describe("the manifest", () => {
 
   test("the migration declines an index change in the legacy writers' words and modifies a column in Studio's standard form", () => {
     // The legacy writers printed the index decline as a whole line; the legacy modify writer's refusal of a default
-    // is no longer printed, since Studio's standard form writes SET DEFAULT, so its sentence leaves the reasons.
+    // is no longer printed, since Studio's standard form writes SET DEFAULT. The legacy reasons list has no member in
+    // a manifest, since nothing read it (#3252).
     expect(legacyDeclaration.migrationDdl.modifyColumn).toBe("modifyColumn");
+    const legacyMigrationDdl: Record<string, unknown> = { ...legacyDeclaration.migrationDdl };
+    delete legacyMigrationDdl.reasons;
     expect(engine?.migrationDdl).toEqual({
-      ...legacyDeclaration.migrationDdl,
+      ...legacyMigrationDdl,
       createIndex: { decline: INDEX_DECLINE },
       dropIndex: { decline: INDEX_DECLINE },
       modifyColumn: "modifyColumnStandard",
-      reasons: [legacyDeclaration.migrationDdl.reasons[0]],
     } as never);
     expect(INDEX_DECLINE).toBe(`-- ${legacyDeclaration.migrationDdl.reasons[0]}`);
   });
@@ -160,7 +162,6 @@ describe("the manifest", () => {
       identifierQuoting: "double-always",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -176,12 +177,9 @@ describe("the manifest", () => {
     });
     expect(engine?.editor.withholdsColumnProfile).toBe(true);
     expect(engine?.editor.explainFormat).toBe("snowflake-json");
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
-    expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engine?.sqlWriting?.forms).toBeUndefined();
   });
 
   test("the object model states the Database and Schema levels and the ten kinds the tree lists, in the legacy order", () => {

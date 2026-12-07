@@ -1037,8 +1037,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -1161,16 +1160,12 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- etcd: Cannot generate table DDL. A key-prefix group holds keys whose values are bytes, not rows with declared columns, so there is no column definition to change.",
-        "reasons": [
-          "A key-prefix group holds keys whose values are bytes, not rows with declared columns, so there is no column definition to change."
-        ]
+        "refusal": "-- etcd: Cannot generate table DDL. A key-prefix group holds keys whose values are bytes, not rows with declared columns, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "guarded",

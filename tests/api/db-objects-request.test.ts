@@ -207,7 +207,6 @@ describe("the object request route", () => {
         identifierQuoting: null,
         terminator: "semicolon",
         previewTimeWindow: null,
-        writtenIn: null,
         selectRowBound: "limit",
         constantPredicate: true,
         multiRowInsert: true,

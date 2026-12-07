@@ -12,6 +12,7 @@
  * admission's import closure stays free of every table keyed by engine id. Membership is `includes` over a frozen array,
  * so an inherited member of an object (`constructor`, `toString`) is never a shared name.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import {
   PACKAGE_SQL_WRITING_SLOTS,
@@ -35,26 +36,27 @@ const SLOT_NAMES: { readonly [S in SqlWritingSlot]: readonly [string, (writing: 
   unescapeLiteral: ["/sqlWriting/unescapeLiteral", (writing) => writing.unescapeLiteral],
   quoteIdentifier: ["/sqlWriting/quoteIdentifier", (writing) => writing.quoteIdentifier],
   placeholder: ["/sqlWriting/placeholder", (writing) => writing.placeholder],
-  temporalLiteral: [
-    "/sqlWriting/temporalLiteral",
-    // Templates stated as data name no function.
-    (writing) => (typeof writing.temporalLiteral === "string" ? writing.temporalLiteral : null),
-  ],
   boundEdit: ["/sqlWriting/inlineEdit/boundEdit", (writing) => writing.inlineEdit.boundEdit],
   binaryLiteral: ["/sqlWriting/export/binaryLiteral", (writing) => writing.export.binaryLiteral],
-  declareFromSample: ["/sqlWriting/export/declareFromSample", (writing) => writing.export.declareFromSample],
+  declareFromSample: [
+    "/sqlWriting/export/declareFromSample",
+    (writing) => writing.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample"),
+  ],
   typedLiteral: ["/sqlWriting/export/typedLiteral", (writing) => writing.export.typedLiteral],
   createTableKeyClause: [
     "/sqlWriting/export/createTableKey/clause",
-    (writing) => writing.export.createTableKey?.clause ?? null,
+    (writing) => {
+      const key = writing.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
+      return key === null ? null : key.clause;
+    },
   ],
 };
 
 /**
  * The JSON Pointer, relative to the engine, of every SQL writing name `engine` states that is none of Studio's shared
  * functions at its slot, in the manifest's member order; none for an engine whose `sqlWriting` is null, none for a slot
- * stated as null, a create table key left out included, none for a temporal literal stated as templates, and none
- * at a slot a package's engine may name a function of its own at (`PACKAGE_SQL_WRITING_SLOTS`).
+ * stated as null or left out, and none at a slot a package's engine may name a function of its own at
+ * (`PACKAGE_SQL_WRITING_SLOTS`). A temporal literal is stated as templates or null, never named, so it is no slot.
  */
 export function unsharedSqlWritingPointers(engine: SqlWritingNaming): readonly string[] {
   const writing = engine.sqlWriting;

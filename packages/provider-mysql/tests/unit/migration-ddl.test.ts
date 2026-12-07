@@ -44,8 +44,9 @@ describe("MySQL's migration DDL", () => {
     expect(engine.migrationDdl).toMatchObject({
       dropIndex: "mysqlDropIndex",
       dropForeignKey: "mysqlDropForeignKey",
-      reasons: [],
     });
+    // No slot of the migration is a declined change.
+    expect(JSON.stringify(engine.migrationDdl)).not.toContain('"decline"');
     const names = readFunctionSlots(engine).names;
     expect(names).toContainEqual({ slot: "/migrationDdl/dropIndex", name: "mysqlDropIndex" });
     expect(names).toContainEqual({ slot: "/migrationDdl/dropForeignKey", name: "mysqlDropForeignKey" });

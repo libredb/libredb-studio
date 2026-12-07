@@ -164,12 +164,11 @@ describe("the manifest", () => {
     expect([decline(migration.modifyColumn).replace("{name}", legacyMigration.column)]).toEqual(
       legacyMigration.modifyColumn,
     );
-    // The standard slots and the reasons stay as the declaration named them.
+    // The standard slots stay as the declaration named them.
     expect(migration.columnDef).toBe(legacyDeclaration.migrationDdl.columnDef);
     expect(migration.addColumn).toBe(legacyDeclaration.migrationDdl.addColumn);
     expect(migration.dropColumn).toBe(legacyDeclaration.migrationDdl.dropColumn);
     expect(migration.dropTable).toBe(legacyDeclaration.migrationDdl.dropTable);
-    expect(migration.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
   });
 
   test("a connection that names a Warehouse, or whose host is under a Databend Cloud domain, resumes billed compute", () => {
@@ -243,7 +242,6 @@ describe("the manifest", () => {
       identifierQuoting: capabilities.identifierQuoting as "backtick-always",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -254,7 +252,7 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     expect(capabilities.supportsResultPagination).toBe(true);
-    expect(engine.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine.sqlText).not.toHaveProperty("readQueryForms");
     // Studio compiles the pattern with the flag i.
     expect(engine.editor.schemaRefresh).toEqual({ source: capabilities.schemaRefreshPattern, flags: "i" });

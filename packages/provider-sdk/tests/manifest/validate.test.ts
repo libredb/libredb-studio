@@ -263,10 +263,7 @@ afterAll(() => {
  */
 function everySqlWritingHook(m: Json): void {
   const writing = sqlWritingOf(m);
-  Object.assign(writing, {
-    placeholder: "placeholder",
-    temporalLiteral: "temporalLiteral",
-  });
+  writing.placeholder = "placeholder";
   Object.assign(writing.inlineEdit, { float64TypeNames: "all", boundEdit: "boundEdit" });
   Object.assign(writing.export, {
     standsAlone: ["varchar", "timestamp with time zone"],
@@ -302,7 +299,6 @@ const WRITTEN_MIGRATION_DDL_MEMBERS = [
   "dropColumn",
   "modifyColumn",
   "dropTable",
-  "reasons",
 ] as const;
 
 /**
@@ -327,7 +323,6 @@ function writtenMigrationDdl(): Json {
     dropColumn: "dropColumnStandard",
     modifyColumn: "modifyColumnStandard",
     dropTable: "dropTableStandard",
-    reasons: [],
   };
 }
 
@@ -353,12 +348,11 @@ function declined(line: string): Json {
   return { decline: line };
 }
 
-/** A migration DDL segment that refuses table DDL, with its one comment line and the reason the line gives. */
+/** A migration DDL segment that refuses table DDL, with its one comment line. */
 function refusedMigrationDdl(): Json {
   return {
     tableDdl: "refused",
     refusal: "-- ExampleDB: Cannot generate table DDL. A bucket holds documents, not rows with declared columns.",
-    reasons: ["A bucket holds documents, not rows with declared columns."],
   };
 }
 
@@ -1198,15 +1192,12 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["formatSegment", "readQuotedQualifier"].map(
-      (member) =>
-        [
-          `sqlText.completion.${member}`,
-          (m: Json) => delete sqlTextOf(m).completion[member],
-          `${SQL_TEXT}/completion`,
-          member,
-        ] as const,
-    ),
+    [
+      "sqlText.completion.formatSegment",
+      (m: Json) => delete sqlTextOf(m).completion.formatSegment,
+      `${SQL_TEXT}/completion`,
+      "formatSegment",
+    ],
     ["sqlWriting", (m: Json) => delete m.engines[0].sqlWriting, "/engines/0", "sqlWriting"],
     ...missingRows("sqlWriting", sqlWritingOf, SQL_WRITING, [
       "escapeLiteral",
@@ -1231,7 +1222,6 @@ describe("schema refusals", () => {
       "binaryLiteral",
       "nonFinite",
       "insertForm",
-      "declareFromSample",
       "typedLiteral",
     ]),
     ...missingRows(
@@ -2060,25 +2050,6 @@ describe("schema refusals", () => {
     expect(refusalsFor(noKeys)).toEqual([]);
   });
 
-  test("a package engine that names a completion reader is refused at either slot as value-not-allowed by its pointer", () => {
-    const both = manifest(
-      (m) => (sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" }),
-    );
-    const segment = manifest((m) => (sqlTextOf(m).completion.formatSegment = "formatSegment"));
-    const qualifier = manifest((m) => (sqlTextOf(m).completion.readQuotedQualifier = "readQuotedQualifier"));
-
-    expect(refusalsFor(both)).toEqual([
-      refusal("value-not-allowed", `${SQL_TEXT}/completion/formatSegment`),
-      refusal("value-not-allowed", `${SQL_TEXT}/completion/readQuotedQualifier`),
-    ]);
-    expect(refusalsFor(segment)).toEqual([refusal("value-not-allowed", `${SQL_TEXT}/completion/formatSegment`)]);
-    expect(refusalsFor(qualifier)).toEqual([
-      refusal("value-not-allowed", `${SQL_TEXT}/completion/readQuotedQualifier`),
-    ]);
-    // A bundled engine's declaration names Studio's own completion readers, so one engine read alone keeps them.
-    expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
-  });
-
   test("a package engine states its completion quoting as data: a bare name pattern and the words it quotes, and the quote it reads back", () => {
     const COMPLETION = `${SQL_TEXT}/completion`;
     const quoting = { quote: '"', bareName: "^[a-z_][a-z0-9_]*$", quotedWords: ["select", "user"] };
@@ -2087,8 +2058,8 @@ describe("schema refusals", () => {
     expect(refusalsFor(both)).toEqual([]);
     expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
     expect(refusalsFor(stating({ formatSegment: null, readQuotedQualifier: { quote: '"' } }))).toEqual([]);
-    // Names quoted on offer are read back: a segment quoting with no quoted qualifier reading is refused.
-    expect(refusalsFor(stating({ formatSegment: quoting, readQuotedQualifier: null }))).toEqual([
+    // Names quoted on offer are read back: a segment quoting that leaves its quoted qualifier reading out is refused.
+    expect(refusalsFor(stating({ formatSegment: quoting }))).toEqual([
       refusal("completion-quoting-unread", `${COMPLETION}/readQuotedQualifier`),
     ]);
     expect(refusalSentence(refusal("completion-quoting-unread", `${COMPLETION}/readQuotedQualifier`))).toBe(
@@ -2155,19 +2126,14 @@ describe("schema refusals", () => {
     const paged = (paging: Json) => manifest((m) => (sqlTextOf(m).paging = paging));
 
     expect(refusalsFor(manifest())).toEqual([]);
-    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [] }))).toEqual([]);
-    expect(refusalsFor(paged({ clause: "offset-limit", unpagedEndings: [] }))).toEqual([]);
+    expect(refusalsFor(paged({ clause: "limit-offset" }))).toEqual([]);
+    expect(refusalsFor(paged({ clause: "offset-limit" }))).toEqual([]);
     expect(
       refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s+[A-Z]+\\s*$", "iu")] })),
     ).toEqual([]);
-    expect(refusalsFor(paged({ clause: "top", unpagedEndings: [] }))).toEqual([
-      refusal("value-not-allowed", `${PAGING}/clause`),
-    ]);
-    expect(refusalsFor(paged({ clause: "limit-offset" }))).toEqual([refusal("missing-key", PAGING, "unpagedEndings")]);
-    expect(refusalsFor(paged({ unpagedEndings: [] }))).toEqual([refusal("missing-key", PAGING, "clause")]);
-    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [], bogus: 1 }))).toEqual([
-      refusal("unknown-key", PAGING, "bogus"),
-    ]);
+    expect(refusalsFor(paged({ clause: "top" }))).toEqual([refusal("value-not-allowed", `${PAGING}/clause`)]);
+    expect(refusalsFor(paged({}))).toEqual([refusal("missing-key", PAGING, "clause")]);
+    expect(refusalsFor(paged({ clause: "limit-offset", bogus: 1 }))).toEqual([refusal("unknown-key", PAGING, "bogus")]);
     const nine = Array.from({ length: 9 }, (_, index) => ending(`\\bKEEP${index}\\s*$`));
     expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: nine }))).toEqual([
       refusal("too-many", `${PAGING}/unpagedEndings`),
@@ -2190,16 +2156,14 @@ describe("schema refusals", () => {
       ]);
     }
     // One engine read alone holds the member to the same forms.
-    expect(validator.validateEngine(paged({ clause: "limit-offset", unpagedEndings: [] }).engines[0]).admitted).toBe(
-      true,
-    );
+    expect(validator.validateEngine(paged({ clause: "limit-offset" }).engines[0]).admitted).toBe(true);
   });
 
   test("an engine's read query forms are optional and hold its statements as one bounded line", () => {
     const FORMS = `${SQL_TEXT}/readQueryForms`;
     const stating = (forms: unknown) =>
       manifest((m) => {
-        sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] };
+        sqlTextOf(m).paging = { clause: "limit-offset" };
         sqlTextOf(m).readQueryForms = forms;
       });
 
@@ -2226,7 +2190,7 @@ describe("schema refusals", () => {
 
   test("a page clause of limit is admitted beside readQueryForms", () => {
     const limited = manifest((m) => {
-      sqlTextOf(m).paging = { clause: "limit", unpagedEndings: [] };
+      sqlTextOf(m).paging = { clause: "limit" };
       sqlTextOf(m).readQueryForms = { statements: "a SELECT" };
     });
 
@@ -2243,9 +2207,7 @@ describe("schema refusals", () => {
       admitted: false,
       refusals: [refusal("read-query-forms-without-paging", "/sqlText/readQueryForms")],
     });
-    expect(
-      refusalsFor(manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] }))),
-    ).toEqual([]);
+    expect(refusalsFor(manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset" })))).toEqual([]);
     expect(refusalSentence(refusal("read-query-forms-without-paging", FORMS))).toBe(
       `The read query forms at ${FORMS} state no paging words, and the engine states no SQL paging whose clause would give them theirs: state sqlText.paging, or sessionPaging where the engine's session writes its own page.`,
     );
@@ -2268,13 +2230,8 @@ describe("schema refusals", () => {
         }),
       ),
     ).toEqual([]);
-    expect(
-      refusalsFor(
-        stating({ paging: "LIMIT n, and for the next page add WHERE k > the last k", pagesWithOffset: false }),
-      ),
-    ).toEqual([]);
+    expect(refusalsFor(stating({ paging: "LIMIT n, and for the next page add WHERE k > the last k" }))).toEqual([]);
     expect(validator.validateEngine(stating({ paging, pagesWithOffset: true }).engines[0]).admitted).toBe(true);
-    expect(refusalsFor(stating({ paging }))).toEqual([refusal("missing-key", SESSION, "pagesWithOffset")]);
     expect(refusalsFor(stating({ pagesWithOffset: true }))).toEqual([refusal("missing-key", SESSION, "paging")]);
     expect(refusalsFor(stating({ paging, pagesWithOffset: true, clause: "limit" }))).toEqual([
       refusal("unknown-key", SESSION, "clause"),
@@ -2286,7 +2243,9 @@ describe("schema refusals", () => {
       refusal("out-of-range", `${SESSION}/paging`),
     ]);
     expect(refusalsFor(stating({ paging: "a".repeat(256), pagesWithOffset: true }))).toEqual([]);
+    // The claim is true or left out, so a text is neither its one value nor its type.
     expect(refusalsFor(stating({ paging, pagesWithOffset: "yes" }))).toEqual([
+      refusal("value-not-allowed", `${SESSION}/pagesWithOffset`),
       refusal("wrong-type", `${SESSION}/pagesWithOffset`),
     ]);
     expect(refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "FETCH FIRST" } }))).toEqual([
@@ -2309,7 +2268,7 @@ describe("schema refusals", () => {
   test("read query forms that state sessionPaging beside SQL paging are refused as read-query-forms-two-pagings, at their pointer", () => {
     const FORMS = `${SQL_TEXT}/readQueryForms`;
     const both = manifest((m) => {
-      sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] };
+      sqlTextOf(m).paging = { clause: "limit-offset" };
       sqlTextOf(m).readQueryForms = {
         statements: "a SELECT",
         sessionPaging: { paging: "LIMIT n OFFSET m", pagesWithOffset: true },
@@ -2346,12 +2305,11 @@ describe("schema refusals", () => {
       countExpression: "ACME_COUNT(*)",
       requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
     });
-    /** Every fact at its none value, which the member left out reads as. */
+    /** Every fact at its none value, which the member left out reads as, and the written-in words left out. */
     const none = (): Json => ({
       identifierQuoting: null,
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "limit",
       constantPredicate: true,
       multiRowInsert: true,
@@ -2516,9 +2474,9 @@ describe("schema refusals", () => {
       const cases: readonly (readonly [Json, SchemaRefusal])[] = [
         [{ ...every(), identifierQuoting: "bracket" }, refusal("value-not-allowed", `${STATEMENTS}/identifierQuoting`)],
         [{ ...every(), terminator: "semicolon-always" }, refusal("value-not-allowed", `${STATEMENTS}/terminator`)],
-        // The words are the agent text's written-in form or null, so words outside that form match neither variant.
-        [{ ...every(), writtenIn: "" }, refusal("no-variant", `${STATEMENTS}/writtenIn`)],
-        [{ ...every(), writtenIn: "w".repeat(2049) }, refusal("no-variant", `${STATEMENTS}/writtenIn`)],
+        // The words are the agent text's written-in form, left out where the engine states none.
+        [{ ...every(), writtenIn: "" }, refusal("out-of-range", `${STATEMENTS}/writtenIn`)],
+        [{ ...every(), writtenIn: "w".repeat(2049) }, refusal("out-of-range", `${STATEMENTS}/writtenIn`)],
         [{ ...every(), dialect: "acme" }, refusal("unknown-key", STATEMENTS, "dialect")],
         [window({ column: "" }), refusal("out-of-range", `${WINDOW}/column`)],
         [window({ column: "c".repeat(129) }), refusal("out-of-range", `${WINDOW}/column`)],
@@ -2538,7 +2496,6 @@ describe("schema refusals", () => {
         "identifierQuoting",
         "terminator",
         "previewTimeWindow",
-        "writtenIn",
         "selectRowBound",
         "constantPredicate",
         "multiRowInsert",
@@ -2554,7 +2511,7 @@ describe("schema refusals", () => {
       }
     });
 
-    test("a preview window's bound holding a semicolon or a comment opener, and a line break or a direction character in any of its texts, is refused as pattern-mismatch, and in the written-in words as no-variant", () => {
+    test("a preview window's bound holding a semicolon or a comment opener, and a line break or a direction character in any of its texts or in the written-in words, is refused as pattern-mismatch", () => {
       const window = (change: Json): Json => ({
         ...every(),
         previewTimeWindow: { ...every().previewTimeWindow, ...change },
@@ -2595,7 +2552,7 @@ describe("schema refusals", () => {
           refusal("pattern-mismatch", `${WINDOW}/examples/1`),
         ]);
         expect(refusalsFor(stating({ ...every(), writtenIn: text }))).toEqual([
-          refusal("no-variant", `${STATEMENTS}/writtenIn`),
+          refusal("pattern-mismatch", `${STATEMENTS}/writtenIn`),
         ]);
       }
       // A semicolon is the bound's alone: the note and the examples are comment lines, where it ends nothing.
@@ -2630,8 +2587,10 @@ describe("schema refusals", () => {
         admitted: false,
         refusals: [refusal("written-in-beside-language-data", "/sqlStatements/writtenIn")],
       });
-      // The other three facts stand beside such data: only the words have another home.
-      expect(refusalsFor(beside({ ...every(), writtenIn: null }))).toEqual([]);
+      // The other facts stand beside such data: only the words have another home.
+      const unwritten = every();
+      delete unwritten.writtenIn;
+      expect(refusalsFor(beside(unwritten))).toEqual([]);
       expect(refusalSentence(refusal("written-in-beside-language-data", `${STATEMENTS}/writtenIn`))).toBe(
         `The written-in words at ${STATEMENTS}/writtenIn are stated beside statement language data, whose agent text states them.`,
       );
@@ -2649,7 +2608,7 @@ describe("schema refusals", () => {
     });
   });
 
-  test("an engine's forms are optional: a Create Table form or null, and its inline row edit and test data each offered or not", () => {
+  test("an engine's forms are optional: a Create Table form left out where it offers none, and its inline row edit and test data each offered or not", () => {
     const FORMS = `${SQL_WRITING}/forms`;
     const stating = (forms: Json) => manifest((m) => (sqlWritingOf(m).forms = forms));
     const every = (): Json => ({ createTable: createTableForm(), inlineRowEdit: "offered", testData: "offered" });
@@ -2657,18 +2616,18 @@ describe("schema refusals", () => {
     expect("forms" in sqlWritingOf(manifest())).toBe(false);
     expect(refusalsFor(stating(every()))).toEqual([]);
     expect(validator.validateEngine(stating(every()).engines[0]).admitted).toBe(true);
-    expect(refusalsFor(stating({ createTable: null, inlineRowEdit: "not-offered", testData: "not-offered" }))).toEqual(
-      [],
-    );
-    expect(refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), autoIncrement: null } }))).toEqual(
-      [],
-    );
-    for (const member of ["createTable", "inlineRowEdit", "testData"]) {
+    expect(refusalsFor(stating({ inlineRowEdit: "offered", testData: "not-offered" }))).toEqual([]);
+    for (const member of ["autoIncrement", "columnConstraints"]) {
+      const form = createTableForm();
+      delete form[member];
+      expect([member, refusalsFor(stating({ ...every(), createTable: form }))]).toEqual([member, []]);
+    }
+    for (const member of ["inlineRowEdit", "testData"]) {
       const forms = every();
       delete forms[member];
       expect(refusalsFor(stating(forms))).toEqual([refusal("missing-key", FORMS, member)]);
     }
-    for (const member of ["autoIncrement", "columnConstraints", "keyType", "types"]) {
+    for (const member of ["keyType", "types"]) {
       const form = createTableForm();
       delete form[member];
       expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
@@ -2696,7 +2655,10 @@ describe("schema refusals", () => {
     ]);
     expect(
       refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), columnConstraints: "yes" } })),
-    ).toEqual([refusal("wrong-type", `${FORMS}/createTable/columnConstraints`)]);
+    ).toEqual([
+      refusal("value-not-allowed", `${FORMS}/createTable/columnConstraints`),
+      refusal("wrong-type", `${FORMS}/createTable/columnConstraints`),
+    ]);
     // An engine stating no SQL writing has no place to state the forms its writing would write,
     // and refuses table DDL, since it has no identifier quoting to write a migration with.
     const unwritten = manifest((m) => {
@@ -3179,12 +3141,6 @@ describe("schema refusals", () => {
       Object.assign(migrationDdlOf(m), {
         transactionWrapper: null,
         createTable: { kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table here.") },
-        reasons: [
-          "Each table needs a primary key.",
-          "An index is written by its own statement.",
-          "A column type is changed by recreating the table.",
-          "A foreign key is not enforced.",
-        ],
       });
     });
     const refused = manifest((m) => (m.engines[0].migrationDdl = refusedMigrationDdl()));
@@ -3219,25 +3175,6 @@ describe("schema refusals", () => {
     }
     expect(refusalsFor(refusing("-- ExampleDB: Cannot generate table DDL. Rows have no columns."))).toEqual([]);
     expect(refusalsFor(refusing(`-- ${"a".repeat(1021)}`))).toEqual([]);
-  });
-
-  test("a migration DDL reason that is not one line, or is listed twice, is one no-variant refusal at the segment", () => {
-    const giving = (reasons: readonly string[]) => manifest((m) => (migrationDdlOf(m).reasons = reasons));
-    const distinct = (count: number) => Array.from({ length: count }, (_, index) => `Reason ${index}.`);
-    for (const reasons of [
-      ["A reason.\nDROP TABLE t;"],
-      ["A reason.\r"],
-      ["A reason. "],
-      [""],
-      ["A reason.", "A reason."],
-      distinct(65),
-      ["a".repeat(1025)],
-    ]) {
-      expect(refusalsFor(giving(reasons))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
-    }
-    expect(refusalsFor(giving(["A reason.", "Another reason."]))).toEqual([]);
-    expect(refusalsFor(giving(distinct(64)))).toEqual([]);
-    expect(refusalsFor(giving(["a".repeat(1024)]))).toEqual([]);
   });
 
   test("a transaction wrapper statement that is not words ending in one semicolon is one no-variant refusal at the segment", () => {
@@ -3288,7 +3225,7 @@ describe("schema refusals", () => {
       { ...written, tableDdl: "partial" },
       { ...written, bogus: "bogus" },
       ...WRITTEN_MIGRATION_DDL_MEMBERS.map((member) => without(written, member)),
-      ...["tableDdl", "refusal", "reasons"].map((member) => without(refused, member)),
+      ...["tableDdl", "refusal"].map((member) => without(refused, member)),
     ];
 
     for (const value of changed) {
@@ -3369,7 +3306,6 @@ describe("schema refusals", () => {
         addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {column}. Recreate the table."),
         dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key directly. Requires table recreation."),
         modifyColumn: declined('-- ExampleDB: Cannot alter column "{name}". Recreate the table.'),
-        reasons: ["Recreate the table.", "Requires table recreation."],
       }),
     );
     const longest = manifest((m) => (migrationDdlOf(m).dropTable = declined(`-- ${"a".repeat(1021)}`)));
@@ -13034,7 +12970,6 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
           tableDdl: "refused",
           refusal: "-- ExampleDB: Cannot generate table DDL. A topic holds no columns.",
           ...(wrapper ? { transactionWrapper: null } : {}),
-          reasons: ["A topic holds no columns."],
         };
       });
     expect(refusalsFor(refused(false))).toEqual([]);
@@ -13371,7 +13306,6 @@ describe("the optional facts of the agent overlay and the SQL statements", () =>
         identifierQuoting: null,
         terminator: "semicolon",
         previewTimeWindow: { column: "acme_at", since: "acme_now() - 7", note: "Reads the newest window.", ...members },
-        writtenIn: null,
         selectRowBound: "limit",
         constantPredicate: true,
         multiRowInsert: true,
@@ -13764,5 +13698,136 @@ describe("a stated value equal to a member's absent reading", () => {
     expect(refusalSentence(refusal("default-stated", `${OBJECTS}/rowActions`))).toBe(
       `The value at ${OBJECTS}/rowActions is what leaving the member out already means: remove the member.`,
     );
+  });
+});
+
+describe("the optional facts of the SQL readers, the SQL writing forms and the SQL statements", () => {
+  const ENGINE = "/engines/0";
+  /** SQL statement facts stating one fact, a double-quoted name, beside the member a row converts. */
+  const statementFacts = (): Json => ({
+    identifierQuoting: "double",
+    terminator: "semicolon",
+    previewTimeWindow: null,
+    selectRowBound: "limit",
+    constantPredicate: true,
+    multiRowInsert: true,
+    countExpression: "COUNT(*)",
+    requestFunctions: null,
+  });
+  /** Forms offering the inline row edit and the test data, with the Create Table form `createTable` where stated. */
+  const forms = (createTable?: Json | null): Json => ({
+    ...(createTable === undefined ? {} : { createTable }),
+    inlineRowEdit: "offered",
+    testData: "offered",
+  });
+  /** A Create Table form with its key type and types alone. */
+  const plainForm = (): Json => {
+    const { keyType, types } = createTableForm();
+    return { keyType, types };
+  };
+  // Each converted member by its pointer, a change that leaves it out and a change that states its default (#3252):
+  // absence is the member's only spelling of none, and its default stated is refused as default-stated.
+  const converted: readonly (readonly [string, (engine: Json) => void, (engine: Json) => void])[] = [
+    [
+      "sqlText/completion/readQuotedQualifier",
+      (engine) => delete engine.sqlText.completion.readQuotedQualifier,
+      (engine) => (engine.sqlText.completion.readQuotedQualifier = null),
+    ],
+    [
+      "sqlText/paging/unpagedEndings",
+      (engine) => (engine.sqlText.paging = { clause: "limit-offset" }),
+      (engine) => (engine.sqlText.paging = { clause: "limit-offset", unpagedEndings: [] }),
+    ],
+    [
+      "sqlText/readQueryForms/sessionPaging/pagesWithOffset",
+      (engine) => (engine.sqlText.readQueryForms = { statements: "a SELECT", sessionPaging: { paging: "LIMIT n" } }),
+      (engine) =>
+        (engine.sqlText.readQueryForms = {
+          statements: "a SELECT",
+          sessionPaging: { paging: "LIMIT n", pagesWithOffset: false },
+        }),
+    ],
+    [
+      "sqlWriting/export/declareFromSample",
+      (engine) => delete engine.sqlWriting.export.declareFromSample,
+      (engine) => (engine.sqlWriting.export.declareFromSample = null),
+    ],
+    [
+      "sqlWriting/forms/createTable",
+      (engine) => (engine.sqlWriting.forms = forms()),
+      (engine) => (engine.sqlWriting.forms = forms(null)),
+    ],
+    [
+      "sqlWriting/forms/createTable/autoIncrement",
+      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: true })),
+      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: true, autoIncrement: null })),
+    ],
+    [
+      "sqlWriting/forms/createTable/columnConstraints",
+      (engine) => (engine.sqlWriting.forms = forms(plainForm())),
+      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: false })),
+    ],
+    [
+      "sqlStatements/writtenIn",
+      (engine) => (engine.sqlStatements = statementFacts()),
+      (engine) => (engine.sqlStatements = { ...statementFacts(), writtenIn: null }),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        refusal("default-stated", `${ENGINE}/${pointer}`),
+      ]);
+    },
+  );
+
+  test("forms that state no Create Table form and offer neither the inline row edit nor the test data are refused as writing-forms-empty, at their pointer", () => {
+    const FORMS = `${SQL_WRITING}/forms`;
+    const stating = (stated: Json) => manifest((m) => (sqlWritingOf(m).forms = stated));
+    const empty = { inlineRowEdit: "not-offered", testData: "not-offered" };
+
+    expect(refusalsFor(stating(empty))).toEqual([refusal("writing-forms-empty", FORMS)]);
+    expect(validator.validateEngine(stating(empty).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("writing-forms-empty", "/sqlWriting/forms")],
+    });
+    expect(refusalSentence(refusal("writing-forms-empty", FORMS))).toBe(
+      `The forms at ${FORMS} offer nothing: an engine that offers no Create Table form, no inline row edit and no test data leaves the member out.`,
+    );
+    // Each form offered alone is a fact.
+    expect(refusalsFor(stating({ ...empty, inlineRowEdit: "offered" }))).toEqual([]);
+    expect(refusalsFor(stating({ ...empty, testData: "offered" }))).toEqual([]);
+    expect(refusalsFor(stating({ ...empty, createTable: plainForm() }))).toEqual([]);
+  });
+
+  test("a completion reader or a temporal literal named as text fits no form of its slot, read in a manifest or in one engine alone", () => {
+    const COMPLETION = `${SQL_TEXT}/completion`;
+    const named = manifest((m) => {
+      sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" };
+      sqlWritingOf(m).temporalLiteral = "temporalLiteral";
+    });
+
+    expect(refusalsFor(named)).toEqual([
+      refusal("no-variant", `${COMPLETION}/formatSegment`),
+      refusal("wrong-type", `${COMPLETION}/readQuotedQualifier`),
+      refusal("no-variant", `${SQL_WRITING}/temporalLiteral`),
+    ]);
+    expect(validator.validateEngine(named.engines[0]).admitted).toBe(false);
+  });
+
+  test("a migration stating reasons, in either form, is refused as a key the form does not name", () => {
+    // No reader acts on the sentences, so the member is gone (#3252); each form is a branch of the migration's oneOf,
+    // so the key fails every branch and the refusal is the segment's no-variant, as any other unknown key is.
+    const MIGRATION = `${ENGINE}/migrationDdl`;
+    const giving = (form: Json) =>
+      manifest((m) => (m.engines[0].migrationDdl = { ...form, reasons: [`${randomUUID()}.`] }));
+    const refused = refusedMigrationDdl();
+
+    expect(refusalsFor(giving(migrationDdlOf(manifest())))).toEqual([refusal("no-variant", MIGRATION)]);
+    expect(refusalsFor(giving(refused))).toEqual([refusal("no-variant", MIGRATION)]);
+    expect(refusalsFor(manifest((m) => (m.engines[0].migrationDdl = refused)))).toEqual([]);
   });
 });

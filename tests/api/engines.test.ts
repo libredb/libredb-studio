@@ -355,10 +355,7 @@ describe("GET /api/engines", () => {
     const unserved = registerGrantKeys.filter((key) => !CLIENT_GRANT_KEYS.includes(key));
     expect(unserved.length).toBeGreaterThan(0);
     const forbidden = new Set([...FORBIDDEN_KEYS, ...unserved]);
-    // A migration DDL's reasons are its declared refusal sentences, served with it, not a register row's reasons.
-    const stray = keysOf(body).filter(
-      (at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)) && !/\.client\.migrationDdl\.reasons$/.test(at),
-    );
+    const stray = keysOf(body).filter((at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)));
     expect(stray).toEqual([]);
 
     // No agent, MCP or request-form text of the planted language, but the parts of its posture's qualifier, title and

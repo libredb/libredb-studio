@@ -265,9 +265,9 @@ describe("DataImportModal", () => {
 
     test("a package engine that declares a Create Table form is offered an import into a new table", () => {
       expect(offersNewTableImport(plantedSqlEngine({ edit: withWritingForms() }).capabilities)).toBe(true);
-      // One that states none, or a form of null, writes only into a table it has.
+      // One that states no forms, or forms that leave the Create Table form out, writes only into a table it has.
       expect(offersNewTableImport(plantedSqlEngine().capabilities)).toBe(false);
-      const formless = withWritingForms({ createTable: null, inlineRowEdit: "offered", testData: "offered" });
+      const formless = withWritingForms({ inlineRowEdit: "offered", testData: "offered" });
       expect(offersNewTableImport(plantedSqlEngine({ edit: formless }).capabilities)).toBe(false);
     });
 

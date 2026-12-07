@@ -364,12 +364,9 @@ describe("served client catalog", () => {
     expect(entry?.grants.agentExecution).toBe(true);
     expect(Object.keys(entry?.grants ?? {}).sort()).toEqual(CLIENT_GRANT_KEYS);
     const text = JSON.stringify(catalog);
-    // A migration DDL's reasons are its declared refusal sentences, served with it; no other member is a reasons list.
-    const unserved = structuredClone(catalog);
-    for (const engine of unserved.engines) delete (engine.client as { migrationDdl?: unknown }).migrationDdl;
-    const withoutMigrationDdl = JSON.stringify(unserved);
+    // No member of the served catalog is a reasons list, the migration DDL's included.
     expect(text.includes('"migrationDdl"')).toBe(true);
-    expect([text.includes(marker), withoutMigrationDdl.includes('"reasons"')]).toEqual([false, false]);
+    expect([text.includes(marker), text.includes('"reasons"')]).toEqual([false, false]);
   });
 
   test("the client catalog serves each declared field's granted class beside the engine's other grants", () => {

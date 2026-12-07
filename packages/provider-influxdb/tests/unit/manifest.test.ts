@@ -319,7 +319,7 @@ describe("the manifest", () => {
   test("InfluxDB 3 alone is paged by Studio and answers run_read_query's statements", () => {
     // The legacy rows of src/lib/sql/read-query-forms.ts at 177f9e83a: influxdb null; influxdb3 these statements,
     // LIMIT n OFFSET m, pagesWithOffset true. The paging words and the offset come from the clause Studio writes.
-    expect(engineOf("influxdb3").sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engineOf("influxdb3").sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engineOf("influxdb3").sqlText?.readQueryForms).toEqual({
       statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN without ANALYZE",
     });

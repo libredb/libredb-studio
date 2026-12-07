@@ -65,8 +65,11 @@ describe("the manifest", () => {
       modifyColumn:
         '-- BigQuery: Cannot alter column "{name}". BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules, and nothing else; write the change by hand.',
     };
+    // The legacy reasons list has no member in a manifest, since nothing read it (#3252).
+    const legacyMigrationDdl: Record<string, unknown> = { ...legacyDeclaration.migrationDdl };
+    delete legacyMigrationDdl.reasons;
     expect(ddl).toEqual({
-      ...legacyDeclaration.migrationDdl,
+      ...legacyMigrationDdl,
       createTable: {
         kind: "written",
         primaryKey: { decline: declined.primaryKey },
@@ -95,13 +98,12 @@ describe("the manifest", () => {
     // former SQL base provider and no ending it leaves unpaged, `schemaRefreshPattern` "\\b(CREATE|DROP|ALTER)\\b" (Studio tests it with the flag i),
     // `identifierQuoting` "backtick" and no `statementTerminator` (so ;) or `previewTimeWindow`, `tablesNeedContainer`,
     // `declaresForeignKeys` false, and neither inline row edit, test data nor a Create Table form.
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.editor.schemaRefresh).toEqual({ source: "\\b(CREATE|DROP|ALTER)\\b", flags: "i" });
     expect(engine?.sqlStatements).toEqual({
       identifierQuoting: "backtick",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -111,11 +113,8 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: null,
     });
-    expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engine?.sqlWriting?.forms).toBeUndefined();
     expect(engine?.editor.explainFormat).toBe("bigquery-dryrun");
     // The model as a session reads it, each member it leaves out at its absent reading (#3252).
     const objects = engine?.objects && composeObjectModel(engine.objects);

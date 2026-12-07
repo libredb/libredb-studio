@@ -244,12 +244,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine)"
@@ -375,22 +373,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Couchbase: Cannot generate table DDL. Collections hold schemaless JSON documents, so there is no column definition to change.",
-        "reasons": [
-          "Collections hold schemaless JSON documents, so there is no column definition to change."
-        ]
+        "refusal": "-- Couchbase: Cannot generate table DDL. Collections hold schemaless JSON documents, so there is no column definition to change."
       },
       "sqlStatements": {
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

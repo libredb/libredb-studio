@@ -124,8 +124,9 @@ describe("Oracle's migration DDL", () => {
       columnDef: "oracleColumnDef",
       addColumn: "oracleAddColumn",
       modifyColumn: "oracleModifyColumn",
-      reasons: [],
     });
+    // No slot of the migration is a declined change.
+    expect(JSON.stringify(engine.migrationDdl)).not.toContain('"decline"');
     const names = readFunctionSlots(engine).names;
     expect(names).toContainEqual({ slot: "/migrationDdl/columnDef", name: "oracleColumnDef" });
     expect(names).toContainEqual({ slot: "/migrationDdl/addColumn", name: "oracleAddColumn" });

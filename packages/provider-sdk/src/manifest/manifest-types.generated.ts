@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "33b56f5ccf79f98ba557cfc1a9e564fbfbf6ffd6fde3d218b82bd91ded46449f";
+export const MANIFEST_SCHEMA_SHA256 = "c7332521f1002ba77f2da6acda438979d46cc5400e7ce5b23bfe72b43af5875c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1985,8 +1985,8 @@ export interface ClausePattern {
 export interface HostPaging {
   /** The clause Studio writes a bounded page with, before the statement's trailing limit clauses: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0; offset-limit, a trailing OFFSET m LIMIT n, or LIMIT n alone at offset 0, for a grammar that reads OFFSET only before LIMIT; or limit, for an engine whose SQL has no OFFSET, LIMIT n at offset 0 and no page past it, so a later page is refused before it is sent, the grid offers no next page and run_read_query pages by key. */
   readonly clause: "limit-offset" | "offset-limit" | "limit";
-  /** The statement ends Studio leaves unpaged, each a pattern tested once against a SELECT's code up to its end, its terminator and trailing comments outside; a SELECT one matches is sent as written. Empty where the engine has none. */
-  readonly unpagedEndings: readonly StatementEndPattern[];
+  /** The statement ends Studio leaves unpaged, each a pattern tested once against a SELECT's code up to its end, its terminator and trailing comments outside; a SELECT one matches is sent as written. Left out where the engine has none. */
+  readonly unpagedEndings?: readonly StatementEndPattern[];
 }
 
 /** A pattern matching a statement's end: its source and flags as JavaScript's RegExp reads them, which must compile. The source closes with an unescaped $, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. */
@@ -2007,8 +2007,8 @@ export interface ReadQueryForms {
 export interface ReadQuerySessionPaging {
   /** How the engine's own SQL pages a result, as the words after Studio's "Page it in SQL: ", with no closing full stop: one line of 1 to 256 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
   readonly paging: string;
-  /** Whether the engine's session pages with an offset: true, and run_read_query names the next offset; false, and run_read_query names none and refuses an offset before anything is sent, so paging says how to page without it. */
-  readonly pagesWithOffset: boolean;
+  /** That the engine's session pages with an offset, so run_read_query names the next offset. Left out where it pages with none: run_read_query then names no next offset and refuses an offset before anything is sent, so paging says how to page without it. */
+  readonly pagesWithOffset?: true;
   readonly rowLimit?: ReadQueryRowLimit;
 }
 
@@ -2113,12 +2113,12 @@ export interface UpdateTargetWords {
 /** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. */
 export type SelectListHead = "top";
 
-/** How completion quotes and reads qualified names. A provider package's engine names no function here: it states its quoting as data (completionQuoting, quotedQualifierReading) or null. */
+/** How completion quotes and reads qualified names, stated as data: a provider package's engine names no function here. formatSegment is its quoting as data (completionQuoting) or null; readQuotedQualifier, which an engine with no such reading leaves out, is the reading as data (quotedQualifierReading). */
 export interface CompletionReaders {
-  /** How completion quotes one name segment it offers, used instead of the connection's quoting: the pure function that quotes it, the engine's quoting stated as data (completionQuoting), or null where the connection's quoting is used. */
-  readonly formatSegment: FunctionName | CompletionQuoting | null;
-  /** How completion reads, from the text up to a dot, the qualifier before the dot when it is quoted: the pure function that reads it, the quote stated as data (quotedQualifierReading), or null where the engine has no such reading. An engine whose formatSegment is data states this reading as data too, so a name offered quoted is read back. */
-  readonly readQuotedQualifier: FunctionName | QuotedQualifierReading | null;
+  /** How completion quotes one name segment it offers, used instead of the connection's quoting: the engine's quoting stated as data (completionQuoting), or null where the connection's quoting is used. */
+  readonly formatSegment: CompletionQuoting | null;
+  /** How completion reads, from the text up to a dot, the qualifier before the dot when it is quoted: the quote stated as data (quotedQualifierReading); left out where the engine has no such reading. An engine whose formatSegment is data states this reading too, so a name offered quoted is read back. */
+  readonly readQuotedQualifier?: QuotedQualifierReading;
 }
 
 /** An engine's completion quoting as data, for an engine that folds a bare name's case or reads a bare keyword as grammar: a name segment is offered bare exactly where bareName matches it whole and quotedWords does not list it, and otherwise inside quote, a quote in it doubled. quote: the quote character. bareName: a pattern of the names the engine reads bare as written, its source as JavaScript's RegExp reads it with no flag, opening with ^ and closing with $, holding no inline modifier group and no named group. quotedWords: the words that match bareName and that the engine reads as grammar where a name stands bare, compared as written, at most 1,024. */
@@ -2140,8 +2140,8 @@ export type SqlWriting = {
   readonly quoteIdentifier: FunctionName;
   /** The pure function that writes the bind placeholder for a 1-based position; null where the engine quotes each value instead of binding it. */
   readonly placeholder: FunctionName | null;
-  /** How a generated date or timestamp text is written as the engine's literal of that kind: the pure function that writes it, or answers none to quote it; the templates the engine states as data (temporalLiteralForms); or null where every such text is quoted. */
-  readonly temporalLiteral: FunctionName | TemporalLiteralForms | null;
+  /** How a generated date or timestamp text is written as the engine's literal of that kind: the templates the engine states as data (temporalLiteralForms), or null where every such text is quoted. */
+  readonly temporalLiteral: TemporalLiteralForms | null;
   readonly inlineEdit: InlineEditFacts;
   readonly export: ExportFacts;
   readonly forms?: WritingForms;
@@ -2174,7 +2174,7 @@ export type KeyTypeName = string;
 /** The type names that make a key column float64, or all where every key column of the engine is float64. */
 export type Float64TypeNames = KeyTypeNames | "all";
 
-/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. createTableKey, which an engine may leave out, states the key a CREATE TABLE needs. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, beside a typedLiteral of the package's own or alone. */
+/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. declareFromSample, which an engine may leave out, names the function a column's type is read from a value with. createTableKey, which an engine may leave out, states the key a CREATE TABLE needs. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, beside a typedLiteral of the package's own or alone. */
 export interface ExportFacts {
   readonly ddlTypes: DdlTypeSpellings;
   /** The bare declared type names the engine stands behind, written through as they are; empty where every bare name is re-spelled from its family. */
@@ -2185,8 +2185,8 @@ export interface ExportFacts {
   readonly binaryLiteral: FunctionName;
   readonly nonFinite: NonFiniteLiterals;
   readonly insertForm: InsertForm;
-  /** The pure function that answers a column's type from its declared type and its first value, or none to leave it; null where no type is read from a value. A package's engine names its own function here, which its function table exports and Studio calls on its server; its name may not be a shared function of another slot. */
-  readonly declareFromSample: FunctionName | null;
+  /** The pure function that answers a column's type from its declared type and its first value, or none to leave it; left out where no type is read from a value. A package's engine names its own function here, which its function table exports and Studio calls on its server; its name may not be a shared function of another slot. */
+  readonly declareFromSample?: FunctionName;
   /** The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell, or where compositeLiterals alone writes the composite cells. A package's engine names its own function here, which its function table exports and Studio calls on its server, answering a literal, null, or the sentence of a cell it cannot write; its name may not be a shared function of another slot. */
   readonly typedLiteral: FunctionName | null;
   readonly createTableKey?: CreateTableKey;
@@ -2283,27 +2283,27 @@ export interface DdlTypeSpellings {
   readonly binary: SqlTypeSpelling;
 }
 
-/** The forms Studio writes for the engine under its SQL writing, each one's names, literals and binds written as the writing states: createTable, the grammar Studio's Create Table form writes, or null where it offers none; inlineRowEdit, whether the results grid offers its inline row edit; testData, whether the test data generator is offered. An engine that leaves the member out is offered none of the three, and one whose SQL writing is null has no place to state it. */
+/** The forms Studio writes for the engine under its SQL writing, each one's names, literals and binds written as the writing states: createTable, the grammar Studio's Create Table form writes, left out where it offers none; inlineRowEdit, whether the results grid offers its inline row edit; testData, whether the test data generator is offered. An engine that leaves the member out is offered none of the three, so forms offering none of them are refused, and one whose SQL writing is null has no place to state it. */
 export interface WritingForms {
-  readonly createTable: CreateTableForm;
+  readonly createTable?: CreateTableForm;
   readonly inlineRowEdit: FacetOffer;
   readonly testData: FacetOffer;
 }
 
-/** The grammar Studio's Create Table form writes for the engine, or null where it offers none. autoIncrement: the auto-increment primary key's clause, or null where the engine cannot express one. columnConstraints: whether PRIMARY KEY and UNIQUE are column constraints the engine takes. keyType: the type of a key column that is not auto-increment, one of types. types: the types a column may be given, in the order the form lists them, the first an added column's default. maxIdentifierBytes, which a form leaves out where the engine keeps or refuses a long name itself: the most UTF-8 bytes of a table or column name the engine keeps whole, stated where it shortens a longer name without an error, so the form refuses such a name under its field before writing the statement. */
-export type CreateTableForm = {
-  readonly autoIncrement: AutoIncrementKey;
-  readonly columnConstraints: boolean;
+/** The grammar Studio's Create Table form writes for the engine. autoIncrement: the auto-increment primary key's clause, left out where the engine cannot express one. columnConstraints: that PRIMARY KEY and UNIQUE are column constraints the engine takes, left out where it takes neither. keyType: the type of a key column that is not auto-increment, one of types. types: the types a column may be given, in the order the form lists them, the first an added column's default. maxIdentifierBytes, which a form leaves out where the engine keeps or refuses a long name itself: the most UTF-8 bytes of a table or column name the engine keeps whole, stated where it shortens a longer name without an error, so the form refuses such a name under its field before writing the statement. */
+export interface CreateTableForm {
+  readonly autoIncrement?: AutoIncrementKey;
+  readonly columnConstraints?: true;
   readonly keyType: SqlTypeSpelling;
   readonly types: readonly SqlTypeSpelling[];
   readonly maxIdentifierBytes?: number;
-} | null;
+}
 
-/** An auto-increment primary key, or null where the engine cannot express one. clause: everything a key column's definition writes after its name, PRIMARY KEY included. sequence: whether the clause takes its values from a sequence the form creates first in the table's own container. */
-export type AutoIncrementKey = {
+/** An auto-increment primary key. clause: everything a key column's definition writes after its name, PRIMARY KEY included. sequence: whether the clause takes its values from a sequence the form creates first in the table's own container. */
+export interface AutoIncrementKey {
   readonly clause: AutoIncrementClause;
   readonly sequence: boolean;
-} | null;
+}
 
 /** The clause an auto-increment key column's definition writes after its name, up to 96 characters, spelled as an SQL type is (sqlTypeSpelling): words separated by one space, the first opening with a letter, with at most one parenthesized argument list, so it fills one column's definition and never adds a column or ends its line or its statement. */
 export type AutoIncrementClause = string;
@@ -2390,14 +2390,13 @@ export type CommentLines = string;
 /** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. At columnDef, dropIndex, dropForeignKey, addColumn, dropColumn and modifyColumn (the SDK's PACKAGE_MIGRATION_DDL_SLOTS) a package's engine may name a function of its own instead, which its function table exports and Studio calls on its server, so its migration is written there; such a name may not be a shared function of another slot. Every other slot of a package's engine names a shared function or states a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
 export type MigrationDdl = MigrationDdlRefused | MigrationDdlWritten | null;
 
-/** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement and the reasons the line gives. It states no transaction wrapper, since an engine that writes no table DDL has nothing to wrap. */
+/** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement. It states no transaction wrapper, since an engine that writes no table DDL has nothing to wrap. */
 export interface MigrationDdlRefused {
   readonly tableDdl: "refused";
   readonly refusal: MigrationRefusal;
-  readonly reasons: DdlReasons;
 }
 
-/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
+/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. */
 export interface MigrationDdlWritten {
   readonly tableDdl: "written";
   readonly transactionWrapper: TransactionWrapper;
@@ -2412,7 +2411,6 @@ export interface MigrationDdlWritten {
   readonly dropColumn: MigrationSlot;
   readonly modifyColumn: ModifyColumnSlot;
   readonly dropTable: MigrationSlot;
-  readonly reasons: DdlReasons;
 }
 
 /** The statements the migration writes on a line of their own before its first statement and after its last; null where the migration is not wrapped in a transaction. */
@@ -2491,22 +2489,16 @@ export interface MigrationDecline {
 /** A declined change's line: one SQL comment line, -- and a space, then text up to 1024 characters in all, a brace only in a fill {name}, a lower-case letter then up to 31 lower-case letters or digits, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
 export type MigrationDeclineLine = string;
 
-/** Every refusal sentence the engine's migration DDL can print, each once, in the row's order; an empty list where it prints none. */
-export type DdlReasons = readonly DdlReason[];
-
-/** One refusal sentence, 1 to 1024 characters with no line break, since every sentence a writer prints is printed inside a comment line. */
-export type DdlReason = string;
-
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;
 
-/** The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words, a LIMIT row bound, a constant predicate, a multi-row INSERT, a COUNT(*) count and no request functions of its own; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none. */
+/** The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words, a LIMIT row bound, a constant predicate, a multi-row INSERT, a COUNT(*) count and no request functions of its own; a member stating every fact at its none value is refused, since the member left out says the same. Every fact but writtenIn is required inside it, written at its none value where the engine has none; writtenIn is left out where the engine has none. */
 export interface SqlStatements {
   readonly identifierQuoting: StatementIdentifierQuoting;
   readonly terminator: StatementTerminator;
   readonly previewTimeWindow: PreviewTimeWindow;
-  /** The words the engine's SQL statements are written in, said as agent mode's and a statement plan's written-in sentence exactly as a statement language data's agent text writtenIn is said, and only for a run whose engine's register row grants its statement language; null where a model asked for a statement writes the engine's SQL unprompted. An engine stating statement language data states its words there, so it states null here. */
-  readonly writtenIn: AgentTextWrittenIn | null;
+  /** The words the engine's SQL statements are written in, said as agent mode's and a statement plan's written-in sentence exactly as a statement language data's agent text writtenIn is said, and only for a run whose engine's register row grants its statement language; left out where a model asked for a statement writes the engine's SQL unprompted. An engine stating statement language data states its words there, so it leaves this out. */
+  readonly writtenIn?: AgentTextWrittenIn;
   readonly selectRowBound: SelectRowBound;
   /** Whether the engine's grammar takes a constant predicate, so Generate Query's SELECT writes WHERE 1=1 as a place to type a filter. false: a predicate of the grammar names a column, so Generate Query writes no WHERE clause. true is the none value. */
   readonly constantPredicate: boolean;

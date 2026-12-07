@@ -43,7 +43,6 @@ describe("the manifest", () => {
       identifierQuoting: null,
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "top",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
       // carried several rows.
@@ -77,7 +76,7 @@ describe("the manifest", () => {
     expect(ddl.addColumn).toBe("mssqlAddColumn");
     expect(ddl.dropIndex).toBe("mssqlDropIndex");
     expect(ddl.modifyColumn).toBe("mssqlModifyColumn");
-    expect(ddl.reasons).toEqual([]);
+    expect(JSON.stringify(ddl)).not.toContain('"decline"');
     // The slots the shared functions write as SQL Server takes them stay the declaration's.
     expect(ddl.transactionWrapper).toEqual({ begin: "BEGIN TRANSACTION;", commit: "COMMIT;" });
     expect(ddl.createIndex).toBe("createIndexStandard");

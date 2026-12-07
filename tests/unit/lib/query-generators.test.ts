@@ -27,7 +27,6 @@ const NO_STATEMENT_FACTS: SqlStatements = {
   identifierQuoting: null,
   terminator: "semicolon",
   previewTimeWindow: null,
-  writtenIn: null,
   selectRowBound: "limit",
   constantPredicate: true,
   multiRowInsert: true,
@@ -764,6 +763,59 @@ describe("generateCountQuery: the count expression", () => {
     expect(Object.hasOwn(shared.capabilities, "countExpression")).toBe(false);
     expect(generators.generateCountQuery(["orders"], shared.engine, shared.capabilities)).toBe(
       "SELECT COUNT(*) AS row_count\nFROM orders;",
+    );
+  });
+});
+
+// ============================================================================
+// The SQL statement facts an engine states, and their none
+// ============================================================================
+
+describe("the SQL statement facts an engine states, and their none", () => {
+  // Statement facts that state one other fact, since facts at their none in every member are refused as
+  // `sql-statements-empty`: the member a case reads is at its none inside them.
+  const STATING_ANOTHER_FACT: SqlStatements = { ...NO_STATEMENT_FACTS, multiRowInsert: false };
+  const columns: ColumnSchema[] = [
+    { name: "Order Id", type: "integer", nullable: false, isPrimary: true },
+    { name: "name", type: "text", nullable: true, isPrimary: false },
+  ];
+
+  test("a SELECT quotes a name in the quoting the engine's statement facts state, and in double quotes where they state none", () => {
+    // Both readings of `sqlStatements.identifierQuoting` on one Generate Query: stated, a name is written in the
+    // engine's backticks; at its none, null, in Studio's double quotes, which an engine quoting in backticks reads in a
+    // select list as a string, with no error.
+    const backtick = plantedSqlEngine({
+      edit: withSqlStatements({ ...NO_STATEMENT_FACTS, identifierQuoting: "backtick" }),
+    });
+    const none = plantedSqlEngine({ edit: withSqlStatements(STATING_ANOTHER_FACT) });
+    expect(generateSelectQuery(["My Table"], columns, backtick.engine, backtick.capabilities)).toBe(
+      "SELECT\n  `Order Id`,\n  name\nFROM `My Table`\nWHERE 1=1\nLIMIT 100;",
+    );
+    expect(generateSelectQuery(["My Table"], columns, none.engine, none.capabilities)).toBe(
+      'SELECT\n  "Order Id",\n  name\nFROM "My Table"\nWHERE 1=1\nLIMIT 100;',
+    );
+  });
+
+  test("a tree click writes Studio's shared SELECT where the engine's statement facts name no request functions, and is refused in the browser where they name its package's", () => {
+    // Both readings of `sqlStatements.requestFunctions`: named, the request is written by the package on Studio's server,
+    // so the browser refuses to write it; at its none, null, Studio writes and runs its shared SELECT, which an engine
+    // needing its own request answers with every column and no error.
+    const named = plantedSqlEngine({
+      edit: withSqlStatements({
+        ...NO_STATEMENT_FACTS,
+        requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+      }),
+      functions: {
+        acmeTreeClick: (path: readonly string[]) => `SELECT 1 FROM ${path.join(".")};`,
+        acmeGenerateQuery: (path: readonly string[]) => `SELECT 2 FROM ${path.join(".")};`,
+      },
+    });
+    const none = plantedSqlEngine({ edit: withSqlStatements(STATING_ANOTHER_FACT) });
+    expect(() => generateTableQuery(["APP", "ALLTYPES"], named.engine, named.capabilities, columns)).toThrow(
+      `The SQL engine ${named.engine.id} has this request written by its provider package on Studio's server: ask requestWrittenOnServer first.`,
+    );
+    expect(generateTableQuery(["APP", "ALLTYPES"], none.engine, none.capabilities, columns)).toBe(
+      'SELECT * FROM "APP"."ALLTYPES";',
     );
   });
 });

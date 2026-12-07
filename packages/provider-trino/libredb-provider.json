@@ -202,12 +202,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "offset-limit",
-          "unpagedEndings": []
+          "clause": "offset-limit"
         }
       },
       "sqlWriting": {
@@ -336,7 +334,6 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "trinoLiteral",
           "compositeLiterals": {
             "array": {
@@ -366,8 +363,6 @@
         },
         "forms": {
           "createTable": {
-            "autoIncrement": null,
-            "columnConstraints": false,
             "keyType": "INTEGER",
             "types": [
               "VARCHAR(255)",
@@ -416,19 +411,12 @@
         "modifyColumn": {
           "decline": "-- Trino: Cannot alter column \"{name}\". Whether a column can be retyped is the connector's answer, not Trino's; run the change in the system the catalog points at."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "Whether a column can be retyped is the connector's answer, not Trino's; run the change in the system the catalog points at.",
-          "Trino: Cannot generate index DDL. Indexes belong to the connector's underlying system, not Trino SQL.",
-          "The engine has no foreign-key constraint.",
-          "Trino SQL has no primary-key constraint."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "double",
         "terminator": "none",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

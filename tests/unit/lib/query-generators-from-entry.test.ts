@@ -277,7 +277,6 @@ describe("a package SQL engine's stated statement facts", () => {
     identifierQuoting: null,
     terminator: "semicolon",
     previewTimeWindow: null,
-    writtenIn: null,
     selectRowBound: "limit",
     constantPredicate: true,
     multiRowInsert: true,

@@ -562,7 +562,6 @@
             "-Infinity": "-BINARY_DOUBLE_INFINITY"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "oracleLiteral"
         },
         "forms": {
@@ -605,14 +604,12 @@
         "addColumn": "oracleAddColumn",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "oracleModifyColumn",
-        "dropTable": "dropTableBare",
-        "reasons": []
+        "dropTable": "dropTableBare"
       },
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "none",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "fetch-first",
         "constantPredicate": true,
         "multiRowInsert": true,

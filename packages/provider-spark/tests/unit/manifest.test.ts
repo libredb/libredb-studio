@@ -76,11 +76,8 @@ describe("the manifest", () => {
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
     expect(engineRecord().sqlWriting.export.typedLiteral).toBe("sparkLiteral");
     expect(engineRecord().sqlWriting.export.compositeLiterals).toBeUndefined();
-    expect(engineRecord().sqlWriting.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engineRecord().sqlWriting.forms).toBeUndefined();
     expect(legacyCapabilities.capabilities.supportsInlineRowEdit).toBe(false);
     expect(legacyCapabilities.capabilities.supportsTestDataGeneration).toBe(false);
   });
@@ -166,16 +163,8 @@ describe("the manifest", () => {
       legacyDdl.modifyColumn.columnName.replace(/[\r\n\u2028\u2029]/g, " "),
     );
     expect([filled]).toEqual(legacyDdl.modifyColumn.lines);
-    // The shared writers and the reasons stay as declared.
-    for (const slot of [
-      "tableDdl",
-      "transactionWrapper",
-      "columnDef",
-      "addColumn",
-      "dropColumn",
-      "dropTable",
-      "reasons",
-    ]) {
+    // The shared writers stay as declared.
+    for (const slot of ["tableDdl", "transactionWrapper", "columnDef", "addColumn", "dropColumn", "dropTable"]) {
       expect(ddl[slot]).toEqual((legacyDeclaration.migrationDdl as Record<string, unknown>)[slot]);
     }
   });
