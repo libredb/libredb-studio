@@ -529,7 +529,7 @@ export interface StudioWorkspaceProps {
    * `onQueryExecute` and, under it, by the package's own session. A host that answers `run` for everything runs every
    * statement of these engines unasked, which is its own choice about its own users.
    *
-   * A throw, a rejection, a value that is no promise and an answer of any other form refuse the run with a sentence on
+   * A throw, a rejection and a value of no verdict's form, promised or not, refuse the run with a sentence on
    * the tab, and nothing runs. A rejection's `Error` message is drawn, so a host relays the server export's sentence;
    * any other failure is drawn as the workspace's own sentence. A verdict that lands after the open connection changed
    * runs nothing either. See `heldStatementVerdict` in src/workspace/statement-verdict.ts.
