@@ -1579,9 +1579,9 @@ describe("stamped required members", () => {
     reason: "a stated head refuses a statement the empty list resolves",
   };
   const refusal = (holders: number, consumers: number) =>
-    `STAMPED_MEMBERS: engines[].heads is a required member ${holders} shipped engines or packages hold only at its none value [], and ${consumers} states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`;
+    `STAMPED_MEMBERS: engines[].heads is a required member ${holders} shipped engines or packages hold only at its none value [], and ${consumers} state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`;
 
-  test("a required member at most one engine states, held by another at its none value only, is refused unless STAMPED_MEMBERS names it", () => {
+  test("a required member one engine states, held by another at its none value only, is refused unless STAMPED_MEMBERS names it", () => {
     const one = holding(["top"], [], []);
 
     expect(measureStamped(one).stamped).toEqual([refusal(2, 1)]);
@@ -1596,7 +1596,31 @@ describe("stamped required members", () => {
     }
   });
 
-  test("a STAMPED_MEMBERS entry is stale when its member is no required member with a none value, has two consumers, lies under a never-converted segment, or is listed twice, and may name a member with one holder", () => {
+  test("a planted required member that two engines state and a third holds at its none value is refused until an entry names it", () => {
+    const two = holding(["top"], ["top"], []);
+
+    expect(measureStamped(two).stamped).toEqual([refusal(1, 2)]);
+    for (const entry of [UNCLASSIFIED, CLASSIFIED]) {
+      const named = measureStamped(two, [entry]);
+      expect({ entry: entry.fails, stamped: named.stamped, stale: named.stale }).toEqual({
+        entry: entry.fails,
+        stamped: [],
+        stale: [],
+      });
+    }
+    // Every holder states it: no engine stamps it, so nothing is refused.
+    expect(measureStamped(holding(["top"], ["top"], ["top"])).stamped).toEqual([]);
+  });
+
+  test("an entry for a member with two consumers is not stale", () => {
+    const named = measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]);
+
+    expect({ stamped: named.stamped, stale: named.stale }).toEqual({ stamped: [], stale: [] });
+    expect(named.baseline.counters["contract.unclassifiedStampedMembers"]).toBe(1);
+    expect(named.baseline.ids["contract.unclassifiedStampedMemberNames"]).toEqual(["engines[].heads"]);
+  });
+
+  test("a STAMPED_MEMBERS entry is stale when its member is no required member with a none value, lies under a never-converted segment, or is listed twice, and may name a member with one holder", () => {
     const optional = withEngineMembers({ heads: { type: "array", items: { type: "string" }, minItems: 1 } });
     expect(measureStamped(holding(["top"], ["a"], ["b"]), [UNCLASSIFIED], optional).stale).toEqual([
       "STAMPED_MEMBERS: engines[].heads is no required member with a none value",
@@ -1605,12 +1629,6 @@ describe("stamped required members", () => {
     expect(measureStamped(holding(["top"], [], []), [UNCLASSIFIED, nothing]).stale).toEqual([
       "STAMPED_MEMBERS: engines[].nothing is no required member with a none value",
     ]);
-
-    const two = measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]);
-    expect(two.stale).toEqual([
-      "STAMPED_MEMBERS: engines[].heads is stated by 2 shipped engines or packages, not at most one",
-    ]);
-    expect(two.stamped).toEqual([]);
 
     const language = { ...UNCLASSIFIED, member: "engines[].statementLanguageData" };
     expect(measureStamped(holding(["top"], [], []), [UNCLASSIFIED, language]).stale).toEqual([
@@ -1678,7 +1696,7 @@ describe("stamped required members", () => {
     const under = measureStamped(files, [], schema, [LANGUAGE_SEGMENT, POLICY]);
     expect({ stamped: under.stamped, stale: under.stale }).toEqual({ stamped: [], stale: [] });
     expect(measureStamped(files, [], schema).stamped).toEqual([
-      "STAMPED_MEMBERS: engines[].policy.x is a required member 2 shipped engines or packages hold only at its none value false, and 1 states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
+      "STAMPED_MEMBERS: engines[].policy.x is a required member 2 shipped engines or packages hold only at its none value false, and 1 state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
     ]);
     expect(
       measureStamped(holding(["top"], ["top"], ["top"]), [], HEADS_SCHEMA, [LANGUAGE_SEGMENT, POLICY]).stale,
@@ -1696,7 +1714,7 @@ describe("stamped required members", () => {
     expect(classified.ids["contract.unclassifiedStampedMemberNames"]).toEqual([]);
     // A stale entry counts nothing.
     expect(
-      measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]).baseline.counters[
+      measureStamped(one, [{ ...UNCLASSIFIED, member: "engines[].nothing" }]).baseline.counters[
         "contract.unclassifiedStampedMembers"
       ],
     ).toBe(0);
@@ -3118,7 +3136,7 @@ describe("the command line", () => {
       "The baseline is not rewritten: make each stamped member above optional under the rule, or name it in STAMPED_MEMBERS.",
     ]);
     expect(out.error).toContain(
-      "STAMPED_MEMBERS: engines[].heads is a required member 1 shipped engines or packages hold only at its none value [], and 1 states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
+      "STAMPED_MEMBERS: engines[].heads is a required member 1 shipped engines or packages hold only at its none value [], and 1 state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
     );
   });
 

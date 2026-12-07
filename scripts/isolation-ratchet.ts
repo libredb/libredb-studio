@@ -149,10 +149,11 @@
  *   serves that states the member (no second consumer to wait for) or whose statement `reason` cites no issue for, or
  *   the legacy engine that is its member's one consumer (so no second consumer), or when it repeats an earlier entry's
  *   member.
- * - Stamped members (#3247): a required contract member with a none value that at most one shipped engine or package
- *   states and more hold (a holder holds it at least once at any value, so a member under an optional parent counts
- *   the engines holding the parent): the shape of a fact one engine needs, made required and stamped at its none value
- *   on every other engine, where the optional-fact rule in `$defs/engineDeclaration`'s description would leave it out.
+ * - Stamped members (#3247, widened by #3252): a required contract member with a none value that at least one shipped
+ *   engine or package holds only at its none value, however many state it (a holder holds it at least once at any
+ *   value, so a member under an optional parent counts the engines holding the parent): the shape of a fact some
+ *   engines need, made required and stamped at its none value on the others, where the optional-fact rule in
+ *   `$defs/engineDeclaration`'s description would leave it out.
  *   Each one outside the never-converted segments that no `STAMPED_MEMBERS` entry names is refused by name, collected
  *   in `Measurement.stamped`, so it fails the working tree test and `--write`.
  * - Never-converted segments: `NEVER_CONVERTED_SEGMENTS`, a closed list of parts of the engine declaration, each with
@@ -164,12 +165,11 @@
  *   sorted by member. `fails` names the test of the rule the member fails (`one spelling`, `direction` or `history`),
  *   and `probe` the test, by file and title, that shows it; or `fails` is `unclassified`, with no probe, for a member
  *   stamped when the rule was adopted and not yet read against it. An entry may name any required member with a none
- *   value and at most one consumer, so a verdict on a member one engine alone holds has a home. It is stale and fails
- *   when its member is no required member with a none value or has two or more consumers, when it lies under a
- *   never-converted segment, when it repeats an earlier entry's member, when its reason is empty, when an unclassified
- *   entry names a probe, and when a classified entry names none, or a probe file that is not test code under a test
- *   root or a package's `tests/`, that the tree does not hold, or that holds the title as no whole quoted literal (the
- *   parity ledger's `heldBy` rule).
+ *   value, so a verdict on a member one engine alone holds, or every holder states, has a home. It is stale and fails
+ *   when its member is no required member with a none value, when it lies under a never-converted segment, when it
+ *   repeats an earlier entry's member, when its reason is empty, when an unclassified entry names a probe, and when a
+ *   classified entry names none, or a probe file that is not test code under a test root or a package's `tests/`, that
+ *   the tree does not hold, or that holds the title as no whole quoted literal (the parity ledger's `heldBy` rule).
  * - The parity ledger: `PARITY_LEDGER_FILE`, hand-edited, read as JSON whenever the tree holds it; a tree without it
  *   has no rows. It lists every surface an engine moved into a provider package lost against its legacy row. Its
  *   members are exactly `//` (the rule, a list of sentences), `surfaces` (each surface id with one sentence saying what
@@ -498,10 +498,10 @@ export interface MeasureLists {
 }
 
 /**
- * A reviewed verdict on a required contract member with a none value and at most one consumer (#3247): the test of
- * the optional-fact rule in `$defs/engineDeclaration`'s description that keeps it required (`one spelling`,
- * `direction` or `history`), with the test whose title shows it (`probe`) and one sentence of reason; or
- * `unclassified`, with no probe, for a member stamped when the rule was adopted and not yet read against it.
+ * A reviewed verdict on a required contract member with a none value (#3247): the test of the optional-fact rule in
+ * `$defs/engineDeclaration`'s description that keeps it required (`one spelling`, `direction` or `history`), with the
+ * test whose title shows it (`probe`) and one sentence of reason; or `unclassified`, with no probe, for a member
+ * stamped when the rule was adopted and not yet read against it.
  */
 export interface StampedMember {
   readonly member: string;
@@ -753,11 +753,43 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   },
 ];
 
+/** The reason of every member the widened guard found held only at its none value and not yet read (#3252). */
+const UNCLASSIFIED_STAMPED =
+  "held only at its none value by an engine or package when the guard was widened to members several state (#3252); not yet read against the rule";
+
 /**
  * The reviewed verdicts on stamped required members, sorted by member: each stamped member outside the never-converted
  * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
  */
 export const STAMPED_MEMBERS: readonly StampedMember[] = [
+  { member: "calls.console.execute.honours", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].agent.overlay", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].agent.overlay.dialect", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].agent.overlay.dialect.catalogCapture", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].agent.overlay.dialect.catalogRead.commandShaped",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].agent.overlay.dialect.catalogRead.declaredSchema",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].agent.overlay.dialect.catalogRead.mapRows",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].agent.overlay.dialect.planEstimate", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].agent.overlay.dialect.profileComposition", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].agent.overlay.dialect.statistics", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].agent.overlay.dialect.statistics.limitNote",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].agent.overlay.dialect.statistics.probe", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].agent.overlay.planning.relations",
     fails: "one spelling",
@@ -768,6 +800,8 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, is a claim against the family's true, so a member left out would read as a positive value.",
   },
+  { member: "engines[].agent.statementLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.agentCredential", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.agentCredential.supersededBy",
     fails: "direction",
@@ -778,6 +812,33 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
   },
+  { member: "engines[].connection.connectBudgetMs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.connectionString.accepted", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.connectionString.dialogOffersUri",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].connection.connectionString.paste", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.connectionString.paste.reader", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.connectionString.paste.urlForm.database",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].connection.connectionString.paste.urlForm.schemes[].tls",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].connection.connectionString.paste.urlForm.user",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].connection.connectionString.scheme", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.connectionString.seedCheck", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.credentialWarnings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.credentialWarnings[].access",
     fails: "direction",
@@ -787,6 +848,13 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, a credential caution is withheld.",
   },
+  { member: "engines[].connection.declaredFields", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.declaredFields[].agentIdentity",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].connection.declaredFields[].cacheKey", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.declaredFields[].dialog.control.offerNone",
     fails: "direction",
@@ -805,6 +873,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
   },
+  { member: "engines[].connection.declaredFields[].resolvable", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.dialog.absentValues",
     fails: "direction",
@@ -814,6 +883,9 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the open check skips its required-secret refusal.",
   },
+  { member: "engines[].connection.dialog.hints", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.dialog.labels", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.dialog.options", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.dialog.order",
     fails: "one spelling",
@@ -823,6 +895,9 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "A stated null and an empty list both keep the dialog's own order, two spellings of one none.",
   },
+  { member: "engines[].connection.dialog.placeholders", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.dialog.placement", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.fieldRules", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.fieldRules[].charRange",
     fails: "direction",
@@ -832,6 +907,8 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a length refusal is skipped.",
   },
+  { member: "engines[].connection.fieldRules[].format", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.fieldRules[].required", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.hostPathFields",
     fails: "direction",
@@ -841,6 +918,8 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the reserved-path refusal is skipped and the raw path is handed over.",
   },
+  { member: "engines[].connection.hostUriSchemes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.opensLocalFile", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.readsTrustMaterial",
     fails: "direction",
@@ -850,6 +929,8 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, an unreadable trust file is not refused.",
   },
+  { member: "engines[].connection.refused", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.seedOnly", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.serverLevel",
     fails: "direction",
@@ -859,6 +940,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, governance admission skips its server level refusal.",
   },
+  { member: "engines[].connection.tls.modes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.consentDeadline",
     fails: "direction",
@@ -869,6 +951,9 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, the consent card states only the shared terms, a bound that is false for an engine that kills a long read.",
   },
+  { member: "engines[].editor.dialect", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.dialect.generators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.dialect.generators.select.members", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.dialect.generators.select.objectMember",
     fails: "direction",
@@ -879,6 +964,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
   },
+  { member: "engines[].editor.dialect.generators.table.members", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.dialect.generators.table.objectMember",
     fails: "direction",
@@ -895,6 +981,43 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
     reason: "At its none, null, query history keeps credentials unmasked.",
   },
+  { member: "engines[].editor.dialect.offersCodeGeneration", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.dialect.offersCountQuery", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.dialect.offersSqlExport", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.explainFormat", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.fenceAliases", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.implicitCommit.exceptions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.language.completionData.nameLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.language.completionData.positions[].typed.run",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].editor.language.completionData.positions[].typed.tokens",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].editor.language.completionData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.language.console", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.language.tokenizerData.autoClosingPairs",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].editor.language.tokenizerData.ignoreCase", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.language.tokenizerData.lineComment",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].editor.language.tokenizerData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.agentReadings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenance", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs[].confirmation", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs[].description", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs[].global", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].kinds",
     fails: "one spelling",
@@ -904,6 +1027,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "Its none, null, means every relation kind, so a member left out would offer more.",
   },
+  { member: "engines[].facets.maintenanceSpecs[].perEntity", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].preview",
     fails: "direction",
@@ -931,6 +1055,10 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a migration silently keeps a dropped default.",
   },
+  { member: "engines[].migrationDdl.reasons", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].migrationDdl.transactionWrapper", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.agentWalkScope", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.agentWalkScope.whenNoDefault", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.agentWalkScope.whenNoDefault.skip",
     fails: "direction",
@@ -940,6 +1068,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the agent's walk reads more containers.",
   },
+  { member: "engines[].objects.containerLevels", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.containerNameSpelling",
     fails: "one spelling",
@@ -950,6 +1079,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, null, is the reading that every segment is a raw name, and Studio writes another address under it.",
   },
+  { member: "engines[].objects.containersNameKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.maskedNameKinds",
     fails: "direction",
@@ -959,6 +1089,14 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the masking claim is the permissive one.",
   },
+  { member: "engines[].objects.objectKinds[].acceptsRowWrites", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].acceptsSourceEdits", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].attachedTo", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].childKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].countIsListing", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].enumeratedBy", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].hasColumns", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].hasSource", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.objectKinds[].machineNames",
     fails: "direction",
@@ -968,6 +1106,12 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a kind's names reach machine surfaces unmasked.",
   },
+  { member: "engines[].objects.objectKinds[].sourceLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.schemaDiffScope", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.tablesAreDerivedGroupings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlStatements.constantPredicate", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlStatements.identifierQuoting", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlStatements.multiRowInsert", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlStatements.previewTimeWindow",
     fails: "direction",
@@ -977,6 +1121,18 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, Studio writes its shared unwindowed preview, which the engine answers silently.",
   },
+  { member: "engines[].sqlStatements.requestFunctions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlStatements.writtenIn", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlText.completion.formatSegment", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlText.completion.readQuotedQualifier", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlText.paging.unpagedEndings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].sqlText.readsSqlText", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlText.redaction.nameQuote", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlText.updateTarget.dashCommentNeedsSeparator",
     fails: "direction",
@@ -1001,6 +1157,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/sql/update-target.test.ts", test: "refuses a set operation" },
     reason: "At its none, an empty list, a refusal is skipped.",
   },
+  { member: "engines[].sqlWriting.export.bareSpelling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.export.declareFromSample", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.export.standsAlone", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.export.typedLiteral", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.forms.createTable", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlWriting.forms.createTable.autoIncrement",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
   {
     member: "engines[].sqlWriting.forms.createTable.autoIncrement.sequence",
     fails: "direction",
@@ -1010,6 +1176,20 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the form writes a key the engine accepts with no generated value.",
   },
+  {
+    member: "engines[].sqlWriting.forms.createTable.columnConstraints",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].sqlWriting.inlineEdit.boundEdit", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlWriting.inlineEdit.exactDecimalTypeNames",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].sqlWriting.inlineEdit.instantTypeNames", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.placeholder", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.temporalLiteral", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlWriting.temporalLiteral.date",
     fails: "direction",
@@ -2121,8 +2301,8 @@ function underSegment(member: string, segment: string): boolean {
 
 /**
  * The stamped member guard over the required members' readings: the refusal of each stamped member (a required member
- * with a none value, at most one consumer and more holders than consumers) outside the never-converted segments that
- * no entry names; the stale entries and segments; and the unclassified entries' members.
+ * with a none value and more holders than consumers, however many consumers) outside the never-converted segments
+ * that no entry names; the stale entries and segments; and the unclassified entries' members.
  */
 function stampedReading(
   required: ReadonlyMap<string, RequiredReading>,
@@ -2147,9 +2327,6 @@ function stampedReading(
     listed.add(entry.member);
     const reading = required.get(entry.member);
     if (reading === undefined) problems.push("is no required member with a none value");
-    else if (reading.consumers > 1) {
-      problems.push(`is stated by ${reading.consumers} shipped engines or packages, not at most one`);
-    }
     const segment = segmentOf(entry.member);
     if (segment !== undefined) problems.push(`lies under the never-converted segment ${segment}`);
     if (entry.reason === "") problems.push("has an empty reason");
@@ -2169,9 +2346,9 @@ function stampedReading(
   const stamped: string[] = [];
   for (const name of [...required.keys()].sort()) {
     const { none, holders, consumers } = required.get(name) as RequiredReading;
-    if (consumers > 1 || holders <= consumers || listed.has(name) || segmentOf(name) !== undefined) continue;
+    if (holders <= consumers || listed.has(name) || segmentOf(name) !== undefined) continue;
     stamped.push(
-      `STAMPED_MEMBERS: ${name} is a required member ${holders - consumers} shipped engines or packages hold only at its none value ${none}, and ${consumers} states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`,
+      `STAMPED_MEMBERS: ${name} is a required member ${holders - consumers} shipped engines or packages hold only at its none value ${none}, and ${consumers} state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`,
     );
   }
   return { stale, stamped, unclassified: unclassified.sort() };
