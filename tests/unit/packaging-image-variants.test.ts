@@ -504,10 +504,10 @@ describe("published image variants", () => {
     // Measured in the published Debian image on 2026-09-18: 19 MB of musl
     // libvips and six unloadable better-sqlite3 prebuilds, none of which any
     // process in a glibc image can open. sharp's libvips packages declare no
-    // libc field, so bun installs both whatever the stage runs on. The DuckDB
-    // driver's addons, which shipped the same way, are the DuckDB provider
-    // package's: each variant's bundled step keeps the pair it loads
-    // (tests/unit/packaging-duckdb-native.test.ts holds it).
+    // libc field, so bun installs both whatever the stage runs on. A provider
+    // package's native files are that package's: each variant's bundled step
+    // keeps the ones its libc and arch load
+    // (tests/unit/packaging-native-addons.test.ts holds it).
     expect(removes(/@img/)).toBe(true);
     expect(removes(/better-sqlite3\/prebuilds/)).toBe(true);
     // The SQLite amalgamation the package would COMPILE from. better-sqlite3 13
@@ -528,14 +528,6 @@ describe("published image variants", () => {
     // the one that must not be executed.
     for (const line of instructions(readRepoFile(variant))) {
       expect(line).not.toContain("node-bindings-linux-x64");
-    }
-  });
-
-  // db2-node (#786) is the Db2 provider package's driver: each variant's bundled step keeps the one addon its libc and
-  // arch load, and its runner load-probes it (tests/unit/packaging-db2-native.test.ts holds both).
-  test.each(VARIANTS)("%s names no per-arch db2-node addon", (variant) => {
-    for (const line of instructions(readRepoFile(variant))) {
-      expect(line).not.toMatch(/db2-node\.linux-(x64|arm64)/);
     }
   });
 
@@ -723,6 +715,17 @@ describe("published image variants", () => {
 
     expect(built).toContain("needs.prepare.outputs.variants");
     expect(tested).toBe(built);
+  });
+
+  test("every variant the bundled list states is an image variant the build matrix publishes", () => {
+    // A variant of distribution/bundled-providers.json is one image's packing policy, which its Dockerfile states by
+    // the matrix's name for it (`--variant <name>`); a name no image carries would be a policy nothing applies.
+    const listed = Object.keys(
+      (JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { variants?: object }).variants ?? {},
+    );
+    const published = matrixVariants().map((entry) => entry.variant);
+
+    expect(listed.filter((name) => !published.includes(name))).toEqual([]);
   });
 
   test("each variant publishes under its own tag suffix, cached in its own scope", () => {

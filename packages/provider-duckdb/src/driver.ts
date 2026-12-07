@@ -183,8 +183,12 @@ const ADDON_FILE = "duckdb.node";
  * What an operator is told when this build does not carry this platform's addon.
  *
  * It names the remedy, which is the only reason this message exists: the -alpine-slim image's
- * bundled step leaves the package's native files out (`--without-native`), so on that tag the
- * load is expected to fail, and the operator needs to be told which tags do carry it.
+ * bundled step leaves the package's native files out (its variant of Studio's bundled list,
+ * `--variant alpine-slim`), so on that tag the load is expected to fail, and the operator needs
+ * to be told which tags do carry it. They are that image's single biggest removable item: an
+ * addon and a ~64 MB `libduckdb.so` per platform, 22 MB of the compressed image (measured on
+ * 2026-09-18). Before the driver moved into this package, Studio's Debian image published
+ * that day also carried 71 MB of musl DuckDB bindings no glibc process could load.
  */
 function driverAbsentMessage(): string {
   return (

@@ -3,6 +3,19 @@
 # Optimized for Render, Railway, Fly.io, and Kubernetes
 # ==============================================================================
 
+# Every workspace package's package.json, and nothing else of the package, for
+# the deps stage's install: this stage copies packages/ and keeps the
+# package.json of each directory right under it, the root package.json's
+# workspaces glob, in a tree of its own, since a wildcard COPY flattens
+# directories; so no line here names a package. The install layer stays cached
+# while those files are the same bytes, since a COPY --from is keyed by the
+# checksum of the files it copies. Its base is the deps stage's, so one image
+# bump moves both.
+FROM oven/bun:1.4.4 AS workspace-manifests
+WORKDIR /usr/src/workspace
+COPY packages ./packages
+RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "manifests/$(dirname "$manifest")" && cp "$manifest" "manifests/$manifest"; done
+
 # Bun for fast dependency installation, Node.js for build
 # Bun's JIT compiler segfaults under QEMU emulation (ARM64 cross-build),
 # so we use Node.js for the Next.js build step.
@@ -11,57 +24,15 @@ WORKDIR /usr/src/app
 RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommends && rm -rf /var/lib/apt/lists/*
 # patches/ holds the driver patches package.json's patchedDependencies names; bun install applies
 # them and refuses to run without them (docs/TOOLCHAIN.md, "Patched dependencies").
-# bunfig.toml carries the hoisted linker, and each workspace package's package.json gets its own
-# COPY line before the install; without either the install still exits 0, in another layout or
-# without the package (packages/README.md, "Docker").
+# bunfig.toml carries the hoisted linker, and every workspace package's package.json comes from the
+# workspace-manifests stage before the install; without either the install still exits 0, in another
+# layout or without the package (packages/README.md, "Docker").
 # The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only
 # its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
 COPY src/lib/provider-loader/ ./src/lib/provider-loader/
 COPY package.json bun.lock bunfig.toml ./
 COPY patches ./patches
-COPY packages/grant-register/package.json ./packages/grant-register/
-COPY packages/provider-sdk/package.json ./packages/provider-sdk/
-COPY packages/provider-bigquery/package.json ./packages/provider-bigquery/
-COPY packages/provider-cassandra/package.json ./packages/provider-cassandra/
-COPY packages/provider-clickhouse/package.json ./packages/provider-clickhouse/
-COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
-COPY packages/provider-druid/package.json ./packages/provider-druid/
-COPY packages/provider-duckdb/package.json ./packages/provider-duckdb/
-COPY packages/provider-elasticsearch/package.json ./packages/provider-elasticsearch/
-COPY packages/provider-databend/package.json ./packages/provider-databend/
-COPY packages/provider-db2/package.json ./packages/provider-db2/
-COPY packages/provider-etcd/package.json ./packages/provider-etcd/
-COPY packages/provider-firestore/package.json ./packages/provider-firestore/
-COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
-COPY packages/provider-kafka/package.json ./packages/provider-kafka/
-COPY packages/provider-kubernetes/package.json ./packages/provider-kubernetes/
-COPY packages/provider-libredb/package.json ./packages/provider-libredb/
-COPY packages/provider-libsql/package.json ./packages/provider-libsql/
-COPY packages/provider-milvus/package.json ./packages/provider-milvus/
-COPY packages/provider-modbus/package.json ./packages/provider-modbus/
-COPY packages/provider-mongodb/package.json ./packages/provider-mongodb/
-COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
-COPY packages/provider-mssql/package.json ./packages/provider-mssql/
-COPY packages/provider-mtconnect/package.json ./packages/provider-mtconnect/
-COPY packages/provider-mysql/package.json ./packages/provider-mysql/
-COPY packages/provider-neo4j/package.json ./packages/provider-neo4j/
-COPY packages/provider-netconf/package.json ./packages/provider-netconf/
-COPY packages/provider-opcua/package.json ./packages/provider-opcua/
-COPY packages/provider-oracle/package.json ./packages/provider-oracle/
-COPY packages/provider-oxia/package.json ./packages/provider-oxia/
-COPY packages/provider-postgres/package.json ./packages/provider-postgres/
-COPY packages/provider-prometheus/package.json ./packages/provider-prometheus/
-COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
-COPY packages/provider-rabbitmq/package.json ./packages/provider-rabbitmq/
-COPY packages/provider-redis/package.json ./packages/provider-redis/
-COPY packages/provider-s3/package.json ./packages/provider-s3/
-COPY packages/provider-snmp/package.json ./packages/provider-snmp/
-COPY packages/provider-spark/package.json ./packages/provider-spark/
-COPY packages/provider-snowflake/package.json ./packages/provider-snowflake/
-COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
-COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/
-COPY packages/provider-trino/package.json ./packages/provider-trino/
-COPY packages/provider-weaviate/package.json ./packages/provider-weaviate/
+COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
@@ -72,23 +43,17 @@ RUN bun install --frozen-lockfile
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
 # /app/providers. A packed package is JavaScript, but for the native files its
-# manifest declares under runtime.native (Db2's driver, one addon per platform,
-# DuckDB's, an addon and the shared library it links, one pair per platform,
-# and Oracle's Thick mode addon, glibc alone on Linux): the step keeps only the
-# glibc files for the build arch
-# (--native-target), which the test lines then require, so the directory is this
-# image's platform's.
+# manifest declares under runtime.native, an addon per platform and the shared
+# libraries an addon links from beside it: the step keeps only the glibc files
+# for the build arch (--native-target) and requires every one the manifests
+# declare for that target, so the directory is this image's platform's and holds
+# each native file it ships.
 FROM deps AS bundled-providers
 COPY . .
 RUN set -eux; \
     ARCH="$(bun -e 'console.log(process.arch)')"; \
     mkdir /usr/src/bundled-providers; \
-    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-gnu.node"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/duckdb.node"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/libduckdb.so"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-oracle/0.1.0/dist/oracledb/oracledb-26.0.0-linux-${ARCH}.node"; \
-    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 3
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 # trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but
@@ -153,8 +118,8 @@ RUN node scripts/build-lock-module.mjs
 # the musl one whatever the stage runs on; and better-sqlite3 13 carries eight
 # prebuilds (darwin, win32, linux, linuxmusl x two arches) plus the 9.9 MB SQLite
 # amalgamation it would compile from if it ever had to. Measured in the image
-# published on 2026-09-18: 71 MB of musl DuckDB bindings (the DuckDB driver now
-# ships inside its provider package, whose glibc pair alone the bundled-providers
+# published on 2026-09-18: 71 MB of a driver's musl bindings (that driver now
+# ships inside its provider package, whose glibc files alone the bundled-providers
 # stage keeps), 19 MB of musl libvips and six unloadable prebuilds, none of which
 # any process in a glibc image can open. It lands twice, because `next build` writes a second traced copy of
 # those packages into `.next/standalone/node_modules` and the runner unpacks it
@@ -251,8 +216,9 @@ COPY --from=builder /usr/src/app/.next/static ./.next/static
 COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 # prebuild-install is only needed at build time, not runtime
 
-# Notices for the Rust crates compiled into db2-node's addons, which its npm
-# tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
 COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
 
 # Studio's bundled providers directory, packed and locked in the bundled-providers
@@ -262,14 +228,13 @@ COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.t
 COPY --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
 
-# The Db2 driver's addon, which the bundled-providers stage kept for this
-# platform, loads under this runtime (its x64 builds need libgcc_s.so.1).
-RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
-
-# The DuckDB driver's addon, which the bundled-providers stage kept for this
-# platform, loads under this runtime with the libduckdb.so it links from beside
-# it (NEEDED libduckdb.so, RUNPATH $ORIGIN).
-RUN node -e "require('/app/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/api.cjs')"
+# Every addon the bundled-providers stage kept for this platform loads under
+# this runtime, with the libraries it links from beside it: the load probe
+# (scripts/lib/probe-native-addons.mjs) reads the packages' manifests and loads
+# each one, so an addon that needs a library this runtime lacks fails the build
+# by name. The probe is bind mounted from the builder for this step alone, so
+# the image gains no file.
+RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-addons.mjs,target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers
 
 # Create non-root user for security
 #

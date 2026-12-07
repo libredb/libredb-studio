@@ -32,6 +32,16 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
+  test("the Thick mode addon is declared for glibc alone on Linux, so a musl channel keeps none and serves Thin mode", () => {
+    // node-oracledb builds its Linux addons against glibc, and Oracle Instant Client, which Thick mode loads, has no
+    // musl build; a channel whose bundled step states a musl target keeps no addon of this package.
+    const linux = (manifest.runtime.native ?? [])
+      .flatMap((entry) => entry.targets)
+      .filter((target) => target.os === "linux");
+    expect(linux.length).toBeGreaterThan(0);
+    expect(linux.map((target) => target.libc)).toEqual(linux.map(() => "glibc"));
+  });
+
   test("completions quote a name that is not upper case or that Oracle reserves, and read a quoted qualifier back", () => {
     // Oracle folds a bare name to upper case and reads a nonquoted identifier as a letter then letters, digits, _, $ and
     // #; the words are the Oracle SQL Reserved Words of the Oracle Database SQL Language Reference, COLUMN_VALUE and

@@ -146,17 +146,12 @@ describe("patched dependencies", () => {
       const lines = read(dockerfile).split("\n");
       const install = lines.indexOf("RUN bun install --frozen-lockfile");
       expect(install).toBeGreaterThan(0);
-      // Each workspace package's manifest is copied between these two lines and the install
-      // (tests/unit/docker-workspace-install.test.ts), so those lines are set aside here.
-      const copies = lines
-        .slice(0, install)
-        .filter((line) => line.startsWith("COPY ") && !line.startsWith("COPY packages/"));
+      // Every workspace package's manifest is taken from the workspace-manifests stage between these two lines and the
+      // install (tests/unit/docker-workspace-install.test.ts), so that one line is set aside here.
+      const manifests = "COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages";
+      const copies = lines.slice(0, install).filter((line) => line.startsWith("COPY ") && line !== manifests);
       expect(copies.slice(-2)).toEqual(["COPY package.json bun.lock bunfig.toml ./", "COPY patches ./patches"]);
-      expect(
-        lines
-          .slice(lines.indexOf("COPY patches ./patches") + 1, install)
-          .every((line) => line.startsWith("COPY packages/")),
-      ).toBe(true);
+      expect(lines.slice(lines.indexOf("COPY patches ./patches") + 1, install)).toEqual([manifests]);
     },
   );
 });

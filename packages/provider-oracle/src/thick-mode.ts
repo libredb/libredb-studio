@@ -13,6 +13,11 @@
  * The driver loads its Thick mode addon from the package's own files: the build copies the addon of each target the
  * manifest's `runtime.native` declares beside the bundle and has the driver load it through the package's loader
  * (build-steps.mjs).
+ *
+ * Thick mode has no musl build, since Oracle Instant Client has none, so the manifest declares the Linux addons for
+ * glibc alone. A musl channel (Studio's -alpine and -alpine-slim images) keeps no addon of this package: it connects in
+ * Thin mode and refuses ORACLE_CLIENT_LIB_DIR as the missing addon (NJS-045), where a glibc channel loads Thick mode
+ * from an Instant Client the operator installs. Every connection Thin mode reaches is the same on both.
  */
 import type { EnvReader } from "@libredb/provider-sdk/calls";
 import oracledb from "oracledb";
