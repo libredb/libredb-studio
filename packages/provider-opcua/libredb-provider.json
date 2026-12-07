@@ -241,10 +241,7 @@
         }
       },
       "agent": {
-        "statementLanguage": "opcuaread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "opcuaread"
       },
       "statementLanguageData": {
         "name": "opcuaread",

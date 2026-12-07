@@ -85,7 +85,7 @@ describe("the manifest", () => {
     // Ported from tests/unit/db/modbus/declared-facts.test.ts: the fence tag Studio reads a modbusread block by is the
     // manifest's fence alias, and the language the grant and the agent name is the data's.
     expect(engine?.editor.fenceAliases).toEqual(["modbusread"]);
-    expect(engine?.agent.statementLanguage).toBe("modbusread");
+    expect(engine?.agent?.statementLanguage).toBe("modbusread");
     expect(engine?.statementLanguageData?.name).toBe("modbusread");
     expect(engine?.grants?.grants.statementLanguage).toBe("modbusread");
   });

@@ -186,7 +186,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "maintenance-description-undrawn",
   "maintenance-preview-unplaced",
   "agent-reading-panel-not-offered",
-  "agent-overlay-missing",
   "agent-overlay-unspoken",
   "agent-dialect-missing",
   "agent-dialect-unspoken",
@@ -1575,9 +1574,13 @@ function kindWordRefusals(kindWords: readonly CaptureKindWord[], at: string): Sc
  * profile type pattern compiles; a statistics reading and a capture are stated only beside a catalog read, since the
  * statistics are its statistics kind and the capture composes through it; and a capture gives each kind word once.
  */
-function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): SchemaRefusal[] {
+function sqlDialectRefusals(dialect: SqlDialect, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  const { catalogRead, planEstimate, profileComposition, statistics, catalogCapture } = dialect;
+  const { catalogRead, catalogCapture } = dialect;
+  const planEstimate = dialect.planEstimate ?? absentReading("engines[].agent.overlay.dialect.planEstimate");
+  const profileComposition =
+    dialect.profileComposition ?? absentReading("engines[].agent.overlay.dialect.profileComposition");
+  const statistics = dialect.statistics ?? absentReading("engines[].agent.overlay.dialect.statistics");
   if (planEstimate?.kind === "prefix" && PLAN_EXECUTING_WORD.test(planEstimate.prefix)) {
     refusals.push(schemaRefusal("plan-estimate-prefix-executes", `${at}/planEstimate/prefix`));
   }
@@ -1597,26 +1600,29 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 }
 
 /**
- * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
- * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
+ * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`, each member the declaration
+ * leaves out read at its absent reading: an overlay is stated only where the engine speaks a statement language, a
+ * dialect exactly where that language is the SQL family's and only beside an `sqlWriting`, whose literal writer each
+ * composer is handed, so an SQL engine that leaves its overlay or its dialect out is refused at the dialect, and an SQL
+ * dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  const { statementLanguage, overlay } = engine.agent;
+  const statementLanguage = engine.agent?.statementLanguage ?? absentReading("engines[].agent.statementLanguage");
+  const overlay = engine.agent?.overlay ?? absentReading("engines[].agent.overlay");
   const pointer = `${at}/agent/overlay`;
   if (statementLanguage === null) return overlay === null ? [] : [schemaRefusal("agent-overlay-unspoken", pointer)];
-  if (overlay === null) return [schemaRefusal("agent-overlay-missing", pointer)];
-  return agentDialectRefusals(engine, overlay.dialect, pointer);
+  const dialect = overlay?.dialect ?? absentReading("engines[].agent.overlay.dialect");
+  return agentDialectRefusals(engine, statementLanguage, dialect, pointer);
 }
 
-/** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking a language. */
+/** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking `language`. */
 function agentDialectRefusals(
   engine: EngineDeclaration,
-  dialect: NonNullable<EngineDeclaration["agent"]["overlay"]>["dialect"],
+  language: string,
+  dialect: SqlDialect | null,
   pointer: string,
 ): SchemaRefusal[] {
-  const { statementLanguage } = engine.agent;
-  if (statementLanguage !== DIALECT_LANGUAGE) {
+  if (language !== DIALECT_LANGUAGE) {
     return dialect === null ? [] : [schemaRefusal("agent-dialect-unspoken", `${pointer}/dialect`)];
   }
   if (dialect === null) return [schemaRefusal("agent-dialect-missing", `${pointer}/dialect`)];
@@ -1820,7 +1826,7 @@ function facetKindReferences(engine: EngineDeclaration, at: string): [kind: stri
       references.push([kind, `${at}/facets/maintenanceSpecs/${index}/kinds/${position}`]),
     );
   });
-  engine.agent.overlay?.dialect?.catalogCapture?.kindWords.forEach(({ kind }, index) => {
+  engine.agent?.overlay?.dialect?.catalogCapture?.kindWords.forEach(({ kind }, index) => {
     references.push([kind, `${at}/agent/overlay/dialect/catalogCapture/kindWords/${index}/kind`]);
   });
   return references;
@@ -2924,7 +2930,7 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
   if (data === null) return [];
   const refusals: SchemaRefusal[] = [];
   const pointer = `${at}/statementLanguageData`;
-  const requested = engine.agent.statementLanguage;
+  const requested = engine.agent?.statementLanguage ?? absentReading("engines[].agent.statementLanguage");
   if (requested !== null && requested !== data.name) {
     refusals.push(schemaRefusal("statement-language-name-differs", `${pointer}/name`));
   }
@@ -3971,12 +3977,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The maintenance preview at ${at} is declared for a spec no per-row control shows it on.`;
     case "agent-reading-panel-not-offered":
       return `The agent reading at ${at} is read through a monitoring panel the engine does not offer.`;
-    case "agent-overlay-missing":
-      return `The agent overlay at ${at} is null for an engine that speaks a statement language, whose overlay the provider contract requires.`;
     case "agent-overlay-unspoken":
       return `The agent overlay at ${at} is stated for an engine that speaks no statement language.`;
     case "agent-dialect-missing":
-      return `The dialect at ${at} is null for an engine of the SQL family, whose dialect-bound members the provider contract requires.`;
+      return `The dialect at ${at} is left out for an engine of the SQL family, whose dialect-bound members the provider contract requires.`;
     case "agent-dialect-unspoken":
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
     case "agent-dialect-without-sql-writing":

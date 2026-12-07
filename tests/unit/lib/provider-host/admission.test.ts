@@ -861,7 +861,7 @@ describe("before the import", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const text = { ...agent.text, investigation: { ...agent.text.investigation, toolRule } };
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null } },
+        agent: { statementLanguage: language },
         statementLanguageData: { ...data, agent: { ...agent, text } },
       });
       return { own, manifest };
@@ -933,7 +933,7 @@ describe("before the import", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null } },
+        agent: { statementLanguage: language },
         statementLanguageData: { ...data, agent: { ...agent, mcp: { ...mcp, text: { ...mcp.text, description } } } },
       });
       return { own, manifest };
@@ -1621,15 +1621,13 @@ function withSqlOverlay(
         statistics: "catalogStatistics",
       },
       declaredSchema: "declaredSchema",
-      commandShaped: false,
-      mapRows: null,
     },
     planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
     profileComposition: {
       shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
       incomparableType: { source: "\\bjson\\b", flags: "i" },
     },
-    statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+    statistics: { build: "statisticsBuild" },
   };
   (dialect as Record<string, unknown>).catalogCapture = null;
   change(dialect);
@@ -1744,7 +1742,7 @@ describe("the function table", () => {
       const manifest = manifestFor(own.id);
       const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null } },
+        agent: { statementLanguage: language },
         statementLanguageData: acmetextData(language, `run_${language}_read`),
       });
       return { own, manifest };

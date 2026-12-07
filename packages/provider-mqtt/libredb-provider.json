@@ -147,10 +147,7 @@
         "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "mqttread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "mqttread"
       },
       "statementLanguageData": {
         "name": "mqttread",

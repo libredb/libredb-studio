@@ -139,10 +139,7 @@
         "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "sparkplugread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "sparkplugread"
       },
       "statementLanguageData": {
         "name": "sparkplugread",

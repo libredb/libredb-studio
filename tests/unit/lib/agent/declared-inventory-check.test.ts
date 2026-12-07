@@ -65,7 +65,7 @@ const SLOT = "/statementLanguageData/agent/request/inventoryCheck";
 
 /** The engine edit that states `DATA` and requests its language. */
 const statesLanguage = (engine: Record<string, Record<string, unknown>>) => {
-  engine.agent = { statementLanguage: DATA.name, overlay: { dialect: null } };
+  engine.agent = { statementLanguage: DATA.name };
   withStatementLanguageData(engine as never, DATA as NonNullable<StatementLanguageData>);
 };
 

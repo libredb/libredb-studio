@@ -17,8 +17,19 @@ const NONE: readonly never[] = Object.freeze([]);
 
 /** Each optional member's absent reading, by the member's path. Frozen. */
 export const ABSENT_READINGS = Object.freeze({
+  "engines[].agent.overlay": null,
+  "engines[].agent.overlay.dialect": null,
+  "engines[].agent.overlay.dialect.catalogRead.commandShaped": false,
+  "engines[].agent.overlay.dialect.catalogRead.declaredSchema": null,
+  "engines[].agent.overlay.dialect.catalogRead.mapRows": null,
   "engines[].agent.overlay.dialect.catalogRead.retry": null,
+  "engines[].agent.overlay.dialect.planEstimate": null,
+  "engines[].agent.overlay.dialect.profileComposition": null,
   "engines[].agent.overlay.dialect.profileComposition.uncountableType": null,
+  "engines[].agent.overlay.dialect.statistics": null,
+  "engines[].agent.overlay.dialect.statistics.limitNote": null,
+  "engines[].agent.overlay.dialect.statistics.probe": null,
+  "engines[].agent.statementLanguage": null,
   "engines[].cautions": NONE,
   "engines[].cautions[].values": NONE,
   "engines[].connection.agentCredential": null,

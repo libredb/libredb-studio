@@ -136,10 +136,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "etcdctl",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "etcdctl"
       },
       "statementLanguageData": {
         "name": "etcdctl",

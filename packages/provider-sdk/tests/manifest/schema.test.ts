@@ -400,12 +400,13 @@ describe("the manifest schema", () => {
     ).toEqual([["too-many", `${at}/table/members`, undefined]]);
   });
 
-  test("the engine declaration's optional members are the object model and the members added after M-8's amendment", () => {
+  test("the engine declaration's optional members are the object model, the agent and the members added after M-8's amendment", () => {
     const declaration = (SCHEMA as { $defs: { engineDeclaration: { properties: object; required: string[] } } }).$defs
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
 
     expect(optional.sort()).toEqual([
+      "agent",
       "cautions",
       "discovery",
       "grants",
@@ -557,8 +558,14 @@ describe("the manifest schema", () => {
     expect(optional("maintenanceSpec")).toEqual(["description", "global", "perEntity", "title"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave
-    // the member out (#3247).
-    expect(optional("catalogRead")).toEqual(["retry"]);
+    // the member out (#3247), and so does an engine that speaks no statement language, an overlay with no dialect, a
+    // dialect that composes no estimating plan, profile or statistics, a catalog read with no schema fold, row mapper
+    // or command claim, and statistics with no probe or limit note (#3252).
+    expect(optional("agent")).toEqual(["overlay", "statementLanguage"]);
+    expect(optional("agentOverlay")).toEqual(["dialect", "planning"]);
+    expect(optional("sqlDialect")).toEqual(["planEstimate", "profileComposition", "statistics"]);
+    expect(optional("catalogRead")).toEqual(["commandShaped", "declaredSchema", "mapRows", "retry"]);
+    expect(optional("statisticsReading")).toEqual(["limitNote", "probe"]);
     expect(optional("profileComposition")).toEqual(["uncountableType"]);
     expect(optional("previewTimeWindow")).toEqual(["examples"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);

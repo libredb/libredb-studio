@@ -69,7 +69,7 @@ describe("the manifest", () => {
     // The agent names the language the grant names and the data states.
     expect(data.name).toBe("netconfrpc");
     expect(stated.grants.statementLanguage).toBe("netconfrpc");
-    expect(engine?.agent.statementLanguage).toBe("netconfrpc");
+    expect(engine?.agent?.statementLanguage).toBe("netconfrpc");
     // The host key pin is identity, as the legacy row classed it.
     expect(stated.grants.connectionFieldClasses).toEqual([{ field: "hostKeyFingerprint", class: "identity" }]);
   });

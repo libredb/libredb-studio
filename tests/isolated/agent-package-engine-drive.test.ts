@@ -303,7 +303,7 @@ const withModel = (engine: EditableEngine) => {
 /** The tree model and the crafted language `data`, requested as the engine's agent statement language. */
 const withModelAndLanguageOf = (data: typeof LANGUAGE_DATA) => (engine: EditableEngine) => {
   withModel(engine);
-  engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+  engine.agent = { statementLanguage: data.name };
   withStatementLanguageData(engine, data);
 };
 /** The tree model and the crafted language, requested as the engine's agent statement language. */

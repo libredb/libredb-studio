@@ -155,10 +155,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "oxiacli",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "oxiacli"
       },
       "statementLanguageData": {
         "name": "oxiacli",

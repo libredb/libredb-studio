@@ -107,10 +107,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "snmpget",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "snmpget"
       },
       "statementLanguageData": {
         "name": "snmpget",

@@ -139,10 +139,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "fsquery",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "fsquery"
       },
       "statementLanguageData": {
         "name": "fsquery",

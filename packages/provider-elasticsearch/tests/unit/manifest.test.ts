@@ -163,7 +163,6 @@ describe("the manifest", () => {
           indexes: "catalogIndexes",
           statistics: "catalogStatistics",
         },
-        declaredSchema: null,
         commandShaped: true,
         mapRows: "mapRows",
       });

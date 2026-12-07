@@ -762,7 +762,8 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/facets/agentReadings": undefined,
       // Forced by the statement language's agent part (below): the engine speaks the language it states.
       "/engines/0/agent/statementLanguage": fixture.language.name,
-      "/engines/0/agent/overlay": { dialect: null },
+      // Left out: an engine whose language's family binds no dialect states no overlay (#3252).
+      "/engines/0/agent/overlay": undefined,
       "/engines/0/statementLanguageData/confirmation/safetyAnalysis": false,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
@@ -812,20 +813,19 @@ describe("the out-of-tree fixture", () => {
     );
 
     // The agent claims are forced by the language's agent part: unspoken, or with no overlay, it is refused.
-    const agentRefused = (agent: Record<string, unknown>, rule: string, pointer: string) => {
-      const changed = JSON.parse(manifestText) as { engines: Record<string, unknown>[] };
-      const engine = changed.engines[0] as Record<string, unknown>;
-      engine.agent = { ...(engine.agent as Record<string, unknown>), ...agent };
-      const verdict = validator.validate(changed);
-      expect(verdict.admitted).toBe(false);
-      if (!verdict.admitted) expect(verdict.refusals).toContainEqual(expect.objectContaining({ rule, pointer }));
-    };
-    agentRefused(
-      { statementLanguage: null, overlay: null },
-      "statement-language-agent-unspoken",
-      "/engines/0/statementLanguageData/agent",
-    );
-    agentRefused({ overlay: null }, "agent-overlay-missing", "/engines/0/agent/overlay");
+    // An engine that leaves its agent out speaks no language, so the language's agent part is refused.
+    const unspoken = JSON.parse(manifestText) as { engines: Record<string, unknown>[] };
+    delete (unspoken.engines[0] as Record<string, unknown>).agent;
+    const verdict = validator.validate(unspoken);
+    expect(verdict.admitted).toBe(false);
+    if (!verdict.admitted) {
+      expect(verdict.refusals).toContainEqual(
+        expect.objectContaining({
+          rule: "statement-language-agent-unspoken",
+          pointer: "/engines/0/statementLanguageData/agent",
+        }),
+      );
+    }
   });
 
   test("its statement language names no engine: no word of its data is an engine id of Studio's or the fixture's", () => {

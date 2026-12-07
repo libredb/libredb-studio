@@ -105,13 +105,9 @@
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
               },
-              "declaredSchema": null,
               "commandShaped": true,
               "mapRows": "mapRows"
             },
-            "planEstimate": null,
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }
@@ -597,13 +593,9 @@
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
               },
-              "declaredSchema": null,
               "commandShaped": true,
               "mapRows": "mapRows"
             },
-            "planEstimate": null,
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

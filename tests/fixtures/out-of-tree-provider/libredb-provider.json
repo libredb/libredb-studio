@@ -66,10 +66,7 @@
         }
       },
       "agent": {
-        "statementLanguage": "listget",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "listget"
       },
       "statementLanguageData": {
         "name": "listget",

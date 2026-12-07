@@ -165,17 +165,12 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
               "prefix": "EXPLAIN json = 1, indexes = 1"
             },
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

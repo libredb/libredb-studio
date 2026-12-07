@@ -92,10 +92,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "cypher",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "cypher"
       },
       "statementLanguageData": {
         "name": "cypher",

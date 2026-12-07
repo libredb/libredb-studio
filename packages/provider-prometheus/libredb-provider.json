@@ -100,10 +100,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "promql",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "promql"
       },
       "statementLanguageData": {
         "name": "promql",

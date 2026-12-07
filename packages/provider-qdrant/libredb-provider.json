@@ -124,10 +124,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "qdrantapi",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "qdrantapi"
       },
       "statementLanguageData": {
         "name": "qdrantapi",

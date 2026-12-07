@@ -149,10 +149,7 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
@@ -168,7 +165,6 @@
                 "flags": ""
               }
             },
-            "statistics": null,
             "catalogCapture": null
           }
         }

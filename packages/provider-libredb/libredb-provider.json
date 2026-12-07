@@ -74,10 +74,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "libredbkv",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "libredbkv"
       },
       "statementLanguageData": {
         "name": "libredbkv",

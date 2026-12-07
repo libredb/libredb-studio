@@ -159,9 +159,7 @@
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
               },
-              "declaredSchema": "declaredSchema",
-              "commandShaped": false,
-              "mapRows": null
+              "declaredSchema": "declaredSchema"
             },
             "planEstimate": {
               "kind": "prefix",

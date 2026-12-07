@@ -947,8 +947,7 @@ function sqlDialect(): Json {
  */
 function withSqlDialect(m: Json): void {
   statingKinds(m, ["table", "view", "sequence"]);
-  agentOf(m).statementLanguage = "sql";
-  agentOf(m).overlay = { dialect: sqlDialect() };
+  m.engines[0].agent = { statementLanguage: "sql", overlay: { dialect: sqlDialect() } };
 }
 
 /** The fixture's one engine as `withSqlDialect` makes it, then changed by `change`. */
@@ -1321,16 +1320,6 @@ describe("schema refusals", () => {
       `${MAINTENANCE_SPECS}/0`,
       ["operation", "label", "confirmation", "preview", "kinds"],
     ),
-    ["agent.overlay", (m: Json) => delete agentOf(m).overlay, "/engines/0/agent", "overlay"],
-    ...missingRows(
-      "agent.overlay",
-      (m) => {
-        withSqlDialect(m);
-        return agentOf(m).overlay;
-      },
-      OVERLAY,
-      ["dialect"],
-    ),
     ...missingRows(
       "agent.overlay.dialect",
       (m) => {
@@ -1338,7 +1327,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m);
       },
       DIALECT,
-      ["catalogRead", "planEstimate", "profileComposition", "statistics", "catalogCapture"],
+      ["catalogRead", "catalogCapture"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogRead",
@@ -1347,7 +1336,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).catalogRead;
       },
       `${DIALECT}/catalogRead`,
-      ["compose", "declaredSchema", "commandShaped", "mapRows"],
+      ["compose"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogRead.compose",
@@ -1401,7 +1390,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).statistics;
       },
       `${DIALECT}/statistics`,
-      ["probe", "build", "limitNote"],
+      ["build"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogCapture",
@@ -4374,8 +4363,8 @@ describe("schema refusals", () => {
     // rules hold, which they do not on a local-file engine: none, the restrictive value at the choice of database, and
     // absence is its one spelling.
     delete connectionOf(restrictive).serverLevel;
-    restrictive.engines[0].agent.statementLanguage = null;
-    restrictive.engines[0].agent.overlay = null;
+    // No statement language is the restrictive value, and leaving the agent out is its one spelling (#3252).
+    delete restrictive.engines[0].agent;
     // No agent reading is the restrictive value, and absence is its one spelling (#3252).
     delete restrictive.engines[0].facets.agentReadings;
     sqlTextOf(restrictive).redaction = { kind: "none" };
@@ -4688,27 +4677,19 @@ describe("schema refusals", () => {
   test("every shipped shape of an agent overlay is admitted", () => {
     const shaped = dialected(() => {});
     const bare = dialected((m) => {
-      Object.assign(sqlDialectOf(m).catalogRead, {
-        declaredSchema: null,
-        commandShaped: false,
-        mapRows: null,
-      });
-      delete sqlDialectOf(m).catalogRead.retry;
+      for (const member of ["declaredSchema", "retry", "commandShaped", "mapRows"]) {
+        delete sqlDialectOf(m).catalogRead[member];
+      }
       delete sqlDialectOf(m).profileComposition.uncountableType;
-      Object.assign(sqlDialectOf(m).statistics, { probe: null, limitNote: null });
+      delete sqlDialectOf(m).statistics.probe;
+      delete sqlDialectOf(m).statistics.limitNote;
       sqlDialectOf(m).catalogCapture.kindWords = [];
     });
     const sessionMode = dialected(
       (m) => (sqlDialectOf(m).planEstimate = { kind: "session-mode", mode: "estimate-plan" }),
     );
-    const composesNothing = dialected((m) =>
-      Object.assign(sqlDialectOf(m), {
-        catalogRead: null,
-        planEstimate: null,
-        profileComposition: null,
-        statistics: null,
-        catalogCapture: null,
-      }),
+    const composesNothing = dialected(
+      (m) => (agentOf(m).overlay.dialect = { catalogRead: null, catalogCapture: null }),
     );
     for (const admitted of [shaped, bare, sessionMode, composesNothing, manifest(), kafkaManifest()]) {
       expect(refusalsFor(admitted)).toEqual([]);
@@ -4738,13 +4719,17 @@ describe("schema refusals", () => {
   });
 
   test("an agent overlay member that is not of its type is refused as wrong-type", () => {
-    const command = dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = "yes"));
     const words = dialected((m) => (sqlDialectOf(m).catalogCapture.kindWords = { r: "table" }));
     const unsupported = dialected((m) => (sqlDialectOf(m).catalogRead = "unsupported"));
 
-    expect(refusalsFor(command)).toEqual([refusal("wrong-type", `${DIALECT}/catalogRead/commandShaped`)]);
     expect(refusalsFor(words)).toEqual([refusal("wrong-type", `${DIALECT}/catalogCapture/kindWords`)]);
     expect(refusalsFor(unsupported)).toEqual([refusal("wrong-type", `${DIALECT}/catalogRead`)]);
+  });
+
+  test("a catalog read's command claim stated as anything but true is refused as value-not-allowed", () => {
+    const command = dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = "yes"));
+
+    expect(refusalsFor(command)).toEqual([refusal("value-not-allowed", `${DIALECT}/catalogRead/commandShaped`)]);
   });
 
   test("a function name, kind word or kind word's kind outside its pattern is refused as pattern-mismatch", () => {
@@ -4822,7 +4807,7 @@ describe("schema refusals", () => {
   });
 
   test("a catalog read that claims no command, the claim's restrictive value, is admitted", () => {
-    const restrictive = dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = false));
+    const restrictive = dialected((m) => delete sqlDialectOf(m).catalogRead.commandShaped);
 
     expect(refusalsFor(restrictive)).toEqual([]);
     expect(validator.validateEngine(restrictive.engines[0]).admitted).toBe(true);
@@ -7447,28 +7432,16 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(offered)).toEqual([]);
   });
 
-  test("an engine that speaks a statement language with no agent overlay is refused as agent-overlay-missing", () => {
-    const changed = kafkaManifest();
-    agentOf(changed).overlay = null;
-
-    expect(refusalsFor(changed)).toEqual([refusal("agent-overlay-missing", OVERLAY)]);
-  });
-
   test("an agent overlay on an engine that speaks no statement language is refused as agent-overlay-unspoken", () => {
-    const changed = manifest((m) => (agentOf(m).overlay = { dialect: null }));
+    const planning = { relations: false, rules: ["Read one table per statement."] };
+    const changed = manifest((m) => (m.engines[0].agent = { overlay: { planning } }));
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-overlay-unspoken", OVERLAY)]);
   });
 
-  test("an SQL engine with no dialect is refused as agent-dialect-missing", () => {
-    const changed = dialected((m) => (agentOf(m).overlay.dialect = null));
-
-    expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-missing", DIALECT)]);
-  });
-
   test("a dialect on an engine of another family is refused as agent-dialect-unspoken", () => {
     const changed = kafkaManifest();
-    agentOf(changed).overlay.dialect = sqlDialect();
+    agentOf(changed).overlay = { dialect: sqlDialect() };
     statingKinds(changed, ["table", "view", "sequence"]);
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
@@ -7505,9 +7478,10 @@ describe("rules the schema cannot state", () => {
 
   test("a statistics reading without a catalog read is refused as statistics-without-catalog-read", () => {
     const changed = dialected((m) => (sqlDialectOf(m).catalogRead = null));
-    const composesNone = dialected((m) =>
-      Object.assign(sqlDialectOf(m), { catalogRead: null, statistics: null, catalogCapture: null }),
-    );
+    const composesNone = dialected((m) => {
+      Object.assign(sqlDialectOf(m), { catalogRead: null, catalogCapture: null });
+      delete sqlDialectOf(m).statistics;
+    });
 
     expect(refusalsFor(changed)).toEqual([
       refusal("catalog-capture-without-catalog-read", `${DIALECT}/catalogCapture`),
@@ -7517,7 +7491,10 @@ describe("rules the schema cannot state", () => {
   });
 
   test("a catalog capture without a catalog read is refused as catalog-capture-without-catalog-read", () => {
-    const changed = dialected((m) => Object.assign(sqlDialectOf(m), { catalogRead: null, statistics: null }));
+    const changed = dialected((m) => {
+      sqlDialectOf(m).catalogRead = null;
+      delete sqlDialectOf(m).statistics;
+    });
 
     expect(refusalsFor(changed)).toEqual([
       refusal("catalog-capture-without-catalog-read", `${DIALECT}/catalogCapture`),
@@ -10741,13 +10718,11 @@ describe("one engine declaration", () => {
     dialectOf.profileComposition.uncountableType.source = "[";
     dialectOf.catalogCapture.kindWords.push({ word: "v", kind: "table" });
     const unspoken = kafkaManifest().engines[0] as Json;
-    unspoken.agent.statementLanguage = null;
-    const missing = kafkaManifest().engines[0] as Json;
-    missing.agent.overlay = null;
+    unspoken.agent = { overlay: { planning: { relations: false, rules: ["Read one table per statement."] } } };
     const sqlWithout = dialected(() => {}).engines[0] as Json;
-    sqlWithout.agent.overlay.dialect = null;
+    delete sqlWithout.agent.overlay;
     const otherWith = kafkaManifest().engines[0] as Json;
-    otherWith.agent.overlay.dialect = sqlDialect();
+    otherWith.agent.overlay = { dialect: sqlDialect() };
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10763,10 +10738,6 @@ describe("one engine declaration", () => {
     expect(validator.validateEngine(unspoken)).toEqual({
       admitted: false,
       refusals: [refusal("agent-overlay-unspoken", "/agent/overlay")],
-    });
-    expect(validator.validateEngine(missing)).toEqual({
-      admitted: false,
-      refusals: [refusal("agent-overlay-missing", "/agent/overlay")],
     });
     expect(validator.validateEngine(sqlWithout)).toEqual({
       admitted: false,
@@ -11034,7 +11005,7 @@ describe("refusals carry no value", () => {
     formed.engines[0].statementLanguageData.agent.text.copy.subject = [sentence, { fill }];
     const mcpFill = `f${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     formed.engines[0].statementLanguageData.agent.mcp.text.readPast = [sentence, { fill: mcpFill }];
-    Object.assign(agentOf(formed), { statementLanguage: null, overlay: null });
+    delete formed.engines[0].agent;
 
     const formRefusals = refusalsFor(formed);
 
@@ -13628,6 +13599,105 @@ describe("the optional facts of the facets", () => {
     expect(refusalSentence(refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/1/description`))).toBe(
       `The maintenance description at ${MAINTENANCE_SPECS}/1/description is on a spec placed over the whole database alone with no title, so no card, typed dialog or row's dialog draws it: state a title or leave the description out.`,
     );
+  });
+});
+
+describe("the optional facts of the agent", () => {
+  /** The Kafka-shaped fixture, whose engine speaks a language of a family with no dialect, changed by `change`. */
+  const spoken = (change: (m: Json) => void) => {
+    const changed = kafkaManifest();
+    change(changed);
+    return changed;
+  };
+  // Each converted member by its pointer, the manifest that leaves it out and the manifest that states its default
+  // (#3252): absence is the member's only spelling of none, and its default stated is refused as default-stated. The
+  // statement language is left out with the agent it is the last member of; the overlay and its dialect on the Kafka
+  // fixture, whose family binds no dialect; the dialect's members on the fixture's engine as an SQL engine.
+  const converted: readonly (readonly [string, () => Json, () => Json])[] = [
+    [
+      "/engines/0/agent/statementLanguage",
+      () => manifest((m) => delete m.engines[0].agent),
+      () => manifest((m) => (m.engines[0].agent = { statementLanguage: null })),
+    ],
+    [OVERLAY, () => spoken((m) => delete agentOf(m).overlay), () => spoken((m) => (agentOf(m).overlay = null))],
+    [
+      DIALECT,
+      () => spoken((m) => delete agentOf(m).overlay),
+      () => spoken((m) => (agentOf(m).overlay = { dialect: null })),
+    ],
+    [
+      `${DIALECT}/catalogRead/declaredSchema`,
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.declaredSchema),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.declaredSchema = null)),
+    ],
+    [
+      `${DIALECT}/catalogRead/commandShaped`,
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.commandShaped),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.commandShaped = false)),
+    ],
+    [
+      `${DIALECT}/catalogRead/mapRows`,
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.mapRows),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.mapRows = null)),
+    ],
+    [
+      `${DIALECT}/planEstimate`,
+      () => dialected((m) => delete sqlDialectOf(m).planEstimate),
+      () => dialected((m) => (sqlDialectOf(m).planEstimate = null)),
+    ],
+    [
+      `${DIALECT}/profileComposition`,
+      () => dialected((m) => delete sqlDialectOf(m).profileComposition),
+      () => dialected((m) => (sqlDialectOf(m).profileComposition = null)),
+    ],
+    [
+      `${DIALECT}/statistics`,
+      () => dialected((m) => delete sqlDialectOf(m).statistics),
+      () => dialected((m) => (sqlDialectOf(m).statistics = null)),
+    ],
+    [
+      `${DIALECT}/statistics/probe`,
+      () => dialected((m) => delete sqlDialectOf(m).statistics.probe),
+      () => dialected((m) => (sqlDialectOf(m).statistics.probe = null)),
+    ],
+    [
+      `${DIALECT}/statistics/limitNote`,
+      () => dialected((m) => delete sqlDialectOf(m).statistics.limitNote),
+      () => dialected((m) => (sqlDialectOf(m).statistics.limitNote = null)),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leftOut, statedDefault) => {
+      expect(refusalsFor(leftOut())).toEqual([]);
+      expect(refusalsFor(statedDefault())).toEqual([refusal("default-stated", pointer)]);
+    },
+  );
+
+  test("an empty agent and an empty overlay are refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => (m.engines[0].agent = {})))).toEqual([refusal("too-few", "/engines/0/agent")]);
+    expect(refusalsFor(spoken((m) => (agentOf(m).overlay = {})))).toEqual([refusal("too-few", OVERLAY)]);
+  });
+
+  test("an SQL engine that leaves its dialect out is refused as agent-dialect-missing, and statistics beside no catalog read as statistics-without-catalog-read", () => {
+    const planning = { relations: true, rules: ["Read one table per statement."] };
+
+    expect(refusalsFor(dialected((m) => delete agentOf(m).overlay))).toEqual([
+      refusal("agent-dialect-missing", DIALECT),
+    ]);
+    expect(refusalsFor(dialected((m) => (agentOf(m).overlay = { planning })))).toEqual([
+      refusal("agent-dialect-missing", DIALECT),
+    ]);
+    const unread = (change: (dialect: Json) => void) =>
+      dialected((m) => {
+        Object.assign(sqlDialectOf(m), { catalogRead: null, catalogCapture: null });
+        change(sqlDialectOf(m));
+      });
+    expect(refusalsFor(unread(() => undefined))).toEqual([
+      refusal("statistics-without-catalog-read", `${DIALECT}/statistics`),
+    ]);
+    expect(refusalsFor(unread((dialect) => delete dialect.statistics))).toEqual([]);
   });
 });
 

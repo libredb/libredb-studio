@@ -172,10 +172,7 @@
         "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "kafkaread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "kafkaread"
       },
       "statementLanguageData": {
         "name": "kafkaread",

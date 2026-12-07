@@ -219,10 +219,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "rabbitread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "rabbitread"
       },
       "statementLanguageData": {
         "name": "rabbitread",

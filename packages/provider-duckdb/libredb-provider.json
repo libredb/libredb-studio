@@ -244,17 +244,12 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
               "prefix": "EXPLAIN (FORMAT JSON)"
             },
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

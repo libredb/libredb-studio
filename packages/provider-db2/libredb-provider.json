@@ -195,14 +195,8 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
-            "planEstimate": null,
-            "profileComposition": null,
-            "statistics": null,
             "catalogCapture": null
           }
         }

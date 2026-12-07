@@ -148,7 +148,7 @@ function languageManifest(data: NonNullable<StatementLanguageData>): ProviderMan
     members.sqlWriting = null;
     members.migrationDdl = null;
     // An agent part is admitted only for the language the engine's agent segment speaks.
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+    engine.agent = { statementLanguage: data.name };
     withStatementLanguageData(engine, data);
   });
 }

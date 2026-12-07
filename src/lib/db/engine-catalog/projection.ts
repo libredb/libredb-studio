@@ -73,9 +73,9 @@
  * `pair` included, a masking exemption as its column pattern and reason, a tunnel offered or refused with its sentence,
  * a server level as its field and the words of its level, or null, and a seed agent credential as its form and the fields that supersede it, or null, and its three agent mode claims,
  * `facets.agentReadings`, `agent.statementLanguage` and `agent.overlay.dialect.catalogRead.commandShaped`, the curated
- * readings it asks agent mode to offer, none where it leaves the list out, the statement language it asks agent mode to send, or null, and whether its
- * catalog read is a command, carried as `agent.catalogReadCommandShaped` and false where the overlay, its dialect or
- * its catalog read is null. Every member is a claim: a request, which only Studio's
+ * readings it asks agent mode to offer, none where it leaves the list out, the statement language it asks agent mode to send, or null where it leaves the language out, and whether its
+ * catalog read is a command, carried as `agent.catalogReadCommandShaped` and false where it leaves the overlay, its
+ * dialect or the claim out, or states its catalog read as null. Every member is a claim: a request, which only Studio's
  * grant reader, src/lib/db/claim-grants.ts, reads, granting each against Studio's review of the claim for the engine,
  * which src/lib/db/claim-grants.ts states (clauses M-54 and M-83), so no gate reads a request as declared. The `safeguards` segment, the evidence the write reach
  * request summarizes, is authored with them and never projected: no gate reads it.
@@ -133,6 +133,7 @@ import type {
   SqlWriting,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
+import { type ComposedAgent, composeAgent } from "@/lib/db/declared-agent-compose";
 import { type ComposedConnection, composeConnection } from "@/lib/db/connection-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
@@ -172,7 +173,7 @@ export interface AuthoredDeclaration {
     readonly connectBudgetMs?: Connection["connectBudgetMs"];
   };
   readonly facets: Pick<EngineDeclaration["facets"], "agentReadings">;
-  readonly agent: AuthoredAgent;
+  readonly agent?: AuthoredAgent;
   readonly statementLanguageData: StatementLanguageEntry;
   readonly editor: {
     readonly commitKeyword: Editor["commitKeyword"];
@@ -232,20 +233,22 @@ export type ConnectionClaims = Pick<Connection, "sshTunnel" | "hostPathFields" |
 export type FacetClaims = Required<Pick<EngineDeclaration["facets"], "agentReadings">>;
 
 /**
- * The agent claims a declaration authors, as the claim requests carry them: the statement language it asks agent mode
- * to send, or null, and its agent overlay's claim that its catalog read is a command, `catalogReadCommandShaped`, the
- * overlay's `dialect.catalogRead.commandShaped`, false where the overlay, its dialect or its catalog read is null.
+ * The agent claims a declaration authors, as the claim requests carry them, composed (`composeAgent`): the statement
+ * language it asks agent mode to send, or null, and its agent overlay's claim that its catalog read is a command,
+ * `catalogReadCommandShaped`, the overlay's `dialect.catalogRead.commandShaped`, false where the declaration leaves the
+ * overlay, its dialect or the claim out, or states the catalog read as null.
  */
 export interface AgentClaims {
-  readonly statementLanguage: EngineDeclaration["agent"]["statementLanguage"];
+  readonly statementLanguage: ComposedAgent["statementLanguage"];
   readonly catalogReadCommandShaped: boolean;
 }
 
 /**
- * The agent segment a declaration authors as the projections read it: its statement language, and its overlay, which
- * only the claim requests read, for its one claim, `dialect.catalogRead.commandShaped`.
+ * The agent segment a declaration authors as the projections read it, left out where it states none: its statement
+ * language, and its overlay, which only the claim requests read, for its one claim, `dialect.catalogRead.commandShaped`,
+ * each read composed (`composeAgent`).
  */
-export type AuthoredAgent = Pick<EngineDeclaration["agent"], "statementLanguage" | "overlay">;
+export type AuthoredAgent = NonNullable<EngineDeclaration["agent"]>;
 
 /**
  * One engine's claim requests as its declaration authors them: its `policy` and `mcp` segments, its connection claims
@@ -821,9 +824,25 @@ export function projectQueryEditorFacts(
 }
 
 /**
+ * The agent claims of an engine's agent segment, `agent`, composed (`composeAgent`): its statement language, null where
+ * it leaves the language out, and its overlay's `dialect.catalogRead.commandShaped`, false where the segment leaves the
+ * overlay, its dialect or the claim out, or states the catalog read as null (`AgentClaims`).
+ */
+function agentClaims(agent: AuthoredAgent | undefined): AgentClaims {
+  const { statementLanguage, overlay } = composeAgent(agent);
+  const dialect = overlay === null ? null : overlay.dialect;
+  const catalogRead = dialect === null ? null : dialect.catalogRead;
+  return {
+    statementLanguage,
+    catalogReadCommandShaped:
+      catalogRead !== null &&
+      (catalogRead.commandShaped ?? absentReading("engines[].agent.overlay.dialect.catalogRead.commandShaped")),
+  };
+}
+
+/**
  * The policy, MCP, connection and agent mode claim requests of `declarations`, each entry the declaration's `policy`
- * and `mcp` segments, its connection claims, its agent readings and its statement language as it states them, and its
- * agent overlay's `dialect.catalogRead.commandShaped`, false where any level of it is null (`AgentClaims`), members
+ * and `mcp` segments, its connection claims, its agent readings, and its agent claims composed (`agentClaims`), members
  * every declaration authors, in its own member order at every level. No other member is read: the authored
  * `safeguards`, which no gate reads, included.
  *
@@ -843,10 +862,7 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
         agentCredential,
       },
       facets: { agentReadings: facets.agentReadings ?? absentReading("engines[].facets.agentReadings") },
-      agent: {
-        statementLanguage: agent.statementLanguage,
-        catalogReadCommandShaped: agent.overlay?.dialect?.catalogRead?.commandShaped === true,
-      },
+      agent: agentClaims(agent),
     });
   });
 }

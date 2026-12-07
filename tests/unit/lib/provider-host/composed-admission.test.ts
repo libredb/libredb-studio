@@ -381,15 +381,13 @@ function withSqlOverlay(
         statistics: "catalogStatistics",
       },
       declaredSchema: "declaredSchema",
-      commandShaped: false,
-      mapRows: null,
     },
     planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
     profileComposition: {
       shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
       incomparableType: { source: "\\bjson\\b", flags: "i" },
     },
-    statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+    statistics: { build: "statisticsBuild" },
   };
   (dialect as Record<string, unknown>).catalogCapture = null;
   change(dialect);

@@ -168,10 +168,7 @@
                 "relations": "catalogRelations",
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
-              },
-              "declaredSchema": null,
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "session-mode",
@@ -192,9 +189,7 @@
               }
             },
             "statistics": {
-              "probe": null,
-              "build": "statisticsBuild",
-              "limitNote": null
+              "build": "statisticsBuild"
             },
             "catalogCapture": null
           }

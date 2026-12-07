@@ -29,7 +29,7 @@ import {
 } from "../../src/overlay";
 
 const [engine] = (manifestJson as unknown as ProviderManifest).engines;
-const dialect = engine?.agent.overlay?.dialect;
+const dialect = engine?.agent?.overlay?.dialect;
 if (dialect === undefined || dialect === null) throw new Error("The manifest states no agent dialect.");
 const COMPOSERS = {
   columns: catalogColumns,

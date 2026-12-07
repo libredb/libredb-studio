@@ -148,10 +148,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "milvusrpc",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "milvusrpc"
       },
       "statementLanguageData": {
         "name": "milvusrpc",

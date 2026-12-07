@@ -202,10 +202,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "kubectl",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "kubectl"
       },
       "statementLanguageData": {
         "name": "kubectl",

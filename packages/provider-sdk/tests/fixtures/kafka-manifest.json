@@ -100,10 +100,7 @@
         "agentReadings": ["table-stats", "storage"]
       },
       "agent": {
-        "statementLanguage": "kafkaread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "kafkaread"
       },
       "statementLanguageData": null,
       "editor": {

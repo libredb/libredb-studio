@@ -88,10 +88,7 @@
         }
       },
       "agent": {
-        "statementLanguage": "mtconnectread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "mtconnectread"
       },
       "statementLanguageData": {
         "name": "mtconnectread",

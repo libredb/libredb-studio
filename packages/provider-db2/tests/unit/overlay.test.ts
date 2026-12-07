@@ -77,12 +77,9 @@ describe("Db2's agent overlay", () => {
     expect(golden.statisticsAvailabilityProbe).toBeNull();
     expect(Object.values(golden.tableProfile).every((depth) => "reasonCode" in depth)).toBe(true);
     const { dialect } = manifest.engines[0].agent.overlay;
-    expect([dialect.planEstimate, dialect.profileComposition, dialect.statistics, dialect.catalogCapture]).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ]);
+    for (const member of ["planEstimate", "profileComposition", "statistics"])
+      expect(dialect).not.toHaveProperty(member);
+    expect(dialect.catalogCapture).toBeNull();
   });
 
   test("a selector narrows with the literal the engine's SQL writing names, its quote doubled", () => {

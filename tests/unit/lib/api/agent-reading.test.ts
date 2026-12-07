@@ -61,7 +61,7 @@ const UNREVIEWED = "acmeagentreadingunrev";
 const DATA = acmereadReadingData(LANGUAGE, "run_acmeagentread_read");
 /** The engine edit that states `DATA`, a copy of it, and requests its language. */
 const statesReading = (engine: Record<string, Record<string, unknown>>) => {
-  engine.agent = { statementLanguage: LANGUAGE, overlay: { dialect: null } };
+  engine.agent = { statementLanguage: LANGUAGE };
   withStatementLanguageData(engine as never, DATA);
 };
 const packageOf = (name: string, engine: string): SessionPackage => ({

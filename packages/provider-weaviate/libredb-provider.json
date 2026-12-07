@@ -115,10 +115,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "weaviateapi",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "weaviateapi"
       },
       "statementLanguageData": {
         "name": "weaviateapi",

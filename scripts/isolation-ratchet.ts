@@ -763,8 +763,6 @@ const UNCLASSIFIED_STAMPED =
  */
 export const STAMPED_MEMBERS: readonly StampedMember[] = [
   { member: "calls.console.execute.honours", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].agent.overlay.dialect.catalogCapture",
     fails: "direction",
@@ -776,30 +774,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, null, the grounding read leaves the read-only statement session for the provider's inventory on the metadata session, silently.",
   },
   {
-    member: "engines[].agent.overlay.dialect.catalogRead.commandShaped",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].agent.overlay.dialect.catalogRead.declaredSchema",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].agent.overlay.dialect.catalogRead.mapRows",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].agent.overlay.dialect.planEstimate", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect.profileComposition", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].agent.overlay.dialect.statistics", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].agent.overlay.dialect.statistics.limitNote",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].agent.overlay.dialect.statistics.probe", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
     member: "engines[].agent.overlay.planning.relations",
     fails: "one spelling",
     probe: {
@@ -809,7 +783,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, is a claim against the family's true, so a member left out would read as a positive value.",
   },
-  { member: "engines[].agent.statementLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.agentCredential.supersededBy",
     fails: "direction",

@@ -76,14 +76,14 @@ describe("the manifest", () => {
     );
     expect(reviewed).toEndWith("and the language states no console data.");
     expect(stated.grants.statementLanguage).toBe(data.name);
-    expect(engine?.agent.statementLanguage).toBe("snmpget");
+    expect(engine?.agent?.statementLanguage).toBe("snmpget");
   });
 
   test("snmpget names snmp, the agent's name for the only read command language SNMP runs", () => {
     // The fence tag Studio reads an snmpget block by is the manifest's fence alias, and the language the grant and the
     // agent name is the data's.
     expect(engine?.editor.fenceAliases).toEqual(["snmpget"]);
-    expect(engine?.agent.statementLanguage).toBe("snmpget");
+    expect(engine?.agent?.statementLanguage).toBe("snmpget");
     expect(engine?.statementLanguageData?.name).toBe("snmpget");
     expect(engine?.grants?.grants.statementLanguage).toBe("snmpget");
   });

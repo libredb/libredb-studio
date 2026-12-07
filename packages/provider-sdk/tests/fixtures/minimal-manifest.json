@@ -58,10 +58,6 @@
           "storage": "not-offered"
         }
       },
-      "agent": {
-        "statementLanguage": null,
-        "overlay": null
-      },
       "statementLanguageData": null,
       "editor": {
         "commitKeyword": "COMMIT",

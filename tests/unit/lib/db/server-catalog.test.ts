@@ -1046,7 +1046,7 @@ describe("one engine record for every engine", () => {
       const manifest = admittedManifest(
         engine,
         (declared) => {
-          declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+          declared.agent = { statementLanguage: data.name };
           withStatementLanguageData(declared, data);
         },
         [],
@@ -1733,7 +1733,7 @@ describe("the set rules", () => {
    */
   function languagePackage(name: string, engine: string, data: NonNullable<StatementLanguageData>) {
     const manifest = admittedManifest(engine, (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
+      declared.agent = { statementLanguage: data.name };
       withStatementLanguageData(declared, data);
     });
     const pkg = admittedFor(name, manifest);
@@ -1780,7 +1780,7 @@ describe("the set rules", () => {
     compatibility.push({ ...structuredClone(compatibility[0]), engine: "acmetwob" });
     const shared = acmereadData(generatedLanguage(), generatedTool());
     raw.engines.forEach((engine, index) => {
-      engine.agent = { statementLanguage: shared.name, overlay: { dialect: null } };
+      engine.agent = { statementLanguage: shared.name };
       // One name, each engine its own MCP tool, so only the language rule reads the pair.
       withStatementLanguageData(engine, index === 0 ? shared : acmereadData(shared.name, generatedTool()));
     });
@@ -1906,7 +1906,7 @@ describe("the set rules", () => {
     const data = raw.engines.map(() => acmereadData(generatedLanguage(), shared));
     raw.engines.forEach((engine, index) => {
       const stated = data[index] as NonNullable<StatementLanguageData>;
-      engine.agent = { statementLanguage: stated.name, overlay: { dialect: null } };
+      engine.agent = { statementLanguage: stated.name };
       withStatementLanguageData(engine, stated);
     });
     const verdict = VALIDATOR.validate(raw);
@@ -2576,7 +2576,7 @@ describe("a package engine's register row", () => {
 
   test("a package record's statement language, decides-alone and text-not-SQL grants are its register row's only for the statement language data the row reviewed, and one changed byte of that data grants none of them", () => {
     const declaring = (data: typeof ACME_LANGUAGE_DATA | null) => (engine: EditableEngine) => {
-      engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
+      engine.agent = { statementLanguage: "acmeql" };
       engine.sqlText.readsSqlText = false;
       if (data !== null) withStatementLanguageData(engine, data);
     };
@@ -2637,7 +2637,7 @@ describe("a package engine's register row", () => {
     const acme = admittedFor(
       "acme-language",
       admittedManifest("acmelanguage", (engine) => {
-        engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
+        engine.agent = { statementLanguage: "acmeql" };
       }),
     );
 

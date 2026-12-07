@@ -133,8 +133,8 @@ export interface PlantedSqlOverlayOptions {
    */
   readonly capture?: PlantedCapture;
   /**
-   * The catalog row mapper the catalog read states, exported as `mapRows`; none by default, so the catalog read states
-   * `mapRows: null`.
+   * The catalog row mapper the catalog read states, exported as `mapRows`; none by default, so the catalog read leaves
+   * it out.
    */
   readonly mapRows?: NonNullable<AgentCatalogRead["mapRows"]>;
   /**

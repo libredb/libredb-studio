@@ -84,8 +84,8 @@ describe("DuckDB's agent overlay", () => {
 
   test("the legacy dialect's other members were unsupported: no statistics probe and no table profile", () => {
     expect(golden.statisticsAvailabilityProbe).toBeNull();
-    expect(dialect.profileComposition).toBeNull();
-    expect(dialect.statistics).toBeNull();
+    expect(dialect).not.toHaveProperty("profileComposition");
+    expect(dialect).not.toHaveProperty("statistics");
     expect(dialect.catalogCapture).toBeNull();
     expect(golden.tableProfile.basic).toEqual({
       reasonCode: "UNSUPPORTED_DIALECT",

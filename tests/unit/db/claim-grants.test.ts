@@ -1550,8 +1550,10 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
   const commandShapedManifest = (id: string, asked: boolean) =>
     admittedManifest(id, (engine) => {
       withLoosestClaims(engine);
-      const agent = engine.agent as { overlay: { dialect: { catalogRead: { commandShaped: boolean } } } };
-      agent.overlay.dialect.catalogRead.commandShaped = asked;
+      const agent = engine.agent as { overlay: { dialect: { catalogRead: { commandShaped?: true } } } };
+      // A catalog read that claims no command leaves the claim out, its one spelling (#3252).
+      if (asked) agent.overlay.dialect.catalogRead.commandShaped = true;
+      else delete agent.overlay.dialect.catalogRead.commandShaped;
     });
 
   test("catalogReadCommandShaped is granted only where the declaration requests it and the row reviews it", () => {

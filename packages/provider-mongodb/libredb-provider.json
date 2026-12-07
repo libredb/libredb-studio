@@ -164,10 +164,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "mongo",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "mongo"
       },
       "statementLanguageData": {
         "name": "mongo",

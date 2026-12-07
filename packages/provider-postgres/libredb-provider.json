@@ -161,13 +161,10 @@
                 "indexes": "catalogIndexes",
                 "statistics": "catalogStatistics"
               },
-              "declaredSchema": null,
               "retry": {
                 "matches": "retryMatches",
                 "rewrite": "retryRewrite"
-              },
-              "commandShaped": false,
-              "mapRows": null
+              }
             },
             "planEstimate": {
               "kind": "prefix",
@@ -184,9 +181,7 @@
               }
             },
             "statistics": {
-              "probe": null,
-              "build": "statisticsBuild",
-              "limitNote": null
+              "build": "statisticsBuild"
             },
             "catalogCapture": {
               "kinds": [

@@ -121,10 +121,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "rediscli",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "rediscli"
       },
       "statementLanguageData": {
         "name": "rediscli",

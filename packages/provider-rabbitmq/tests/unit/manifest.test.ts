@@ -65,7 +65,7 @@ describe("the manifest", () => {
     // The fence alias Studio reads an agent's or a chat's fenced request by, the language's name and the grant agree.
     expect(engine?.editor.fenceAliases).toEqual(["rabbitread"]);
     expect(engine?.statementLanguageData?.name).toBe("rabbitread");
-    expect(engine?.agent.statementLanguage).toBe("rabbitread");
+    expect(engine?.agent?.statementLanguage).toBe("rabbitread");
     expect(engine?.grants?.grants.statementLanguage).toBe("rabbitread");
   });
 

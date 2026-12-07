@@ -124,10 +124,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "modbusread",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "modbusread"
       },
       "statementLanguageData": {
         "name": "modbusread",

@@ -116,10 +116,7 @@
         ]
       },
       "agent": {
-        "statementLanguage": "netconfrpc",
-        "overlay": {
-          "dialect": null
-        }
+        "statementLanguage": "netconfrpc"
       },
       "statementLanguageData": {
         "name": "netconfrpc",
