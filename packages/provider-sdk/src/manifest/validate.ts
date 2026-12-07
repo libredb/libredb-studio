@@ -966,7 +966,7 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
   const pointer = `${at}/sqlStatements`;
   if (engine.editor.language.queryLanguage !== "sql") return [schemaRefusal("sql-statements-without-sql", pointer)];
   const writtenIn = facts.writtenIn ?? absentReading("engines[].sqlStatements.writtenIn");
-  if (writtenIn !== null && engine.statementLanguageData !== null) {
+  if (writtenIn !== null && engine.statementLanguageData !== undefined) {
     return [schemaRefusal("written-in-beside-language-data", `${pointer}/writtenIn`)];
   }
   if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
@@ -2970,8 +2970,8 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
 /**
  * The rules of an engine's statement language data the schema cannot state, at pointers under `at`: the data's name is
  * the engine's agent statement language where both are stated; it is never the SQL family's name, since an engine that
- * speaks SQL states null; a reader kind that names no operation lists none, since no reader could ever answer one it
- * lists; the `package-function` reader names its function and no other reader names one
+ * speaks SQL leaves the data out; a reader kind that names no operation lists none, since no reader could ever answer
+ * one it lists; the `package-function` reader names its function and no other reader names one
  * (`confirmation-function-unpaired`, at the one it states); a `console-route` reader reads the console its own engine
  * states as data (`consoleRouteRefusals`); and an
  * agent part is stated only for an engine whose agent mode sends a statement, with a request form read
@@ -2986,7 +2986,7 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  */
 function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const data = engine.statementLanguageData;
-  if (data === null) return [];
+  if (data === undefined) return [];
   const refusals: SchemaRefusal[] = [];
   const pointer = `${at}/statementLanguageData`;
   const requested = engine.agent?.statementLanguage ?? absentReading("engines[].agent.statementLanguage");

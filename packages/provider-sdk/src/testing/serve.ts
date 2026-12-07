@@ -82,6 +82,7 @@ import {
   composeCalls,
   composeMaintenance,
   composeObjectModel,
+  composeStatementLanguageData,
 } from "../manifest/compose";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
@@ -231,13 +232,17 @@ function enginePanels(manifest: ProviderManifest): ReadonlyMap<string, Monitorin
 
 /**
  * The curated readings each engine of `manifest` states in its statement language data
- * (`statementLanguageData.agent.readings`), by its id, none where it states none. The transport has no grant register:
+ * (`statementLanguageData.agent.readings`, read from the data `composeStatementLanguageData` composes), by its id, none
+ * where it states none or leaves the data out. The transport has no grant register:
  * these are the manifest's readings, the package author's view, where Studio's host core holds a session to the
  * readings the engine's register row grants it.
  */
 function engineReadings(manifest: ProviderManifest): ReadonlyMap<string, readonly AgentCuratedReading[]> {
   return new Map(
-    manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.agent?.readings ?? Object.freeze([])]),
+    manifest.engines.map((engine) => [
+      engine.id,
+      composeStatementLanguageData(engine.statementLanguageData)?.agent?.readings ?? Object.freeze([]),
+    ]),
   );
 }
 

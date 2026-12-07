@@ -362,10 +362,13 @@ function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleDat
   return data;
 }
 
-/** An engine stating `data` as its statement language data and, where given, `console` as its console. */
-function engineStating(data: Data | null, console?: ConsoleData): DigestedEngine {
+/**
+ * An engine stating `data` as its statement language data, leaving the member out where it is not given, and, where
+ * given, `console` as its console.
+ */
+function engineStating(data: Data | undefined, console?: ConsoleData): DigestedEngine {
   return {
-    statementLanguageData: data,
+    ...(data === undefined ? {} : { statementLanguageData: data }),
     editor: { language: console === undefined ? {} : { consoleData: console } },
   } as DigestedEngine;
 }
@@ -375,9 +378,9 @@ describe("the engine's language digest", () => {
     const data = languageData();
     // No console: the language data's own digest, so no digest a register row states today changes.
     expect(engineLanguageSha256(engineStating(data))).toBe(languageDataSha256(data));
-    // No statement language data: no digest, with or without a console.
-    expect(engineLanguageSha256(engineStating(null))).toBeNull();
-    expect(engineLanguageSha256(engineStating(null, consoleData()))).toBeNull();
+    // Statement language data left out: no digest, with or without a console.
+    expect(engineLanguageSha256(engineStating(undefined))).toBeNull();
+    expect(engineLanguageSha256(engineStating(undefined, consoleData()))).toBeNull();
 
     // A console beside the data: the canonical text of both, under their member names.
     const stated = engineLanguageSha256(engineStating(data, consoleData()));

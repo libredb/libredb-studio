@@ -795,17 +795,17 @@ describe("the client chunk rule", () => {
     expect(short.problems).toEqual([
       `check-build-output: ${short.file}: its engine alpha states grants holding no string with a run of 32 bytes free of escapable characters, so no client chunk could be searched for them`,
     ]);
+    const SHAPE =
+      "states a statementLanguageData member that is not an object, or a statementLanguageData.agent member that is neither an object nor null";
     const agent = refusedManifest(manifestText([{ id: "alpha", statementLanguageData: { agent: "none" } }]));
-    expect(agent.problems).toEqual([
-      `check-build-output: ${agent.file}: its engine alpha states a statementLanguageData or statementLanguageData.agent member that is neither an object nor null`,
-    ]);
-    // A null statement language, or a null agent part, states no sentence: the manifest schema allows both.
+    expect(agent.problems).toEqual([`check-build-output: ${agent.file}: its engine alpha ${SHAPE}`]);
+    // A statement language stated as null is no object: an engine with none leaves the member out (#3253).
+    const nullLanguage = refusedManifest(manifestText([{ id: "alpha", statementLanguageData: null }]));
+    expect(nullLanguage.problems).toEqual([`check-build-output: ${nullLanguage.file}: its engine alpha ${SHAPE}`]);
+    // A statement language left out, or a null agent part, states no sentence: the manifest schema allows both.
     const none = planted("manifest", {
       "package.json": `${JSON.stringify({ name: "manifest-provider", version: "1.0.0" })}\n`,
-      "libredb-provider.json": manifestText([
-        { id: "alpha", statementLanguageData: null },
-        { id: "beta", statementLanguageData: { agent: null } },
-      ]),
+      "libredb-provider.json": manifestText([{ id: "alpha" }, { id: "beta", statementLanguageData: { agent: null } }]),
     });
     expect(run(root, payload, { packageDirectories: [none] }).problems).toEqual([]);
   });

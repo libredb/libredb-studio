@@ -53,9 +53,12 @@ export function languageDataSha256(data: NonNullable<StatementLanguageData>): st
   return createHash("sha256").update(canonicalLanguageDataText(data)).digest("hex");
 }
 
-/** The members of an engine declaration its language digest reads: its statement language data and its console. */
+/**
+ * The members of an engine declaration its language digest reads: its statement language data, left out where it
+ * states none, and its console.
+ */
 export interface DigestedEngine {
-  readonly statementLanguageData: StatementLanguageData;
+  readonly statementLanguageData?: StatementLanguageData;
   readonly editor: { readonly language: { readonly consoleData?: ConsoleData } };
 }
 
@@ -65,16 +68,16 @@ export interface DigestedDeclaration extends DigestedEngine {
 }
 
 /**
- * The language digest of `engine`, the one a register row's `languageSha256` is compared with: null where it states no
- * statement language data; the digest of the data alone where it states no console as data, so every digest of such
- * an engine is the data's own (`languageDataSha256`); else the SHA-256 of the canonical text of
+ * The language digest of `engine`, the one a register row's `languageSha256` is compared with: null where it leaves
+ * its statement language data out; the digest of the data alone where it states no console as data, so every digest
+ * of such an engine is the data's own (`languageDataSha256`); else the SHA-256 of the canonical text of
  * `{ statementLanguageData, consoleData }`, both members as the declaration states them.
  *
  * @throws {Error} Naming the type, for a value that is no JSON value anywhere in either member.
  */
 export function engineLanguageSha256(engine: DigestedEngine): string | null {
   const data = engine.statementLanguageData;
-  if (data === null) return null;
+  if (data === undefined) return null;
   const { consoleData } = engine.editor.language;
   if (consoleData === undefined) return languageDataSha256(data);
   const text = canonicalJsonText({ statementLanguageData: data, consoleData }, "statement language");
@@ -84,7 +87,7 @@ export function engineLanguageSha256(engine: DigestedEngine): string | null {
 /**
  * The two digests of one validated engine declaration, in a register row's member names: `grammarSha256`, the digest
  * of its `sqlText.grammar`, null where its `sqlText` is null; and `languageSha256`, `engineLanguageSha256` of the
- * declaration, null where it states no statement language data.
+ * declaration, null where it leaves its statement language data out.
  *
  * @throws {Error} Naming the type, for a value that is no JSON value anywhere in a digested member.
  */

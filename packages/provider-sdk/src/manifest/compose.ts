@@ -26,6 +26,12 @@
  * execute leaves them out. A session's calls are the composed ones, so the session's request checks
  * (`checkExecuteRequest`, `checkRefinement`, `sessionCalls`) and Studio's offers read no authored execute.
  *
+ * An engine's statement language data is composed here too (`composeStatementLanguageData`): none, null, where the
+ * engine leaves it out, as an engine that speaks SQL or no statement language does, and the data as stated otherwise.
+ * Studio's server catalog and its client catalog's projection, and the SDK's testing kit, read the composed data, so no
+ * reader tests an authored member against null. A grant's language digest is taken over the authored declaration
+ * instead (./digests.ts), never over a composed one.
+ *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
  * the same composed kinds a session holds, without the validator in its bundle.
@@ -47,6 +53,7 @@ import type {
   ObjectKind,
   ObjectKindId,
   ObjectModel,
+  StatementLanguageData,
 } from "./manifest-types.generated";
 
 /** A declared object kind with each member it may leave out composed, and whether it has source. */
@@ -205,4 +212,17 @@ export function composeCalls(calls: Calls): ComposedCalls {
       }),
     }),
   });
+}
+
+/** An engine's statement language data with each member it may leave out composed: the data as stated. */
+export type ComposedStatementLanguageData = StatementLanguageData;
+
+/**
+ * `data`, the statement language data an engine declares, composed: null, its absent reading, where the engine leaves
+ * it out, and the declared data, by reference, otherwise.
+ */
+export function composeStatementLanguageData(
+  data: StatementLanguageData | undefined,
+): ComposedStatementLanguageData | null {
+  return data ?? absentReading("engines[].statementLanguageData");
 }

@@ -76,7 +76,7 @@ describe("the manifest", () => {
     // the legacy leg).
     expect(LEGACY.influxdb.declaration.statementLanguageData).toBeNull();
     expect(engineOf("influxdb").statementLanguageData?.name).toBe("influxql");
-    expect(engineOf("influxdb3").statementLanguageData).toBeNull();
+    expect(engineOf("influxdb3").statementLanguageData).toBeUndefined();
     expect(LEGACY.influxdb.declaration.editor.dialect).toBeNull();
     expect(engineOf("influxdb").editor.dialect?.name).toBe("influxql");
     expect(engineOf("influxdb3").editor.dialect).toBeNull();

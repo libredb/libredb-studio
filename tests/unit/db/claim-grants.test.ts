@@ -1636,6 +1636,54 @@ describe("Studio's grant of an engine's statement language data", () => {
   });
 });
 
+describe("Studio's grant of an engine that leaves its statement language data out", () => {
+  test("a declaration that leaves its statement language data out is granted what it was granted stating none: no language of its own data, and its text read as SQL", () => {
+    // The engine speaks SQL, requests no statement language and leaves the data out, an engine's only spelling of none
+    // (#3253); its row reviews its grammar, names the SQL language and reads its text as SQL, and reviews no language
+    // data, so no language is granted without the request. The expected values are the ones the same planted engine
+    // stating `statementLanguageData: null` was granted before the member became optional.
+    const manifest = admittedManifest("acmenolanguage", (engine) => {
+      delete (engine as Record<string, unknown>).statementLanguageData;
+    });
+    const [declared] = manifest.engines;
+    if (declared === undefined) throw new Error("the planted manifest of acmenolanguage has no engine");
+    expect(Object.hasOwn(declared, "statementLanguageData")).toBe(false);
+    const pkg = admittedFor("acme-nolanguage", manifest);
+    const row = packageRow(pkg, "acmenolanguage", {
+      statementLanguage: "sql",
+      readsSqlText: true,
+      redaction: { kind: "sql", nameQuote: '"' },
+      grammarSha256: declaredSqlTextRequest(declared).grammarSha256,
+      languageSha256: null,
+    });
+    installServerCatalog(composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row])));
+    const answer = serverEngine("acmenolanguage");
+    if (answer.kind !== "served") throw new Error(`answered ${answer.kind}`);
+    const { grants, statementLanguageData, statementLanguageRow } = answer.engine;
+
+    expect({
+      statementLanguageData,
+      statementLanguageRow,
+      statementLanguage: grants.statementLanguage,
+      requestsStatementLanguage: grants.requestsStatementLanguage,
+      readsSqlText: grants.readsSqlText,
+      decidesAlone: grants.decidesAlone,
+      reviewedGrammar: grants.reviewedGrammar,
+      reviewedLanguage: grants.reviewedLanguage,
+    }).toEqual({
+      statementLanguageData: null,
+      statementLanguageRow: null,
+      statementLanguage: null,
+      requestsStatementLanguage: false,
+      readsSqlText: true,
+      decidesAlone: false,
+      reviewedGrammar: true,
+      reviewedLanguage: false,
+    });
+    forgetServerCatalog();
+  });
+});
+
 describe("Studio's grant of the agent overlay's command-shaped catalog read", () => {
   /** The claim's dotted member, as a refusal names it. */
   const CLAIM = "agent.overlay.dialect.catalogRead.commandShaped";

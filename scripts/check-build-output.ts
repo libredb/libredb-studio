@@ -621,11 +621,11 @@ export function packageMarkers(
     const language = engine.statementLanguageData;
     const agent = isRecord(language) ? language.agent : null;
     if (
-      (language !== undefined && language !== null && !isRecord(language)) ||
+      (language !== undefined && !isRecord(language)) ||
       (agent !== undefined && agent !== null && !isRecord(agent))
     ) {
       refusals.push(
-        `${PREFIX}: ${file}: its engine ${id} states a statementLanguageData or statementLanguageData.agent member that is neither an object nor null`,
+        `${PREFIX}: ${file}: its engine ${id} states a statementLanguageData member that is not an object, or a statementLanguageData.agent member that is neither an object nor null`,
       );
       continue;
     }

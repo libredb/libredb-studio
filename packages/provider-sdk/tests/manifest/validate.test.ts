@@ -7485,14 +7485,13 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(manifest(signInShaped))).toEqual([]);
   });
 
-  test("an engine declaration states its statement language data or null, and the data's name equals its agent statement language", () => {
+  test("an engine declaration states its statement language data or leaves it out, and the data's name equals its agent statement language", () => {
     const named = (agentLanguage: string, dataName: string) => {
       const changed = kafkaManifest();
       agentOf(changed).statementLanguage = agentLanguage;
       changed.engines[0].statementLanguageData = languageData(dataName);
       return changed;
     };
-    const lacking = manifest((m) => delete m.engines[0].statementLanguageData);
     const unspoken = manifest((m) => (m.engines[0].statementLanguageData = languageData("acmeql")));
 
     for (const admitted of [
@@ -7505,7 +7504,11 @@ describe("rules the schema cannot state", () => {
       expect(refusalsFor(admitted)).toEqual([]);
       expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
     }
-    expect(refusalsFor(lacking)).toEqual([refusal("missing-key", "/engines/0", "statementLanguageData")]);
+    // The minimal fixture leaves the data out; stating none is refused, absence being its one spelling (#3253).
+    expect(Object.hasOwn(manifest().engines[0], "statementLanguageData")).toBe(false);
+    expect(refusalsFor(manifest((m) => (m.engines[0].statementLanguageData = null)))).toEqual([
+      refusal("default-stated", LANGUAGE_DATA),
+    ]);
     expect(refusalsFor(manifest((m) => (m.engines[0].statementLanguageData = "acmeql")))).toEqual([
       refusal("wrong-type", LANGUAGE_DATA),
     ]);
@@ -13416,6 +13419,30 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
     // The refused form is a branch of the migration's oneOf, so a key it does not name fails every branch.
     expect(refusalsFor(refused(true))).toEqual([refusal("no-variant", `${ENGINE}/migrationDdl`)]);
   });
+});
+
+describe("the optional facts of the digest-pinned segments", () => {
+  const ENGINE = "/engines/0";
+  // Each converted member of the grammar, the statement language data or the console data by its pointer, a change
+  // that removes it and a change that states its default (#3253): absence is the member's only spelling of none, and
+  // its default stated is refused as default-stated.
+  const converted: readonly (readonly [string, (engine: Json) => void, (engine: Json) => void])[] = [
+    [
+      "statementLanguageData",
+      (engine) => delete engine.statementLanguageData,
+      (engine) => (engine.statementLanguageData = null),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        refusal("default-stated", `${ENGINE}/${pointer}`),
+      ]);
+    },
+  );
 });
 
 describe("the optional facts of the connection", () => {

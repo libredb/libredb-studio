@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "d7f1ee12cf1ba3fd56638abb5d2d45edb975fad393cc5f54316efc858be66e0d";
+export const MANIFEST_SCHEMA_SHA256 = "7adcd15afa098f51a164b5c99125d7930c05dbfb4a5d6beecc3c03231dd4586d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -165,7 +165,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data or the console data is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants is never converted to optional. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -173,7 +173,7 @@ export interface EngineDeclaration {
   readonly connection: Connection;
   readonly facets: Facets;
   readonly agent?: Agent;
-  readonly statementLanguageData: StatementLanguageData;
+  readonly statementLanguageData?: StatementLanguageData;
   readonly editor: Editor;
   readonly sqlText: SqlText;
   readonly sqlWriting: SqlWriting;
@@ -1111,12 +1111,12 @@ export type StatementLanguage = string;
 /** A statement language's name: a lower-case letter, then up to 31 lower-case letters or digits, the form of a fence tag. */
 export type StatementLanguageName = string;
 
-/** The statement language the engine speaks, as data, or null where the engine speaks SQL or no statement language. name: the language's name, equal to agent.statementLanguage where that is stated. confirmation: what the confirmation gate reads of a statement in the language. agent: what agent mode reads of a statement in the language, or null where agent mode sends it none. */
-export type StatementLanguageData = {
+/** The statement language the engine speaks, as data, left out where the engine speaks SQL or no statement language. name: the language's name, equal to agent.statementLanguage where that is stated. confirmation: what the confirmation gate reads of a statement in the language. agent: what agent mode reads of a statement in the language, or null where agent mode sends it none. */
+export interface StatementLanguageData {
   readonly name: StatementLanguageName;
   readonly confirmation: StatementConfirmation;
   readonly agent: StatementLanguageAgent;
-} | null;
+}
 
 /** What the confirmation gate reads of a statement in the language. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of reader that names the operations a statement runs, one of core's or the package's own. function: the package's confirmation reader at the function table, stated exactly where reader is package-function. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
 export interface StatementConfirmation {

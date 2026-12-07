@@ -22,7 +22,7 @@
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 175,
     "contract.unclassifiedStampedMembers": 0,
-    "contract.smallestEngineMembers": 51,
+    "contract.smallestEngineMembers": 50,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -473,8 +473,7 @@
       "engines[].safeguards.writePaths.transaction",
       "engines[].safeguards.writePaths.transaction.reach",
       "engines[].sqlText",
-      "engines[].sqlWriting",
-      "engines[].statementLanguageData"
+      "engines[].sqlWriting"
     ]
   }
 }

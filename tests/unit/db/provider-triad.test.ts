@@ -484,12 +484,12 @@ test("druid lives in its package, its statement language sql with no agent leg i
     readonly engines: readonly {
       readonly id: string;
       readonly agent: { readonly statementLanguage: string | null };
-      readonly statementLanguageData: { name: string } | null;
+      readonly statementLanguageData?: { name: string };
     }[];
   };
 
   expect(
-    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData]),
+    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
   ).toEqual([["druid", "sql", null]]);
   expect(providerTriadViolations(REPOSITORY_ROOT, ["druid"])).toEqual([]);
   expect(providerTriad(REPOSITORY_ROOT, "druid")).toMatchObject({ type: "druid" });

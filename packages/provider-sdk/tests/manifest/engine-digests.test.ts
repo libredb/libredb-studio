@@ -36,11 +36,14 @@ const LANGUAGE_DATA = {
 /** A console as data. */
 const CONSOLE_DATA = { dialect: { shortForm: false }, routes: [] };
 
-/** An engine declaration stating the given segments, cast: the digests read these three members alone. */
+/**
+ * An engine declaration stating the given segments and leaving out the statement language data it is not given, cast:
+ * the digests read these three members alone.
+ */
 function engine(segments: { grammar?: unknown; data?: unknown; console?: unknown }): DigestedDeclaration {
   return {
     sqlText: segments.grammar === undefined ? null : { grammar: segments.grammar },
-    statementLanguageData: segments.data === undefined ? null : segments.data,
+    ...(segments.data === undefined ? {} : { statementLanguageData: segments.data }),
     editor: { language: segments.console === undefined ? {} : { consoleData: segments.console } },
   } as unknown as DigestedDeclaration;
 }
@@ -72,6 +75,17 @@ describe("the engine digests", () => {
     // Each digest is the one the segment's own function answers.
     expect(digests.grammarSha256(GRAMMAR)).toBe(grammarDigest);
     expect(digests.engineLanguageSha256(engine({ data: LANGUAGE_DATA, console: CONSOLE_DATA }))).toBe(withConsole);
+  });
+
+  test("an engine that leaves its statement language data out has no language digest", () => {
+    const leftOut = engine({ grammar: GRAMMAR, console: CONSOLE_DATA });
+    expect(Object.hasOwn(leftOut, "statementLanguageData")).toBe(false);
+
+    expect(engineDigests(leftOut)).toEqual({
+      grammarSha256: sha256(canonicalJsonText(GRAMMAR, "grammar")),
+      languageSha256: null,
+    });
+    expect(digests.engineLanguageSha256(leftOut)).toBeNull();
   });
 
   test("the digest functions are exported from their own subpath and from the manifest entry, one function each", () => {

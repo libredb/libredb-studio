@@ -426,6 +426,7 @@ describe("the manifest schema", () => {
       "resourceDiscovery",
       "sample",
       "sqlStatements",
+      "statementLanguageData",
     ]);
   });
 

@@ -5,7 +5,8 @@
  * read at its none where the model leaves it out and as stated where it states it (#3247). An engine's maintenance is
  * composed there too (`composeMaintenance`): its two lists, and each spec's placements, title and description, at their
  * none where the facets leave them out (#3252). A package's calls are composed there too (`composeCalls`): the request
- * fields its console execute honours, none where execute leaves them out (#3252).
+ * fields its console execute honours, none where execute leaves them out (#3252). An engine's statement language data
+ * is composed there too (`composeStatementLanguageData`): none where the engine leaves it out (#3253).
  */
 import { describe, expect, test } from "bun:test";
 import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
@@ -14,8 +15,10 @@ import {
   composeCalls,
   composeMaintenance,
   composeObjectModel,
+  composeStatementLanguageData,
   type Facets,
   type ObjectModel,
+  type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
@@ -198,5 +201,25 @@ describe("the composed calls", () => {
       honours: [],
       sessions: ["editor"],
     });
+  });
+});
+
+describe("the composed statement language data", () => {
+  /** Statement language data naming `acmeql`, whose reader names no operation, read by no agent. */
+  const DATA: StatementLanguageData = {
+    name: "acmeql",
+    confirmation: {
+      operations: [],
+      reader: "names-no-operation",
+      decidesAlone: true,
+      safetyAnalysis: false,
+      maxTextBytes: null,
+    },
+    agent: null,
+  };
+
+  test("statement language data left out composes none, and data stated composes to itself", () => {
+    expect(composeStatementLanguageData(undefined)).toBeNull();
+    expect(composeStatementLanguageData(DATA)).toEqual(DATA);
   });
 });

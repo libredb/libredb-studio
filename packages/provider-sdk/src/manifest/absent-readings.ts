@@ -165,6 +165,7 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].sqlWriting.forms.createTable": null,
   "engines[].sqlWriting.forms.createTable.autoIncrement": null,
   "engines[].sqlWriting.forms.createTable.columnConstraints": false,
+  "engines[].statementLanguageData": null,
   "engines[].statementLanguageData.agent.readings": NONE,
 } as const);
 

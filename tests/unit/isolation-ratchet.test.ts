@@ -269,7 +269,7 @@ const SINGLE_NAMES = "contract.singleConsumerMemberNames";
 
 /** An engine declaration's members: its connection fields and any other member, `objects` stated empty by default. */
 function engineMembers(fields: readonly string[], members: Record<string, unknown> = {}): Record<string, unknown> {
-  return { connection: { fields }, objects: {}, statementLanguageData: null, ...members };
+  return { connection: { fields }, objects: {}, ...members };
 }
 
 /** The legacy engine declaration file of `id`. */
