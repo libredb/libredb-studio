@@ -123,16 +123,6 @@
       "reason": "the discovery contract rows map operator resources and images to engine ids; they move to the manifests"
     },
     {
-      "paths": "^scripts/build-standalone-payload\\.sh$",
-      "issue": "#3257",
-      "reason": "the standalone payload build copies and checks the native addons of named engines; it reads them from the manifests' runtime.native"
-    },
-    {
-      "paths": "^scripts/build-desktop-appimage\\.sh$",
-      "issue": "#3257",
-      "reason": "the desktop AppImage build stages the native addons of named engines; it reads them from the manifests' runtime.native"
-    },
-    {
       "paths": "^scripts/generate-db2-node-notices\\.sh$",
       "issue": "#3257",
       "reason": "the notices generator of one engine's native addon; the notices step reads the addons from the manifests' runtime.native"
@@ -145,7 +135,7 @@
   ],
   "otherSenses": [
     {
-      "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/))",
+      "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/)|scripts/build-(standalone-payload|desktop-appimage)\\.sh$)",
       "words": [
         "postgres",
         "postgresql",
