@@ -27,17 +27,15 @@
 #
 # WHAT THIS VARIANT GIVES UP, so nobody has to discover it at runtime:
 #
-#   1. DuckDB (-22 MB). The single biggest removable item in the image: the
-#      driver's native files are an addon and a ~64 MB `libduckdb.so`, which
-#      the DuckDB provider package carries per platform. The bundled-providers
-#      stage leaves that package's native files out (`--variant alpine-slim`)
-#      and keeps the package, whose session loads the driver lazily
-#      (`loadDuckDBDriver` in packages/provider-duckdb/src/driver.ts), so the
-#      absence is inert until somebody opens a DuckDB connection - and then
-#      `describeDriverAbsence` there turns the missing addon into a sentence
-#      naming the tags that do ship the driver. That seam exists FOR this image:
-#      without it the operator got a raw "Cannot find module ... Require stack:"
-#      in a browser toast. Every other engine is untouched.
+#   1. The native files of the provider packages this image's variant of
+#      distribution/bundled-providers.json lists (-22 MB, measured 2026-09-18):
+#      the single biggest removable item in the image. The bundled-providers
+#      stage leaves those packages' native files out (`--variant alpine-slim`)
+#      and keeps the packages, so the absence is inert until somebody opens a
+#      connection of their engine - and then the package turns the missing
+#      addon into a sentence naming the tags that do ship it. That seam exists
+#      FOR this image: without it the operator got a raw "Cannot find module
+#      ... Require stack:" in a browser toast. Every other engine is untouched.
 #   2. sharp / libvips (-8 MB). Next's image optimizer. Nothing in `src` imports
 #      `next/image`; the social-preview URLs in src/app/layout.tsx point at
 #      raw.githubusercontent.com, so `/_next/image` is never reached. Verified:
@@ -53,7 +51,7 @@
 # never a size trade, it is issue #124 closing for the container channel.
 #
 # WHAT IT DOES NOT GIVE UP: every other engine, the agent,
-# the embedded LibreDB store, the SQLite sample, RBAC, OIDC, and the
+# the embedded LibreDB store, the embedded samples, RBAC, OIDC, and the
 # bind-address resolver.
 #
 # MONACO'S WORKERS STAY, and this is the one saving that looks free and is not.
@@ -253,8 +251,9 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlit
 # "Bundled providers directory").
 COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
-# Notices for the Rust crates compiled into db2-node's addons, which its npm
-# tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
 
 # Group 0 with the owner's bits on the two paths the app writes at run time, so

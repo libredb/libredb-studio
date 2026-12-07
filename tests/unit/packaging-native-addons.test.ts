@@ -94,6 +94,9 @@ const SCANNED: readonly ScannedPart[] = [
   { file: "scripts/build-desktop-appimage.sh" },
   { file: ".github/workflows/release-artifacts.yml", from: "\n  windows-package:\n", to: "\n  publish:\n" },
   { file: ".github/workflows/payload-rehearsal.yml" },
+  { file: "Dockerfile" },
+  { file: "Dockerfile.alpine" },
+  { file: "Dockerfile.alpine-slim" },
 ];
 
 /** A scanned part's lines, each with its line number in the whole file. */

@@ -9,12 +9,9 @@
 # 0 and 2.
 #
 # WHAT THIS VARIANT GIVES UP, stated here rather than discovered at runtime:
-# Oracle Thick mode, which needs Oracle Instant Client and that has no musl
-# build. The bundled @libredb/provider-oracle package declares its driver's
-# Thick mode addon for glibc alone, so this tag connects to Oracle in Thin mode
-# and refuses ORACLE_CLIENT_LIB_DIR as the missing addon, where the Debian tag
-# loads Thick mode from an Instant Client the operator installs. Every engine
-# connection Thin mode reaches is the same on both tags.
+# the native addons a bundled provider package declares for glibc alone, since
+# the bundled step keeps this image's musl files; such a package serves what it
+# reaches without its addon and states the rest itself.
 #
 # Two files rather than one `ARG VARIANT`: Dependabot's docker ecosystem cannot
 # follow an ARG-interpolated FROM tag, so an interpolated base would silently
@@ -86,9 +83,9 @@ RUN set -eux; \
 # sharp is NOT forgiving: its libvips packages declare no libc field, so bun
 # installs BOTH the glibc and the musl one whatever the stage runs on. Keeping
 # every stage on musl is what makes the prune below safe: the package this image
-# keeps is the package this image loads. The DuckDB driver no longer takes part:
-# it ships inside its provider package, whose musl pair the bundled-providers
-# stage keeps by name.
+# keeps is the package this image loads. A provider package's native files no
+# longer take part: they ship inside the package, whose musl files the
+# bundled-providers stage keeps by its manifest.
 FROM node:26.13.1-alpine3.23 AS builder
 WORKDIR /usr/src/app
 # bash for scripts/lib/prune-standalone-payload.sh below: it is the deny-list the
@@ -137,8 +134,8 @@ RUN node scripts/build-lock-module.mjs
 # same directory the explicit COPYs below land in. A prune of the top-level
 # `node_modules` alone therefore removes nothing from the image: the traced copy
 # is written first and whatever the pruned copy no longer contains simply
-# survives. Measured on the first build of this file: a glibc `duckdb.node` (the
-# DuckDB driver has since moved into its provider package), a glibc
+# survives. Measured on the first build of this file: a driver's glibc addon
+# (that driver has since moved into its provider package), a glibc
 # `libvips-cpp.so` and three unusable better-sqlite3 prebuilds reached the musl
 # image that way, ~24 MB of binaries that could never be loaded.
 #
@@ -271,8 +268,9 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/static ./.next/stat
 # Keep in sync with scripts/build-standalone-payload.sh.
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 
-# Notices for the Rust crates compiled into db2-node's addons, which its npm
-# tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
 
 # Studio's bundled providers directory, packed and locked in the bundled-providers

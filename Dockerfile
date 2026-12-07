@@ -118,8 +118,8 @@ RUN node scripts/build-lock-module.mjs
 # the musl one whatever the stage runs on; and better-sqlite3 13 carries eight
 # prebuilds (darwin, win32, linux, linuxmusl x two arches) plus the 9.9 MB SQLite
 # amalgamation it would compile from if it ever had to. Measured in the image
-# published on 2026-09-18: 71 MB of musl DuckDB bindings (the DuckDB driver now
-# ships inside its provider package, whose glibc pair alone the bundled-providers
+# published on 2026-09-18: 71 MB of a driver's musl bindings (that driver now
+# ships inside its provider package, whose glibc files alone the bundled-providers
 # stage keeps), 19 MB of musl libvips and six unloadable prebuilds, none of which
 # any process in a glibc image can open. It lands twice, because `next build` writes a second traced copy of
 # those packages into `.next/standalone/node_modules` and the runner unpacks it
@@ -216,8 +216,9 @@ COPY --from=builder /usr/src/app/.next/static ./.next/static
 COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 # prebuild-install is only needed at build time, not runtime
 
-# Notices for the Rust crates compiled into db2-node's addons, which its npm
-# tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
 COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
 
 # Studio's bundled providers directory, packed and locked in the bundled-providers
