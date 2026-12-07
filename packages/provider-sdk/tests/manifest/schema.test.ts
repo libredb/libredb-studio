@@ -416,6 +416,39 @@ describe("the manifest schema", () => {
     ]);
   });
 
+  test("the SQL writing is the standard word or the engine's own facts, and the facts' shape is the record an engine states", () => {
+    const defs = (SCHEMA as { $defs: Record<string, Json> }).$defs;
+
+    expect(defs.engineDeclaration.properties.sqlWriting).toEqual({ $ref: "#/$defs/sqlWriting" });
+    expect(defs.sqlWriting.oneOf).toEqual([
+      { $ref: "#/$defs/standardSqlWriting" },
+      { $ref: "#/$defs/sqlWritingFacts" },
+    ]);
+    expect(defs.sqlWriting.type).toBeUndefined();
+    expect(defs.standardSqlWriting.const).toBe("standard");
+    expect(defs.sqlWritingFacts.type).toBe("object");
+    expect(defs.sqlWritingFacts.additionalProperties).toBe(false);
+    expect(Object.keys(defs.sqlWritingFacts.properties)).toEqual([
+      "escapeLiteral",
+      "unescapeLiteral",
+      "quoteIdentifier",
+      "placeholder",
+      "temporalLiteral",
+      "inlineEdit",
+      "export",
+      "forms",
+    ]);
+    expect(defs.sqlWritingFacts.required).toEqual([
+      "escapeLiteral",
+      "unescapeLiteral",
+      "quoteIdentifier",
+      "placeholder",
+      "temporalLiteral",
+      "inlineEdit",
+      "export",
+    ]);
+  });
+
   /** The minimal fixture whose engine states `resourceDiscovery`. */
   function withResourceDiscovery(resourceDiscovery: Json): Json {
     const draft = fixture("minimal-manifest.json") as Json;
@@ -625,7 +658,7 @@ describe("the manifest schema", () => {
         .filter((member) => !(defs[name].required ?? []).includes(member))
         .sort();
 
-    expect(optional("sqlWriting")).toEqual(["forms"]);
+    expect(optional("sqlWritingFacts")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey", "declareFromSample"]);
     // An engine whose grammar takes no clause at the head of a select list leaves selectListHeads out, and one with no
     // bare boolean type name leaves its family out (#3247); so does one that adds no query opener or set operator to

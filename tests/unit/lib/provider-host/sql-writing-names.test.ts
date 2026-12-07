@@ -116,6 +116,10 @@ describe("unsharedSqlWritingPointers", () => {
     );
   });
 
+  test("the standard word names no function, so no pointer is unshared", () => {
+    expect(unsharedSqlWritingPointers({ sqlWriting: "standard" })).toEqual([]);
+  });
+
   test("a temporal literal stated as data names no function", () => {
     const templated = engine((w) => (w.temporalLiteral = { date: "D('{text}')", timestamp: null }));
     expect(unsharedSqlWritingPointers(templated)).toEqual([]);

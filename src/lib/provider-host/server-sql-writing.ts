@@ -346,11 +346,18 @@ function packageBoundEdit(engine: EngineRecord): NonNullable<InlineEditSpec["bou
  * `engine`'s SQL writing row with its package's own functions bound in the slots it names them at: composed by
  * `composeSqlWriting`, handed the package's function at each slot whose name the entry gives is no shared one.
  *
- * @throws {Error} A host defect, where the engine states no SQL writing, which every caller asks first.
+ * @throws {Error} A host defect, where the engine states no SQL writing or takes Studio's standard SQL writing by name,
+ * which names no function of its package, so no form of its SQL is written on the server: every caller asks
+ * `sqlWrittenOnServer` first.
  */
 function serverSqlWriting(engine: EngineRecord): SqlWritingSpec {
   const entry = engine.client.sqlWriting;
   if (entry === null) throw new Error(`serverSqlWriting: the engine ${engine.id} states no SQL writing`);
+  if (entry === "standard") {
+    throw new Error(
+      `serverSqlWriting: the engine ${engine.id} takes Studio's standard SQL writing, which names no function of its package`,
+    );
+  }
   const { typedLiteral } = entry.export;
   const declareFromSample =
     entry.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");

@@ -66,17 +66,19 @@ export {
  * reads dates as strings (#1388). They are still refused here: the refusal reads the declaration,
  * which is conservative for those rather than wrong.
  */
-export const INSTANT_TYPE_NAMES: ReadonlySet<string> = new Set([
-  "date",
-  "date32",
-  "datetime",
-  "datetime2",
-  "datetime64",
-  "datetimeoffset",
-  "smalldatetime",
-  "timestamp",
-  "timestamptz",
-]);
+export const INSTANT_TYPE_NAMES: ReadonlySet<string> = Object.freeze(
+  new Set([
+    "date",
+    "date32",
+    "datetime",
+    "datetime2",
+    "datetime64",
+    "datetimeoffset",
+    "smalldatetime",
+    "timestamp",
+    "timestamptz",
+  ]),
+);
 
 /**
  * The declared types that ARE a 64-bit IEEE float, matched on the type's own first word.
@@ -107,7 +109,9 @@ export const INSTANT_TYPE_NAMES: ReadonlySet<string> = new Set([
  * that has no 32-bit float at all they mean 64 bits and nothing else, and that is what two
  * embedded engines' manifests state with `float64TypeNames: "all"`, for those engines only.
  */
-export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = new Set(["double", "float8", "float64", "binary_double"]);
+export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = Object.freeze(
+  new Set(["double", "float8", "float64", "binary_double"]),
+);
 
 /**
  * The declared types that are an EXACT DECIMAL, matched on the type's own first word.
@@ -162,14 +166,9 @@ export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = new Set(["double", "float
  * a wrong-row write is the one that hook has always closed, and its whole-number rule
  * refuses a `bigint` past 2^53 for exactly the same reason.
  */
-export const EXACT_DECIMAL_TYPE_NAMES: ReadonlySet<string> = new Set([
-  "number",
-  "numeric",
-  "decimal",
-  "dec",
-  "money",
-  "smallmoney",
-]);
+export const EXACT_DECIMAL_TYPE_NAMES: ReadonlySet<string> = Object.freeze(
+  new Set(["number", "numeric", "decimal", "dec", "money", "smallmoney"]),
+);
 
 /**
  * One declared type in lower case with its engine's wrappers off.
@@ -202,7 +201,10 @@ export function firstWord(name: string): string {
 
 // The result export's building blocks: the tables the no-connection row reads, whose words
 // an engine with nothing special to say declares the same, and the patterns a declared type
-// is read with.
+// is read with. The no-connection row is also the row of every engine that takes Studio's
+// standard SQL writing by name, so each table is frozen, a type pattern apart, as a composed
+// row is; a type name set is read-only by its `ReadonlySet` type, since freezing a Set does
+// not stop its `add`.
 
 /**
  * How each dialect spells the inferred kinds.
@@ -214,7 +216,7 @@ export function firstWord(name: string): string {
  * disagree with the standard spelling appear here; the rest fall through to it,
  * including an embedded engine whose column types are advisory affinities anyway.
  */
-export const STANDARD_DDL_TYPES: Readonly<Record<InferredKind, string>> = {
+export const STANDARD_DDL_TYPES: Readonly<Record<InferredKind, string>> = Object.freeze({
   text: "TEXT",
   integer: "BIGINT",
   numeric: "DOUBLE PRECISION",
@@ -223,20 +225,20 @@ export const STANDARD_DDL_TYPES: Readonly<Record<InferredKind, string>> = {
   // `BLOB` is the standard spelling and four shipped engines all take
   // it verbatim, so the four that would otherwise need a row here do not get one.
   binary: "BLOB",
-};
+});
 
 /** No bare name is written through verbatim: every one is re-spelled from its family. */
-export const NOTHING_STANDS_ALONE: readonly string[] = [];
+export const NOTHING_STANDS_ALONE: readonly string[] = Object.freeze([]);
 
 /** No bare name is narrowed below the value the driver hands back, so none is re-spelled. */
-export const NO_BARE_SPELLING: Readonly<Record<string, string>> = {};
+export const NO_BARE_SPELLING: Readonly<Record<string, string>> = Object.freeze({});
 
 /** NaN and the infinities written as NULL, by every dialect that cannot store them or was not replayed. */
-export const NULL_NON_FINITE: Readonly<Record<NonFiniteWord, string>> = {
+export const NULL_NON_FINITE: Readonly<Record<NonFiniteWord, string>> = Object.freeze({
   NaN: "NULL",
   Infinity: "NULL",
   "-Infinity": "NULL",
-};
+});
 
 /**
  * The family a BARE declared type belongs to, for the names that cannot stand alone.
@@ -270,7 +272,7 @@ export const NULL_NON_FINITE: Readonly<Record<NonFiniteWord, string>> = {
  * drivers need different families for the same name, and completing it to one of them
  * would break the INSERT this same export writes for the other.
  */
-export const BARE_TYPE_FAMILY: Readonly<Record<string, InferredKind>> = {
+export const BARE_TYPE_FAMILY: Readonly<Record<string, InferredKind>> = Object.freeze({
   "character varying": "text",
   varchar: "text",
   varchar2: "text",
@@ -313,7 +315,7 @@ export const BARE_TYPE_FAMILY: Readonly<Record<string, InferredKind>> = {
   smalldatetime: "timestamp",
   datetimeoffset: "timestamp",
   year: "integer",
-};
+});
 
 /**
  * A declared type that holds a binary float, spelled the way the providers report it:
@@ -339,9 +341,9 @@ export const EXACT_NUMERIC_TYPE = /^(numeric|decimal|number|decfloat)(\s*\(\s*\d
 export const NO_TYPE_WRAPPER = /(?!)(.*)/;
 
 /** The patterns a writing that names no engine reads a declared type with: the four above, shared by name. */
-export const STANDARD_TYPE_VOCABULARY: ExportTypeVocabulary = {
+export const STANDARD_TYPE_VOCABULARY: ExportTypeVocabulary = Object.freeze({
   bareTypeFamily: BARE_TYPE_FAMILY,
   floatType: FLOAT_TYPE,
   exactNumericType: EXACT_NUMERIC_TYPE,
   numericWrapper: NO_TYPE_WRAPPER,
-};
+});

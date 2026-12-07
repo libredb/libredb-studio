@@ -62,7 +62,8 @@
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
  * projection (`projectClientFacts`, through its composer `clientFactsOf`), how its plan is asked read of its declared
  * explain format by the strategy Studio holds for it (`heldPlanOffer` in src/lib/explain), composes its SQL
- * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
+ * writing from the shared SQL writing functions its declaration names, or Studio's standard row where it takes that by
+ * name (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, the state directory its manifest states

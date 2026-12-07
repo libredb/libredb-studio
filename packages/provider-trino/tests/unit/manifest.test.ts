@@ -18,6 +18,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -27,6 +28,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine trino", () => {
@@ -103,7 +112,7 @@ describe("the manifest", () => {
     // both out (#3252).
     const { columnConstraints, ...createTable } = legacy.createTable;
     expect(columnConstraints).toBe(false);
-    expect(engine?.sqlWriting?.forms).toEqual({
+    expect(writingFacts().forms).toEqual({
       createTable,
       inlineRowEdit: legacy.supportsInlineRowEdit ? "offered" : "not-offered",
       testData: legacy.supportsTestDataGeneration ? "offered" : "not-offered",
@@ -167,8 +176,8 @@ describe("the manifest", () => {
     // `MAP(ARRAY[keys], ARRAY[values])` from an object keyed by each key (`MAP()` when empty), and `ROW(...)` by
     // position, each element by its declared type; its scalar forms are the package's own typed literal
     // (src/sql-writing.ts), which Studio asks first for a cell and for each element.
-    expect(engine?.sqlWriting?.export.typedLiteral).toBe("trinoLiteral");
-    const composite = engine?.sqlWriting?.export.compositeLiterals;
+    expect(writingFacts().export.typedLiteral).toBe("trinoLiteral");
+    const composite = writingFacts().export.compositeLiterals;
     expect(composite).toEqual({
       array: { declared: "call", name: "array", open: "ARRAY[", close: "]" },
       map: { spelled: "arrays", name: "map", cell: "record", open: "MAP(", close: ")" },

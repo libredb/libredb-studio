@@ -458,6 +458,17 @@ describe("served client catalog", () => {
     expect(presentationOf("acmecatbare")).toBeNull();
   });
 
+  test("the page's catalog serves the standard word as the engine's SQL writing", () => {
+    const standard = admittedManifest("acmecatstandard", (engine) => {
+      (engine as Record<string, unknown>).sqlWriting = "standard";
+    });
+    installServerCatalog(composeServerCatalog([admittedFor("acme-cat-standard", standard)], [], STUDIO_GRANT_REGISTER));
+    // The body GET /api/engines answers, parsed as the browser parses it.
+    const served = JSON.parse(servedClientCatalog().text) as ReturnType<typeof servedClientCatalog>["catalog"];
+
+    expect(served.engines.find((engine) => engine.id === "acmecatstandard")?.client.sqlWriting).toBe("standard");
+  });
+
   test("the login facts name each served engine's declared relatives in catalog order", () => {
     const relativeOf = (id: string, product: string) =>
       admittedFor(

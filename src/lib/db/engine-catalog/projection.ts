@@ -56,8 +56,9 @@
  * src/lib/db/sql-grammar/index.ts composes into each engine's grammar row. A completion reader named as text fits no
  * form of its slot, so the SDK's validator refuses it before any entry is served. Its `sqlText.redaction` is a claim, so it is never projected: Studio grants it from the engine's register row.
  *
- * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: each type name list
- * a list, each type pattern its source and flags, and each function its name, which src/lib/db/sql-writing/index.ts
+ * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: the word `standard`
+ * as it is, or its facts with each type name list a list, each type pattern its source and flags, and each function its
+ * name, which src/lib/db/sql-writing/index.ts
  * binds to Studio's own function when it composes each engine's SQL writing row. The segment holds no claim, and no SQL
  * writing fact is shared between engines, so nothing is refused across the set but a second declaration of one id.
  *
@@ -214,8 +215,9 @@ export interface SqlTextEntry {
 }
 
 /**
- * One engine's SQL writing as its declaration authors it, the SDK's `SqlWriting`: a type pattern is its source and
- * flags, each type name list a list and each function its name.
+ * One engine's SQL writing as its declaration authors it, the SDK's `SqlWriting`: the word `standard`, which takes
+ * Studio's standard SQL writing by name, or its facts (`SqlWritingFacts`), where a type pattern is its source and flags,
+ * each type name list a list and each function its name.
  */
 export type SqlWritingEntry = NonNullable<SqlWriting>;
 
@@ -1103,7 +1105,8 @@ export interface ClientDeclaredField {
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
  *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the
  *   engine names none;
- * - `sqlWriting`: the SQL writing its declaration states, each function as its name, null where it leaves it out
+ * - `sqlWriting`: the SQL writing its declaration states, the standard word as it is or each function as its name,
+ *   null where it leaves it out
  *   (`composeSqlSegments` in src/lib/db/sql-segments-compose.ts). The
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
  *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to

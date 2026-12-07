@@ -10,18 +10,20 @@
  */
 import { describe, expect, test } from "bun:test";
 import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
-import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
+import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import { randomUUID } from "node:crypto";
 import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import {
   composeSharedSqlWriting,
   composeSqlWriting,
+  type PackageSqlWritingFunctions,
   SQL_WRITING_FUNCTIONS,
   SqlWrittenOnServerError,
   sqlWritingOf,
   sqlWrittenOnServer,
 } from "@/lib/db/sql-writing";
 import * as exportShared from "@/lib/db/sql-writing/export-shared";
+import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import * as shared from "@/lib/db/sql-writing/shared";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 
@@ -31,7 +33,7 @@ import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
  * last bundled engine, moved into its provider package (#3182).
  */
 const LIBREDB_WRITING = committedPackageEngineDeclaration("provider-libredb", "libredb")
-  .sqlWriting as unknown as SqlWritingEntry;
+  .sqlWriting as unknown as SqlWritingFacts;
 const LIBREDB_ROW = composeSqlWriting("libredb", LIBREDB_WRITING, {});
 /** Each subject's id, entry and composed row: LibreDB's package declaration, the committed declarations' since its move. */
 const SUBJECTS: readonly (readonly [string, typeof LIBREDB_WRITING, typeof LIBREDB_ROW])[] = [
@@ -61,7 +63,7 @@ type OwnKind =
   | "createTableKeyClauses";
 
 /** Each slot kind of the table, with the name an entry gives at that slot, or null where it fills none. */
-const SLOT_NAMES: Readonly<Record<OwnKind, (entry: SqlWritingEntry) => string | null>> = {
+const SLOT_NAMES: Readonly<Record<OwnKind, (entry: SqlWritingFacts) => string | null>> = {
   escapeLiterals: (entry) => entry.escapeLiteral,
   unescapeLiterals: (entry) => entry.unescapeLiteral,
   quoteIdentifiers: (entry) => entry.quoteIdentifier,
@@ -100,8 +102,8 @@ const KIND_SLOTS: Readonly<Record<OwnKind, { readonly slot: SqlWritingSlot; read
 };
 
 /** `entry` naming `name` at the slot kind `kind`, every other member as it is. */
-function naming(entry: SqlWritingEntry, kind: OwnKind, name: string): SqlWritingEntry {
-  const exportFacts = (facts: Partial<SqlWritingEntry["export"]>) => ({
+function naming(entry: SqlWritingFacts, kind: OwnKind, name: string): SqlWritingFacts {
+  const exportFacts = (facts: Partial<SqlWritingFacts["export"]>) => ({
     ...entry,
     export: { ...entry.export, ...facts },
   });
@@ -274,7 +276,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     // hook is bound, neither in the browser nor on the server, and the export is not written on the server for it.
     const exportFacts = structuredClone(LIBREDB_WRITING.export);
     Reflect.deleteProperty(exportFacts, "declareFromSample");
-    const entry: SqlWritingEntry = { ...LIBREDB_WRITING, export: exportFacts };
+    const entry: SqlWritingFacts = { ...LIBREDB_WRITING, export: exportFacts };
     expect(Object.hasOwn(composeSqlWriting("libredb", entry, {}).export, "declareFromSample")).toBe(false);
     expect(Object.hasOwn(composeSharedSqlWriting(PACKAGE_ENGINE, entry).export, "declareFromSample")).toBe(false);
     expect(sqlWrittenOnServer({ id: PACKAGE_ENGINE, client: { sqlWriting: entry } })).toEqual({
@@ -283,12 +285,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     });
     // A package's own function stated there is written on the server.
     const own = `acme${randomUUID().replaceAll("-", "")}`;
-    const named: SqlWritingEntry = { ...LIBREDB_WRITING, export: { ...exportFacts, declareFromSample: own } };
+    const named: SqlWritingFacts = { ...LIBREDB_WRITING, export: { ...exportFacts, declareFromSample: own } };
     expect(sqlWrittenOnServer({ id: PACKAGE_ENGINE, client: { sqlWriting: named } }).export).toBe(true);
   });
 
   test("a temporal literal stated as data writes a text of its kind's ISO shape through its template, and answers none for any other", () => {
-    const entry: SqlWritingEntry = {
+    const entry: SqlWritingFacts = {
       ...LIBREDB_WRITING,
       temporalLiteral: { date: "D('{text}')", timestamp: null },
     };
@@ -363,10 +365,37 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(Object.isFrozen(LIBREDB_ROW.export.typeVocabulary.floatType)).toBe(false);
   });
 
+  test("the standard word composes to the row a statement written for no connection takes", () => {
+    // A package function handed at every slot a package may name one at binds nothing: the word names no function.
+    const own: PackageSqlWritingFunctions = {
+      typedLiteral: () => "typed",
+      declareFromSample: () => "declared",
+      boundEdit: () => "bound",
+      createTableKeyClause: () => "key",
+    };
+    expect(composeSharedSqlWriting(PACKAGE_ENGINE, "standard")).toBe(NO_CONNECTION_SQL_WRITING);
+    expect(composeSqlWriting(PACKAGE_ENGINE, "standard", {})).toBe(NO_CONNECTION_SQL_WRITING);
+    expect(composeSqlWriting(PACKAGE_ENGINE, "standard", own)).toBe(NO_CONNECTION_SQL_WRITING);
+    expect(sqlWritingOf({ id: PACKAGE_ENGINE, client: { sqlWriting: "standard" } })).toBe(NO_CONNECTION_SQL_WRITING);
+    expect(sqlWritingOf({ id: "libredb", client: { sqlWriting: "standard" } })).toBe(NO_CONNECTION_SQL_WRITING);
+  });
+
+  test("the standard row and every record in it are frozen, a type pattern apart", () => {
+    expect(frozenThrough(NO_CONNECTION_SQL_WRITING)).toBe(true);
+    expect(Object.isFrozen(NO_CONNECTION_SQL_WRITING.export.typeVocabulary.floatType)).toBe(false);
+  });
+
+  test("an engine on the standard writing has nothing written on the server", () => {
+    expect(sqlWrittenOnServer({ id: PACKAGE_ENGINE, client: { sqlWriting: "standard" } })).toEqual({
+      export: false,
+      boundEdit: false,
+    });
+  });
+
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
     const libredb = LIBREDB_WRITING;
     // The browser's composition and the server's, which hands no package function at these slots, refuse alike.
-    const composers: readonly ((entry: SqlWritingEntry) => unknown)[] = [
+    const composers: readonly ((entry: SqlWritingFacts) => unknown)[] = [
       (entry) => sqlWritingOf({ id: "libredb", client: { sqlWriting: entry } }),
       (entry) => composeSqlWriting("libredb", entry, {}),
     ];

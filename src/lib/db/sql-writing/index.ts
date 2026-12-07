@@ -2,7 +2,9 @@
  * The SQL writing row of an engine a catalog entry serves (docs/providers/CONTRACT.md, clause M-79), composed from two
  * sources:
  *
- * - the SQL writing the engine's catalog entry serves, its whole `sqlWriting` segment, from its package's manifest;
+ * - the SQL writing the engine's catalog entry serves, its whole `sqlWriting` segment, from its package's manifest: its
+ *   own facts, or the word `standard`, which takes Studio's standard SQL writing, the no-connection row
+ *   (`NO_CONNECTION_SQL_WRITING`), by identity, and names no function of the package;
  * - Studio's shared SQL writing functions, `SQL_WRITING_FUNCTIONS`, which bind each function name the entry gives by its
  *   vocabulary name, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for any engine alike (docs/providers/CONTRACT.md, clause
  *   S-16). Studio holds no function of any one engine's.
@@ -25,6 +27,7 @@
  * package's functions to bind in their place (src/lib/provider-host/server-sql-writing.ts).
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
+import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import {
   PACKAGE_SQL_WRITING_SLOTS,
   type PackageSqlWritingSlot,
@@ -240,7 +243,7 @@ const TEMPORAL_TEXT_SHAPES = Object.freeze({
  * answers none, so the caller quotes the text, for a kind stating no template or a text of any other shape; null where
  * it states none.
  */
-function temporalLiteralOf(declared: SqlWritingEntry["temporalLiteral"]): SqlWritingSpec["temporalLiteral"] {
+function temporalLiteralOf(declared: SqlWritingFacts["temporalLiteral"]): SqlWritingSpec["temporalLiteral"] {
   if (declared === null) return null;
   const templates = Object.freeze({ date: declared.date, timestamp: declared.timestamp });
   return (text, kind) => {
@@ -259,7 +262,7 @@ function typeNameSet(names: readonly string[]): ReadonlySet<string> {
 }
 
 /** The inline edit `edit` declares: each type name list a set, `all` kept as itself, and the bound edit bound. */
-function inlineEditOf(edit: SqlWritingEntry["inlineEdit"], bind: Binder) {
+function inlineEditOf(edit: SqlWritingFacts["inlineEdit"], bind: Binder) {
   const { float64TypeNames, boundEdit } = edit;
   return Object.freeze({
     instantTypeNames: typeNameSet(edit.instantTypeNames),
@@ -276,7 +279,7 @@ function inlineEditOf(edit: SqlWritingEntry["inlineEdit"], bind: Binder) {
  * which matches no type, so every declared type is read as it stands. The record is frozen and the patterns are not, since a RegExp's
  * `lastIndex` is the engine's to write.
  */
-function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): ExportTypeVocabulary {
+function vocabularyOf(vocabulary: SqlWritingFacts["export"]["typeVocabulary"]): ExportTypeVocabulary {
   const declared = vocabulary.bareTypeFamily;
   const families: Readonly<Record<InferredKind, readonly string[]>> = {
     ...declared,
@@ -305,7 +308,7 @@ function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): 
  * the writer `compositeLiteralWriter` builds from them, the compiled `vocabulary` and its non-finite literals, with the
  * named function beside them asked first for a cell and for each element; none where it states neither.
  */
-function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
+function typedLiteralOf(facts: SqlWritingFacts["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
   const { typedLiteral, compositeLiterals } = facts;
   const named = typedLiteral === null ? undefined : bind("typedLiteral", typedLiteral);
   if (compositeLiterals === undefined) return named === undefined ? {} : { typedLiteral: named };
@@ -317,7 +320,7 @@ function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportType
  * The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out, and the type read from
  * a sample and the CREATE TABLE key a declaration leaves out composed as none (`absentReading`).
  */
-function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
+function optionalHooksOf(facts: SqlWritingFacts["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
   const declareFromSample = facts.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");
   const createTableKey = facts.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   return {
@@ -338,7 +341,7 @@ function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTyp
  * The export `facts` declares: its data as frozen copies in the declared member order, its functions bound, and its
  * composite literal forms, where it states them, as its typed literal.
  */
-function exportOf(facts: SqlWritingEntry["export"], bind: Binder): ExportSpec {
+function exportOf(facts: SqlWritingFacts["export"], bind: Binder): ExportSpec {
   const typeVocabulary = vocabularyOf(facts.typeVocabulary);
   return Object.freeze({
     ddlTypes: Object.freeze({ ...facts.ddlTypes }),
@@ -352,8 +355,14 @@ function exportOf(facts: SqlWritingEntry["export"], bind: Binder): ExportSpec {
   });
 }
 
-/** The SQL writing row `entry` declares, each function bound through `bind`. */
-function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
+/**
+ * The SQL writing row `entry` declares for engine `engine`: the no-connection row itself for the standard word, which
+ * names no function, so no binder is built and `own` binds nothing; otherwise its facts' row, each function bound
+ * through `binder(engine, own)`.
+ */
+function composeWith(engine: string, entry: SqlWritingEntry, own: PackageSqlWritingFunctions): SqlWritingSpec {
+  if (entry === "standard") return NO_CONNECTION_SQL_WRITING;
+  const bind = binder(engine, own);
   return Object.freeze({
     escapeLiteral: bind("escapeLiteral", entry.escapeLiteral),
     unescapeLiteral: bind("unescapeLiteral", entry.unescapeLiteral),
@@ -367,7 +376,8 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
 
 /**
  * Engine `id`'s SQL writing row, composed from `entry`, its projected SQL writing, and `own`, its package's own
- * functions, as Studio's server composes it: each function bound by `binder`, a shared function by its vocabulary name
+ * functions, as Studio's server composes it: the no-connection row for the standard word, which binds nothing of `own`;
+ * otherwise each function bound by `binder`, a shared function by its vocabulary name
  * for any engine and a package's own function at its slot from `own`, `placeholder` bound or null, `temporalLiteral`
  * written from its templates (`temporalLiteralOf`) or null, the inline edit by `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type pattern apart; a
  * type name set is read-only by its `ReadonlySet` type, since freezing a Set does not stop its `add`.
@@ -376,13 +386,13 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
  * writing functions at a slot no package may name its own function at.
  */
 export function composeSqlWriting(id: string, entry: SqlWritingEntry, own: PackageSqlWritingFunctions): SqlWritingSpec {
-  return composeWith(entry, binder(id, own));
+  return composeWith(id, entry, own);
 }
 
 /**
  * The SQL writing row of `engine` as the browser composes it (docs/providers/CONTRACT.md, clause S-16), composed from
- * `entry` as `composeSqlWriting` composes one with no package function handed, each function bound by its vocabulary
- * name from Studio's shared functions alone. It reads no table keyed by engine id, so `engine` is any text and is only
+ * `entry` as `composeSqlWriting` composes one with no package function handed: the no-connection row for the standard
+ * word, and otherwise each function bound by its vocabulary name from Studio's shared functions alone. It reads no table keyed by engine id, so `engine` is any text and is only
  * named in a refusal.
  *
  * @throws {Error} Naming the engine, the name and the slot's path, for a name that is none of Studio's shared SQL
@@ -390,7 +400,7 @@ export function composeSqlWriting(id: string, entry: SqlWritingEntry, own: Packa
  * among them.
  */
 export function composeSharedSqlWriting(engine: string, entry: SqlWritingEntry): SqlWritingSpec {
-  return composeWith(entry, binder(engine, {}));
+  return composeWith(engine, entry, {});
 }
 
 /**
@@ -406,8 +416,8 @@ export function sqlWritingFor(type: string | undefined): SqlWritingSpec {
 }
 
 /**
- * What `sqlWritingOf` reads of an engine: its id and its catalog entry's SQL writing, each function as its name, null
- * where it states none. A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
+ * What `sqlWritingOf` reads of an engine: its id and its catalog entry's SQL writing, the standard word or its facts with
+ * each function as its name, null where it states none. A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
  * is one. Declared here rather than in ./types, a leaf that imports nothing but Studio's own types
  * (tests/unit/db/sql-writing/seam.test.ts).
  */
@@ -438,13 +448,15 @@ function namesPackageFunction(slot: PackageSqlWritingSlot, name: string | null):
 /**
  * Which forms of `engine`'s SQL Studio's server writes (`SqlWrittenOnServer`), read from its catalog entry: the export
  * where its entry names its provider package's own typed literal, type read from a sample or CREATE TABLE key clause,
- * and the bound edit where it names its own bound edit; neither where it states no SQL writing. A hook the entry leaves
- * out names none (`absentReading`). The browser asks the server for those forms, since its own row binds
+ * and the bound edit where it names its own bound edit; neither where it states no SQL writing or takes the standard by
+ * name, which names no function. A hook the entry leaves out names none (`absentReading`). The browser asks the server for those forms, since its own row binds
  * `writtenOnServer`'s refusal at those slots.
  */
 export function sqlWrittenOnServer(engine: SqlWritingEngine | undefined): SqlWrittenOnServer {
   const entry = engine?.client.sqlWriting ?? null;
-  if (engine === undefined || entry === null) return Object.freeze({ export: false, boundEdit: false });
+  if (engine === undefined || entry === null || entry === "standard") {
+    return Object.freeze({ export: false, boundEdit: false });
+  }
   const declareFromSample =
     entry.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");
   const createTableKey = entry.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
@@ -465,8 +477,9 @@ export function sqlWrittenOnServer(engine: SqlWritingEngine | undefined): SqlWri
 const COMPOSED_WRITING = new WeakMap<object, Map<string, SqlWritingSpec>>();
 
 /**
- * `engine`'s SQL writing row: Studio's no-connection row for undefined, null where its catalog entry states none, and
- * otherwise its row composed by `composeSharedSqlWriting` from its entry under its id, once per entry. A package's entry
+ * `engine`'s SQL writing row: Studio's no-connection row for undefined and for an entry that takes the standard by
+ * name, null where its catalog entry states none, and otherwise its row composed by `composeSharedSqlWriting` from its
+ * entry under its id, once per entry. A package's entry
  * names only shared functions (docs/providers/CONTRACT.md, clause S-16), so it composes from Studio's shared functions,
  * but at the slots of `PACKAGE_SQL_WRITING_SLOTS`, where a name of the package's own binds `writtenOnServer`'s refusal,
  * since that SQL is written on Studio's server.
@@ -478,6 +491,7 @@ export function sqlWritingOf(engine: SqlWritingEngine | undefined): SqlWritingSp
   if (engine === undefined) return NO_CONNECTION_SQL_WRITING;
   const entry = engine.client.sqlWriting;
   if (entry === null) return null;
+  if (entry === "standard") return NO_CONNECTION_SQL_WRITING;
   const composed = COMPOSED_WRITING.get(entry) ?? new Map<string, SqlWritingSpec>();
   const known = composed.get(engine.id);
   if (known !== undefined) return known;

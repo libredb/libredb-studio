@@ -6188,7 +6188,22 @@
       "additionalProperties": false
     },
     "sqlWriting": {
-      "description": "The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, and what its inline edit and its result export read. Left out where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, but at export.typedLiteral, export.declareFromSample, inlineEdit.boundEdit and export.createTableKey.clause (the SDK's PACKAGE_SQL_WRITING_SLOTS), where a package's engine names a function of its own, which its function table exports and Studio calls on its server, so the result export's SQL forms and the inline edit's bound values of such an engine are written there. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing.",
+      "description": "The engine's SQL writing: the word standard, where it takes Studio's standard SQL writing, the row a statement written for no connection takes, which names no function of the package; or its own facts, stated whole, since the standard has no partial form. Left out where the engine has no SQL writing.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/standardSqlWriting"
+        },
+        {
+          "$ref": "#/$defs/sqlWritingFacts"
+        }
+      ]
+    },
+    "standardSqlWriting": {
+      "description": "Studio's standard SQL writing, by name: the row a statement written for no connection takes, which names no function of the package and states no writing form.",
+      "const": "standard"
+    },
+    "sqlWritingFacts": {
+      "description": "The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, and what its inline edit and its result export read. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, but at export.typedLiteral, export.declareFromSample, inlineEdit.boundEdit and export.createTableKey.clause (the SDK's PACKAGE_SQL_WRITING_SLOTS), where a package's engine names a function of its own, which its function table exports and Studio calls on its server, so the result export's SQL forms and the inline edit's bound values of such an engine are written there. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing.",
       "type": "object",
       "properties": {
         "escapeLiteral": {
@@ -6937,7 +6952,7 @@
       "pattern": "^(?:-- [^\\r\\n\\u2028\\u2029]*\\n)+$"
     },
     "migrationDdl": {
-      "description": "What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or left out where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. At columnDef, dropIndex, dropForeignKey, addColumn, dropColumn and modifyColumn (the SDK's PACKAGE_MIGRATION_DDL_SLOTS) a package's engine may name a function of its own instead, which its function table exports and Studio calls on its server, so its migration is written there; such a name may not be a shared function of another slot. Every other slot of a package's engine names a shared function or states a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes.",
+      "description": "What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or left out where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. At columnDef, dropIndex, dropForeignKey, addColumn, dropColumn and modifyColumn (the SDK's PACKAGE_MIGRATION_DDL_SLOTS) a package's engine may name a function of its own instead, which its function table exports and Studio calls on its server, so its migration is written there; such a name may not be a shared function of another slot. Every other slot of a package's engine names a shared function or states a declined change. A written form stands only beside an sqlWriting, the standard word or the engine's own facts, which quotes every name the migration writes.",
       "oneOf": [
         {
           "$ref": "#/$defs/migrationDdlRefused"

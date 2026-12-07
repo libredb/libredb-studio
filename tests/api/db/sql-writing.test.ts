@@ -426,6 +426,31 @@ describe("the SQL writing route", () => {
     expect(calls).toBe(0);
   });
 
+  test("an export and a bound edit of an engine on the standard writing are refused 400 as written in the browser, and no function of its package is called", async () => {
+    let calls = 0;
+    const counting: ProviderFunction = () => {
+      calls += 1;
+      return null;
+    };
+    const standard = plantedSqlEngine({
+      functions: { acmeTyped: counting, acmeBound: counting },
+      edit: (engine: EditableEngine) => {
+        (engine as Record<string, unknown>).sqlWriting = "standard";
+      },
+    });
+    const connection = connectionOf(standard.engine.id);
+    for (const body of [
+      { connection, form: "export", format: "sql-insert", fields: ["a"], rows: [{ a: 1 }], firstRow: 0, tabName: "t" },
+      { connection, form: "bound-edit", edits: [{ text: randomUUID(), declaredType: null }] },
+    ]) {
+      expect({ form: body.form, answer: await post(standard.server, body) }).toEqual({
+        form: body.form,
+        answer: { status: 400, body: { error: SQL_WRITTEN_IN_BROWSER_SENTENCE } },
+      });
+    }
+    expect(calls).toBe(0);
+  });
+
   test("a body over the bound is refused 413 and nothing is called", async () => {
     let calls = 0;
     const planted = plantedWriting(

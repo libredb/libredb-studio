@@ -13,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
@@ -41,10 +42,10 @@ function withSqlWriting(engine: ClientEngine, sqlWriting: SqlWritingEntry | null
   return { ...engine, client: { ...engine.client, sqlWriting } };
 }
 
-/** The served entry's SQL writing, which every served engine of these catalogs states. */
-function statedWriting(engine: ClientEngine): SqlWritingEntry {
+/** The served entry's SQL writing facts, a record of its own, which every engine these cases read states. */
+function statedWriting(engine: ClientEngine): SqlWritingFacts {
   const { sqlWriting } = engine.client;
-  if (sqlWriting === null) throw new Error(`${engine.id} states no SQL writing`);
+  if (sqlWriting === null || sqlWriting === "standard") throw new Error(`${engine.id} states no SQL writing facts`);
   return sqlWriting;
 }
 

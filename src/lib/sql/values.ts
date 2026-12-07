@@ -4,7 +4,8 @@ import { sqlWritingFor } from "@/lib/db/sql-writing";
  * Literals and binds for a call that names no engine, read from Studio's no-connection SQL writing row.
  *
  * An engine states how it escapes a string literal, which placeholder its driver binds and how it spells a date in the
- * `sqlWriting` segment its catalog entry serves, each function by the name Studio's SQL writing function table binds.
+ * `sqlWriting` segment its catalog entry serves, each function by the name Studio's SQL writing function table binds,
+ * or takes Studio's standard SQL writing by name there.
  * A writer holding an engine reads the engine's row from its catalog entry (`sqlWritingOf`); the functions below answer
  * an undefined dialect only, and refuse any defined one by name (`sqlWritingFor`), since Studio holds no row by type id
  * (issue #290 is why no engine's text is written under another engine's rules).

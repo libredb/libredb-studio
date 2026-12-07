@@ -15,6 +15,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -22,6 +23,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine duckdb", () => {
@@ -69,7 +78,7 @@ describe("the manifest", () => {
   test("the export writes a list, a MAP and a STRUCT cell by its composite form, and an INTERVAL by the package's typed literal", () => {
     // duckdbLiteral of src/lib/db/providers/sql/duckdb/typed-literals.ts at 1689df5c3, its three containers as data;
     // its INTERVAL arm has no composite form, so the package's own typed literal writes it (src/sql-writing.ts).
-    const exported = engine?.sqlWriting?.export;
+    const exported = writingFacts().export;
     expect(exported?.typedLiteral).toBe("duckdbLiteral");
     expect(exported?.compositeLiterals).toEqual({
       array: { declared: "suffix", open: "[", close: "]" },
@@ -92,7 +101,7 @@ describe("the manifest", () => {
     expect(engine?.sqlText?.readQueryForms).toEqual({
       statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     });
-    expect(engine?.sqlWriting?.forms).toEqual({
+    expect(writingFacts().forms).toEqual({
       createTable: {
         autoIncrement: { clause: "INTEGER PRIMARY KEY", sequence: true },
         columnConstraints: true,

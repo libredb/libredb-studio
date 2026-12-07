@@ -64,6 +64,7 @@ import {
   type ResourceField,
   type ResourceKind,
   type SqlDialect,
+  type SqlWritingFacts,
   type StatementLanguage,
   type TlsMode,
   type TypeFamilies,
@@ -1010,15 +1011,15 @@ function capturingGroups(pattern: RegExp): number {
  * spellings, the later refused. The kinds are read in the schema's order, whatever order the declaration writes them in.
  * Its composite literal forms are held by `compositeLiteralRefusals`. A temporal literal stated as data states a
  * template for at least one kind, since data stating neither says what null says, so "writes every date and timestamp
- * as quoted text" has one spelling. An engine that leaves its `sqlWriting` out states none of these facts, so none is
- * refused.
+ * as quoted text" has one spelling. An engine that leaves its `sqlWriting` out, or takes Studio's standard SQL writing
+ * by name, states none of these facts, so none is refused (`sqlWritingFactsOf`).
  */
 function sqlWritingRuleRefusals(
   engine: EngineDeclaration,
   at: string,
   vocabularies: FieldVocabularies,
 ): SchemaRefusal[] {
-  const writing = engine.sqlWriting ?? absentReading("engines[].sqlWriting");
+  const writing = sqlWritingFactsOf(engine);
   if (writing === null) return [];
   const refusals: SchemaRefusal[] = [];
   const { temporalLiteral } = writing;
@@ -3221,12 +3222,22 @@ const MIGRATION_DDL_VOCABULARY: readonly string[] = Object.freeze(Object.values(
 const SQL_WRITING_VOCABULARY: readonly string[] = Object.freeze(Object.values(SHARED_SQL_WRITING_FUNCTIONS).flat());
 
 /**
+ * The SQL writing facts `engine` states of its own: null where it leaves its `sqlWriting` out (`absentReading`), and
+ * where it takes Studio's standard SQL writing by name, a word that states no fact and names no function of its package.
+ */
+function sqlWritingFactsOf(engine: EngineDeclaration): SqlWritingFacts | null {
+  const writing = engine.sqlWriting ?? absentReading("engines[].sqlWriting");
+  return writing === "standard" ? null : writing;
+}
+
+/**
  * The names `engine` states at the SQL writing slots a package's engine may name a function of its own at (the SDK's
- * `PACKAGE_SQL_WRITING_SLOTS`), each with its path under `sqlWriting`; none where it leaves its SQL writing out or a
- * slot is null or left out. No shared name is listed at any of those slots, so every name there is the package's own.
+ * `PACKAGE_SQL_WRITING_SLOTS`), each with its path under `sqlWriting`; none where it leaves its SQL writing out or takes
+ * the standard by name, and none where a slot is null or left out. No shared name is listed at any of those slots, so
+ * every name there is the package's own.
  */
 function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, string])[] {
-  const writing = engine.sqlWriting ?? absentReading("engines[].sqlWriting");
+  const writing = sqlWritingFactsOf(engine);
   if (writing === null) return [];
   const createTableKey = writing.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   const named: (readonly [string, string | null])[] = [
@@ -3243,8 +3254,8 @@ function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, s
 
 /**
  * The rules of an engine's migration DDL the schema cannot state (docs/providers/CONTRACT.md, clauses S-17 and S-19), at
- * pointers under `at`: a written form stands only beside an `sqlWriting`, whose identifier quoting quotes every name the
- * migration writes, and a declined change names only the fills Studio fills at its slot (`MIGRATION_DECLINE_FILLS`).
+ * pointers under `at`: a written form stands only beside an `sqlWriting`, the standard word or the engine's own facts,
+ * whose identifier quoting quotes every name the migration writes, and a declined change names only the fills Studio fills at its slot (`MIGRATION_DECLINE_FILLS`).
  * A column restatement's removal is held by `columnRemovalRefusals`.
  */
 function migrationDdlRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -3456,10 +3467,11 @@ function readingCallRefusals(manifest: ProviderManifest): SchemaRefusal[] {
  * The rules of an engine's forms the schema cannot state, at their pointer under `at`: forms that state no Create Table
  * form and offer neither the inline row edit nor the test data say what the forms left out say, so "offers none" has
  * one spelling (`writing-forms-empty`); and a Create Table form's key type is one of the types the form lists, compared
- * as written, since the form's dropdown offers exactly those. A Create Table form left out reads as none.
+ * as written, since the form's dropdown offers exactly those. A Create Table form left out reads as none, and the
+ * standard SQL writing states no forms.
  */
 function writingFormRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  const forms = engine.sqlWriting?.forms;
+  const forms = sqlWritingFactsOf(engine)?.forms;
   if (forms === undefined) return [];
   const form = forms.createTable ?? absentReading("engines[].sqlWriting.forms.createTable");
   if (form === null) {

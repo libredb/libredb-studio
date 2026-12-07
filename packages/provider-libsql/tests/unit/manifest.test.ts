@@ -15,6 +15,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -22,6 +23,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine libsql", () => {
@@ -67,7 +76,7 @@ describe("the manifest", () => {
   test("the capability answers the legacy provider gave are stated as data: the page, the refresh pattern, Create Table, inline edit and test data", () => {
     expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE|REINDEX)\\b", flags: "i" });
-    expect(engine?.sqlWriting?.forms).toEqual({
+    expect(writingFacts().forms).toEqual({
       // SQLite's grammar, which libSQL embeds: the legacy provider returned SQLite's object by import.
       createTable: {
         autoIncrement: { clause: "INTEGER PRIMARY KEY AUTOINCREMENT", sequence: false },

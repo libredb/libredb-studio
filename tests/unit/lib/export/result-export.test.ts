@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { composeSqlWriting } from "@/lib/db/sql-writing";
 import {
@@ -1351,9 +1352,9 @@ describe("a CREATE TABLE export's key", () => {
 });
 
 describe("buildSqlExport: an export fact an engine states, and its none", () => {
-  /** The SQL writing `directory`'s package declares for `id`, in the form its manifest states it. */
+  /** The SQL writing facts `directory`'s package declares for `id`, in the form its manifest states them. */
   const declared = (directory: string, id: string) =>
-    committedPackageEngineDeclaration(directory, id).sqlWriting as unknown as SqlWritingEntry;
+    committedPackageEngineDeclaration(directory, id).sqlWriting as unknown as SqlWritingFacts;
   /** The text `format` exports of `rows` under `columnTypes`, written by the row composed from `entry`. */
   const exported = (
     format: "sql-insert" | "sql-ddl",

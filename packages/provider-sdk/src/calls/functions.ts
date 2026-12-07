@@ -152,10 +152,16 @@ function statesNoTableName(slot: FunctionTableSlot, value: unknown): boolean {
 }
 
 /**
+ * Each member an engine may state as one word in place of a record, by its pointer, with that word: `sqlWriting` as
+ * `standard`, Studio's standard SQL writing, which names no function of the package, so no slot under it states a name.
+ */
+const NAMED_SEGMENTS: Readonly<Partial<Record<string, string>>> = Object.freeze({ "/sqlWriting": "standard" });
+
+/**
  * The names `engine` states at the table's slots, in `FUNCTION_TABLE_SLOTS` order, a name stated at two slots once at
  * each, and where the read stopped short of one. A member that is absent or null on the way to a slot, a dialect of
- * null among them, states no name there, and at a slot that also admits a shared name neither does a shared name at
- * that slot nor a record stated there (`statesNoTableName`). Each member is read as an own data property; an accessor
+ * null among them, states no name there, nor does a member stated as its word (`NAMED_SEGMENTS`), and at a slot that
+ * also admits a shared name neither does a shared name at that slot nor a record stated there (`statesNoTableName`). Each member is read as an own data property; an accessor
  * or a value of another type is reported once, at its pointer, and nothing under it is read.
  */
 export function readFunctionSlots(engine: unknown): {
@@ -177,7 +183,7 @@ export function readFunctionSlots(engine: unknown): {
         report("accessor", pointer);
         break;
       }
-      if (read.kind === "absent" || read.value === null) break;
+      if (read.kind === "absent" || read.value === null || read.value === NAMED_SEGMENTS[pointer]) break;
       if (index === tokens.length - 1) {
         if (statesNoTableName(slot, read.value)) break;
         if (typeof read.value === "string") names.push({ slot, name: read.value });

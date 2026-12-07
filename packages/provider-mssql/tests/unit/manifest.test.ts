@@ -16,6 +16,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -24,6 +25,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine mssql", () => {
@@ -61,19 +70,19 @@ describe("the manifest", () => {
   });
 
   test("the inline edit's bound edit and the export's typed literal are the package's own", () => {
-    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBe("mssqlBoundEdit");
+    expect(writingFacts().inlineEdit.boundEdit).toBe("mssqlBoundEdit");
     // A timestamp text read through CONVERT style 120, yyyy-mm-dd hh:mi:ss under every SET LANGUAGE and SET DATEFORMAT,
     // where quoted text read into a datetime or smalldatetime follows the session's date order; a date column reads
     // quoted yyyy-mm-dd the same way under every setting, so a date states no template.
-    expect(engine?.sqlWriting?.temporalLiteral).toEqual({
+    expect(writingFacts().temporalLiteral).toEqual({
       date: null,
       timestamp: "CONVERT(DATETIME2, '{text}', 120)",
     });
-    expect(engine?.sqlWriting?.export.typedLiteral).toBe("mssqlLiteral");
+    expect(writingFacts().export.typedLiteral).toBe("mssqlLiteral");
     // The rest of the writing facts are the declaration's own.
-    expect(engine?.sqlWriting?.escapeLiteral).toBe("literalUnicode");
-    expect(engine?.sqlWriting?.quoteIdentifier).toBe("identifierBracket");
-    expect(engine?.sqlWriting?.placeholder).toBe("placeholderAtP");
+    expect(writingFacts().escapeLiteral).toBe("literalUnicode");
+    expect(writingFacts().quoteIdentifier).toBe("identifierBracket");
+    expect(writingFacts().placeholder).toBe("placeholderAtP");
   });
 
   test("the migration adds a column, drops an index and alters a column with the package's own functions, and declines nothing", () => {
@@ -94,7 +103,7 @@ describe("the manifest", () => {
     // `schemaRefreshPattern` of the legacy base provider and `getCapabilities()` of MSSQLProvider at 99045ca7a, with
     // the Create Table grammar of src/lib/db/providers/sql/mssql-create-table.ts.
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE)\\b", flags: "i" });
-    expect(engine?.sqlWriting?.forms).toEqual({
+    expect(writingFacts().forms).toEqual({
       createTable: {
         autoIncrement: { clause: "INT IDENTITY(1,1) PRIMARY KEY", sequence: false },
         columnConstraints: true,

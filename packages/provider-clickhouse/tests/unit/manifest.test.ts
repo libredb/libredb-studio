@@ -15,6 +15,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -22,6 +23,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 /** The one line ClickHouse writes in place of an index statement, from tests/unit/db/migration-ddl/golden/clickhouse.txt. */
 const INDEX_DECLINE =
@@ -41,7 +50,7 @@ describe("the manifest", () => {
     // ClickHouse answers a nullable or dictionary-encoded column in a wrapper's spelling, as the declared types of
     // tests/integration/http-execute.test.ts's captured answer show; the wrapper's one group is the wrapped type, read
     // again until no wrapper is left.
-    const stated = engine?.sqlWriting?.export.typeVocabulary.numericWrapper;
+    const stated = writingFacts().export.typeVocabulary.numericWrapper;
     if (stated === undefined) throw new Error("The manifest states no numeric wrapper.");
     const wrapper = new RegExp(stated.source, stated.flags);
     expect(wrapper.exec("Nullable(Float32)")?.[1]).toBe("Float32");
@@ -91,8 +100,8 @@ describe("the manifest", () => {
     // The legacy writer, `clickhouseLiteral` in src/lib/db/providers/sql/clickhouse/typed-literals.ts at 4ea90e7c0:
     // `[...]`, `map(k1, v1, ...)` from an object keyed by each key, and `tuple(...)` by position or from an object
     // keyed by every element name, each element by its declared type.
-    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
-    expect(engine?.sqlWriting?.export.compositeLiterals).toEqual({
+    expect(writingFacts().export.typedLiteral).toBeNull();
+    expect(writingFacts().export.compositeLiterals).toEqual({
       array: { declared: "call", name: "Array", open: "[", close: "]" },
       map: { spelled: "interleaved", name: "Map", cell: "record", open: "map(", close: ")" },
       row: { spelled: "positional", name: "Tuple", open: "tuple(", close: ")" },
@@ -105,7 +114,7 @@ describe("the manifest", () => {
     // call name; Studio tests the declared forms' patterns against the whole type, its wrappers read off first.
     const LEGACY_NUMBER = /^(U?Int\d+|Float\d+|Decimal\d*|BFloat16)$/;
     const LEGACY_FLOAT = /^(Float\d+|BFloat16)$/;
-    const exported = engine?.sqlWriting?.export;
+    const exported = writingFacts().export;
     if (exported?.compositeLiterals === undefined) throw new Error("The manifest states no composite literal forms.");
     const pattern = ({ source, flags }: { source: string; flags: string }) => new RegExp(source, flags);
     const numberType = pattern(exported.compositeLiterals.numberType);
@@ -182,7 +191,7 @@ describe("the manifest", () => {
       flags: "i",
     });
     // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
-    expect(engine?.sqlWriting?.forms).toBeUndefined();
+    expect(writingFacts().forms).toBeUndefined();
     expect(engine?.editor.explainFormat).toBe("clickhouse-json");
     expect(engine?.connection.defaults).toEqual({ port: 8123 });
   });

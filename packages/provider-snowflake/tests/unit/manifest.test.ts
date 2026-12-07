@@ -21,6 +21,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -30,6 +31,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const MANIFEST_PATH = path.join(import.meta.dir, "../../libredb-provider.json");
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 /** The decline the legacy index writers printed, a whole line of the legacy migration golden. */
 const INDEX_DECLINE =
@@ -69,9 +78,9 @@ describe("the manifest", () => {
     );
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
     expect(legacyDeclaration.sqlWriting.export.declareFromSample).toBe("declareFromSample");
-    expect(engine?.sqlWriting?.export.typedLiteral).toBe("snowflakeLiteral");
-    expect(engine?.sqlWriting?.export.declareFromSample).toBe("snowflakeDeclareFromSample");
-    expect(engine?.sqlWriting?.export.insertForm).toBe("select");
+    expect(writingFacts().export.typedLiteral).toBe("snowflakeLiteral");
+    expect(writingFacts().export.declareFromSample).toBe("snowflakeDeclareFromSample");
+    expect(writingFacts().export.insertForm).toBe("select");
   });
 
   test("the paste is read by the package's reader under the legacy name, which claims the two schemes and https://", () => {
@@ -190,7 +199,7 @@ describe("the manifest", () => {
     expect(engine?.editor.explainFormat).toBe("snowflake-json");
     expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
-    expect(engine?.sqlWriting?.forms).toBeUndefined();
+    expect(writingFacts().forms).toBeUndefined();
   });
 
   test("the object model states the Database and Schema levels and the ten kinds the tree lists, in the legacy order", () => {
