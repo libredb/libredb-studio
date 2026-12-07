@@ -197,8 +197,6 @@
           "indexes": "not-offered",
           "storage": "not-offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]

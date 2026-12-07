@@ -84,7 +84,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview"]);
-    expect(engine.facets.maintenance).toEqual([]);
+    expect(engine.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names Eclipse Mosquitto 2.1.2 and EMQX 5.8.9 at the images the recorded runs pinned, with EMQX's default filter note", () => {

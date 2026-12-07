@@ -178,13 +178,11 @@ export function routedServerPackage(name: string, engine: string): SessionPackag
       declared.objects = structuredClone(ROUTED_MODEL) as never;
       const facets = declared.facets as Record<string, unknown>;
       facets.maintenance = ["vacuum", "kill"];
+      // Vacuum over the whole database alone, kill placed nowhere; each member a spec has none of is left out.
       facets.maintenanceSpecs = ["vacuum", "kill"].map((operation) => ({
         operation,
         label: operation,
-        perEntity: false,
-        global: operation === "vacuum",
-        title: null,
-        description: null,
+        ...(operation === "vacuum" ? { global: true } : {}),
         confirmation: null,
         preview: false,
         kinds: null,

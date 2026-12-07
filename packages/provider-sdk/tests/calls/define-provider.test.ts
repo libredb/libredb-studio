@@ -544,6 +544,30 @@ describe("checkProviderModule", () => {
     ).toBe(true);
   });
 
+  test("a manifest that leaves a facet list out is read as stating none", () => {
+    // Each list is left out where the engine has none (#3252): the check reads its absence as the empty list, so it
+    // refuses nothing for it, under the maintenance calls offered or not.
+    for (const list of ["maintenance", "maintenanceSpecs", "agentReadings"]) {
+      for (const offer of ["offered", "not-offered"]) {
+        const leftOut = record((r) => {
+          r.manifest.calls.maintenance = { run: offer, preview: offer };
+          if (offer === "offered") {
+            r.impl.maintenance = {
+              run: async () => ({ success: true, executionTime: 0, message: "" }),
+              preview: async () => ({ summary: "nothing", facts: [] }),
+            };
+          }
+          r.manifest.engines[0].facets.maintenance = [];
+          r.manifest.engines[0].facets.maintenanceSpecs = [];
+          r.manifest.engines[0].facets.agentReadings = [];
+          delete r.manifest.engines[0].facets[list];
+        });
+
+        expect([list, offer, checkProviderModule(leftOut)]).toEqual([list, offer, []]);
+      }
+    }
+  });
+
   test("an engine's maintenance is admitted where the package offers maintenance.run, and refused by name as engine-facet-call-not-offered where it does not", () => {
     const listing = (offer: string, implemented: boolean): Json =>
       record((r) => {
@@ -1246,8 +1270,8 @@ describe("checkProviderModule", () => {
       [(r) => (r.manifest.engines[0].facets.monitoring = null), "/manifest/engines/0/facets/monitoring"],
       [(r) => (r.manifest.engines[0].facets.monitoring.tables = 1), "/manifest/engines/0/facets/monitoring/tables"],
       [(r) => (r.manifest.engines[0].facets.maintenance = "vacuum"), "/manifest/engines/0/facets/maintenance"],
-      [(r) => delete r.manifest.engines[0].facets.agentReadings, "/manifest/engines/0/facets/agentReadings"],
-      [(r) => delete r.manifest.engines[0].facets.maintenanceSpecs, "/manifest/engines/0/facets/maintenanceSpecs"],
+      [(r) => (r.manifest.engines[0].facets.agentReadings = null), "/manifest/engines/0/facets/agentReadings"],
+      [(r) => (r.manifest.engines[0].facets.maintenanceSpecs = null), "/manifest/engines/0/facets/maintenanceSpecs"],
     ];
 
     for (const [change, pointer] of cases) {

@@ -26,6 +26,7 @@
  * functions checked are the functions the host calls. No refusal carries a value of the manifest or the implementation;
  * a contract is named only when it has the form `MAJOR.MINOR`.
  */
+import { absentReading } from "../manifest/absent-readings";
 import { type FunctionTableSlot, type ProviderFunctions, readFunctionSlots } from "./functions";
 import { type Fields, fieldsOf, isPlainRecord, type OwnRead, readOwn, token, valueOf } from "./records";
 import {
@@ -270,9 +271,17 @@ function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   return offers;
 }
 
+/** Each facet list's member, whose absent reading a facet list left out is read as. */
+const FACET_LIST_MEMBERS = Object.freeze({
+  maintenance: "engines[].facets.maintenance",
+  maintenanceSpecs: "engines[].facets.maintenanceSpecs",
+  agentReadings: "engines[].facets.agentReadings",
+} as const satisfies Record<keyof typeof FACET_LISTS_MAX, string>);
+
 /**
- * The facet list `list` of an engine's `facets`, or undefined with a refusal at its pointer: `property-not-data` for
- * an accessor, `manifest-unreadable` for a value that is no list or is longer than the schema admits, refused by its
+ * The facet list `list` of an engine's `facets`, or undefined with a refusal at its pointer: its absent reading, the
+ * empty list, where the facets leave it out (`absentReading`), so it refuses nothing; `property-not-data` for an
+ * accessor, `manifest-unreadable` for a value that is no list or is longer than the schema admits, refused by its
  * length before any item is read, since a sparse array's length bounds no loop over it.
  */
 function facetList(
@@ -283,6 +292,7 @@ function facetList(
 ): readonly unknown[] | undefined {
   const read = own(facets, list, pointer, refusals);
   if (read.kind === "accessor") return undefined;
+  if (read.kind === "absent") return absentReading(FACET_LIST_MEMBERS[list]);
   const items = valueOf(read);
   if (Array.isArray(items) && items.length <= FACET_LISTS_MAX[list]) return items;
   refusals.push({ rule: "manifest-unreadable", pointer });

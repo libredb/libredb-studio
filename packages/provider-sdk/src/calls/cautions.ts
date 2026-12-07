@@ -9,8 +9,9 @@
  * into the open answer and never carrying a value of it. Never throws. `cautionText` writes a named caution's sentence
  * with its counts, the text Test Connection shows, so a package's own test reads what Studio shows.
  *
- * Browser-safe: it imports types and the defensive readers only.
+ * Browser-safe: it imports types, the leaf table of absent readings and the defensive readers only.
  */
+import { absentReading } from "../manifest/absent-readings";
 import type { Caution } from "../manifest/manifest-types.generated";
 import { isPlainRecord, pointerTo, readOwn } from "./records";
 import type { CallRefusal } from "./refusals";
@@ -54,7 +55,7 @@ function countsOf(
   pointer: string,
   refusals: CallRefusal[],
 ): Readonly<Record<string, number>> | undefined {
-  const declared = caution.values ?? [];
+  const declared = caution.values ?? absentReading("engines[].cautions[].values");
   const read = readOwn(item, "values");
   const absent = read.kind === "absent" || (read.kind === "data" && read.value === undefined);
   if (declared.length === 0) {
@@ -144,7 +145,7 @@ export function checkOpenCautions(declared: readonly Caution[] | undefined, answ
  */
 export function cautionText(named: NamedCaution): string {
   const { caution, values } = named;
-  const declared = caution.values ?? [];
+  const declared = caution.values ?? absentReading("engines[].cautions[].values");
   const one = declared.length === 1 && declared[0]?.kind === "count" && values[declared[0].name] === 1;
   const sentence = one && caution.sentenceOne !== undefined ? caution.sentenceOne : caution.sentence;
   return sentence.replace(/\{([a-z][a-z0-9]*)\}/g, (_slot, name: string) => {

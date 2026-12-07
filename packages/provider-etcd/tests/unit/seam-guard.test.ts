@@ -33,6 +33,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import ts from "typescript";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { ETCD_CLIENT_METHODS } from "../../src/client";
 import { ETCD_REFUSED_COMMANDS, parseEtcdCommand } from "../../src/commands";
@@ -894,8 +896,9 @@ interface DeclaredCard {
 /** The cards the manifest declares, by operation. */
 type DeclaredCards = Readonly<Record<string, DeclaredCard | undefined>>;
 
+/** Composed as Studio reads them, so a placement the manifest leaves out reads false. */
 const DECLARED_CARDS: DeclaredCards = Object.fromEntries(
-  (manifest.engines[0].facets.maintenanceSpecs as readonly DeclaredCard[]).map((card) => [card.operation, card]),
+  composeMaintenance(manifest.engines[0].facets as Facets).maintenanceSpecs.map((card) => [card.operation, card]),
 );
 
 /**

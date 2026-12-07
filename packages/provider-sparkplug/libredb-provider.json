@@ -93,10 +93,7 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "objects": {
         "containerLevels": [

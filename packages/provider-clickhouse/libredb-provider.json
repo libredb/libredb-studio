@@ -125,9 +125,6 @@
             "operation": "optimize",
             "label": "Optimize Table",
             "perEntity": true,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -137,8 +134,6 @@
             "label": "Table Statistics",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -146,10 +141,6 @@
           {
             "operation": "kill",
             "label": "Cancel Query",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null

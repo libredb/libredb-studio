@@ -2,10 +2,12 @@
  * An engine's declared object model composed once (`composeObjectModel` in packages/provider-sdk/src/manifest/compose.ts,
  * exported from `@libredb/provider-sdk/manifest`): each fact the declaration may leave out, its row actions, whether a
  * bare table name needs a container, each kind's group and the containers its agent walk reads besides the default, is
- * read at its none where the model leaves it out and as stated where it states it (#3247).
+ * read at its none where the model leaves it out and as stated where it states it (#3247). An engine's maintenance is
+ * composed there too (`composeMaintenance`): its two lists, and each spec's placements, title and description, at their
+ * none where the facets leave them out (#3252).
  */
 import { describe, expect, test } from "bun:test";
-import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeMaintenance, composeObjectModel, type Facets, type ObjectModel } from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
 function kind(id: string, rest: Partial<ObjectModel["objectKinds"][number]> = {}): ObjectModel["objectKinds"][number] {
@@ -96,5 +98,56 @@ describe("the composed object model", () => {
     expect(composed.objectKinds.map(({ group: stated }) => stated)).toEqual([group]);
     expect(composed.agentWalkScope?.alsoWalk).toEqual([["main"]]);
     expect(composeObjectModel(model({ agentWalkScope: null })).agentWalkScope).toBeNull();
+  });
+});
+
+describe("the composed maintenance", () => {
+  /** Facets offering no monitoring panel, then `rest`. */
+  const facets = (rest: Partial<Facets> = {}): Facets => ({
+    monitoring: {
+      overview: "not-offered",
+      performance: "not-offered",
+      slowQueries: "not-offered",
+      activeSessions: "not-offered",
+      tables: "not-offered",
+      indexes: "not-offered",
+      storage: "not-offered",
+    },
+    ...rest,
+  });
+
+  test("facets that leave the maintenance lists out compose two empty lists, and a spec that leaves its placements and description out composes neither placement and no description", () => {
+    expect(composeMaintenance(facets())).toEqual({ maintenance: [], maintenanceSpecs: [] });
+
+    const kill = { operation: "kill", label: "Kill", confirmation: null, preview: false, kinds: null } as const;
+    const composed = composeMaintenance(facets({ maintenance: ["kill"], maintenanceSpecs: [kill] }));
+
+    expect(composed).toEqual({
+      maintenance: ["kill"],
+      maintenanceSpecs: [{ ...kill, perEntity: false, global: false, title: null, description: null }],
+    });
+    expect(Object.isFrozen(composed)).toBe(true);
+    expect(Object.isFrozen(composed.maintenance)).toBe(true);
+    expect(Object.isFrozen(composed.maintenanceSpecs)).toBe(true);
+    expect(Object.isFrozen(composed.maintenanceSpecs[0])).toBe(true);
+  });
+
+  test("a spec that states its placements, title and description composes each as stated", () => {
+    const compact = {
+      operation: "compact",
+      label: "Compact",
+      perEntity: true,
+      global: true,
+      title: "Compact Revisions",
+      description: "Discards every revision older than the current one.",
+      confirmation: null,
+      preview: false,
+      kinds: ["table"],
+    } as const;
+
+    expect(composeMaintenance(facets({ maintenance: ["compact"], maintenanceSpecs: [compact] }))).toEqual({
+      maintenance: ["compact"],
+      maintenanceSpecs: [compact],
+    });
   });
 });

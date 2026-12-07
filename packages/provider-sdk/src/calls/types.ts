@@ -22,7 +22,6 @@ import type {
   EngineId,
   ExecuteRequestField,
   FacetOffer,
-  Facets,
   FieldName,
   MaintenanceCalls,
   MaintenanceOperation,
@@ -33,6 +32,7 @@ import type {
   TestConnectionCalls,
   TlsMode,
 } from "../manifest/manifest-types.generated";
+import type { ComposedMaintenance } from "../manifest/compose";
 import type { SessionState } from "../errors";
 import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
@@ -430,8 +430,11 @@ export interface MaintenanceAccepted {
   readonly global: boolean;
 }
 
-/** The maintenance an engine declares: the two maintenance members of its facets, the list and the specs. */
-export type EngineMaintenance = Pick<Facets, "maintenance" | "maintenanceSpecs">;
+/**
+ * The maintenance an engine declares: the two maintenance members of its facets, the list and the specs, composed at
+ * their none where the facets leave them out (`composeMaintenance` in ../manifest/compose.ts).
+ */
+export type EngineMaintenance = ComposedMaintenance;
 
 /**
  * What a session answers narrower than its manifest's `calls`: a closed object at the paths of `calls`, every key

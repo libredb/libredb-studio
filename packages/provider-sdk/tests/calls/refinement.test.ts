@@ -22,7 +22,7 @@ import {
   sessionExplainFormat,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MaintenanceOperation, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
+import type { Calls, ComposedMaintenanceSpec, MaintenanceOperation } from "@libredb/provider-sdk/manifest";
 
 const DECLARED: Calls = Object.freeze({
   console: Object.freeze({
@@ -43,8 +43,8 @@ function refused(rule: CallRefusal["rule"], pointer: string, name?: string): Cal
   return name === undefined ? { rule, pointer } : { rule, pointer, name };
 }
 
-/** A spec of `operation`, placed as `perEntity` and `global` say, with every other member stated. */
-function spec(operation: MaintenanceOperation, perEntity: boolean, global: boolean): MaintenanceSpec {
+/** A session's spec of `operation`, composed, placed as `perEntity` and `global` say, with every other member stated. */
+function spec(operation: MaintenanceOperation, perEntity: boolean, global: boolean): ComposedMaintenanceSpec {
   return {
     operation,
     label: `Run ${operation}`,

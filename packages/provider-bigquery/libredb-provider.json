@@ -145,8 +145,6 @@
           "indexes": "not-offered",
           "storage": "offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "sessions",
           "slow-queries",

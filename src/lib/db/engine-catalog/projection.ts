@@ -73,7 +73,7 @@
  * `pair` included, a masking exemption as its column pattern and reason, a tunnel offered or refused with its sentence,
  * a server level as its field and the words of its level, or null, and a seed agent credential as its form and the fields that supersede it, or null, and its three agent mode claims,
  * `facets.agentReadings`, `agent.statementLanguage` and `agent.overlay.dialect.catalogRead.commandShaped`, the curated
- * readings it asks agent mode to offer, the statement language it asks agent mode to send, or null, and whether its
+ * readings it asks agent mode to offer, none where it leaves the list out, the statement language it asks agent mode to send, or null, and whether its
  * catalog read is a command, carried as `agent.catalogReadCommandShaped` and false where the overlay, its dialect or
  * its catalog read is null. Every member is a claim: a request, which only Studio's
  * grant reader, src/lib/db/claim-grants.ts, reads, granting each against Studio's review of the claim for the engine,
@@ -171,7 +171,7 @@ export interface AuthoredDeclaration {
     readonly import?: Connection["import"];
     readonly connectBudgetMs?: Connection["connectBudgetMs"];
   };
-  readonly facets: FacetClaims;
+  readonly facets: Pick<EngineDeclaration["facets"], "agentReadings">;
   readonly agent: AuthoredAgent;
   readonly statementLanguageData: StatementLanguageEntry;
   readonly editor: {
@@ -225,8 +225,11 @@ export type ConnectionClaims = Pick<Connection, "sshTunnel" | "hostPathFields" |
   readonly agentCredential: ComposedConnection["agentCredential"];
 };
 
-/** The facets claim a declaration authors: the curated readings it asks agent mode to offer. */
-export type FacetClaims = Pick<EngineDeclaration["facets"], "agentReadings">;
+/**
+ * The facets claim a declaration authors: the curated readings it asks agent mode to offer, composed, none where the
+ * declaration leaves the list out.
+ */
+export type FacetClaims = Required<Pick<EngineDeclaration["facets"], "agentReadings">>;
 
 /**
  * The agent claims a declaration authors, as the claim requests carry them: the statement language it asks agent mode
@@ -839,7 +842,7 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
         serverLevel,
         agentCredential,
       },
-      facets: { agentReadings: facets.agentReadings },
+      facets: { agentReadings: facets.agentReadings ?? absentReading("engines[].facets.agentReadings") },
       agent: {
         statementLanguage: agent.statementLanguage,
         catalogReadCommandShaped: agent.overlay?.dialect?.catalogRead?.commandShaped === true,

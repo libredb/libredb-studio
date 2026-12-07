@@ -261,7 +261,7 @@ describe("the manifest", () => {
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
     });
-    for (const id of ["elasticsearch", "opensearch"]) expect(engine(id).facets.maintenance).toEqual([]);
+    for (const id of ["elasticsearch", "opensearch"]) expect(engine(id).facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names each product at the release its write refusals were captured on, reached over its SQL endpoint alone", () => {

@@ -1011,9 +1011,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, is a lexical fact, that letters are read case-sensitively, which colours a line otherwise.",
   },
-  { member: "engines[].facets.agentReadings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenance", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].confirmation",
     fails: "direction",
@@ -1024,8 +1021,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, the typed confirmation is not asked: the card takes the plain one and a row is sent on its button.",
   },
-  { member: "engines[].facets.maintenanceSpecs[].description", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].facets.maintenanceSpecs[].global", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].kinds",
     fails: "one spelling",
@@ -1035,7 +1030,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "Its none, null, means every relation kind, so a member left out would offer more.",
   },
-  { member: "engines[].facets.maintenanceSpecs[].perEntity", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].facets.maintenanceSpecs[].preview",
     fails: "direction",
@@ -1044,15 +1038,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "a typed target and a preview travel with the answer, each on its own",
     },
     reason: "At its none, false, a per-row operation is sent on one click, skipping the preview's confirmation.",
-  },
-  {
-    member: "engines[].facets.maintenanceSpecs[].title",
-    fails: "direction",
-    probe: {
-      file: "tests/components/admin/OperationsTab.test.tsx",
-      test: "a whole-database operation with no title is drawn on Studio's own card, and its stated description is not drawn",
-    },
-    reason: "At its none, null, Studio draws its own card and drops the engine's warning text.",
   },
   {
     member: "engines[].migrationDdl.modifyColumn.restate.removeDroppedDefault",

@@ -76,7 +76,7 @@ import type {
   ProviderManifest,
 } from "../manifest/manifest-types.generated";
 import { absentReading } from "../manifest/absent-readings";
-import { type ComposedObjectModel, composeObjectModel } from "../manifest/compose";
+import { type ComposedObjectModel, composeMaintenance, composeObjectModel } from "../manifest/compose";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
 import { checkOpenCautions } from "../calls/cautions";
@@ -210,14 +210,12 @@ interface HostSession {
   readonly objectModel?: ComposedObjectModel;
 }
 
-/** The maintenance each engine of `manifest` declares, by its id: the two maintenance members of its facets. */
+/**
+ * The maintenance each engine of `manifest` declares, by its id: the two maintenance members of its facets, composed
+ * (`composeMaintenance`).
+ */
 function engineMaintenance(manifest: ProviderManifest): ReadonlyMap<string, EngineMaintenance> {
-  return new Map(
-    manifest.engines.map((engine) => [
-      engine.id,
-      { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
-    ]),
-  );
+  return new Map(manifest.engines.map((engine) => [engine.id, composeMaintenance(engine.facets)]));
 }
 
 /** The monitoring panels each engine of `manifest` declares, by its id. */

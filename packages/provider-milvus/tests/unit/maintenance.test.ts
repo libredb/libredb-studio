@@ -22,6 +22,8 @@ import { vectorFieldInfos } from "../../src/schema";
 import { readOnlySentence } from "../../src/write-policy";
 import { QueryCancelledError, QueryError, TimeoutError } from "../../src/errors";
 import { callBudget } from "../../src/time";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { expectCalls } from "../helpers/call-log";
 import {
@@ -57,13 +59,11 @@ describe("the declared operations", () => {
 
   test("the two specs, exactly", () => {
     expect(facets.maintenanceSpecs).toEqual([
+      // Each leaves out the whole-database placement, its title and, for load, its description (#3252).
       {
         operation: "load",
         label: "Load",
         perEntity: true,
-        global: false,
-        title: null,
-        description: null,
         confirmation: null,
         preview: true,
         kinds: null,
@@ -72,8 +72,6 @@ describe("the declared operations", () => {
         operation: "release",
         label: "Release",
         perEntity: true,
-        global: false,
-        title: null,
         description:
           "Every other client's search and query on this collection then fails with code 101 until it is loaded again.",
         confirmation: "typed-target",
@@ -85,8 +83,10 @@ describe("the declared operations", () => {
   });
 
   test("both are offered per row, in declaration order, and neither on a whole-database card", () => {
-    // Studio's maintenance controls read these two flags of each spec, in the order the facet lists the operations.
-    expect(facets.maintenanceSpecs.map((spec) => [spec.operation, spec.perEntity, spec.global])).toEqual([
+    // Studio's maintenance controls read these two flags of each spec, composed (a placement left out reads false), in
+    // the order the facet lists the operations.
+    const composed = composeMaintenance(manifest.engines[0]?.facets as Facets).maintenanceSpecs;
+    expect(composed.map((spec) => [spec.operation, spec.perEntity, spec.global])).toEqual([
       ["load", true, false],
       ["release", true, false],
     ]);

@@ -10,13 +10,16 @@
  * An engine's object model composed with each member it may leave out at its absent reading (`composeObjectModel`) is
  * the model an opened session holds and the SDK's request checks read; it is exported here and from its own leaf
  * subpath, `@libredb/provider-sdk/compose`, through which a package reads its own manifest's model without the validator
- * beside it.
+ * beside it. An engine's maintenance composed the same way (`composeMaintenance`) is the maintenance a session holds.
  */
 export { ABSENT_READINGS, type AbsentReadingMember, absentReading } from "./absent-readings";
 export {
+  type ComposedMaintenance,
+  type ComposedMaintenanceSpec,
   type ComposedObjectKind,
   type ComposedObjectModel,
   type ComposedWalkScope,
+  composeMaintenance,
   composeObjectModel,
 } from "./compose";
 export {

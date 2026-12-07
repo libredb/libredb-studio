@@ -37,6 +37,7 @@ import {
   type Calls,
   type Caution,
   type ComposedObjectModel,
+  composeMaintenance,
   composeObjectModel,
   type MonitoringPanels,
 } from "@libredb/provider-sdk/manifest";
@@ -421,7 +422,7 @@ describe("a session opened on a provider package", () => {
       ctx,
       {
         calls: manifest.calls,
-        maintenance: { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
+        maintenance: composeMaintenance(engine.facets),
         panels: engine.facets.monitoring,
         cautions,
       },
@@ -781,7 +782,7 @@ describe("a session opened on a provider package", () => {
       metadataCtx(),
       {
         calls: manifest.calls,
-        maintenance: { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
+        maintenance: composeMaintenance(engine.facets),
         panels: engine.facets.monitoring,
         readings: engine.statementLanguageData.agent.readings,
       },

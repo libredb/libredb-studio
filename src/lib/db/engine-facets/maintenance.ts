@@ -15,7 +15,7 @@
  * read, so the controls offered before an open and the operations accepted after it are one form.
  */
 import type { EngineMaintenance } from "@libredb/provider-sdk/calls";
-import type { Calls, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
+import type { Calls, ComposedMaintenanceSpec } from "@libredb/provider-sdk/manifest";
 import { FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { quoteTypeId } from "@/lib/db/type-id";
@@ -28,11 +28,11 @@ export type StudioMaintenance = Pick<
 >;
 
 /**
- * `spec`, one spec of a session's maintenance in the SDK's form, in Studio's form: the card fields `title`,
+ * `spec`, one spec of a session's maintenance in the SDK's composed form, in Studio's form: the card fields `title`,
  * `description`, `confirmation` and `kinds` present only where the spec states them, and `preview` only where it is
  * true.
  */
-function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
+function studioSpec(spec: ComposedMaintenanceSpec): MaintenanceOperationSpec {
   return {
     label: spec.label,
     perEntity: spec.perEntity,

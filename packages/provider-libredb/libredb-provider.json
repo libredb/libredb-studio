@@ -67,8 +67,6 @@
           "indexes": "not-offered",
           "storage": "offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "table-stats",
           "storage",

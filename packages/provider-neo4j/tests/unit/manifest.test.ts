@@ -233,7 +233,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer !== "not-offered")
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview", "activeSessions", "tables", "indexes"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility entry names Neo4j 5.26.31 by the engine's display name at the image Studio's compose file pins", () => {

@@ -231,7 +231,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer !== "not-offered")
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview", "tables", "storage"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility entries name Prometheus 3.13.3 and VictoriaMetrics 1.152.0 at the image digests their captures name", () => {

@@ -62,8 +62,8 @@ import {
   type ComposedObjectModel,
   composeObjectModel,
   type KeyScanShape,
+  type ComposedMaintenanceSpec,
   type MaintenanceOperation,
-  type MaintenanceSpec,
   type MonitoringPanels,
   type ObjectKind,
   type ObjectModel,
@@ -993,13 +993,13 @@ describe("checkKeyScanRequest", () => {
   });
 });
 
-/** One maintenance spec, placed as given, with every other member as the declaration writes an unstated one. */
+/** One session's maintenance spec, composed, placed as given, with every other member at its none. */
 function specOf(
   operation: MaintenanceOperation,
   perEntity: boolean,
   global: boolean,
   preview = false,
-): MaintenanceSpec {
+): ComposedMaintenanceSpec {
   return {
     operation,
     label: operation,

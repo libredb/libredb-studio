@@ -31,7 +31,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
-import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeMaintenance, type ObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import {
   clearProviderCache,
   createDatabaseProvider,
@@ -145,8 +145,6 @@ const MAINTENANCE_SPECS = [
     perEntity: true,
     global: true,
     preview: true,
-    title: null,
-    description: null,
     confirmation: null,
     kinds: null,
   },
@@ -2412,10 +2410,11 @@ async function expectMembersReach(
     expect(await reaches(seen, "panel", () => read(provider))).toBe(offered);
   }
   // An operation whose spec offers only the named-object placement is run on one, as the maintenance route requires.
-  const analyze = declared.facets.maintenanceSpecs.find((spec) => spec.operation === "analyze");
+  const maintenance = composeMaintenance(declared.facets);
+  const analyze = maintenance.maintenanceSpecs.find((spec) => spec.operation === "analyze");
   const target = analyze !== undefined && analyze.perEntity && !analyze.global ? "o" : undefined;
   expect(await reaches(seen, "run", () => provider.runMaintenance("analyze", target))).toBe(
-    calls.maintenance.run === "offered" && declared.facets.maintenance.includes("analyze"),
+    calls.maintenance.run === "offered" && maintenance.maintenance.includes("analyze"),
   );
 }
 

@@ -34,6 +34,8 @@ import {
 import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { CACHE_HIT_RATIO_UNAVAILABLE } from "../../src/measured";
 import { callerBoundTruncationReason } from "../../src/object-kinds";
@@ -1039,7 +1041,7 @@ describe("MSSQLProvider", () => {
     // it - a per-table Check control would have named one table and checked the
     // database.
     test("declares the target grammar of every maintenance operation", () => {
-      const specs = ENGINE.facets.maintenanceSpecs;
+      const specs = composeMaintenance(ENGINE.facets as Facets).maintenanceSpecs;
 
       expect(
         Object.fromEntries(
@@ -1051,7 +1053,9 @@ describe("MSSQLProvider", () => {
         optimize: { label: "Rebuild Indexes", perEntity: true, global: true },
         kill: { label: "Kill Session", perEntity: false, global: false },
       });
-      expect(specs.map((spec) => spec.operation).sort()).toEqual([...ENGINE.facets.maintenance].sort());
+      expect(specs.map((spec) => spec.operation).sort()).toEqual(
+        [...composeMaintenance(ENGINE.facets as Facets).maintenance].sort(),
+      );
     });
 
     // #1822: the Create Table form's grammar is the provider's declaration, not a row in the component.

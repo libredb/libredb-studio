@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "6a173c4f8158723d7be8488cf92e3629aa17856b4dab72ce5c01f8ff6caf0250";
+export const MANIFEST_SCHEMA_SHA256 = "887b5d7ed50b87677b0af6fb934b3eece7068966c10e736b7831075a783997d1";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -832,12 +832,12 @@ export type PublicFieldName =
 /** What the engine offers beyond its queries. */
 export interface Facets {
   readonly monitoring: MonitoringPanels;
-  /** The maintenance operations the engine offers before Studio connects, each once, so at most as many as the operations there are. */
-  readonly maintenance: readonly MaintenanceOperation[];
-  /** How each maintenance operation the engine offers is placed, worded and confirmed: one spec for each operation the maintenance list names and for no other, so at most as many as the operations there are. The provider's own statements of its target grammar and wording, never claims: the maintenance routes read the placements only to refuse a request in a form the provider says it does not take, and a typed confirmation only adds a step to the confirmations Studio asks itself. */
-  readonly maintenanceSpecs: readonly MaintenanceSpec[];
-  /** The curated operational readings agent mode is offered on the engine, each once, so at most as many as the readings there are. */
-  readonly agentReadings: readonly AgentReading[];
+  /** The maintenance operations the engine offers before Studio connects, each once, so at most as many as the operations there are; left out where the engine offers none. */
+  readonly maintenance?: readonly MaintenanceOperation[];
+  /** How each maintenance operation the engine offers is placed, worded and confirmed: one spec for each operation the maintenance list names and for no other, so at most as many as the operations there are. The provider's own statements of its target grammar and wording, never claims: the maintenance routes read the placements only to refuse a request in a form the provider says it does not take, and a typed confirmation only adds a step to the confirmations Studio asks itself. Left out where the maintenance list is. */
+  readonly maintenanceSpecs?: readonly MaintenanceSpec[];
+  /** The curated operational readings agent mode is offered on the engine, each once, so at most as many as the readings there are; left out where it is offered none. */
+  readonly agentReadings?: readonly AgentReading[];
 }
 
 /** Every monitoring panel, each stated as offered or not, so no panel is offered or withheld by default. */
@@ -869,14 +869,14 @@ export interface MaintenanceSpec {
   readonly operation: MaintenanceOperation;
   /** The engine's own wording for a control that runs the operation. */
   readonly label: string;
-  /** Whether the operation runs on one object a row names: a table, a collection, a keyspace. */
-  readonly perEntity: boolean;
-  /** Whether the operation runs with no target, over the whole database. */
-  readonly global: boolean;
-  /** The heading of the operation's own whole-database card, which the card draws with the label on its button and the description as its body; null where the operation stays on the Operations tab's own cards. */
-  readonly title: string | null;
-  /** The body of the operation's card, of its typed dialog and of its per-row dialog; null where the operation states none. */
-  readonly description: string | null;
+  /** That the operation runs on one object a row names: a table, a collection, a keyspace; left out where it does not. */
+  readonly perEntity?: true;
+  /** That the operation runs with no target, over the whole database; left out where it does not. */
+  readonly global?: true;
+  /** The heading of the operation's own whole-database card, which the card draws with the label on its button and the description as its body; left out where the operation stays on the Operations tab's own cards. */
+  readonly title?: string;
+  /** The body of the operation's card, of its typed dialog and of its per-row dialog; left out where the operation states none. A spec placed over the whole database alone states one only beside its title, since no other control of it draws one. */
+  readonly description?: string;
   readonly confirmation: MaintenanceConfirmation;
   /** Whether a per-row control shows the provider's preview of the operation before it offers the confirm button. */
   readonly preview: boolean;

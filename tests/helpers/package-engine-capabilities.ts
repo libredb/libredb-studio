@@ -79,13 +79,10 @@ export const PLANTED_MAINTENANCE = Object.freeze({
       preview: false,
       kinds: null,
     }),
+    // Placed nowhere, with no card of its own: each member it has none of is left out.
     Object.freeze({
       operation: "kill",
       label: "End Acme session",
-      perEntity: false,
-      global: false,
-      title: null,
-      description: null,
       confirmation: null,
       preview: false,
       kinds: null,

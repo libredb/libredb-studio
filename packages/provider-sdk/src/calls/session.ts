@@ -43,11 +43,10 @@ import type {
   TestConnectionCalls,
   KeyScanShape,
   MaintenanceOperation,
-  MaintenanceSpec,
   MonitoringPanels,
 } from "../manifest/manifest-types.generated";
 import { absentReading } from "../manifest/absent-readings";
-import type { ComposedObjectKind, ComposedObjectModel } from "../manifest/compose";
+import type { ComposedMaintenanceSpec, ComposedObjectKind, ComposedObjectModel } from "../manifest/compose";
 import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
@@ -574,7 +573,7 @@ function listedSpec(
   maintenance: EngineMaintenance,
   operation: MaintenanceOperation,
   refusals: CallRefusal[],
-): { readonly listed: boolean; readonly spec?: MaintenanceSpec } {
+): { readonly listed: boolean; readonly spec?: ComposedMaintenanceSpec } {
   if (!(maintenance.maintenance as readonly unknown[]).includes(operation)) {
     refusals.push({ rule: "request-operation-not-offered", pointer: "/operation" });
     return { listed: false };
@@ -1011,7 +1010,7 @@ function narrowingRefusals(declared: EngineMaintenance, refine: unknown): readon
 }
 
 /** `spec` copied with every list it holds, frozen. */
-function frozenSpec(spec: MaintenanceSpec, perEntity: boolean, global: boolean): MaintenanceSpec {
+function frozenSpec(spec: ComposedMaintenanceSpec, perEntity: boolean, global: boolean): ComposedMaintenanceSpec {
   const kinds = spec.kinds === null ? null : Object.freeze([...spec.kinds]);
   return Object.freeze({ ...spec, perEntity, global, kinds });
 }
@@ -1038,7 +1037,7 @@ export function sessionMaintenance(declared: EngineMaintenance, refine: Refineme
     accepted.set(item.operation, item);
   }
   const withdrawn = new Set<unknown>();
-  const specs: MaintenanceSpec[] = [];
+  const specs: ComposedMaintenanceSpec[] = [];
   for (const spec of declared.maintenanceSpecs) {
     const placements = accepted.get(spec.operation);
     const perEntity = spec.perEntity && (placements?.perEntity ?? true);

@@ -468,10 +468,11 @@ describe("one engine record for every engine", () => {
     (raw.calls as { maintenance: Record<string, string> }).maintenance.run = "offered";
     const declared = raw.engines[0] as EditableEngine;
     declared.facets.maintenance = ["vacuum", "kill"];
+    // Each spec leaves out a placement it does not offer, and its title and description (#3252).
     declared.facets.maintenanceSpecs = [
-      { operation: "vacuum", label: "Vacuum", perEntity: false, global: true },
-      { operation: "kill", label: "End", perEntity: false, global: false },
-    ].map((spec) => ({ title: null, description: null, confirmation: null, preview: false, kinds: null, ...spec }));
+      { operation: "vacuum", label: "Vacuum", global: true },
+      { operation: "kill", label: "End" },
+    ].map((spec) => ({ confirmation: null, preview: false, kinds: null, ...spec }));
     const verdict = VALIDATOR.validate(raw);
     if (!verdict.admitted) throw new Error(JSON.stringify(verdict.refusals.slice(0, 3)));
     installServerCatalog(
@@ -479,9 +480,9 @@ describe("one engine record for every engine", () => {
     );
     const packaged = servedRecord("acmemaintlist");
     expect(packaged.maintenance).toEqual(["vacuum", "kill"]);
-    expect(packaged.maintenance as readonly string[]).toBe(
-      verdict.manifest.engines[0]?.facets.maintenance as readonly string[],
-    );
+    // The declaration's list composed once (`composeMaintenance`), the one the session's declared maintenance holds.
+    expect(packaged.maintenance).toBe(packaged.source.package.session.maintenance.maintenance);
+    expect(Object.isFrozen(packaged.maintenance)).toBe(true);
   });
 
   test("every record carries the statement language data its declaration states, by reference: a package's admitted data, null where none is stated", () => {

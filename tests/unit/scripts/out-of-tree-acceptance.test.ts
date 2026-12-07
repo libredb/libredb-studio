@@ -756,10 +756,10 @@ describe("the out-of-tree fixture", () => {
       // is the restrictive value at the choice of database, left out, its one spelling (#3252).
       "/engines/0/connection/serverLevel": undefined,
       "/engines/0/connection/sshTunnel/offered": false,
-      // Left out, an engine's one spelling of no agent credential and no seed-only field (#3252).
+      // Left out, an engine's one spelling of no agent credential, no seed-only field and no agent reading (#3252).
       "/engines/0/connection/agentCredential": undefined,
       "/engines/0/connection/seedOnly": undefined,
-      "/engines/0/facets/agentReadings": [],
+      "/engines/0/facets/agentReadings": undefined,
       // Forced by the statement language's agent part (below): the engine speaks the language it states.
       "/engines/0/agent/statementLanguage": fixture.language.name,
       "/engines/0/agent/overlay": { dialect: null },
@@ -1814,7 +1814,7 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
   });
 
   test("acceptance.json's agent and MCP sentences are Studio's own", () => {
-    // The fixture offers agent mode no operational reading (its manifest's facets.agentReadings is empty), so the
+    // The fixture offers agent mode no operational reading (its manifest leaves facets.agentReadings out), so the
     // operations workflow does not open on its engine and the refusal names plan mode alone.
     expect(fixture.acceptance.agent.notReviewed).toBe(notReviewedSentence(displayName, false));
     expect(fixture.acceptance.agent.notReviewed).toBe(SAMPLES.notReviewedBody.error);

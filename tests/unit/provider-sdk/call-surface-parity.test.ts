@@ -108,12 +108,14 @@ import type {
   VectorColumnShape,
   Warning,
 } from "@libredb/provider-sdk/calls";
-import type {
-  EngineDeclaration,
-  FieldName,
-  MaintenanceSpec,
-  MaintenanceOperation as SdkMaintenanceOperation,
-  TlsMode,
+import {
+  type ComposedMaintenance,
+  type ComposedMaintenanceSpec,
+  composeMaintenance,
+  type EngineDeclaration,
+  type FieldName,
+  type MaintenanceOperation as SdkMaintenanceOperation,
+  type TlsMode,
 } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
@@ -849,8 +851,8 @@ const SPEC_DECLARATIONS: readonly EngineDeclaration[] = nonEmptySubjects(
   shippedEngines().map(({ declaration }) => declaration),
 );
 
-/** A declaration's spec in Studio's form, each member the declaration writes as null or false left out. */
-function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
+/** A declaration's composed spec in Studio's form, each member composed as null or false left out. */
+function studioSpec(spec: ComposedMaintenanceSpec): MaintenanceOperationSpec {
   return {
     label: spec.label,
     perEntity: spec.perEntity,
@@ -863,20 +865,20 @@ function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
   };
 }
 
-/** An engine's maintenance in Studio's form, as a connected provider declares it. */
-function studioMaintenance(facets: EngineDeclaration["facets"]): Required<MaintenanceDeclaration> {
+/** An engine's composed maintenance in Studio's form, as a connected provider declares it. */
+function studioMaintenance(declared: ComposedMaintenance): Required<MaintenanceDeclaration> {
   return {
-    maintenanceOperations: [...facets.maintenance],
+    maintenanceOperations: [...declared.maintenance],
     maintenanceOperationSpecs: Object.fromEntries(
-      facets.maintenanceSpecs.map((spec) => [spec.operation, studioSpec(spec)]),
+      declared.maintenanceSpecs.map((spec) => [spec.operation, studioSpec(spec)]),
     ),
   };
 }
 
-/** Studio's maintenance in the declaration's form, each member Studio leaves out written as null or false. */
+/** Studio's maintenance in the declaration's composed form, each member Studio leaves out written as null or false. */
 function declarationMaintenance(studio: Required<MaintenanceDeclaration>): {
   readonly maintenance: readonly MaintenanceOperation[];
-  readonly maintenanceSpecs: readonly MaintenanceSpec[];
+  readonly maintenanceSpecs: readonly ComposedMaintenanceSpec[];
 } {
   return {
     maintenance: [...studio.maintenanceOperations],
@@ -1660,14 +1662,11 @@ describe("the call surface census", () => {
     const vacuity = { runs: 0, withdrawsOperation: 0, withdrawsPlacement: 0, namesKill: 0 };
     const compare = (declaration: EngineDeclaration, items: readonly MaintenanceAccepted[], label: string): void => {
       vacuity.runs += 1;
-      const declared = {
-        maintenance: declaration.facets.maintenance,
-        maintenanceSpecs: declaration.facets.maintenanceSpecs,
-      };
+      const declared = composeMaintenance(declaration.facets);
       const measured = Object.fromEntries(
         items.map((item) => [item.operation, { perEntity: item.perEntity, global: item.global }]),
       );
-      const studio = declarationMaintenance(narrowMaintenance(studioMaintenance(declaration.facets), measured));
+      const studio = declarationMaintenance(narrowMaintenance(studioMaintenance(declared), measured));
       const session = sessionMaintenance(declared, { maintenance: items });
       if (JSON.stringify(session) !== JSON.stringify(studio)) differing.push(`${declaration.id} ${label}`);
       if (session.maintenance.length < declared.maintenance.length) vacuity.withdrawsOperation += 1;
@@ -1682,12 +1681,13 @@ describe("the call surface census", () => {
     for (const declaration of SPEC_DECLARATIONS) {
       for (const answer of PLACEMENT_ANSWERS) {
         const placed = `${answer.perEntity ? "row" : "no row"} and ${answer.global ? "whole database" : "no whole database"}`;
-        for (const spec of declaration.facets.maintenanceSpecs) {
+        const { maintenance, maintenanceSpecs } = composeMaintenance(declaration.facets);
+        for (const spec of maintenanceSpecs) {
           compare(declaration, [{ operation: spec.operation, ...answer }], `${spec.operation} ${placed}`);
         }
         compare(
           declaration,
-          declaration.facets.maintenance.map((operation) => ({
+          maintenance.map((operation) => ({
             operation,
             perEntity: answer.perEntity,
             global: answer.global,
@@ -1700,7 +1700,10 @@ describe("the call surface census", () => {
     expect(differing).toEqual([]);
     // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
     // declarations, so the floor moves with the fleet, and at least one spec is walked.
-    const specs = SPEC_DECLARATIONS.reduce((sum, declaration) => sum + declaration.facets.maintenanceSpecs.length, 0);
+    const specs = SPEC_DECLARATIONS.reduce(
+      (sum, declaration) => sum + composeMaintenance(declaration.facets).maintenanceSpecs.length,
+      0,
+    );
     expect(specs).toBeGreaterThan(0);
     expect(vacuity.runs).toBe((specs + SPEC_DECLARATIONS.length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);

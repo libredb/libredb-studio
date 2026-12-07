@@ -179,10 +179,6 @@
           {
             "operation": "kill",
             "label": "Kill Query",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null

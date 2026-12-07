@@ -139,7 +139,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer !== "not-offered")
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview", "tables", "indexes"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the console data is the route table module's dialect and its 17 routes, each a read, in the module's order", () => {

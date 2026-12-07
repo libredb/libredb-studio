@@ -867,6 +867,23 @@ describe("Studio's grant of each connection claim", () => {
     expect(grantOf(UNRECORDED, request({}, {}, { agentCredential: requested }), null).agentCredential).toBeNull();
   });
 
+  test("a declaration that leaves its agent readings out requests none", () => {
+    // The engine leaves the list out, an engine's only spelling of none (#3252), so a row granting a reading grants none.
+    const [leftOut] = admittedManifest("acmenoreadings", (engine) => {
+      delete engine.facets.agentReadings;
+    }).engines;
+    if (leftOut === undefined) throw new Error("the planted manifest of acmenoreadings has no engine");
+    const requested = projectClaimRequests([leftOut]).acmenoreadings.facets.agentReadings;
+    expect(requested).toEqual([]);
+    expect(
+      grantOf(
+        UNRECORDED,
+        request({}, {}, {}, { agentReadings: requested }),
+        rowWith(UNRECORDED, { agentReadings: ["health"] }),
+      ).agentReadings,
+    ).toEqual([]);
+  });
+
   test("an engine read as requiring an agent credential whose granted credential is null, or whose granted form is none, is closed to MCP", () => {
     // Seeds that take a pair, requested and crafted on the embedded store, whose committed seeds take none.
     const open = (policy: Partial<PolicyClaims> = {}, connection: Partial<ConnectionClaims> = {}) =>

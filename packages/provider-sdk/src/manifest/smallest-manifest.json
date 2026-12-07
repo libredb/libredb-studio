@@ -54,10 +54,7 @@
           "tables": "offered",
           "indexes": "offered",
           "storage": "offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "agent": {
         "statementLanguage": null,

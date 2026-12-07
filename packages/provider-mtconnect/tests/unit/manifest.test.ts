@@ -136,7 +136,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer !== "not-offered")
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the editor write path's proof names an export of the package's own module", async () => {

@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { ABSENT_READINGS, absentReading } from "./absent-readings";
+import { type ComposedMaintenanceSpec, composeMaintenance } from "./compose";
 import { AGENT_READING_PANELS } from "../calls/types";
 import {
   MIGRATION_DECLINE_FILLS,
@@ -56,7 +57,6 @@ import {
   type EngineDeclaration,
   MANIFEST_SCHEMA_SHA256,
   type MaintenanceOperation,
-  type MaintenanceSpec,
   type MaskingExemption,
   type MigrationSlot,
   type ObjectKind,
@@ -183,6 +183,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "maintenance-spec-unplaced",
   "maintenance-typed-confirmation-unasked",
   "maintenance-typed-target-unasked",
+  "maintenance-description-undrawn",
   "maintenance-preview-unplaced",
   "agent-reading-panel-not-offered",
   "agent-overlay-missing",
@@ -1459,22 +1460,26 @@ function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
 const SESSION_TARGETED_OPERATION: MaintenanceOperation = "kill";
 
 /**
- * The rules of where one maintenance spec places its operation, its confirmation and its preview, at pointers under
- * `pointer`, the spec's own: a spec places its operation on a row or over the whole database, except kill's; a typed
- * confirmation is admitted only on a spec placed over the whole database alone, with a title and a description, the
- * only spec whose operation is sent by its declared card alone, whose typed dialog asks for the connection's name under
- * the title and the description; a typed target only on a spec placed on a row alone, the only spec whose operation is
- * sent from its objects' rows alone, whose dialog asks for the object's own name; so every control that sends an
- * operation asks the confirmation its spec declares; and a preview only on a spec placed on a row, since only a row's
- * dialog shows one.
+ * The rules of where one maintenance spec places its operation, its confirmation, its description and its preview, at
+ * pointers under `pointer`, the spec's own, read composed (`composeMaintenance`): a spec places its operation on a row
+ * or over the whole database, except kill's; a typed confirmation is admitted only on a spec placed over the whole
+ * database alone, with a title and a description, the only spec whose operation is sent by its declared card alone,
+ * whose typed dialog asks for the connection's name under the title and the description; a typed target only on a spec
+ * placed on a row alone, the only spec whose operation is sent from its objects' rows alone, whose dialog asks for the
+ * object's own name; so every control that sends an operation asks the confirmation its spec declares; a description on
+ * a spec placed over the whole database alone only beside a title, since no card of its own, no typed dialog and no
+ * row's dialog would draw it; and a preview only on a spec placed on a row, since only a row's dialog shows one.
  */
-function maintenanceSpecRefusals(spec: MaintenanceSpec, pointer: string): SchemaRefusal[] {
+function maintenanceSpecRefusals(spec: ComposedMaintenanceSpec, pointer: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { perEntity, global, confirmation } = spec;
   if (!perEntity && !global && spec.operation !== SESSION_TARGETED_OPERATION) {
     refusals.push(schemaRefusal("maintenance-spec-unplaced", pointer));
   }
   const card = global && !perEntity && spec.title !== null && spec.description !== null;
+  if (global && !perEntity && spec.title === null && spec.description !== null) {
+    refusals.push(schemaRefusal("maintenance-description-undrawn", `${pointer}/description`));
+  }
   if (confirmation === "typed" && !card) {
     refusals.push(schemaRefusal("maintenance-typed-confirmation-unasked", `${pointer}/confirmation`));
   }
@@ -1486,13 +1491,14 @@ function maintenanceSpecRefusals(spec: MaintenanceSpec, pointer: string): Schema
 }
 
 /**
- * The rules of an engine's maintenance specs the schema cannot state, at pointers under `at`: one spec for each
- * operation the maintenance list names and for no other, the later of two specs for one operation refused, and each
- * spec held to where it places its operation, its confirmation and its preview.
+ * The rules of an engine's maintenance specs the schema cannot state, at pointers under `at`, read composed
+ * (`composeMaintenance`), so a list left out is read as none: one spec for each operation the maintenance list names
+ * and for no other, the later of two specs for one operation refused, and each spec held to where it places its
+ * operation, its confirmation, its description and its preview.
  */
 function maintenanceRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  const { maintenance, maintenanceSpecs } = engine.facets;
+  const { maintenance, maintenanceSpecs } = composeMaintenance(engine.facets);
   const listed = new Set<string>(maintenance);
   const specified = new Set<string>();
   maintenanceSpecs.forEach((spec, index) => {
@@ -1519,7 +1525,8 @@ function maintenanceRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
  * admitted whatever the panels.
  */
 function agentReadingRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  const { monitoring, agentReadings } = engine.facets;
+  const { monitoring } = engine.facets;
+  const agentReadings = engine.facets.agentReadings ?? absentReading("engines[].facets.agentReadings");
   const refusals: SchemaRefusal[] = [];
   agentReadings.forEach((reading, index) => {
     const panel = AGENT_READING_PANELS[reading];
@@ -1808,7 +1815,7 @@ function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
  */
 function facetKindReferences(engine: EngineDeclaration, at: string): [kind: string, pointer: string][] {
   const references: [kind: string, pointer: string][] = [];
-  engine.facets.maintenanceSpecs.forEach(({ kinds }, index) => {
+  (engine.facets.maintenanceSpecs ?? absentReading("engines[].facets.maintenanceSpecs")).forEach(({ kinds }, index) => {
     kinds?.forEach((kind, position) =>
       references.push([kind, `${at}/facets/maintenanceSpecs/${index}/kinds/${position}`]),
     );
@@ -3958,6 +3965,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The typed confirmation at ${at} is admitted only on a spec placed over the whole database alone, with a title and a description: only that spec's operation is sent by its declared card alone, whose typed dialog asks for the connection's name under the title and the description.`;
     case "maintenance-typed-target-unasked":
       return `The typed target at ${at} is admitted only on a spec placed on a row alone: only that spec's operation is sent from its objects' rows alone, whose dialog asks for the object's own name.`;
+    case "maintenance-description-undrawn":
+      return `The maintenance description at ${at} is on a spec placed over the whole database alone with no title, so no card, typed dialog or row's dialog draws it: state a title or leave the description out.`;
     case "maintenance-preview-unplaced":
       return `The maintenance preview at ${at} is declared for a spec no per-row control shows it on.`;
     case "agent-reading-panel-not-offered":

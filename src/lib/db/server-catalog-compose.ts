@@ -95,6 +95,7 @@ import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import {
   type AgentCuratedReading,
   type Calls,
+  composeMaintenance,
   composeObjectModel,
   type EngineDeclaration,
   type ProviderManifest,
@@ -944,6 +945,8 @@ export function composeServerCatalog(
     if (database.withheld) {
       logger.warn(DATABASE_NOT_OFFERED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
+    // The engine's maintenance composed once: the session's declared maintenance and the record's list read it.
+    const maintenance = composeMaintenance(engine.facets);
     const source: EngineRecord["source"] = Object.freeze({
       name: pkg.name,
       version: pkg.version,
@@ -960,10 +963,7 @@ export function composeServerCatalog(
         // (src/lib/provider-host/core/contract-session.ts).
         session: Object.freeze({
           calls: pkg.manifest.calls,
-          maintenance: Object.freeze({
-            maintenance: engine.facets.maintenance,
-            maintenanceSpecs: engine.facets.maintenanceSpecs,
-          }),
+          maintenance,
           panels: engine.facets.monitoring,
           ...(engine.objects === undefined ? {} : { objectModel: composeObjectModel(engine.objects) }),
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
@@ -1045,8 +1045,8 @@ export function composeServerCatalog(
         statementLanguageData: engine.statementLanguageData,
         // Neither explain value is the restrictive one, so the gate reads a package's statements under both (S-8).
         explainReading: "either",
-        // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
-        maintenance: engine.facets.maintenance,
+        // The composed list, the one the session's declared maintenance above holds by reference.
+        maintenance: maintenance.maintenance,
         // The state directory its manifest states, only where Studio's own distribution ships the package; any other
         // package that states one is refused at every open by the grants above.
         stateDirectory:

@@ -195,7 +195,7 @@ describe("the manifest", () => {
     expect(offered).toEqual(["overview"]);
     expect(engine?.facets.agentReadings).toEqual(["health"]);
     // Spark offers no maintenance operation and no transaction.
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(legacyCapabilities.capabilities.maintenanceOperations).toEqual([]);
     expect(legacyCapabilities.capabilities.supportsTransactions).toBe(false);
   });

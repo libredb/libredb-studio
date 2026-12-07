@@ -458,20 +458,38 @@ function presentationLabels(): Json {
   };
 }
 
-/** A maintenance spec for `operation`, labelled `label` and placed as stated, with every optional member at its absence. */
+/**
+ * A maintenance spec for `operation`, labelled `label` and placed as stated, then `rest`: a placement it does not offer
+ * is left out, as are its title and description, the members a spec states only where it has them (#3252), and every
+ * other member is at its none.
+ */
 function maintenanceSpec(operation: string, label: string, perEntity: boolean, global: boolean, rest: Json = {}): Json {
   return {
     operation,
     label,
-    perEntity,
-    global,
-    title: null,
-    description: null,
+    ...(perEntity ? { perEntity } : {}),
+    ...(global ? { global } : {}),
     confirmation: null,
     preview: false,
     kinds: null,
     ...rest,
   };
+}
+
+/** The members a maintenance spec leaves out at their none, each with that none (#3252). */
+const SPEC_LEFT_OUT_AT: Readonly<Record<string, unknown>> = {
+  perEntity: false,
+  global: false,
+  title: null,
+  description: null,
+};
+
+/** `spec` with `members` assigned over it, a member that `SPEC_LEFT_OUT_AT` leaves out at its none left out instead. */
+function respecified(spec: Json, members: Json): void {
+  for (const [member, value] of Object.entries(members)) {
+    if (Object.hasOwn(SPEC_LEFT_OUT_AT, member) && SPEC_LEFT_OUT_AT[member] === value) delete spec[member];
+    else spec[member] = value;
+  }
 }
 
 /**
@@ -1293,7 +1311,7 @@ describe("schema refusals", () => {
       "metadataReadChangesState",
       "agentCredentialRequired",
     ]),
-    ...missingRows("facets", facetsOf, "/engines/0/facets", ["maintenanceSpecs"]),
+    ...missingRows("facets", facetsOf, "/engines/0/facets", ["monitoring"]),
     ...missingRows(
       "facets.maintenanceSpecs[0]",
       (m) => {
@@ -1301,7 +1319,7 @@ describe("schema refusals", () => {
         return maintenanceSpecsOf(m)[0] as Json;
       },
       `${MAINTENANCE_SPECS}/0`,
-      ["operation", "label", "perEntity", "global", "title", "description", "confirmation", "preview", "kinds"],
+      ["operation", "label", "confirmation", "preview", "kinds"],
     ),
     ["agent.overlay", (m: Json) => delete agentOf(m).overlay, "/engines/0/agent", "overlay"],
     ...missingRows(
@@ -4358,7 +4376,8 @@ describe("schema refusals", () => {
     delete connectionOf(restrictive).serverLevel;
     restrictive.engines[0].agent.statementLanguage = null;
     restrictive.engines[0].agent.overlay = null;
-    restrictive.engines[0].facets.agentReadings = [];
+    // No agent reading is the restrictive value, and absence is its one spelling (#3252).
+    delete restrictive.engines[0].facets.agentReadings;
     sqlTextOf(restrictive).redaction = { kind: "none" };
 
     expect(refusalsFor(restrictive)).toEqual([]);
@@ -4607,7 +4626,6 @@ describe("schema refusals", () => {
 
   test("a maintenance spec member that is not of its type is refused as wrong-type", () => {
     for (const [member, value] of [
-      ["perEntity", "yes"],
       ["preview", null],
       ["kinds", "table"],
     ] as const) {
@@ -4617,6 +4635,18 @@ describe("schema refusals", () => {
       });
 
       expect(refusalsFor(changed)).toEqual([refusal("wrong-type", `${MAINTENANCE_SPECS}/2/${member}`)]);
+    }
+  });
+
+  test("a maintenance spec's placement stated as anything but true is refused as value-not-allowed", () => {
+    // A placement the spec does not offer is left out (#3252), so its one stated value is true.
+    for (const member of ["perEntity", "global"]) {
+      const changed = manifest((m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[0][member] = "yes";
+      });
+
+      expect(refusalsFor(changed)).toEqual([refusal("value-not-allowed", `${MAINTENANCE_SPECS}/0/${member}`)]);
     }
   });
 
@@ -7306,7 +7336,7 @@ describe("rules the schema cannot state", () => {
     });
 
   /** The spec at `index` of the fixture's one engine, with `members` assigned over it. */
-  const respec = (index: number, members: Json) => (m: Json) => Object.assign(maintenanceSpecsOf(m)[index], members);
+  const respec = (index: number, members: Json) => (m: Json) => respecified(maintenanceSpecsOf(m)[index], members);
 
   test("a maintenance spec for an operation the maintenance facet does not list is refused as maintenance-spec-unlisted", () => {
     const changed = maintained((m) => (facetsOf(m).maintenance = ["vacuum", "check", "compact", "kill"]));
@@ -7334,18 +7364,26 @@ describe("rules the schema cannot state", () => {
     const kill = maintained(() => {});
 
     expect(refusalsFor(changed)).toEqual([refusal("maintenance-spec-unplaced", `${MAINTENANCE_SPECS}/0`)]);
-    expect(maintenanceSpecsOf(kill)[4]).toMatchObject({ operation: "kill", perEntity: false, global: false });
+    // Kill's spec leaves both placements out (#3252).
+    expect(maintenanceSpecsOf(kill)[4]).toEqual(maintenanceSpec("kill", "Kill", false, false));
+    expect(maintenanceSpecsOf(kill)[4]).not.toHaveProperty("perEntity");
+    expect(maintenanceSpecsOf(kill)[4]).not.toHaveProperty("global");
     expect(refusalsFor(kill)).toEqual([]);
   });
 
   test("a typed confirmation is admitted only on a spec placed over the whole database alone, with a title and a description, and refused elsewhere as maintenance-typed-confirmation-unasked", () => {
     const at = `${MAINTENANCE_SPECS}/3/confirmation`;
 
-    for (const members of [{ perEntity: true }, { title: null }, { description: null }]) {
+    for (const members of [{ perEntity: true }, { description: null }]) {
       expect(refusalsFor(maintained(respec(3, members)))).toEqual([
         refusal("maintenance-typed-confirmation-unasked", at),
       ]);
     }
+    // With no title its description is drawn nowhere either.
+    expect(refusalsFor(maintained(respec(3, { title: null })))).toEqual([
+      refusal("maintenance-typed-confirmation-unasked", at),
+      refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/3/description`),
+    ]);
     expect(refusalsFor(maintained(respec(3, { global: false })))).toEqual([
       refusal("maintenance-spec-unplaced", `${MAINTENANCE_SPECS}/3`),
       refusal("maintenance-typed-confirmation-unasked", at),
@@ -7361,8 +7399,10 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(maintained(respec(2, { global: true })))).toEqual([
       refusal("maintenance-typed-target-unasked", `${at}/confirmation`),
     ]);
+    // Placed over the whole database alone with no title, its description is drawn nowhere either.
     expect(refusalsFor(maintained(respec(2, { perEntity: false, global: true })))).toEqual([
       refusal("maintenance-typed-target-unasked", `${at}/confirmation`),
+      refusal("maintenance-description-undrawn", `${at}/description`),
       refusal("maintenance-preview-unplaced", `${at}/preview`),
     ]);
     expect(refusalsFor(maintained(respec(2, { perEntity: false, global: false })))).toEqual([
@@ -10672,10 +10712,10 @@ describe("one engine declaration", () => {
     const declaration = shaped.engines[0] as Json;
     declaration.facets.maintenance = ["vacuum", "check", "compact", "kill", "analyze"];
     declaration.facets.maintenanceSpecs.push(maintenanceSpec("kill", "Kill Again", false, false));
-    Object.assign(declaration.facets.maintenanceSpecs[0], { perEntity: false, global: false });
-    Object.assign(declaration.facets.maintenanceSpecs[1], { preview: true });
-    Object.assign(declaration.facets.maintenanceSpecs[3], { title: null });
-    Object.assign(declaration.facets.maintenanceSpecs[2], { global: true });
+    respecified(declaration.facets.maintenanceSpecs[0], { perEntity: false, global: false });
+    respecified(declaration.facets.maintenanceSpecs[1], { preview: true });
+    respecified(declaration.facets.maintenanceSpecs[3], { title: null });
+    respecified(declaration.facets.maintenanceSpecs[2], { global: true });
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10686,6 +10726,7 @@ describe("one engine declaration", () => {
         refusal("maintenance-typed-target-unasked", "/facets/maintenanceSpecs/2/confirmation"),
         refusal("maintenance-spec-unlisted", "/facets/maintenanceSpecs/2/operation"),
         refusal("maintenance-typed-confirmation-unasked", "/facets/maintenanceSpecs/3/confirmation"),
+        refusal("maintenance-description-undrawn", "/facets/maintenanceSpecs/3/description"),
         refusal("maintenance-spec-duplicate", "/facets/maintenanceSpecs/5/operation"),
       ],
     });
@@ -13500,6 +13541,93 @@ describe("the optional facts of the editor", () => {
       const stated = manifest((m) => (editorOf(m).language.console = value));
       expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${EDITOR}/language`, "console")]);
     }
+  });
+});
+
+describe("the optional facts of the facets", () => {
+  const FACETS = "/engines/0/facets";
+  // Each converted member by its pointer under the facets, a change that leaves it out and a change that states its
+  // default (#3252): absence is the member's only spelling of none, and its default stated is refused as
+  // default-stated. A spec's member is read on the fixture's engine offering maintenance in every shipped shape.
+  const converted: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
+    ["maintenance", (m) => delete facetsOf(m).maintenance, (m) => (facetsOf(m).maintenance = [])],
+    ["maintenanceSpecs", (m) => delete facetsOf(m).maintenanceSpecs, (m) => (facetsOf(m).maintenanceSpecs = [])],
+    ["agentReadings", (m) => delete facetsOf(m).agentReadings, (m) => (facetsOf(m).agentReadings = [])],
+    [
+      "maintenanceSpecs/1/perEntity",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[1].perEntity = false;
+      },
+    ],
+    [
+      "maintenanceSpecs/2/global",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[2].global = false;
+      },
+    ],
+    [
+      "maintenanceSpecs/0/title",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[0].title = null;
+      },
+    ],
+    [
+      "maintenanceSpecs/0/description",
+      (m) => withMaintenance(m),
+      (m) => {
+        withMaintenance(m);
+        maintenanceSpecsOf(m)[0].description = null;
+      },
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${FACETS}/${pointer}`)]);
+    },
+  );
+
+  test("a maintenance list with no spec for an operation it lists is still refused when the specs are left out", () => {
+    const unspecified = manifest((m) => {
+      facetsOf(m).maintenance = ["vacuum", "kill"];
+      delete facetsOf(m).maintenanceSpecs;
+    });
+
+    expect(refusalsFor(unspecified)).toEqual([
+      refusal("maintenance-spec-missing", `${FACETS}/maintenance/0`),
+      refusal("maintenance-spec-missing", `${FACETS}/maintenance/1`),
+    ]);
+  });
+
+  test("a description on a spec placed over the whole database alone with no title is refused as maintenance-description-undrawn, and one a card or a row draws is admitted", () => {
+    const described = (index: number, members: Json) =>
+      manifest((m) => {
+        withMaintenance(m);
+        respecified(maintenanceSpecsOf(m)[index], { description: "Checks every table of the database.", ...members });
+      });
+
+    // The check spec is placed over the whole database alone and states no title, so no card draws its description.
+    expect(refusalsFor(described(1, {}))).toEqual([
+      refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/1/description`),
+    ]);
+    // With a title it is the body of its card, and a spec placed on a row draws it in the row's dialog.
+    expect(refusalsFor(described(1, { title: "Check Database" }))).toEqual([]);
+    expect(refusalsFor(described(0, {}))).toEqual([]);
+    expect(refusalsFor(described(2, {}))).toEqual([]);
+  });
+
+  test("the undrawn description's refusal names the pointer and says why nothing draws it", () => {
+    expect(refusalSentence(refusal("maintenance-description-undrawn", `${MAINTENANCE_SPECS}/1/description`))).toBe(
+      `The maintenance description at ${MAINTENANCE_SPECS}/1/description is on a spec placed over the whole database alone with no title, so no card, typed dialog or row's dialog draws it: state a title or leave the description out.`,
+    );
   });
 });
 

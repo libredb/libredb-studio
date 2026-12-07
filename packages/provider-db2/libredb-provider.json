@@ -161,9 +161,6 @@
             "operation": "analyze",
             "label": "Run Statistics",
             "perEntity": true,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": [
@@ -175,9 +172,6 @@
             "operation": "optimize",
             "label": "Reorganize Table",
             "perEntity": true,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": [

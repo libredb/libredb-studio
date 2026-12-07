@@ -109,10 +109,6 @@
           {
             "operation": "kill",
             "label": "Terminate Query",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null

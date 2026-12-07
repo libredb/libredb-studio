@@ -113,7 +113,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview", "storage"]);
-    expect(engine.facets.maintenance).toEqual([]);
+    expect(engine.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names Apache Kafka 4.3.1 and its relative Redpanda 26.2.2, at the images the recorded runs and captures pinned, with Redpanda's four notes", () => {

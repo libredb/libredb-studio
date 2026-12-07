@@ -107,10 +107,7 @@
           {
             "operation": "analyze",
             "label": "Server Info",
-            "perEntity": false,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null

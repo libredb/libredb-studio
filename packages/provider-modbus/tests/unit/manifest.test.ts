@@ -136,7 +136,7 @@ describe("the manifest", () => {
       monitoring: { panel: "not-offered", poolStats: "not-offered" },
     });
     expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
     // An absent refresh pattern re-reads the tree after no statement, as the legacy "(?!)" did.
     expect(legacyCapabilities.capabilities.schemaRefreshPattern).toBe("(?!)");
     expect(engine?.editor.schemaRefresh).toBeUndefined();

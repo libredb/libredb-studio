@@ -60,6 +60,8 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
 import type oracledb from "oracledb";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { AGENT_PRINCIPAL_STATEMENTS } from "../../src/agent-read";
 import { ConnectionError, DatabaseConfigError, ExecutionProfileError, OracleError, QueryError } from "../../src/errors";
@@ -1836,7 +1838,7 @@ describe("OracleProvider", () => {
     // take an INDEX name, so the per-table button #427 wired up sent a table and every
     // click answered ORA-01418 (reproduced against Oracle AI Database 26ai Free on 2026-08-25).
     test("declares the target grammar of every maintenance operation", () => {
-      const specs = ENGINE.facets.maintenanceSpecs;
+      const specs = composeMaintenance(ENGINE.facets as Facets).maintenanceSpecs;
 
       expect(
         Object.fromEntries(
@@ -1847,7 +1849,9 @@ describe("OracleProvider", () => {
         optimize: { label: "Rebuild Indexes", perEntity: true, global: true },
         kill: { label: "Kill Session", perEntity: false, global: false },
       });
-      expect(specs.map((spec) => spec.operation).sort()).toEqual([...ENGINE.facets.maintenance].sort());
+      expect(specs.map((spec) => spec.operation).sort()).toEqual(
+        [...composeMaintenance(ENGINE.facets as Facets).maintenance].sort(),
+      );
     });
 
     // #1822: the Create Table form's grammar is the provider's declaration, not a row in the component.

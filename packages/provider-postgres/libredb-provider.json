@@ -111,8 +111,6 @@
             "label": "Vacuum Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -122,8 +120,6 @@
             "label": "Analyze Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -133,8 +129,6 @@
             "label": "Reindex Table",
             "perEntity": true,
             "global": true,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null
@@ -142,10 +136,6 @@
           {
             "operation": "kill",
             "label": "Terminate Backend",
-            "perEntity": false,
-            "global": false,
-            "title": null,
-            "description": null,
             "confirmation": null,
             "preview": false,
             "kinds": null

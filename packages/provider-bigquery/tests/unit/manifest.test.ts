@@ -162,7 +162,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview", "performance", "slowQueries", "activeSessions", "tables", "storage"]);
-    expect(engine?.facets.maintenance).toEqual([]);
+    expect(engine?.facets).not.toHaveProperty("maintenance");
   });
 
   test("the environment it reads is the six variables of the credential chain and the emulator, each with its purpose", () => {

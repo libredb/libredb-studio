@@ -106,6 +106,8 @@ import {
   type TunnelFarEnd,
 } from "@libredb/provider-sdk/calls";
 import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { composeMaintenance } from "@libredb/provider-sdk/compose";
+import type { Facets } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyImplicitCommit from "../fixtures/legacy-implicit-commit.json" with { type: "json" };
 import { CACHE_HIT_RATIO_UNAVAILABLE } from "../../src/measured";
@@ -498,7 +500,9 @@ function offeredMaintenance(session: PostgresSession): string[] {
  * refinement), and the spec alone where the probe measured nothing.
  */
 function maintenanceOffered(session: PostgresSession, operation: string, placement: "perEntity" | "global"): boolean {
-  const spec = ENGINE.facets.maintenanceSpecs.find((candidate) => candidate.operation === operation);
+  const spec = composeMaintenance(ENGINE.facets as Facets).maintenanceSpecs.find(
+    (candidate) => candidate.operation === operation,
+  );
   if (spec === undefined || !spec[placement]) return false;
   const measured =
     session.measuredMaintenance()?.[operation as keyof NonNullable<ReturnType<PostgresSession["measuredMaintenance"]>>];
@@ -4745,7 +4749,7 @@ describe("PostgresProvider", () => {
     // one-table form and a whole-database form - so this records the baseline the
     // other providers are measured against rather than a change in behaviour.
     test("declares the target grammar of every maintenance operation", () => {
-      const specs = ENGINE.facets.maintenanceSpecs;
+      const specs = composeMaintenance(ENGINE.facets as Facets).maintenanceSpecs;
 
       expect(
         Object.fromEntries(
@@ -4761,7 +4765,9 @@ describe("PostgresProvider", () => {
       });
       // Every declared operation carries a spec, and no spec names an operation the
       // provider does not declare.
-      expect(specs.map((spec) => spec.operation).sort()).toEqual([...ENGINE.facets.maintenance].sort());
+      expect(specs.map((spec) => spec.operation).sort()).toEqual(
+        [...composeMaintenance(ENGINE.facets as Facets).maintenance].sort(),
+      );
     });
 
     // PostgreSQL shortens a longer identifier to NAMEDATALEN-1 bytes with only a NOTICE, so a

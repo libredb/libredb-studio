@@ -550,6 +550,11 @@ describe("the manifest schema", () => {
       "requestFunctions",
     ]);
     expect(optional("implicitCommit")).toEqual(["exceptions"]);
+    // An engine that offers no maintenance or agent reading leaves the list out, and a maintenance spec leaves out a
+    // placement it does not offer, its title where no card of its own draws it and its description where it has none
+    // (#3252).
+    expect(optional("facets")).toEqual(["agentReadings", "maintenance", "maintenanceSpecs"]);
+    expect(optional("maintenanceSpec")).toEqual(["description", "global", "perEntity", "title"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave
     // the member out (#3247).
