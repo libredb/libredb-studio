@@ -76,19 +76,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "secret",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "password",
@@ -110,8 +107,7 @@
               "field": "connectionString",
               "text": "libsql://<database>-<org>.turso.io?authToken=<jwt>"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [],

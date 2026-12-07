@@ -83,15 +83,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "password",
@@ -133,8 +130,7 @@
               "field": "database",
               "text": "default"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [
           {

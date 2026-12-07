@@ -96,20 +96,17 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -159,8 +156,7 @@
               "field": "amqpPort",
               "text": "Empty: browse only"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",

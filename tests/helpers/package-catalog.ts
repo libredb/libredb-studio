@@ -468,7 +468,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   };
   engine.connection.sshTunnel = { offered: true };
   engine.connection.opensLocalFile = false;
-  engine.connection.serverLevel = null;
+  delete engine.connection.serverLevel;
   engine.connection.agentCredential = { form: "pair", supersededBy: [] };
   engine.facets = {
     ...engine.facets,
@@ -623,11 +623,12 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
       agentIdentity: entry.agentIdentity ?? false,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
     }));
-    const dialog = engine.connection.dialog as { labels?: readonly unknown[] };
+    // The minimal manifest's engine leaves its dialog out (#3252), so the labels may be its first member.
+    const dialog = engine.connection.dialog as { labels?: readonly unknown[] } | undefined;
     engine.connection.dialog = {
       ...dialog,
       labels: [
-        ...(dialog.labels ?? []),
+        ...(dialog?.labels ?? []),
         ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name })),
       ],
     };
@@ -682,7 +683,7 @@ export function withApiKeyPair(engine: EditableEngine): void {
  */
 export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.fields = ["database"];
-  engine.connection.serverLevel = null;
+  delete engine.connection.serverLevel;
   engine.connection.defaults = {};
   engine.connection.opensLocalFile = true;
   (engine.connection.connectionString as Record<string, unknown>).accepted = true;
@@ -740,10 +741,11 @@ export function withFieldRules(engine: EditableEngine): void {
       charRange: null,
     },
   ];
-  (engine.connection.dialog as Record<string, unknown>).shownWhen = [
-    { field: "database", when: { field: "user", equals: "reader" } },
-  ];
-  (engine.connection.dialog as Record<string, unknown>).absentValues = [{ field: "user", value: "reader" }];
+  engine.connection.dialog = {
+    ...(engine.connection.dialog as Record<string, unknown> | undefined),
+    shownWhen: [{ field: "database", when: { field: "user", equals: "reader" } }],
+    absentValues: [{ field: "user", value: "reader" }],
+  };
 }
 
 /**

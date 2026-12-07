@@ -57,19 +57,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "user",
@@ -85,8 +82,7 @@
               "field": "password",
               "text": "Leave User empty to send this as a bearer token."
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [],

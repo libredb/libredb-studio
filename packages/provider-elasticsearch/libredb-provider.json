@@ -67,23 +67,17 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": [
             "apiKeyId",
             "apiKeySecret"
           ]
-        },
-        "dialog": {
-          "order": null,
-          "absentValues": []
         },
         "credentialWarnings": [],
         "fieldRules": [],
@@ -574,20 +568,14 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "dialog": {
-          "order": null,
-          "absentValues": []
         },
         "credentialWarnings": [],
         "fieldRules": [],

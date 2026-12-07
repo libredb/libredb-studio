@@ -60,19 +60,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "dedicated-pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -134,8 +131,7 @@
               "field": "region",
               "text": "us-east-1"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",

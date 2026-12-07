@@ -356,6 +356,29 @@ describe("the open context of a provider package's engine", () => {
     }
   });
 
+  test("a declaration that leaves the trust material claim out is handed no certificate", () => {
+    // The member left out, the declaration's only spelling of a provider that reads no trust material (#3252).
+    const leftOut = engineOf("acmeocnotrust", (engine) => {
+      delete (engine.connection as { readsTrustMaterial?: boolean }).readsTrustMaterial;
+    });
+    const before = process.env.NODE_EXTRA_CA_CERTS;
+    // A file no read could open, so a context that read the trust material would be refused, not handed none.
+    setExtraCaCerts(`/nonexistent-${randomUUID()}/ca.pem`);
+    try {
+      expect(leftOut.connection.readsTrustMaterial).toBe(false);
+      const context = packageOpenContext({
+        connection: connectionOf(leftOut),
+        engine: leftOut,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+      expect(context.trust).toEqual({ certificates: [] });
+    } finally {
+      setExtraCaCerts(before);
+    }
+  });
+
   test("the environment reader answers a declared name from the process and refuses any other by name, never reading it", () => {
     const value = randomUUID();
     process.env[ENV_SET] = value;

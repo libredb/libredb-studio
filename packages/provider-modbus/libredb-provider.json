@@ -81,15 +81,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "registerMap",
@@ -111,8 +108,7 @@
               "field": "registerMap",
               "text": "[{ \"name\": \"volts\", \"unitId\": 1, \"table\": \"holding_register\", \"address\": 100, \"type\": \"uint16\" }]"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [],

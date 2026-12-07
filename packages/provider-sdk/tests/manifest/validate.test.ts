@@ -116,6 +116,18 @@ const EVERY_CLAIM = {
 /** The connection of the fixture's one engine. */
 const connectionOf = (m: Json): Json => m.engines[0].connection;
 
+/**
+ * The dialog of `connection`, stated as an empty record where the connection leaves it out, for a case that states a
+ * member of it: the fixture's engine leaves its dialog out (#3252), and a dialog left empty is refused as too-few.
+ */
+const dialogIn = (connection: Json): Json => {
+  connection.dialog ??= {};
+  return connection.dialog;
+};
+
+/** The dialog of the fixture's one engine (`dialogIn`). */
+const dialogOf = (m: Json): Json => dialogIn(connectionOf(m));
+
 /** The connection string of the fixture's one engine. */
 const connectionStringOf = (m: Json): Json => m.engines[0].connection.connectionString;
 
@@ -996,7 +1008,7 @@ function format(source: string, flags = ""): Json {
 function signInShaped(m: Json): void {
   const connection = connectionOf(m);
   connection.fields = ["host", "user", "authMethod", "privateKey", "password", "warehouse"];
-  connection.dialog.options = [
+  dialogIn(connection).options = [
     {
       field: "authMethod",
       choices: [
@@ -1005,11 +1017,11 @@ function signInShaped(m: Json): void {
       ],
     },
   ];
-  connection.dialog.shownWhen = [
+  dialogIn(connection).shownWhen = [
     { field: "privateKey", when: { field: "authMethod", equals: "keypair" } },
     { field: "password", when: { field: "authMethod", equals: "pat" } },
   ];
-  connection.dialog.absentValues = [{ field: "authMethod", value: "keypair" }];
+  dialogIn(connection).absentValues = [{ field: "authMethod", value: "keypair" }];
 }
 
 /** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
@@ -1027,7 +1039,7 @@ function declaringFields(entries: Json[], labelled = true): Json {
   return manifest((m) => {
     connectionOf(m).fields.push(...entries.map(({ name }) => name));
     connectionOf(m).declaredFields = entries;
-    if (labelled) connectionOf(m).dialog.labels = entries.map(({ name }) => ({ field: name, text: `The ${name}` }));
+    if (labelled) dialogOf(m).labels = entries.map(({ name }) => ({ field: name, text: `The ${name}` }));
   });
 }
 
@@ -1058,7 +1070,6 @@ describe("schema refusals", () => {
     ["contract", (m: Json) => delete m.contract, "", "contract"],
     ["engines", (m: Json) => delete m.engines, "", "engines"],
     ["connection.refused", (m: Json) => delete m.engines[0].connection.refused, "/engines/0/connection", "refused"],
-    ["connection.dialog", (m: Json) => delete m.engines[0].connection.dialog, "/engines/0/connection", "dialog"],
     [
       "connection.fieldRules",
       (m: Json) => delete m.engines[0].connection.fieldRules,
@@ -1076,12 +1087,6 @@ describe("schema refusals", () => {
       (m: Json) => delete m.engines[0].connection.connectionString.seedCheck,
       "/engines/0/connection/connectionString",
       "seedCheck",
-    ],
-    [
-      "connection.dialog.absentValues",
-      (m: Json) => delete m.engines[0].connection.dialog.absentValues,
-      "/engines/0/connection/dialog",
-      "absentValues",
     ],
     [
       "facets.monitoring.storage",
@@ -1297,7 +1302,6 @@ describe("schema refusals", () => {
       "metadataReadChangesState",
       "agentCredentialRequired",
     ]),
-    ...missingRows("connection", connectionOf, "/engines/0/connection", ["readsTrustMaterial"]),
     ...missingRows("facets", facetsOf, "/engines/0/facets", ["maintenanceSpecs"]),
     ...missingRows(
       "facets.maintenanceSpecs[0]",
@@ -1544,19 +1548,19 @@ describe("schema refusals", () => {
     ["an empty hint", "hints", ""],
     ["a placeholder longer than 256 characters", "placeholders", "x".repeat(257)],
   ])("%s is refused as out-of-range", (_name, list, text) => {
-    const changed = manifest((m) => (connectionOf(m).dialog[list] = [{ field: "user", text }]));
+    const changed = manifest((m) => (dialogOf(m)[list] = [{ field: "user", text }]));
 
     expect(refusalsFor(changed)).toEqual([refusal("out-of-range", `/engines/0/connection/dialog/${list}/0/text`)]);
   });
 
   test("an empty placeholder is admitted: it means the field shows no example", () => {
-    const changed = manifest((m) => (connectionOf(m).dialog.placeholders = [{ field: "user", text: "" }]));
+    const changed = manifest((m) => (dialogOf(m).placeholders = [{ field: "user", text: "" }]));
 
     expect(refusalsFor(changed)).toEqual([]);
   });
 
   test("a placement for a field that is not placeable is refused as value-not-allowed", () => {
-    const changed = manifest((m) => (connectionOf(m).dialog.placement = [{ field: "host", where: "open" }]));
+    const changed = manifest((m) => (dialogOf(m).placement = [{ field: "host", where: "open" }]));
 
     expect(refusalsFor(changed)).toEqual([
       refusal("value-not-allowed", "/engines/0/connection/dialog/placement/0/field"),
@@ -1566,7 +1570,7 @@ describe("schema refusals", () => {
   test("a placement other than open or advanced is refused as value-not-allowed", () => {
     const changed = manifest((m) => {
       connectionOf(m).fields.push("serviceName");
-      connectionOf(m).dialog.placement = [{ field: "serviceName", where: "hidden" }];
+      dialogOf(m).placement = [{ field: "serviceName", where: "hidden" }];
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -1576,7 +1580,7 @@ describe("schema refusals", () => {
 
   test("choices for a field that is not a select are refused as options-not-select", () => {
     const changed = manifest(
-      (m) => (connectionOf(m).dialog.options = [{ field: "database", choices: [{ value: "a", label: "A" }] }]),
+      (m) => (dialogOf(m).options = [{ field: "database", choices: [{ value: "a", label: "A" }] }]),
     );
 
     expect(refusalsFor(changed)).toEqual([
@@ -1587,14 +1591,14 @@ describe("schema refusals", () => {
   test("an options entry with no choice is refused as too-few", () => {
     const changed = manifest((m) => {
       connectionOf(m).fields.push("authMethod");
-      connectionOf(m).dialog.options = [{ field: "authMethod", choices: [] }];
+      dialogOf(m).options = [{ field: "authMethod", choices: [] }];
     });
 
     expect(refusalsFor(changed)).toEqual([refusal("too-few", "/engines/0/connection/dialog/options/0/choices")]);
   });
 
   test("a dialog order naming a field twice is refused as duplicate at the second", () => {
-    const changed = manifest((m) => (connectionOf(m).dialog.order = ["user", "host", "user"]));
+    const changed = manifest((m) => (dialogOf(m).order = ["user", "host", "user"]));
 
     expect(refusalsFor(changed)).toEqual([refusal("duplicate", "/engines/0/connection/dialog/order/2")]);
   });
@@ -1602,7 +1606,7 @@ describe("schema refusals", () => {
   test("a condition with a second key is refused as unknown-key", () => {
     const changed = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen[0].when.in = ["keypair", "pat"];
+      dialogOf(m).shownWhen[0].when.in = ["keypair", "pat"];
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -4320,7 +4324,7 @@ describe("schema refusals", () => {
       metadataReadChangesState: false,
       agentCredentialRequired: false,
     });
-    expect(connectionOf(manifest()).readsTrustMaterial).toBe(false);
+    expect(Object.hasOwn(connectionOf(manifest()), "readsTrustMaterial")).toBe(false);
     expect(refusalsFor(manifest())).toEqual([]);
     expect(policyOf(kafkaManifest()).writeReach).toBe("none");
     expect(mcpOf(kafkaManifest())).toEqual({
@@ -4338,10 +4342,6 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     Object.assign(connectionOf(restrictive), {
       opensLocalFile: true,
-      // Its two gates read the server level at opposite values, and a server level is admitted only where the
-      // server-level rules hold, which they do not on a local-file engine: null, the restrictive value at the choice of
-      // database.
-      serverLevel: null,
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
         fields: ["acmeCertificatePath"],
@@ -4364,6 +4364,10 @@ describe("schema refusals", () => {
     });
     // No agent credential is the restrictive value, and absence is its one spelling.
     delete connectionOf(restrictive).agentCredential;
+    // Its two gates read the server level at opposite values, and a server level is admitted only where the server-level
+    // rules hold, which they do not on a local-file engine: none, the restrictive value at the choice of database, and
+    // absence is its one spelling.
+    delete connectionOf(restrictive).serverLevel;
     restrictive.engines[0].agent.statementLanguage = null;
     restrictive.engines[0].agent.overlay = null;
     restrictive.engines[0].facets.agentReadings = [];
@@ -4527,12 +4531,17 @@ describe("schema refusals", () => {
     const exposable = manifest((m) => (mcpOf(m).exposable = "yes"));
     const posture = manifest((m) => (policyOf(m).readsFileAccessPosture = 1));
     const refusalFlag = manifest((m) => (policyOf(m).deniedFileAccessRefusal = false));
-    const trust = manifest((m) => (connectionOf(m).readsTrustMaterial = null));
 
     expect(refusalsFor(exposable)).toEqual([refusal("wrong-type", `${MCP}/exposable`)]);
     expect(refusalsFor(posture)).toEqual([refusal("wrong-type", `${POLICY}/readsFileAccessPosture`)]);
     expect(refusalsFor(refusalFlag)).toEqual([refusal("wrong-type", `${POLICY}/deniedFileAccessRefusal`)]);
-    expect(refusalsFor(trust)).toEqual([refusal("wrong-type", "/engines/0/connection/readsTrustMaterial")]);
+  });
+
+  test("a trust material claim stated as anything but true is refused as value-not-allowed", () => {
+    // True or left out (#3252): its false is refused as default-stated in the optional facts of the connection.
+    const trust = manifest((m) => (connectionOf(m).readsTrustMaterial = null));
+
+    expect(refusalsFor(trust)).toEqual([refusal("value-not-allowed", "/engines/0/connection/readsTrustMaterial")]);
   });
 
   test("a denied file access refusal that is empty or longer than 2000 characters is refused as out-of-range", () => {
@@ -5022,7 +5031,7 @@ describe("rules the schema cannot state", () => {
       manifest((m) => {
         m.engines[0].connection.fields.push(...entries.map(({ name }) => name));
         m.engines[0].connection.declaredFields = entries.map((entry) => ({ dialog: TEXT_DIALOG, ...entry }));
-        m.engines[0].connection.dialog.labels = entries.map(({ name }) => ({ field: name, text: name }));
+        dialogOf(m).labels = entries.map(({ name }) => ({ field: name, text: name }));
       });
     const DECLARED = "/engines/0/connection/declaredFields";
 
@@ -5068,7 +5077,7 @@ describe("rules the schema cannot state", () => {
               dialog: TEXT_DIALOG,
             },
           ];
-          m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+          dialogOf(m).labels = [{ field: "brokerMode", text: "Broker mode" }];
         }),
       ),
     ).toEqual([refusal("missing-key", `${DECLARED}/0`, "class")]);
@@ -5181,7 +5190,7 @@ describe("rules the schema cannot state", () => {
               dialog: TEXT_DIALOG,
             },
           ];
-          m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+          dialogOf(m).labels = [{ field: "brokerMode", text: "Broker mode" }];
         }),
       ),
     ).toEqual([refusal("declared-field-duplicate", `${DECLARED}/1/name`)]);
@@ -5259,12 +5268,12 @@ describe("rules the schema cannot state", () => {
           dialog: textarea,
         },
       ];
-      connection.dialog.labels = [
+      dialogIn(connection).labels = [
         { field: "tenantRegion", text: "Region" },
         { field: "tenantPhrase", text: "Phrase" },
         { field: "routeMap", text: "Route map" },
       ];
-      connection.dialog.options = [{ field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] }];
+      dialogIn(connection).options = [{ field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] }];
     });
     // Admitted: a declared field of each control, a select with its choices, every field labelled.
     expect(refusalsFor(admitted)).toEqual([]);
@@ -5403,8 +5412,8 @@ describe("rules the schema cannot state", () => {
           dialog: TEXT_DIALOG,
         },
       ];
-      connectionOf(m).dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
-      connectionOf(m).dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+      dialogOf(m).labels = [{ field: "brokerMode", text: "Broker mode" }];
+      dialogOf(m).options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
     });
     expect(refusalsFor(textWithChoices)).toEqual([
       refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"),
@@ -5427,9 +5436,9 @@ describe("rules the schema cannot state", () => {
           dialog: select,
         },
       ];
-      connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
-      connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
-      connection.dialog.shownWhen = [{ field: "database", when: { field: "brokerMode", equals: "a" } }];
+      dialogIn(connection).labels = [{ field: "brokerMode", text: "Broker mode" }];
+      dialogIn(connection).options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+      dialogIn(connection).shownWhen = [{ field: "database", when: { field: "brokerMode", equals: "a" } }];
     });
     expect(refusalsFor(conditioned)).toEqual([
       refusal("absent-value-missing", "/engines/0/connection/dialog/shownWhen/0/when/field"),
@@ -5450,8 +5459,8 @@ describe("rules the schema cannot state", () => {
             dialog,
           },
         ];
-        connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
-        connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+        dialogIn(connection).labels = [{ field: "brokerMode", text: "Broker mode" }];
+        dialogIn(connection).options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
       });
       const refusals = refusalsFor(secret).filter(
         (found) => "rule" in found && found.rule === "declared-secret-control",
@@ -5674,7 +5683,7 @@ describe("rules the schema cannot state", () => {
             dialog: TEXT_DIALOG,
           },
         ];
-        connection.dialog.labels = [{ field: "registerPlan", text: "Register plan" }];
+        dialogIn(connection).labels = [{ field: "registerPlan", text: "Register plan" }];
         connection.seedOnly = { ...SEED_ONLY, fields: seedOnlyFields };
       });
 
@@ -5699,7 +5708,7 @@ describe("rules the schema cannot state", () => {
           dialog: TEXT_DIALOG,
         },
       ];
-      connection.dialog.labels = [{ field: "hostKeyFingerprint", text: "Host key fingerprint" }];
+      dialogIn(connection).labels = [{ field: "hostKeyFingerprint", text: "Host key fingerprint" }];
     });
 
     expect(refusalsFor(pinning)).toEqual([]);
@@ -5720,7 +5729,7 @@ describe("rules the schema cannot state", () => {
           dialog: TEXT_DIALOG,
         },
       ];
-      connection.dialog.labels = [{ field: "dataServers", text: "Data servers" }];
+      dialogIn(connection).labels = [{ field: "dataServers", text: "Data servers" }];
     });
 
     expect(refusalsFor(listing)).toEqual([]);
@@ -5738,7 +5747,7 @@ describe("rules the schema cannot state", () => {
         agentIdentity: false,
         dialog: TEXT_DIALOG,
       }));
-      connection.dialog.labels = [
+      dialogIn(connection).labels = [
         { field: "securityMode", text: "Security mode" },
         { field: "serverCertificateThumbprint", text: "Server certificate" },
       ];
@@ -5832,7 +5841,7 @@ describe("rules the schema cannot state", () => {
     const labelled = manifest((m) => {
       connectionOf(m).declaredFields = [entry(null)];
       connectionOf(m).seedOnly = { ...SEED_ONLY, fields: ["acmePolicy"] };
-      connectionOf(m).dialog.labels = [{ field: "acmePolicy", text: "Policy" }];
+      dialogOf(m).labels = [{ field: "acmePolicy", text: "Policy" }];
     });
     expect(refusalsFor(labelled)).toEqual([refusal("field-undeclared", "/engines/0/connection/dialog/labels/0/field")]);
   });
@@ -5878,20 +5887,20 @@ describe("rules the schema cannot state", () => {
             dialog: TEXT_DIALOG,
           },
         ];
-        connection.dialog.labels = [
+        dialogIn(connection).labels = [
           { field: "brokerMode", text: "Broker mode" },
           { field: "tenantNote", text: "Note" },
         ];
-        connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+        dialogIn(connection).options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
         change(connection);
       });
 
     const admitted = declaring((connection) => {
-      connection.dialog.order = ["tenantNote", "host", "brokerMode"];
-      connection.dialog.hints = [{ field: "tenantNote", text: "A note." }];
-      connection.dialog.placeholders = [{ field: "tenantNote", text: "note" }];
-      connection.dialog.shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
-      connection.dialog.absentValues = [{ field: "brokerMode", value: "a" }];
+      dialogIn(connection).order = ["tenantNote", "host", "brokerMode"];
+      dialogIn(connection).hints = [{ field: "tenantNote", text: "A note." }];
+      dialogIn(connection).placeholders = [{ field: "tenantNote", text: "note" }];
+      dialogIn(connection).shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
+      dialogIn(connection).absentValues = [{ field: "brokerMode", value: "a" }];
       connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", format: null, charRange: null }];
     });
     expect(refusalsFor(admitted)).toEqual([]);
@@ -5899,22 +5908,22 @@ describe("rules the schema cannot state", () => {
     // Each list naming a declared-form name the engine does not take is refused as field-undeclared.
     const DIALOG = "/engines/0/connection/dialog";
     const cases: [string, (connection: Json) => void, string][] = [
-      ["a label", (c) => c.dialog.labels.push({ field: "otherNote", text: "Other" }), `${DIALOG}/labels/2/field`],
-      ["a hint", (c) => (c.dialog.hints = [{ field: "otherNote", text: "h" }]), `${DIALOG}/hints/0/field`],
+      ["a label", (c) => dialogIn(c).labels.push({ field: "otherNote", text: "Other" }), `${DIALOG}/labels/2/field`],
+      ["a hint", (c) => (dialogIn(c).hints = [{ field: "otherNote", text: "h" }]), `${DIALOG}/hints/0/field`],
       [
         "a placeholder",
-        (c) => (c.dialog.placeholders = [{ field: "otherNote", text: "" }]),
+        (c) => (dialogIn(c).placeholders = [{ field: "otherNote", text: "" }]),
         `${DIALOG}/placeholders/0/field`,
       ],
       [
         "an options entry",
-        (c) => c.dialog.options.push({ field: "otherNote", choices: [{ value: "a", label: "A" }] }),
+        (c) => dialogIn(c).options.push({ field: "otherNote", choices: [{ value: "a", label: "A" }] }),
         `${DIALOG}/options/1/field`,
       ],
-      ["an order item", (c) => (c.dialog.order = ["otherNote"]), `${DIALOG}/order/0`],
+      ["an order item", (c) => (dialogIn(c).order = ["otherNote"]), `${DIALOG}/order/0`],
       [
         "a condition",
-        (c) => (c.dialog.shownWhen = [{ field: "otherNote", when: { field: "brokerMode", equals: "a" } }]),
+        (c) => (dialogIn(c).shownWhen = [{ field: "otherNote", when: { field: "brokerMode", equals: "a" } }]),
         `${DIALOG}/shownWhen/0/field`,
       ],
       [
@@ -5930,13 +5939,13 @@ describe("rules the schema cannot state", () => {
       expect({ name, refusals }).toEqual({ name, refusals: [refusal("field-undeclared", pointer)] });
     }
     // A name of neither form is refused by the schema at the entry's field.
-    expect(refusalsFor(declaring((c) => (c.dialog.hints = [{ field: "Other_note", text: "h" }])))).toEqual([
+    expect(refusalsFor(declaring((c) => (dialogIn(c).hints = [{ field: "Other_note", text: "h" }])))).toEqual([
       refusal("no-variant", `${DIALOG}/hints/0/field`),
     ]);
     // A placement stays a placeable field of core's: a declared field is drawn in the open.
-    expect(refusalsFor(declaring((c) => (c.dialog.placement = [{ field: "tenantNote", where: "advanced" }])))).toEqual([
-      refusal("value-not-allowed", `${DIALOG}/placement/0/field`),
-    ]);
+    expect(
+      refusalsFor(declaring((c) => (dialogIn(c).placement = [{ field: "tenantNote", where: "advanced" }]))),
+    ).toEqual([refusal("value-not-allowed", `${DIALOG}/placement/0/field`)]);
   });
 
   test("a host path field is a field the engine declares with no dialog and a class other than secret", () => {
@@ -5957,7 +5966,7 @@ describe("rules the schema cannot state", () => {
         const drawn = declared.filter((entry) => entry.dialog !== null);
         connection.fields.push(...drawn.map((entry) => entry.name));
         if (drawn.length > 0) {
-          connection.dialog.labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
+          dialogIn(connection).labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
         }
         connection.declaredFields = declared;
         const operatorOnly = declared.filter((entry) => entry.dialog === null).map((entry) => entry.name);
@@ -6000,13 +6009,13 @@ describe("rules the schema cannot state", () => {
     ["a placement", "placement", { field: "serviceName", where: "open" }],
     ["an options entry", "options", { field: "authMethod", choices: [{ value: "PLAIN", label: "PLAIN" }] }],
   ])("%s for a field the engine does not take is refused as field-undeclared", (_name, list, entry) => {
-    const changed = manifest((m) => (connectionOf(m).dialog[list] = [entry]));
+    const changed = manifest((m) => (dialogOf(m)[list] = [entry]));
 
     expect(refusalsFor(changed)).toEqual([refusal("field-undeclared", `/engines/0/connection/dialog/${list}/0/field`)]);
   });
 
   test("an order item naming a field the engine does not take is refused as field-undeclared", () => {
-    const changed = manifest((m) => (connectionOf(m).dialog.order = ["host", "warehouse"]));
+    const changed = manifest((m) => (dialogOf(m).order = ["host", "warehouse"]));
 
     expect(refusalsFor(changed)).toEqual([refusal("field-undeclared", "/engines/0/connection/dialog/order/1")]);
   });
@@ -6014,11 +6023,11 @@ describe("rules the schema cannot state", () => {
   test("a condition on, or reading, a field the engine does not take is refused as field-undeclared", () => {
     const shown = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen.push({ field: "region", when: { field: "authMethod", equals: "pat" } });
+      dialogOf(m).shownWhen.push({ field: "region", when: { field: "authMethod", equals: "pat" } });
     });
     const read = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen[1].when.field = "region";
+      dialogOf(m).shownWhen[1].when.field = "region";
     });
 
     expect(refusalsFor(shown)).toEqual([refusal("field-undeclared", "/engines/0/connection/dialog/shownWhen/2/field")]);
@@ -6030,15 +6039,15 @@ describe("rules the schema cannot state", () => {
   test("two entries of one list naming one field are refused as dialog-entry-duplicate at the second", () => {
     const changed = manifest(
       (m) =>
-        (connectionOf(m).dialog.labels = [
+        (dialogOf(m).labels = [
           { field: "password", text: "Token" },
           { field: "user", text: "Login" },
           { field: "password", text: "Secret" },
         ]),
     );
     const across = manifest((m) => {
-      connectionOf(m).dialog.labels = [{ field: "password", text: "Token" }];
-      connectionOf(m).dialog.hints = [{ field: "password", text: "A token." }];
+      dialogOf(m).labels = [{ field: "password", text: "Token" }];
+      dialogOf(m).hints = [{ field: "password", text: "A token." }];
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -6051,7 +6060,7 @@ describe("rules the schema cannot state", () => {
     const changed = manifest((m) => connectionOf(m).fields.push("serviceName"));
     const placed = manifest((m) => {
       connectionOf(m).fields.push("serviceName");
-      connectionOf(m).dialog.placement = [{ field: "serviceName", where: "advanced" }];
+      dialogOf(m).placement = [{ field: "serviceName", where: "advanced" }];
     });
 
     expect(refusalsFor(changed)).toEqual([refusal("placement-missing", "/engines/0/connection/fields/5")]);
@@ -6067,7 +6076,7 @@ describe("rules the schema cannot state", () => {
   test("two choices of one field with one value are refused as option-value-duplicate at the second", () => {
     const changed = manifest((m) => {
       connectionOf(m).fields.push("authMethod");
-      connectionOf(m).dialog.options = [
+      dialogOf(m).options = [
         {
           field: "authMethod",
           choices: [
@@ -6087,11 +6096,11 @@ describe("rules the schema cannot state", () => {
   test("a condition reading a field that has a condition of its own is refused as shown-when-chained", () => {
     const chained = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen.push({ field: "warehouse", when: { field: "privateKey", equals: "x" } });
+      dialogOf(m).shownWhen.push({ field: "warehouse", when: { field: "privateKey", equals: "x" } });
     });
     const itself = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen.push({ field: "warehouse", when: { field: "warehouse", equals: "x" } });
+      dialogOf(m).shownWhen.push({ field: "warehouse", when: { field: "warehouse", equals: "x" } });
     });
 
     expect(refusalsFor(chained)).toEqual([
@@ -6105,7 +6114,7 @@ describe("rules the schema cannot state", () => {
   test("a condition on a select naming a value none of its choices is refused as shown-when-value-not-an-option", () => {
     const changed = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen[1].when.equals = "oauth";
+      dialogOf(m).shownWhen[1].when.equals = "oauth";
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -6116,7 +6125,7 @@ describe("rules the schema cannot state", () => {
   test("an absent value that is none of its field's choices is refused as absent-value-not-an-option", () => {
     const changed = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.absentValues[0].value = "oauth";
+      dialogOf(m).absentValues[0].value = "oauth";
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -6127,7 +6136,7 @@ describe("rules the schema cannot state", () => {
   test("an absent value for a field no condition reads is refused as absent-value-unread", () => {
     const changed = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.absentValues.push({ field: "warehouse", value: "compute" });
+      dialogOf(m).absentValues.push({ field: "warehouse", value: "compute" });
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -6138,11 +6147,11 @@ describe("rules the schema cannot state", () => {
   test("a select field a condition reads with no absent value is refused as absent-value-missing", () => {
     const changed = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.absentValues = [];
+      delete dialogOf(m).absentValues;
     });
     const textField = manifest((m) => {
       signInShaped(m);
-      connectionOf(m).dialog.shownWhen.push({ field: "warehouse", when: { field: "user", equals: "admin" } });
+      dialogOf(m).shownWhen.push({ field: "warehouse", when: { field: "user", equals: "admin" } });
     });
 
     expect(refusalsFor(changed)).toEqual([
@@ -10138,7 +10147,7 @@ describe("an engine that reaches the whole server when its server-level field is
         ...facts,
       },
     ];
-    connection.dialog.labels = [...(connection.dialog.labels ?? []), { field: name, text: `The ${name}` }];
+    dialogIn(connection).labels = [...(dialogIn(connection).labels ?? []), { field: name, text: `The ${name}` }];
   };
 
   test("is admitted with a schema level and its server level's field among the connection's fields", () => {
@@ -10151,20 +10160,16 @@ describe("an engine that reaches the whole server when its server-level field is
     expect(refusalsFor(serverLevel((m) => (objectsOf(m).containerLevels = [])))).toEqual([]);
   });
 
-  test("a connection that still states serverLevelWithoutDatabase is refused as an unknown key, and one that leaves serverLevel out as a missing key", () => {
+  test("a connection that still states serverLevelWithoutDatabase is refused as an unknown key, and one that leaves serverLevel out is admitted", () => {
     const CONNECTION = "/engines/0/connection";
     const stale = manifest((m) => {
       delete connectionOf(m).serverLevel;
       connectionOf(m).serverLevelWithoutDatabase = false;
     });
 
-    expect(refusalsFor(stale)).toEqual([
-      refusal("missing-key", CONNECTION, "serverLevel"),
-      refusal("unknown-key", CONNECTION, "serverLevelWithoutDatabase"),
-    ]);
-    expect(refusalsFor(manifest((m) => delete connectionOf(m).serverLevel))).toEqual([
-      refusal("missing-key", CONNECTION, "serverLevel"),
-    ]);
+    expect(refusalsFor(stale)).toEqual([refusal("unknown-key", CONNECTION, "serverLevelWithoutDatabase")]);
+    // The member left out is the engine's only spelling of no server level (#3252).
+    expect(refusalsFor(manifest((m) => delete connectionOf(m).serverLevel))).toEqual([]);
   });
 
   test("a server level whose field the connection does not take is refused as server-level-field-undeclared", () => {
@@ -10209,7 +10214,7 @@ describe("an engine that reaches the whole server when its server-level field is
     // serviceName of the vocabulary, and a declared agent-identity field outside the fingerprint, are admitted.
     const service = serverLevel((m) => {
       connectionOf(m).fields = [...connectionOf(m).fields, "serviceName"];
-      connectionOf(m).dialog.placement = [{ field: "serviceName", where: "advanced" }];
+      dialogOf(m).placement = [{ field: "serviceName", where: "advanced" }];
       connectionOf(m).serverLevel = {
         field: "serviceName",
         label: "Pluggable database",
@@ -10785,7 +10790,7 @@ describe("one engine declaration", () => {
   test("an engine declaration's dialog is held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
     declaration.connection.fields.push("serviceName");
-    declaration.connection.dialog.hints = [{ field: "warehouse", text: "w" }];
+    dialogIn(declaration.connection).hints = [{ field: "warehouse", text: "w" }];
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10813,9 +10818,9 @@ describe("refusals carry no value", () => {
     const changed = plant(
       manifest((m) => {
         signInShaped(m);
-        connectionOf(m).dialog.labels = [{ field: "user", text: "Login" }];
-        connectionOf(m).dialog.hints = [{ field: "user", text: "The login name." }];
-        connectionOf(m).dialog.placeholders = [{ field: "user", text: "admin" }];
+        dialogOf(m).labels = [{ field: "user", text: "Login" }];
+        dialogOf(m).hints = [{ field: "user", text: "The login name." }];
+        dialogOf(m).placeholders = [{ field: "user", text: "admin" }];
         connectionOf(m).credentialWarnings = [{ kind: "no-secret", message: "Set a password." }];
         connectionOf(m).fieldRules = [
           fieldRule("host", {
@@ -13047,7 +13052,7 @@ describe("the optional facts of the connection", () => {
         dialog: { control, save: "typed", icon: null },
       },
     ];
-    connectionOf(m).dialog.labels = [{ field: "routeNote", text: "Route note" }];
+    dialogOf(m).labels = [{ field: "routeNote", text: "Route note" }];
   };
   const readerPaste = (members: Json = {}) => ({
     reader: "pasteReader",
@@ -13085,8 +13090,9 @@ describe("the optional facts of the connection", () => {
     [
       "dialog/shownWhen",
       null,
-      (m) => delete connectionOf(m).dialog.shownWhen,
-      (m) => (connectionOf(m).dialog.shownWhen = []),
+      // The dialog states an order, so it is a record of its own with or without its conditions.
+      (m) => (connectionOf(m).dialog = { order: ["host"] }),
+      (m) => (connectionOf(m).dialog = { order: ["host"], shownWhen: [] }),
     ],
     ["import", null, (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
   ];
@@ -13140,7 +13146,7 @@ describe("the optional facts of the connection", () => {
         ...members,
       },
     ];
-    connectionOf(m).dialog.labels = [{ field: "routeNote", text: "Route note" }];
+    dialogOf(m).labels = [{ field: "routeNote", text: "Route note" }];
   };
   /** A paste reading a URL form of one scheme that states neither a reader, nor user and database, nor a TLS mode. */
   const bareFormPaste = (form: Json = {}, scheme: Json = {}, paste: Json = {}) => ({
@@ -13191,8 +13197,9 @@ describe("the optional facts of the connection", () => {
       (list) =>
         [
           `dialog/${list}`,
-          (m: Json) => delete connectionOf(m).dialog[list],
-          (m: Json) => (connectionOf(m).dialog[list] = []),
+          // The dialog states an order, so it is a record of its own with or without the list.
+          (m: Json) => (connectionOf(m).dialog = { order: ["host"] }),
+          (m: Json) => (connectionOf(m).dialog = { order: ["host"], [list]: [] }),
         ] as const,
     ),
     ["hostUriSchemes", (m) => delete connectionOf(m).hostUriSchemes, (m) => (connectionOf(m).hostUriSchemes = [])],
@@ -13205,6 +13212,44 @@ describe("the optional facts of the connection", () => {
       expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${CONNECTION}/${member}`)]);
     },
   );
+
+  /** A dialog that states one label and `members`, so it is a record of its own whichever members it leaves out. */
+  const labelledDialog = (members: Json = {}) => ({ labels: [{ field: "host", text: "Server" }], ...members });
+  // Each member stage 4.5 of #3252 converts under the amended rule, by its path, a change that leaves it out and a change
+  // that states its default, refused as default-stated alone.
+  const leftOutUnderAmendedRule: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
+    [
+      "dialog/order",
+      (m) => (connectionOf(m).dialog = labelledDialog()),
+      (m) => (connectionOf(m).dialog = labelledDialog({ order: [] })),
+    ],
+    [
+      "dialog/absentValues",
+      (m) => (connectionOf(m).dialog = labelledDialog()),
+      (m) => (connectionOf(m).dialog = labelledDialog({ absentValues: [] })),
+    ],
+    [
+      "readsTrustMaterial",
+      (m) => delete connectionOf(m).readsTrustMaterial,
+      (m) => (connectionOf(m).readsTrustMaterial = false),
+    ],
+    ["serverLevel", (m) => delete connectionOf(m).serverLevel, (m) => (connectionOf(m).serverLevel = null)],
+  ];
+
+  test.each(leftOutUnderAmendedRule)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${CONNECTION}/${member}`)]);
+    },
+  );
+
+  test("a manifest that leaves the dialog out is admitted, and an empty dialog is refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => delete connectionOf(m).dialog))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (connectionOf(m).dialog = {})))).toEqual([
+      refusal("too-few", `${CONNECTION}/dialog`),
+    ]);
+  });
 
   test("a seed-only block stating a projection refusal is refused as an unknown key", () => {
     // Nothing read the sentence since the served records replaced the generated catalog: another engine's seed carrying

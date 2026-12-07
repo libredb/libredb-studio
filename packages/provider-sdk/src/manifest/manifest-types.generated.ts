@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "e5909e8f2103f9636fbe7e0be618075b62bb751d6c7200f29ca6ae269387b892";
+export const MANIFEST_SCHEMA_SHA256 = "4700e78e8162ff9a510c075747a61dda685596e00d0cb4406e72502ae3758dc9";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -392,17 +392,17 @@ export interface Connection {
   readonly refused: readonly RefusedField[];
   readonly connectionString: ConnectionStringOffer;
   readonly tls: TlsOffer;
-  /** Whether the engine's provider is handed the CA certificates of the file NODE_EXTRA_CA_CERTS names, as data: true where its TLS library does not read Node.js's trust store, so the variable never reaches it on its own. Not a claim: no gate reads it, the certificates are the operator's public ones, and a provider that needs them and does not ask fails to verify, never verifies less. */
-  readonly readsTrustMaterial: boolean;
+  /** Whether the engine's provider is handed the CA certificates of the file NODE_EXTRA_CA_CERTS names, as data: true where its TLS library does not read Node.js's trust store, so the variable never reaches it on its own; left out where the provider is handed none. Not a claim: no gate reads it, the certificates are the operator's public ones, and a provider that needs them and does not ask fails to verify, never verifies less. */
+  readonly readsTrustMaterial?: true;
   readonly sshTunnel: SshTunnelOffered | SshTunnelRefused;
   /** The fields that name a file on Studio's own host the provider reads, which core admits through its reserved-path refusal before the provider reads it: each a field the engine declares for itself with no dialog, so only the operator's seed file sets it, and of a class other than secret, since the path is stored readable and the file it names holds the secret. The provider receives the admitted paths, never the field's own value. */
   readonly hostPathFields: readonly DeclaredFieldName[];
   /** Whether the engine opens a file on Studio's own host as its database. */
   readonly opensLocalFile: boolean;
-  /** The server level of an engine whose connection reaches every database of the server where one field is empty: the field that selects the database and the words of the level above the model's levels; null where the engine has none. */
-  readonly serverLevel: ServerLevel | null;
+  /** The server level of an engine whose connection reaches every database of the server where one field is empty: the field that selects the database and the words of the level above the model's levels; left out where the engine has none. */
+  readonly serverLevel?: ServerLevel;
   readonly agentCredential?: AgentCredential;
-  readonly dialog: ConnectionDialog;
+  readonly dialog?: ConnectionDialog;
   /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; left out where it accepts none. */
   readonly hostUriSchemes?: readonly HostUriScheme[];
   readonly hostEndpoint?: HostEndpointForm;
@@ -471,10 +471,10 @@ export interface RefusedField {
   readonly refusal: string;
 }
 
-/** How the connection dialog presents the engine's fields. Each list holds at most one entry per field, each naming a field the engine takes; a field with no entry keeps the dialog's own word, and a list with no entry is left out. */
+/** How the connection dialog presents the engine's fields. Each list holds at most one entry per field, each naming a field the engine takes; a field with no entry keeps the dialog's own word, and a list with no entry is left out. The dialog states at least one member, and is left out where it states none. */
 export interface ConnectionDialog {
-  /** The order the dialog draws the fields in, the fields left out drawn after them; null where the dialog keeps its own order. */
-  readonly order: readonly DialogFieldName[] | null;
+  /** The order the dialog draws the fields in, the fields left out drawn after them; left out where the dialog keeps its own order. */
+  readonly order?: readonly DialogFieldName[];
   readonly labels?: readonly FieldLabel[];
   readonly hints?: readonly FieldHint[];
   readonly placeholders?: readonly FieldPlaceholder[];
@@ -484,8 +484,8 @@ export interface ConnectionDialog {
   readonly options?: readonly FieldOptions[];
   /** The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required. Left out where the dialog draws every field. */
   readonly shownWhen?: readonly FieldShownWhen[];
-  /** The value a connection that leaves a field absent is read as, declared for a field a condition reads. */
-  readonly absentValues: readonly FieldAbsentValue[];
+  /** The value a connection that leaves a field absent is read as, declared for a field a condition reads; left out where no condition reads a field. */
+  readonly absentValues?: readonly FieldAbsentValue[];
 }
 
 /** The label the dialog draws for a field in place of its own. */

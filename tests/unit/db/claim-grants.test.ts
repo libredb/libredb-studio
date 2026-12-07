@@ -711,10 +711,22 @@ describe("Studio's grant of each connection claim", () => {
     label: "Pluggable database",
     labelPlural: "Pluggable databases",
   });
+  /** The server level a declaration that leaves the member out requests, as the projection reads it (#3252). */
+  const leftOutLevel = () => {
+    const [leftOut] = admittedManifest("acmenolevel", (engine) => {
+      delete (engine.connection as { serverLevel?: unknown }).serverLevel;
+    }).engines;
+    if (leftOut === undefined) throw new Error("the planted manifest of acmenolevel has no engine");
+    return projectClaimRequests([leftOut]).acmenolevel.connection.serverLevel;
+  };
+  // A request is null, a declaration's server level left out as the projection requests it, or a record.
   const SERVER_LEVEL_CASES = [
     [null, false, null, null],
     [null, true, { field: null }, null],
     [null, undefined, { field: null }, null],
+    ["left out", false, null, null],
+    ["left out", true, { field: null }, null],
+    ["left out", undefined, { field: null }, null],
     [SERVICE_LEVEL, false, { field: "serviceName" }, null],
     [SERVICE_LEVEL, true, { field: "serviceName" }, SERVICE_LEVEL],
     [SERVICE_LEVEL, undefined, { field: "serviceName" }, null],
@@ -725,7 +737,7 @@ describe("Studio's grant of each connection claim", () => {
     (requested, row, atAdmission, atCatalogChoice) => {
       const engine = row === undefined ? UNRECORDED : "libredb";
       const against = row === undefined ? null : rowWith(engine, { serverLevelWithoutDatabase: row });
-      const asked = requested === null ? null : { ...requested };
+      const asked = requested === null ? null : requested === "left out" ? leftOutLevel() : { ...requested };
       const granted = grantOf(engine, request({}, {}, { serverLevel: asked }), against);
 
       expect([granted.serverLevelAtAdmission, granted.serverLevelAtCatalogChoice]).toEqual([

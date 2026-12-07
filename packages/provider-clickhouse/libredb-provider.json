@@ -89,26 +89,22 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "placeholders": [
             {
               "field": "connectionString",
               "text": "mongodb://localhost:27017/mydb  or  mongodb+srv://..."
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [],

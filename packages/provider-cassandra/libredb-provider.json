@@ -59,20 +59,17 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "database",
@@ -100,8 +97,7 @@
               "field": "localDataCenter",
               "where": "open"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [],

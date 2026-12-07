@@ -18,7 +18,8 @@
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
- * each as the declaration states it, the `import` only where it states one: a pattern as its source and flags, and a
+ * each as the declaration states it, the `dialog`, the `hostUriSchemes` and the `import` only where it states them
+ * (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
  * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
  * package function runs in a browser: an import is read on Studio's server by the importer the engine's package exports.
  *
@@ -156,13 +157,13 @@ export interface AuthoredDeclaration {
       readonly seedCheck: ConnectionStringOffer["seedCheck"];
     };
     readonly tls: Connection["tls"];
-    readonly readsTrustMaterial: Connection["readsTrustMaterial"];
+    readonly readsTrustMaterial?: Connection["readsTrustMaterial"];
     readonly sshTunnel: Connection["sshTunnel"];
     readonly hostPathFields: Connection["hostPathFields"];
     readonly opensLocalFile: Connection["opensLocalFile"];
-    readonly serverLevel: Connection["serverLevel"];
+    readonly serverLevel?: Connection["serverLevel"];
     readonly agentCredential?: Connection["agentCredential"];
-    readonly dialog: Connection["dialog"];
+    readonly dialog?: Connection["dialog"];
     readonly hostUriSchemes?: Connection["hostUriSchemes"];
     readonly credentialWarnings: Connection["credentialWarnings"];
     readonly fieldRules: Connection["fieldRules"];
@@ -215,10 +216,11 @@ export type SqlWritingEntry = NonNullable<SqlWriting>;
 export type MigrationDdlEntry = NonNullable<MigrationDdl>;
 
 /**
- * The connection claims a declaration authors, in the declaration's own member order: its agent credential composed
- * (`composeConnection`), null where it states none.
+ * The connection claims a declaration authors, in the declaration's own member order: its server level and its agent
+ * credential composed (`composeConnection`), each null where it states none.
  */
-export type ConnectionClaims = Pick<Connection, "sshTunnel" | "hostPathFields" | "opensLocalFile" | "serverLevel"> & {
+export type ConnectionClaims = Pick<Connection, "sshTunnel" | "hostPathFields" | "opensLocalFile"> & {
+  readonly serverLevel: ComposedConnection["serverLevel"];
   readonly agentCredential: ComposedConnection["agentCredential"];
 };
 
@@ -320,7 +322,8 @@ export interface ConnectionFormEntry {
   readonly displayName: EngineDeclaration["displayName"];
   readonly defaults: Connection["defaults"];
   readonly tls: Connection["tls"];
-  readonly dialog: Connection["dialog"];
+  /** The dialog, left out where the declaration states none. */
+  readonly dialog?: Connection["dialog"];
   /** The Host URI schemes, left out where the declaration states none. */
   readonly hostUriSchemes?: Connection["hostUriSchemes"];
   readonly fieldRules: Connection["fieldRules"];
@@ -549,7 +552,7 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
         ? undefined
         : Object.freeze(credentialWarnings.map((warning) => warningOf(warning))),
     ),
-    readsTrustMaterial: recordOf(ordered, ({ connection }) => connection.readsTrustMaterial),
+    readsTrustMaterial: recordOf(ordered, ({ composed }) => composed.readsTrustMaterial),
     connectionStringAccepted: recordOf(ordered, ({ connection }) => connection.connectionString.accepted),
     dialogOffersUri: recordOf(ordered, ({ composed }) => composed.connectionString.dialogOffersUri),
   });
@@ -580,9 +583,9 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
       displayName,
       defaults: connection.defaults,
       tls: connection.tls,
-      dialog: connection.dialog,
       fieldRules: connection.fieldRules,
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
       ...(connection.hostUriSchemes === undefined ? {} : { hostUriSchemes: connection.hostUriSchemes }),
       ...(connection.import === undefined ? {} : { import: connection.import }),
     }),
@@ -819,24 +822,25 @@ export function projectQueryEditorFacts(
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
 export function projectClaimRequests(declarations: readonly AuthoredDeclaration[]): ClaimRequests {
-  return recordOf(inIdOrder(declarations), ({ policy, mcp, connection, facets, agent }) =>
-    frozenCopy<ClaimRequestEntry>({
+  return recordOf(inIdOrder(declarations), ({ policy, mcp, connection, facets, agent }) => {
+    const { serverLevel, agentCredential } = composeConnection(connection);
+    return frozenCopy<ClaimRequestEntry>({
       policy,
       mcp,
       connection: {
         sshTunnel: connection.sshTunnel,
         hostPathFields: connection.hostPathFields,
         opensLocalFile: connection.opensLocalFile,
-        serverLevel: connection.serverLevel,
-        agentCredential: composeConnection(connection).agentCredential,
+        serverLevel,
+        agentCredential,
       },
       facets: { agentReadings: facets.agentReadings },
       agent: {
         statementLanguage: agent.statementLanguage,
         catalogReadCommandShaped: agent.overlay?.dialect?.catalogRead?.commandShaped === true,
       },
-    }),
-  );
+    });
+  });
 }
 
 /**

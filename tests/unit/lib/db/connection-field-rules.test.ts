@@ -174,8 +174,8 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     ).toBeUndefined();
   });
 
-  // The probe of `engines[].connection.dialog.absentValues` in the isolation ratchet's STAMPED_MEMBERS: at its none,
-  // an empty list, an absent controlling field meets no condition, so the open check skips the required secret.
+  // An absent controlling field is read as the absent value its dialog states; where the dialog states none, it meets
+  // no condition, so the open check skips the required secret.
   test("a required secret under a field condition is refused blank where the condition's absent value meets it, and passes where no absent value is stated", () => {
     const sentence = `Enter the password (${randomUUID()}).`;
     const conditioned: FieldRuleSpec = {

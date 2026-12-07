@@ -871,24 +871,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
   },
-  {
-    member: "engines[].connection.dialog.absentValues",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/db/connection-field-rules.test.ts",
-      test: "a required secret under a field condition is refused blank where the condition's absent value meets it, and passes where no absent value is stated",
-    },
-    reason: "At its none, an empty list, the open check skips its required-secret refusal.",
-  },
-  {
-    member: "engines[].connection.dialog.order",
-    fails: "one spelling",
-    probe: {
-      file: "tests/unit/lib/db/connection-form-of.test.ts",
-      test: "a dialog order stated as null and one stated as an empty list both draw the fields in the engine's own order",
-    },
-    reason: "A stated null and an empty list both keep the dialog's own order, two spellings of one none.",
-  },
   { member: "engines[].connection.fieldRules", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.fieldRules[].charRange",
@@ -920,25 +902,7 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, false, under a row that grants no local file, the reserved-path refusal is skipped and the name is handed on as a field.",
   },
-  {
-    member: "engines[].connection.readsTrustMaterial",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/provider-host/open-context.test.ts",
-      test: "trust material is read only for a declaration that reads it, and egress is core's decision",
-    },
-    reason: "At its none, false, an unreadable trust file is not refused.",
-  },
   { member: "engines[].connection.refused", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].connection.serverLevel",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/db/claim-grants.test.ts",
-      test: "a server level request is read per gate: at governance admission the field its request names, or no field where it requests none and its row grants the level or no row exists; at the choice of database the requested record only where its row grants it: request %p, record %p",
-    },
-    reason: "At its none, null, governance admission skips its server level refusal.",
-  },
   {
     member: "engines[].connection.tls.modes",
     fails: "one spelling",

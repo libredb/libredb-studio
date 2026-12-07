@@ -82,19 +82,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "secret",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -156,8 +153,7 @@
               "field": "database",
               "text": "default"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "https",

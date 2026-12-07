@@ -752,9 +752,9 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/mcp/metadataReadChangesState": true,
       "/engines/0/connection/opensLocalFile": true,
       "/engines/0/connection/hostPathFields": [],
-      // Forced: a server level, the restrictive value at governance admission, is refused for a local-file engine; null
-      // is the restrictive value at the choice of database.
-      "/engines/0/connection/serverLevel": null,
+      // Forced: a server level, the restrictive value at governance admission, is refused for a local-file engine; none
+      // is the restrictive value at the choice of database, left out, its one spelling (#3252).
+      "/engines/0/connection/serverLevel": undefined,
       "/engines/0/connection/sshTunnel/offered": false,
       // Left out, an engine's one spelling of no agent credential and no seed-only field (#3252).
       "/engines/0/connection/agentCredential": undefined,

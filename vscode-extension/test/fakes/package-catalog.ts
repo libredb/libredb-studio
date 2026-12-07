@@ -196,9 +196,12 @@ export function plantedPackageCatalog(
   (raw.compatibility[0] as Record<string, unknown>).engine = PACKAGE_ENGINE;
   engine.connection.defaults = { port: PACKAGE_FORM.port };
   engine.connection.tls = { modes: [] };
-  engine.connection.dialog.labels = [{ field: "host", text: PACKAGE_FORM.hostLabel }];
-  engine.connection.dialog.hints = [{ field: "host", text: PACKAGE_FORM.hostHint }];
-  engine.connection.dialog.placeholders = [{ field: "host", text: PACKAGE_FORM.hostPlaceholder }];
+  // The minimal manifest's engine leaves its dialog out, so the planted engine states one of its own.
+  engine.connection.dialog = {
+    labels: [{ field: "host", text: PACKAGE_FORM.hostLabel }],
+    hints: [{ field: "host", text: PACKAGE_FORM.hostHint }],
+    placeholders: [{ field: "host", text: PACKAGE_FORM.hostPlaceholder }],
+  };
   edit(engine);
   const verdict = hostManifestValidator(readFileSync(SCHEMA_FILE)).validate(raw);
   if (!verdict.admitted) {
@@ -347,8 +350,7 @@ export function opensFile(engine: Editable): void {
     offered: false,
     refusal: "This engine opens a file, so there is no address to forward.",
   };
-  // The engine takes no field the planted dialog labels, hints or exemplifies, so it leaves the three lists out.
-  delete engine.connection.dialog.labels;
-  delete engine.connection.dialog.hints;
-  delete engine.connection.dialog.placeholders;
+  // The engine takes no field the planted dialog labels, hints or exemplifies, so it leaves the three lists out, and
+  // with them the dialog, which states nothing else.
+  delete (engine.connection as Record<string, unknown>).dialog;
 }

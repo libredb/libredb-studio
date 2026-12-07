@@ -86,9 +86,9 @@ describe("connectionFormOf", () => {
           withDialogFacts(planted);
           if (!leaveOut) return;
           // An engine whose dialog draws every field and offers no import leaves both members out (#3247); with no
-          // condition nothing reads the select's absent value, so it goes too.
+          // condition nothing reads the select's absent value, so it goes too (#3252).
           delete (planted.connection.dialog as Record<string, unknown>).shownWhen;
-          (planted.connection.dialog as Record<string, unknown>).absentValues = [];
+          delete (planted.connection.dialog as Record<string, unknown>).absentValues;
           delete planted.connection.import;
         },
       }).client.engines.find(({ id }) => id === "acmeform");
@@ -117,11 +117,11 @@ describe("connectionFormOf", () => {
       acmebare: (planted) => {
         withDialogFacts(planted);
         // Fields that need neither a placement nor choices, so each of the dialog's lists has nothing to state and the
-        // dialog leaves every one of them out (#3252), with the Host URI schemes and the engine's own fields.
+        // dialog is left out whole (#3252), with the Host URI schemes and the engine's own fields.
         planted.connection.fields = ["host", "port", "user", "password", "database"];
         delete planted.connection.declaredFields;
         delete planted.connection.hostUriSchemes;
-        planted.connection.dialog = { order: null, absentValues: [] };
+        delete planted.connection.dialog;
         planted.connection.fieldRules = [];
         planted.connection.credentialWarnings = [];
       },
@@ -186,24 +186,28 @@ describe("connectionFormOf", () => {
     );
   });
 
-  // The probe of `engines[].connection.dialog.order` in the isolation ratchet's STAMPED_MEMBERS: null and an empty
-  // list are two spellings of one reading, so the member fails the rule's one-spelling test and stays required.
-  test("a dialog order stated as null and one stated as an empty list both draw the fields in the engine's own order", () => {
-    const drawnUnder = (order: readonly string[] | null) => {
+  test("a dialog that leaves its order out draws the fields in the engine's own order", () => {
+    // The member left out is the dialog's only spelling of keeping the engine's own order (#3252).
+    const drawnUnder = (order: readonly string[] | undefined) => {
       const engine = plantedClientCatalog(["acmeform"], [], {
         acmeform: (planted) => {
           withDialogFacts(planted);
-          (planted.connection.dialog as { order: readonly string[] | null }).order = order;
+          const dialog = planted.connection.dialog as { order?: readonly string[] };
+          if (order === undefined) delete dialog.order;
+          else dialog.order = order;
         },
       }).client.engines.find(({ id }) => id === "acmeform");
       if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
-      return connectionFormLayout(composeServedForm(engine), {}).body;
+      const form = composeServedForm(engine);
+      return { form, body: connectionFormLayout(form, {}).body };
     };
-    const ownOrder = drawnUnder(null);
-    expect(drawnUnder([])).toEqual(ownOrder);
-    // The control: an order that names a field draws it first, so the two spellings above did not draw it by chance.
-    expect(drawnUnder(["saslMechanism"])).not.toEqual(ownOrder);
-    expect(drawnUnder(["saslMechanism"])[0]).toEqual({ kind: "field", field: "saslMechanism" });
+    const ownOrder = drawnUnder(undefined);
+    expect(Object.hasOwn(ownOrder.form, "dialogOrder")).toBe(false);
+    // The fields in the order the engine lists them, which an order naming that list draws the same.
+    expect(drawnUnder(ownOrder.form.connectionFields).body).toEqual(ownOrder.body);
+    // The control: an order that names a field draws it first, so the order left out did not draw the same by chance.
+    expect(drawnUnder(["saslMechanism"]).body).not.toEqual(ownOrder.body);
+    expect(drawnUnder(["saslMechanism"]).body[0]).toEqual({ kind: "field", field: "saslMechanism" });
   });
 });
 

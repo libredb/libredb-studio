@@ -276,11 +276,11 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
           },
     );
     const options = declared.flatMap(({ name, choices }) => (choices === undefined ? [] : [{ field: name, choices }]));
-    if (options.length > 0) connection.dialog.options = [...(connection.dialog.options ?? []), ...options];
-    connection.dialog.labels = [
-      ...(connection.dialog.labels ?? []),
-      ...declared.map(({ name, label }) => ({ field: name, text: label })),
-    ];
+    // The dialog is stated here where the manifest leaves it out, since every declared field has a label.
+    const dialog = connection.dialog ?? {};
+    if (options.length > 0) dialog.options = [...(dialog.options ?? []), ...options];
+    dialog.labels = [...(dialog.labels ?? []), ...declared.map(({ name, label }) => ({ field: name, text: label }))];
+    connection.dialog = dialog;
   }
   return manifest;
 }

@@ -129,9 +129,8 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
         (engine as Record<string, unknown>).displayName = "Acme Keys";
         const connection = engine.connection as Record<string, unknown>;
         connection.fields = ["host", "port", "user", "privateKey", "privateKeyPassphrase", "password"];
-        (connection.dialog as Record<string, unknown>).placeholders = [
-          { field: "privateKey", text: pemArmour("BEGIN") },
-        ];
+        // The minimal manifest's engine leaves its dialog out (#3252), so the placeholder is its one member.
+        connection.dialog = { placeholders: [{ field: "privateKey", text: pemArmour("BEGIN") }] };
       },
     }).client;
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });

@@ -20,11 +20,13 @@
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   AgentCredential,
+  ConnectionDialog,
   ConnectionStringUrlForm,
   ConnectionStringUrlScheme,
   DeclaredConnectionField,
   EngineDeclaration,
   SeedOnly,
+  ServerLevel,
 } from "@libredb/provider-sdk/manifest";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 
@@ -38,6 +40,8 @@ export interface ConnectionSource {
   readonly seedOnly?: Connection["seedOnly"];
   readonly connectionString: Pick<ConnectionStringOffer, "dialogOffersUri">;
   readonly agentCredential?: Connection["agentCredential"];
+  readonly readsTrustMaterial?: Connection["readsTrustMaterial"];
+  readonly serverLevel?: Connection["serverLevel"];
 }
 
 /** A field an engine declares for itself, with whether a reference written in it is resolved composed: false where unstated. */
@@ -47,14 +51,17 @@ export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "re
 
 /**
  * An admitted declaration's connection as the server's readers take it, each member required: the fields the engine
- * declares for itself, none where it declares none; its seed-only row and its agent credential, null where it states
- * none; and whether its dialog offers a connection string box, false where it offers none.
+ * declares for itself, none where it declares none; its seed-only row, its agent credential and its server level, null
+ * where it states none; whether its dialog offers a connection string box, false where it offers none; and whether its
+ * provider is handed the operator's trust material, false where it is handed none.
  */
 export interface ComposedConnection {
   readonly declaredFields: readonly ComposedDeclaredField[];
   readonly seedOnly: SeedOnly | null;
   readonly connectionString: { readonly dialogOffersUri: boolean };
   readonly agentCredential: AgentCredential | null;
+  readonly readsTrustMaterial: boolean;
+  readonly serverLevel: ServerLevel | null;
 }
 
 /** `connection`, an admitted declaration's, composed (`ComposedConnection`). Frozen at its top two levels and each field. */
@@ -76,23 +83,21 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
         absentReading("engines[].connection.connectionString.dialogOffersUri"),
     }),
     agentCredential: connection.agentCredential ?? absentReading("engines[].connection.agentCredential"),
+    readsTrustMaterial: connection.readsTrustMaterial ?? absentReading("engines[].connection.readsTrustMaterial"),
+    serverLevel: connection.serverLevel ?? absentReading("engines[].connection.serverLevel"),
   });
 }
 
 /**
  * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
  * dialog's labels, hints, placeholders, placements and choices, none where the dialog keeps its own word or the engine
- * takes no field that needs one; the dialog's field conditions (`shownWhen`), none where the dialog draws every field;
- * the Host URI schemes, none where the Host box accepts no URI; and the import, null where the dialog offers none.
+ * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
+ * draws every field; the dialog's order, none where it keeps the engine's own; the Host URI schemes, none where the
+ * Host box accepts no URI; and the import, null where the dialog offers none. A dialog the declaration leaves out
+ * whole is composed as one that states none of its members.
  */
 export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "hostUriSchemes" | "import"> {
-  readonly dialog: Omit<
-    ConnectionFormEntry["dialog"],
-    "labels" | "hints" | "placeholders" | "placement" | "options" | "shownWhen"
-  > &
-    Required<Pick<ConnectionFormEntry["dialog"], "labels" | "hints" | "placeholders" | "placement" | "options">> & {
-      readonly shownWhen: NonNullable<ConnectionFormEntry["dialog"]["shownWhen"]>;
-    };
+  readonly dialog: Required<ConnectionDialog>;
   readonly hostUriSchemes: NonNullable<ConnectionFormEntry["hostUriSchemes"]>;
   readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
 }
@@ -103,13 +108,14 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
   return Object.freeze({
     ...entry,
     dialog: Object.freeze({
-      ...dialog,
-      labels: dialog.labels ?? absentReading("engines[].connection.dialog.labels"),
-      hints: dialog.hints ?? absentReading("engines[].connection.dialog.hints"),
-      placeholders: dialog.placeholders ?? absentReading("engines[].connection.dialog.placeholders"),
-      placement: dialog.placement ?? absentReading("engines[].connection.dialog.placement"),
-      options: dialog.options ?? absentReading("engines[].connection.dialog.options"),
-      shownWhen: dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
+      order: dialog?.order ?? absentReading("engines[].connection.dialog.order"),
+      labels: dialog?.labels ?? absentReading("engines[].connection.dialog.labels"),
+      hints: dialog?.hints ?? absentReading("engines[].connection.dialog.hints"),
+      placeholders: dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders"),
+      placement: dialog?.placement ?? absentReading("engines[].connection.dialog.placement"),
+      options: dialog?.options ?? absentReading("engines[].connection.dialog.options"),
+      shownWhen: dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
+      absentValues: dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues"),
     }),
     hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
     import: entry.import ?? absentReading("engines[].connection.import"),

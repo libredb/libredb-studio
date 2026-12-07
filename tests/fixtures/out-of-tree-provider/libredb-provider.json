@@ -49,18 +49,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "This in-memory engine has no network address, so a connection never runs through an SSH tunnel."
         },
         "hostPathFields": [],
         "opensLocalFile": true,
-        "serverLevel": null,
-        "dialog": {
-          "order": null,
-          "absentValues": []
-        },
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

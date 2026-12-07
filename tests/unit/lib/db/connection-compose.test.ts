@@ -38,7 +38,7 @@ function formEntryOf(engine: EngineDeclaration): ConnectionFormEntry {
     displayName: engine.displayName,
     defaults: connection.defaults,
     tls: connection.tls,
-    dialog: connection.dialog,
+    ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
     hostUriSchemes: connection.hostUriSchemes,
     fieldRules: connection.fieldRules,
     ...(connection.import === undefined ? {} : { import: connection.import }),
@@ -87,7 +87,12 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
     () => composeConnection({ ...smallestEngine().connection, connectionString: {} }).connectionString.dialogOffersUri,
   ],
   [`${CONNECTION}.agentCredential`, () => composeConnection(connectionWithout("agentCredential")).agentCredential],
-  ...(["labels", "hints", "placeholders", "placement", "options"] as const).map(
+  [
+    `${CONNECTION}.readsTrustMaterial`,
+    () => composeConnection(connectionWithout("readsTrustMaterial")).readsTrustMaterial,
+  ],
+  [`${CONNECTION}.serverLevel`, () => composeConnection(connectionWithout("serverLevel")).serverLevel],
+  ...(["labels", "hints", "placeholders", "placement", "options", "order", "absentValues"] as const).map(
     (list) =>
       [
         `${CONNECTION}.dialog.${list}` as AbsentReadingMember,
@@ -130,6 +135,8 @@ describe("composing an engine's connection", () => {
       seedOnly: absentReading("engines[].connection.seedOnly"),
       connectionString: { dialogOffersUri: absentReading("engines[].connection.connectionString.dialogOffersUri") },
       agentCredential: absentReading("engines[].connection.agentCredential"),
+      readsTrustMaterial: absentReading("engines[].connection.readsTrustMaterial"),
+      serverLevel: absentReading("engines[].connection.serverLevel"),
     });
     expect(Object.isFrozen(composed)).toBe(true);
     expect(Object.isFrozen(composed.connectionString)).toBe(true);
@@ -167,6 +174,33 @@ describe("composing an engine's connection", () => {
     const value = composed();
     expect(value).not.toBeUndefined();
     expect(value).toEqual(absentReading(member));
+  });
+
+  test("a dialog that leaves its order out draws the engine's own order, and one that leaves its absent values out states none", () => {
+    const entry = formEntryOf(smallestEngine());
+    const withoutDialog: Partial<Record<string, unknown>> = { ...entry };
+    delete withoutDialog.dialog;
+    const labelled = { ...entry, dialog: { labels: [{ field: "host", text: "Server" }] } } as ConnectionFormEntry;
+
+    // A dialog left out whole and one that states only a label compose the same order and absent values: no order, so
+    // the dialog draws the fields in the order the engine lists them, and no absent value.
+    for (const form of [
+      composeFormEntry(withoutDialog as unknown as ConnectionFormEntry),
+      composeFormEntry(labelled),
+    ]) {
+      expect(form.dialog.order).toEqual([]);
+      expect(form.dialog.order).toBe(absentReading("engines[].connection.dialog.order"));
+      expect(form.dialog.absentValues).toEqual([]);
+      expect(form.dialog.absentValues).toBe(absentReading("engines[].connection.dialog.absentValues"));
+    }
+    expect(composeFormEntry(labelled).dialog.labels).toEqual([{ field: "host", text: "Server" }]);
+    // The control: an order and an absent value a dialog states are composed as it states them.
+    const stated = composeFormEntry({
+      ...entry,
+      dialog: { order: ["database", "host"], absentValues: [{ field: "host", value: "local" }] },
+    } as ConnectionFormEntry);
+    expect(stated.dialog.order).toEqual(["database", "host"]);
+    expect(stated.dialog.absentValues).toEqual([{ field: "host", value: "local" }]);
   });
 
   test("a member a declaration states is composed as it states it", () => {

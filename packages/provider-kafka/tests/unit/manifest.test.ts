@@ -42,7 +42,7 @@ describe("the manifest", () => {
         dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
       },
     ]);
-    expect(engine.connection.dialog.options).toEqual([
+    expect(engine.connection.dialog?.options).toEqual([
       {
         field: "saslMechanism",
         choices: ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"].map((mechanism) => ({

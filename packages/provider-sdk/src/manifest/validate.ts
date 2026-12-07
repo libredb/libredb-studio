@@ -402,6 +402,7 @@ const RULE_OF_KEYWORD: Readonly<Record<string, SchemaRefusalRule>> = Object.free
   minLength: "out-of-range",
   maxLength: "out-of-range",
   minItems: "too-few",
+  minProperties: "too-few",
   maxItems: "too-many",
   uniqueItems: "duplicate",
   oneOf: "no-variant",
@@ -571,11 +572,13 @@ function dialogRuleRefusals(
   vocabularies: FieldVocabularies,
 ): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
+  // A dialog leaves out each list it has no entry for, its conditions where it draws every field, its order where it
+  // keeps its own, and is itself left out where it states none of them.
   const { dialog } = connection;
-  // A dialog leaves out each list it has no entry for, its conditions where it draws every field.
-  const placement = dialog.placement ?? absentReading("engines[].connection.dialog.placement");
-  const options = dialog.options ?? absentReading("engines[].connection.dialog.options");
-  const shownWhen = dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen");
+  const placement = dialog?.placement ?? absentReading("engines[].connection.dialog.placement");
+  const options = dialog?.options ?? absentReading("engines[].connection.dialog.options");
+  const shownWhen = dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen");
+  const absentValues = dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues");
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
   const declaredSelects = new Set<string>(
@@ -585,13 +588,13 @@ function dialogRuleRefusals(
   );
   const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
   const entryLists = [
-    ["labels", dialog.labels ?? absentReading("engines[].connection.dialog.labels")],
-    ["hints", dialog.hints ?? absentReading("engines[].connection.dialog.hints")],
-    ["placeholders", dialog.placeholders ?? absentReading("engines[].connection.dialog.placeholders")],
+    ["labels", dialog?.labels ?? absentReading("engines[].connection.dialog.labels")],
+    ["hints", dialog?.hints ?? absentReading("engines[].connection.dialog.hints")],
+    ["placeholders", dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders")],
     ["placement", placement],
     ["options", options],
     ["shownWhen", shownWhen],
-    ["absentValues", dialog.absentValues],
+    ["absentValues", absentValues],
   ] as const;
   for (const [list, entries] of entryLists) {
     const seen = new Set<string>();
@@ -602,7 +605,7 @@ function dialogRuleRefusals(
       seen.add(field);
     });
   }
-  dialog.order?.forEach((field, index) => {
+  (dialog?.order ?? absentReading("engines[].connection.dialog.order")).forEach((field, index) => {
     if (!fields.has(field)) refusals.push(schemaRefusal("field-undeclared", `${base}/order/${index}`));
   });
 
@@ -632,7 +635,7 @@ function dialogRuleRefusals(
 
   const conditioned = new Set<string>(shownWhen.map((entry) => entry.field));
   const read = new Set<string>(shownWhen.map((entry) => entry.when.field));
-  const absent = new Set<string>(dialog.absentValues.map((entry) => entry.field));
+  const absent = new Set<string>(absentValues.map((entry) => entry.field));
   shownWhen.forEach(({ when }, index) => {
     const pointer = `${base}/shownWhen/${index}/when`;
     if (!fields.has(when.field)) refusals.push(schemaRefusal("field-undeclared", `${pointer}/field`));
@@ -645,7 +648,7 @@ function dialogRuleRefusals(
       refusals.push(schemaRefusal("absent-value-missing", `${pointer}/field`));
     }
   });
-  dialog.absentValues.forEach((entry, index) => {
+  absentValues.forEach((entry, index) => {
     const choices = choicesOf.get(entry.field);
     if (choices !== undefined && !choices.has(entry.value)) {
       refusals.push(schemaRefusal("absent-value-not-an-option", `${base}/absentValues/${index}/value`));
@@ -1771,7 +1774,7 @@ const SERVER_LEVEL_VOCABULARY_FIELDS: readonly string[] = Object.freeze(["databa
  */
 function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { connection, objects } = engine;
-  const level = connection.serverLevel;
+  const level = connection.serverLevel ?? absentReading("engines[].connection.serverLevel");
   if (level === null) return [];
   const refusals: SchemaRefusal[] = [];
   const claim = `${at}/connection/serverLevel`;
@@ -3202,7 +3205,7 @@ function declaredFieldRefusals(
   const fields = new Set<string>(connection.fields);
   const declared = new Set<string>();
   const labelled = new Set<string>(
-    (connection.dialog.labels ?? absentReading("engines[].connection.dialog.labels")).map(({ field }) => field),
+    (connection.dialog?.labels ?? absentReading("engines[].connection.dialog.labels")).map(({ field }) => field),
   );
   const seedOnlyRow = connection.seedOnly ?? absentReading("engines[].connection.seedOnly");
   const seedOnly = new Set<string>(seedOnlyRow === null ? [] : seedOnlyRow.fields);
@@ -3566,7 +3569,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       for (const [, pointer] of facetKindReferences(engine, `/engines/${index}`)) {
         refusals.push(schemaRefusal("object-kind-unstated", pointer));
       }
-      if (engine.connection.serverLevel !== null) {
+      if ((engine.connection.serverLevel ?? absentReading("engines[].connection.serverLevel")) !== null) {
         refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
     } else {
@@ -3578,7 +3581,10 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
           }
         });
       }
-      if (engine.connection.serverLevel !== null && tree !== "offered") {
+      if (
+        (engine.connection.serverLevel ?? absentReading("engines[].connection.serverLevel")) !== null &&
+        tree !== "offered"
+      ) {
         refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
       const shape = engine.objects.keyScan ?? absentReading("engines[].objects.keyScan");
@@ -3745,7 +3751,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "out-of-range":
       return `The value at ${at} is outside the range or length the provider contract allows there.`;
     case "too-few":
-      return `The list at ${at} has fewer items than the provider contract requires there.`;
+      return `The list or record at ${at} has fewer items or members than the provider contract requires there.`;
     case "too-many":
       return `The list at ${at} has more items than the provider contract allows there.`;
     case "duplicate":

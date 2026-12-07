@@ -715,7 +715,7 @@ describe("the published packages' records", () => {
     for (const { manifest } of admitted) {
       for (const declared of manifest.engines) {
         const placeholders =
-          declared.connection.dialog.placeholders ?? absentReading("engines[].connection.dialog.placeholders");
+          declared.connection.dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders");
         const example = placeholders.find(({ field }) => field === "host")?.text;
         if (example === undefined) continue;
         const engine = catalog.engines.get(declared.id) as EngineRecord;

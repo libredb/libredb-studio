@@ -562,21 +562,25 @@ describe("the manifest schema", () => {
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
     // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
-    // leaves the member out (#3252).
+    // leaves the member out, and so does one that reads no trust material, has no server level or draws its dialog
+    // as Studio does (#3252).
     expect(optional("connection")).toEqual([
       "agentCredential",
       "billedCompute",
       "declaredFields",
+      "dialog",
       "hostEndpoint",
       "hostUriSchemes",
       "import",
+      "readsTrustMaterial",
       "seedOnly",
+      "serverLevel",
     ]);
     // A paste that is no catch-all, a URL form whose password travels only in the URL, a text box with no digit
     // keyboard and a dialog with no field condition leave the member out (#3247); so do a connection string with no
     // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
     // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
-    // placement or choices (#3252).
+    // placement, choices, order or absent value (#3252).
     expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme"]);
     expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
     expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
@@ -584,9 +588,11 @@ describe("the manifest schema", () => {
     expect(optional("declaredConnectionField")).toEqual(["resolvable"]);
     expect(optional("declaredTextControl")).toEqual(["numeric"]);
     expect(optional("connectionDialog")).toEqual([
+      "absentValues",
       "hints",
       "labels",
       "options",
+      "order",
       "placeholders",
       "placement",
       "shownWhen",

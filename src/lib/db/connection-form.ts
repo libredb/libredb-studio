@@ -400,7 +400,7 @@ function composedForm(
     connectionFields: fields,
     ...(declaredFields === undefined ? {} : { declaredFields }),
     ...(fieldClasses === undefined ? {} : { fieldClasses }),
-    ...(dialog.order === null
+    ...(dialog.order.length === 0
       ? {}
       : { dialogOrder: Object.freeze(dialog.order.map((field) => dialogField(id, field, names))) }),
     ...(fieldLabels === undefined ? {} : { fieldLabels }),

@@ -51,16 +51,13 @@
         "tls": {
           "modes": []
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -94,8 +91,7 @@
               "field": "password",
               "text": ""
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [],

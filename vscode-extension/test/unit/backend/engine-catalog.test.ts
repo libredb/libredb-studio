@@ -136,11 +136,10 @@ describe("engines/list's projection", () => {
   });
 
   it("an engine whose form leaves its dialog lists out answers no label, hint or placeholder and no paste scheme", () => {
-    // The engine leaves each list and its connection string's scheme and paste out, an engine's only spelling of none
-    // (#3252).
+    // The engine leaves each list and its connection string's scheme and paste out, an engine's only spelling of none,
+    // and with them the dialog, which then states nothing (#3252).
     const { engines: served } = plantedPackageCatalog((engine) => {
-      const dialog = engine.connection.dialog as Record<string, unknown>;
-      for (const list of ["labels", "hints", "placeholders", "placement", "options"]) delete dialog[list];
+      delete (engine.connection as Record<string, unknown>).dialog;
       const connectionString = engine.connection.connectionString as Record<string, unknown>;
       delete connectionString.scheme;
       delete connectionString.paste;

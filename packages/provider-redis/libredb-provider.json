@@ -82,20 +82,14 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "dialog": {
-          "order": null,
-          "absentValues": []
         },
         "credentialWarnings": [],
         "fieldRules": [],

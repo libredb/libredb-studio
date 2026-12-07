@@ -75,15 +75,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "host",
@@ -133,8 +130,7 @@
               "field": "schema",
               "text": "catalog default"
             }
-          ],
-          "absentValues": []
+          ]
         },
         "credentialWarnings": [],
         "fieldRules": [

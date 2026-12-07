@@ -58,19 +58,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevel": null,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "password",
@@ -94,8 +91,7 @@
               "field": "database",
               "text": "Optional; empty means default. A dbName in a request body overrides it."
             }
-          ],
-          "absentValues": []
+          ]
         },
         "hostUriSchemes": [
           "http",
