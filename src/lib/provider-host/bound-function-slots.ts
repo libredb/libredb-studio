@@ -1,12 +1,12 @@
 /**
  * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
- * every one of the thirty-seven slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the twelve of an
+ * every one of the thirty-eight slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the twelve of an
  * engine's agent overlay, its statement language's request reader, the four request functions of its editor's dialect
  * row, the two of its SQL statement facts, its connection string's seed check, its SQL text's command redaction
  * reader, its statement language's confirmation reader, its connection import's reader, its statement language's
  * recommendation card check, its connection string's paste reader, the four SQL writing and six migration DDL
- * functions of its own a package's engine may name, its container discovery's function and its statement language's
- * inventory check, each of which ./package-functions binds: the twelve `callPackageFunction` calls
+ * functions of its own a package's engine may name, its container discovery's function, its statement language's
+ * inventory check and its resource discovery's function, each of which ./package-functions binds: the twelve `callPackageFunction` calls
  * for the agent overlay's dialect, the four catalog composers, the schema fold, the catalog read retry's match and
  * rewrite, the row mapper, the two profile shape tests, the statistics builder and the capture builder; the request
  * reader `readPackageRequest` calls; the four request functions of the editor's dialect row, the tree click's, Generate
@@ -24,8 +24,9 @@
  * edit and migration on Studio's server; the container discovery's function `readPackageDiscoveredConnection` calls for
  * CapRover service discovery (src/lib/seed/discovery-fingerprint.ts); and the inventory check
  * `readPackageInventoryCheck` calls for agent mode's run_read_query and plan drafts
- * (src/lib/agent/languages/declared-inventory-check.ts); each a slot whose answer form the SDK states
- * (`FUNCTION_ANSWER_FORMS`).
+ * (src/lib/agent/languages/declared-inventory-check.ts); and the resource discovery's function
+ * `readPackageResourceConnection` calls for one row of an operator resource the cluster's discovery export lists; each
+ * a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
  *
  * A package states a name only at a slot of the manifest schema of the SDK Studio is built with, so a slot Studio binds
  * no function for can arise only from an SDK that adds one: tests/unit/lib/provider-host/bound-function-slots.test.ts
@@ -74,4 +75,5 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/sqlWriting/export/createTableKey/clause",
   "/discovery/connection",
   "/statementLanguageData/agent/request/inventoryCheck",
+  "/resourceDiscovery/connection",
 ]);
