@@ -60,7 +60,7 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
   "agent/runs/[runId]":
     "reads, cancels, pauses and resumes one run's own durable ledger; the resume action drives the run in-process, which reaches a provider, but the route still requires a session (guardRoute, through src/lib/api/agent-run-access.ts)",
   "agent/runs/[runId]/artifacts/[correlationId]":
-    "hands back rows one run already stored, from process memory; no database or LLM provider is reached to answer it (GET, no POST export). Same guardRoute path as above, through src/lib/api/agent-run-access.ts, and tests/api/agent/artifacts.test.ts proves an unauthenticated caller gets 401 and reads nothing",
+    "hands back rows one run already stored, from process memory, and for a plan operation the plan drawn from those rows by the format the run's engine declares; no database or LLM provider is reached to answer it (GET, no POST export). Same guardRoute path as above, through src/lib/api/agent-run-access.ts, and tests/api/agent/artifacts.test.ts proves an unauthenticated caller gets 401 and reads nothing",
   "agent/runs/[runId]/stream":
     "follows one run's own durable ledger; no database or LLM provider (GET, no POST export). Same guardRoute path as above",
   "auth/launch": "exchanges a platform launch token for a session; a session cannot be required before one exists",

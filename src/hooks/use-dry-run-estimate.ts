@@ -12,7 +12,9 @@ export type DryRunEstimate =
   | { readonly state: "error"; readonly message: string };
 
 /**
- * Live "this query will process N" for engines whose EXPLAIN is a free dry run, asked while the person types.
+ * Live "this query will process N" for engines whose EXPLAIN is a free dry run, asked while the person types: the
+ * amount is the `processed` of the plan the query route drew from the dry run's rows, so no member of the rows is read
+ * here.
  */
 export function useDryRunEstimate(
   connection: DatabaseConnection | null | undefined,
@@ -43,11 +45,11 @@ export function useDryRunEstimate(
         });
         // A proxy's HTML error page is not JSON; the status is the useful part.
         const body = (await response.json().catch(() => ({}))) as {
-          rows?: { bytes_processed_human?: unknown }[];
+          plan?: { processed?: unknown } | null;
           error?: unknown;
         };
-        const human = body.rows?.[0]?.bytes_processed_human;
-        if (response.ok && typeof human === "string") setEstimate({ state: "ok", bytesHuman: human });
+        const processed = body.plan?.processed;
+        if (response.ok && typeof processed === "string") setEstimate({ state: "ok", bytesHuman: processed });
         else setEstimate({ state: "error", message: errorMessage(body.error) ?? `HTTP ${response.status}` });
       } catch (error) {
         if (!controller.signal.aborted) {

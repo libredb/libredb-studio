@@ -1,6 +1,6 @@
 import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { ExplainFormat } from "@/lib/db/types";
-import type { ExplainStrategy, Plan, StoredExplainPlan } from "./types";
+import type { ExplainStrategy } from "./types";
 import { postgresJsonStrategy } from "./postgres-json";
 import { postgresTextAnalyzeStrategy, postgresTextStrategy } from "./postgres-text";
 import { mysqlJsonStrategy } from "./mysql-json";
@@ -75,20 +75,4 @@ export function heldPlanOffer(format: string): PlanOffer {
     background: strategy.backgroundPlan !== false,
     liveEstimate: strategy.liveEstimate === true,
   });
-}
-
-function isStoredExplainPlan(value: unknown): value is StoredExplainPlan {
-  if (typeof value !== "object" || value === null || !("raw" in value)) return false;
-  const format = (value as { format?: unknown }).format;
-  return typeof format === "string" && Object.hasOwn(registry, format);
-}
-
-/**
- * Render boundary: QueryTab.explainPlan (unknown) -> the neutral plan the plan view draws, or null. Tolerates legacy raw
- * postgres arrays, read as the postgres-json format's stored value.
- */
-export function resolveExplainPlan(value: unknown): Plan | null {
-  if (isStoredExplainPlan(value)) return registry[value.format].toPlan(value.raw);
-  if (Array.isArray(value)) return postgresJsonStrategy.toPlan(value);
-  return null;
 }

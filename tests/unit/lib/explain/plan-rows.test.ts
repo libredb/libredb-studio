@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-import { getExplainStrategy, resolveExplainPlan } from "@/lib/explain";
+import { getExplainStrategy } from "@/lib/explain";
 import { planRowsStrategy } from "@/lib/explain/plan-rows";
 
 describe("the plan-rows format", () => {
@@ -32,7 +32,7 @@ describe("the plan-rows format", () => {
       },
       { step: "limit", rows: 3 },
     ];
-    const model = resolveExplainPlan({ format: "plan-rows", raw });
+    const model = getExplainStrategy("plan-rows")?.toPlan(raw);
     expect(model).toEqual({
       raw,
       root: {

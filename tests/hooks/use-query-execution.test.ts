@@ -36,8 +36,6 @@ import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { confirmationCatalog } from "../helpers/planted-confirmation-readers";
 import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
-import { DATABEND_EXPLAIN_DECLINES } from "@/lib/explain/databend-text";
-import { SNOWFLAKE_EXPLAIN_GATED_DECLINE } from "@/lib/explain/snowflake-json";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
@@ -45,8 +43,7 @@ import { isMultiStatement } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import * as explainModule from "@/lib/explain";
-import type { ExplainStrategy } from "@/lib/explain";
+import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 
 /** The SQL grammar the entry of `type` in the catalog the hook renders in (the published one) composes. */
 function sqlGrammarOfType(type: string): SqlGrammar {
@@ -106,6 +103,32 @@ const mockMetadata: ProviderMetadata = {
     vacuumGlobalDesc: "Vacuum all tables in the database",
   },
 };
+
+/** A plan as the query route answers it beside a plan request's rows: one step labelled `label`, which is its raw text. */
+function drawnPlan(label: string) {
+  return { root: { label, children: [] }, raw: label };
+}
+
+/** The rows and the plan the query route answers a plan request with, the plan's one step labelled `label`. */
+function planAnswer(label: string) {
+  return {
+    rows: [{ "QUERY PLAN": label }],
+    fields: ["QUERY PLAN"],
+    rowCount: 1,
+    executionTime: 5,
+    plan: drawnPlan(label),
+  };
+}
+
+/**
+ * The published catalog with the PostgreSQL entry's plan asked as `offer` states, so a case pins the editor's rule for
+ * an offer apart from any engine's own.
+ */
+function catalogWithPlanOffer(offer: PlanOffer): ClientCatalog {
+  return craftedCatalog(defaultClientCatalog(), (catalog) => {
+    engineIn(catalog, "postgres").client.editor.plan = { ...offer };
+  });
+}
 
 const createTab = (overrides?: Partial<QueryTab>): QueryTab => ({
   id: "tab-1",
@@ -313,7 +336,7 @@ describe("useQueryExecution", () => {
     mockGlobalFetch({
       "/api/db/query": {
         ok: true,
-        json: { rows: [{ "QUERY PLAN": { plan: "Seq Scan" } }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 5 },
+        json: planAnswer("Seq Scan"),
       },
     });
     const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
@@ -943,7 +966,7 @@ describe("useQueryExecution", () => {
     mockGlobalFetch({
       "/api/db/query": {
         ok: true,
-        json: { rows: [{ "QUERY PLAN": { plan: "Seq Scan" } }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 5 },
+        json: planAnswer("Seq Scan"),
       },
     });
     const params = createDefaultParams({ tabs, currentTab: tabs[0], setTabs });
@@ -1358,7 +1381,7 @@ describe("useQueryExecution", () => {
     mockGlobalFetch({});
     const params = createDefaultParams();
     // Divergent state (reachable via custom metadata in embedded mode): the tab
-    // filter and getExplainStrategy key on explainFormat, so the reset must too.
+    // filter and the Explain gate key on explainFormat, so the reset must too.
     const noFormat = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, supportsExplain: true, explainFormat: undefined },
@@ -1389,7 +1412,7 @@ describe("useQueryExecution", () => {
     mockGlobalFetch({
       "/api/db/query": {
         ok: true,
-        json: { rows: [{ "QUERY PLAN": { plan: "Seq Scan" } }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 5 },
+        json: planAnswer("Seq Scan"),
       },
     });
     const params = createDefaultParams();
@@ -2829,27 +2852,43 @@ describe("useQueryExecution", () => {
 
   /**
    * SF-001: an engine whose compiler evaluates a function while it explains the statement states that function's
-   * prefix as a confirmation code form, so the Explain button and the background estimate, which both skip the gate,
-   * may never send one: a planted package engine whose grammar states `SYSTEM$` and whose plans read as the
-   * snowflake-json strategy reads them.
+   * prefix as a confirmation code form, so its plan builder declines a statement calling one, which the Explain button
+   * and the background estimate both send without the gate. The builder runs on the server, which answers such a plan
+   * request 400 `PLAN_DECLINED` and sends nothing to the engine (tests/api/db/query.test.ts holds the route); here a
+   * planted package engine whose grammar states `SYSTEM$` is asked of a server that declines as the route does.
    */
-  describe("a statement calling a confirmation code form is never explained (SF-001)", () => {
+  describe("a statement calling a confirmation code form is planned only by the server's answer (SF-001)", () => {
     const planted = plantedSqlEngine({
       reviewed: true,
       edit: (engine) => {
+        withPlan()(engine);
         const sqlText = engine.sqlText as { grammar: Record<string, unknown> };
         sqlText.grammar.confirmCodeForms = [{ prefix: "SYSTEM$" }];
       },
     });
     const gatedConnection = { ...mockConnection, type: planted.engine.id as typeof mockConnection.type };
-    const gatedMetadata: ProviderMetadata = {
-      ...mockMetadata,
-      capabilities: { ...mockMetadata.capabilities, explainFormat: "snowflake-json" as const },
-    };
+    const gatedMetadata: ProviderMetadata = { ...mockMetadata, capabilities: planted.capabilities };
     const cancelCall = "SELECT SYSTEM$CANCEL_QUERY('01b2') AS E_EXPLBTN_1";
 
-    test("the Explain button sends nothing and says why", async () => {
-      const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+    /** A server that runs every statement and declines every plan of a statement that calls `SYSTEM$`. */
+    const gatedServer = (sentence: string) =>
+      mockGlobalFetch({
+        "/api/db/query": async (req) => {
+          const body = (await req.json()) as { sql: string; explain?: unknown };
+          if (body.explain === undefined) return { ok: true, json: mockQueryResult };
+          return body.sql.includes("SYSTEM$CANCEL")
+            ? { ok: false, status: 400, json: { error: sentence, code: "PLAN_DECLINED", reason: sentence } }
+            : { ok: true, json: planAnswer("Seq Scan") };
+        },
+      });
+    const planModes = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
+      fetchMock.mock.calls
+        .filter((call) => String(call[0]).includes("/api/db/query"))
+        .map((call) => JSON.parse((call[1] as RequestInit).body as string).explain?.mode);
+
+    test("the Explain button is answered by the server's decline, and says why", async () => {
+      const sentence = `gated ${randomUUID()}`;
+      const fetchMock = gatedServer(sentence);
       const params = createDefaultParams({ activeConnection: gatedConnection, metadata: gatedMetadata });
       const { result } = renderHook(() => useQueryExecution(params), { catalog: planted.catalog });
 
@@ -2859,41 +2898,47 @@ describe("useQueryExecution", () => {
       });
 
       expect(answer).toBe(false);
-      expect(fetchMock.mock.calls.filter((call) => String(call[0]).includes("/api/db/query"))).toHaveLength(0);
-      expect(mockToastError).toHaveBeenCalledWith(
-        "Not Supported",
-        expect.objectContaining({ description: SNOWFLAKE_EXPLAIN_GATED_DECLINE }),
-      );
+      expect(planModes(fetchMock)).toEqual(["analyze"]);
+      expect(mockToastError).toHaveBeenCalledWith("Not Supported", { description: sentence });
     });
 
     // The gate's own verdict on a SYSTEM$ call is pinned in tests/components/QuerySafetyDialog.test.tsx.
-    test("a confirmed RUN sends no background plan beside it", async () => {
-      const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-      const params = createDefaultParams({ activeConnection: gatedConnection, metadata: gatedMetadata });
+    test("a confirmed RUN lands its rows, and the plan the server declines beside it lands nothing", async () => {
+      const fetchMock = gatedServer(`gated ${randomUUID()}`);
+      const snapshots: QueryTab[][] = [];
+      const setTabsMock = mock((fn: unknown) => {
+        if (typeof fn === "function") snapshots.push((fn as (t: QueryTab[]) => QueryTab[])([createTab()]));
+      });
+      const params = createDefaultParams({
+        activeConnection: gatedConnection,
+        metadata: gatedMetadata,
+        setTabs: setTabsMock,
+      });
       const { result } = renderHook(() => useQueryExecution(params), { catalog: planted.catalog });
 
       await act(async () => {
         await result.current.executeQuery(cancelCall, undefined, false, { skipSafety: true });
       });
-      const bodies = fetchMock.mock.calls
-        .filter((call) => String(call[0]).includes("/api/db/query"))
-        .map((call) => JSON.parse((call[1] as RequestInit).body as string));
-      expect(bodies).toHaveLength(1);
-      expect(bodies[0].explain).toBeUndefined();
+      await waitFor(() => expect(planModes(fetchMock)).toEqual([undefined, "estimate"]));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const tabs = snapshots.map((snapshot) => snapshot[0]);
+      expect(tabs.some((t) => t.result?.rows.length === 2)).toBe(true);
+      expect(tabs.some((t) => t.explainPlan)).toBe(false);
+      expect(mockToastError).not.toHaveBeenCalled();
     });
 
     test("a SELECT without one keeps its background plan", async () => {
-      const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+      const fetchMock = gatedServer(`gated ${randomUUID()}`);
       const params = createDefaultParams({ activeConnection: gatedConnection, metadata: gatedMetadata });
       const { result } = renderHook(() => useQueryExecution(params), { catalog: planted.catalog });
 
       await act(async () => {
         await result.current.executeQuery("SELECT 'SYSTEM$WAIT(1)' AS s");
       });
-      const modes = fetchMock.mock.calls
-        .filter((call) => String(call[0]).includes("/api/db/query"))
-        .map((call) => JSON.parse((call[1] as RequestInit).body as string).explain?.mode);
-      expect(modes).toEqual([undefined, "estimate"]);
+      await waitFor(() => expect(planModes(fetchMock)).toEqual([undefined, "estimate"]));
     });
   });
 
@@ -3071,22 +3116,17 @@ describe("useQueryExecution", () => {
     });
   });
 
-  test("the stored plan carries the format the response names, not the static one", async () => {
-    // The server built the statement, so only it knows which form the engine
-    // accepted. A MySQL-wire relative that refused `FORMAT=JSON` answers a plain
-    // plan, and the plan must be read by the strategy that matches it.
-    mockGlobalFetch({
-      "/api/db/query": {
-        ok: true,
-        json: {
-          rows: [{ id: 2, parent: 0, notused: 0, detail: "SCAN users" }],
-          fields: ["id", "parent", "notused", "detail"],
-          rowCount: 1,
-          executionTime: 5,
-          explainFormat: "sqlite-queryplan",
-        },
-      },
-    });
+  // The server draws the plan from the rows its plan statement answered, in the format the open session states, so the
+  // tab stores the plan the response carries and the browser reads no row of it.
+  test("the tab stores the plan the response carries", async () => {
+    const answer = {
+      rows: [{ id: 2, parent: 0, notused: 0, detail: "SCAN users" }],
+      fields: ["id", "parent", "notused", "detail"],
+      rowCount: 1,
+      executionTime: 5,
+      plan: { root: { label: "SCAN users", children: [] }, raw: [{ detail: "SCAN users" }] },
+    };
+    mockGlobalFetch({ "/api/db/query": { ok: true, json: answer } });
 
     const snapshots: QueryTab[][] = [];
     const setTabsMock = mock((fn: unknown) => {
@@ -3101,46 +3141,30 @@ describe("useQueryExecution", () => {
     });
 
     const tabWithPlan = snapshots.map((snapshot) => snapshot[0]).find((t) => t.explainPlan);
-    expect(tabWithPlan?.explainPlan).toEqual({
-      format: "sqlite-queryplan",
-      raw: [{ id: 2, parent: 0, notused: 0, detail: "SCAN users" }],
-    });
+    expect(tabWithPlan?.explainPlan).toEqual(answer.plan);
   });
 
-  // "constructor" is the second case on purpose: the registry is an object literal,
-  // so an inherited key resolves to a truthy value that is not a strategy, and
-  // reading `.format` or `.extractPlan` off it would throw.
-  test.each([
-    ["a format this build does not register", "oracle-hierarchy"],
-    ["an inherited key", "constructor"],
-  ])("%s falls back to the static strategy", async (_label, explainFormat) => {
-    mockGlobalFetch({
-      "/api/db/query": {
-        ok: true,
-        json: {
-          rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }],
-          fields: ["QUERY PLAN"],
-          rowCount: 1,
-          executionTime: 5,
-          explainFormat,
-        },
-      },
-    });
+  // A plan the server could not draw from its rows is answered as null: the Explain leaves no plan on the tab, and the
+  // plan of the statement before is not left under the new one.
+  test("an Explain whose response carries no plan leaves none on the tab", async () => {
+    mockGlobalFetch({ "/api/db/query": { ok: true, json: { ...planAnswer("Seq Scan"), plan: null } } });
 
+    const planned = createTab({ explainPlan: drawnPlan("the statement before") });
     const snapshots: QueryTab[][] = [];
     const setTabsMock = mock((fn: unknown) => {
-      if (typeof fn === "function") snapshots.push((fn as (t: QueryTab[]) => QueryTab[])([createTab()]));
+      if (typeof fn === "function") snapshots.push((fn as (t: QueryTab[]) => QueryTab[])([planned]));
     });
-    const params = createDefaultParams({ setTabs: setTabsMock });
+    const params = createDefaultParams({ setTabs: setTabsMock, tabs: [planned], currentTab: planned });
 
     const { result } = renderHook(() => useQueryExecution(params));
 
     await act(async () => {
-      await result.current.executeQuery("SELECT * FROM users", undefined, true);
+      expect(await result.current.executeQuery("SELECT * FROM users", undefined, true)).toBe(true);
     });
 
-    const tabWithPlan = snapshots.map((snapshot) => snapshot[0]).find((t) => t.explainPlan);
-    expect((tabWithPlan?.explainPlan as { format?: string } | undefined)?.format).toBe("postgres-json");
+    const landed = snapshots.at(-1)?.[0];
+    expect(landed?.isExecuting).toBe(false);
+    expect(landed?.explainPlan).toBeUndefined();
   });
 
   // ── executeQuery EXPLAIN refuses non-SELECT ────────────────────────────
@@ -3168,55 +3192,76 @@ describe("useQueryExecution", () => {
     });
   });
 
-  // CL-CORE-1: a strategy that declines a SELECT-shaped statement says why, where the sentences below would call it
-  // not a SELECT, or not one statement.
-  describe("an Explain the strategy declines with a reason of its own", () => {
-    // A legacy engine's connection whose metadata names the strategy, so the hook reads the strategy's declines.
-    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "postgres", port: 1521 };
-    const decliningMetadata: ProviderMetadata = {
-      ...mockMetadata,
-      capabilities: { ...mockMetadata.capabilities, explainFormat: "databend-text" },
-    };
+  // CL-CORE-1: an engine that declines a SELECT-shaped statement says why, where the sentences below would call it not a
+  // SELECT, or not one statement. Only the engine's plan builder knows such a statement, and it runs on the server, which
+  // answers 400 `PLAN_DECLINED` with its sentence and sends nothing to the engine.
+  describe("a declined Explain shows the server's sentence, clears the tab's plan and enters no history", () => {
+    /** A server that declines every plan request with `reason`, as the query route answers a declined plan. */
+    const decliningServer = (reason: string | null) =>
+      mockGlobalFetch({
+        "/api/db/query": {
+          ok: false,
+          status: 400,
+          json: { error: reason ?? "Only SELECT statements can be explained", code: "PLAN_DECLINED", reason },
+        },
+      });
+
+    /** The tab's states an Explain of `sql` wrote, the tab holding a plan of the statement before. */
     const explainOn = async (sql: string) => {
-      const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-      const { result } = renderHook(() =>
-        useQueryExecution(createDefaultParams({ activeConnection: declining, metadata: decliningMetadata })),
-      );
-      await act(async () => {
-        await result.current.executeQuery(sql, undefined, true);
+      const planned = createTab({ explainPlan: drawnPlan("the statement before") });
+      const snapshots: QueryTab[][] = [];
+      const setTabsMock = mock((fn: unknown) => {
+        if (typeof fn === "function") snapshots.push((fn as (t: QueryTab[]) => QueryTab[])([planned]));
       });
-      return fetchMock;
+      const { result } = renderHook(() =>
+        useQueryExecution(createDefaultParams({ setTabs: setTabsMock, tabs: [planned], currentTab: planned })),
+      );
+      let ran: boolean | undefined;
+      await act(async () => {
+        ran = await result.current.executeQuery(sql, undefined, true);
+      });
+      return { ran, landed: snapshots.at(-1)?.[0], mode: result.current.bottomPanelMode };
     };
 
-    test("a SELECT the strategy declines is toasted with the strategy's reason, and nothing is sent", async () => {
-      const fetchMock = await explainOn("WITH t AS MATERIALIZED (SELECT 1 AS a) SELECT * FROM t");
+    test("a SELECT the server declines is toasted with its sentence, the plan before it cleared and no history written", async () => {
+      const sentence = `declined ${randomUUID()}`;
+      const fetchMock = decliningServer(sentence);
 
-      expect(fetchMock.mock.calls).toHaveLength(0);
-      expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
-        description: DATABEND_EXPLAIN_DECLINES.binding("MATERIALIZED", "a MATERIALIZED CTE"),
-      });
+      const { ran, landed, mode } = await explainOn("WITH t AS MATERIALIZED (SELECT 1 AS a) SELECT * FROM t");
+
+      expect(ran).toBe(false);
+      const bodies = fetchMock.mock.calls
+        .filter((call) => String(call[0]).includes("/api/db/query"))
+        .map((call) => JSON.parse((call[1] as RequestInit).body as string));
+      expect(bodies.map((body) => [body.sql, body.explain])).toEqual([
+        ["WITH t AS MATERIALIZED (SELECT 1 AS a) SELECT * FROM t", { mode: "analyze" }],
+      ]);
+      expect(mockToastError).toHaveBeenCalledWith("Not Supported", { description: sentence });
       expect(mockToastError).not.toHaveBeenCalledWith("Not Supported", {
         description: "Only SELECT statements can be explained.",
       });
+      expect(landed?.explainPlan).toBeUndefined();
+      expect(landed?.isExecuting).toBe(false);
+      expect(mode).toBe("explain");
+      expect(addToHistorySpy).not.toHaveBeenCalled();
     });
 
-    test("an optimizer hint is named, not called a statement that is not a SELECT", async () => {
-      await explainOn("SELECT /*+ SET_VAR(timezone='UTC') */ 1 AS one");
+    test("a decline with no sentence of the engine's says the statement is not a SELECT", async () => {
+      decliningServer(null);
 
+      const { ran, landed } = await explainOn("SELECT 1 AS one");
+
+      expect(ran).toBe(false);
       expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
-        description: `${DATABEND_EXPLAIN_DECLINES.hint} ${DATABEND_EXPLAIN_DECLINES.hintAdvice}`,
+        description: "Only SELECT statements can be explained.",
       });
+      expect(landed?.explainPlan).toBeUndefined();
+      expect(addToHistorySpy).not.toHaveBeenCalled();
     });
 
-    test("a quote that never closes is named, not called more than one statement", async () => {
-      await explainOn("SELECT 'x");
+    test("control: a statement that is not a SELECT, and a second statement, are refused before any request", async () => {
+      const fetchMock = decliningServer(`declined ${randomUUID()}`);
 
-      expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
-        description: DATABEND_EXPLAIN_DECLINES.unterminated,
-      });
-    });
-
-    test("control: a statement that is not a SELECT keeps the shared sentence, as does a second statement", async () => {
       await explainOn("INSERT INTO t SELECT 1");
       expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
         description: "Only SELECT statements can be explained.",
@@ -3226,6 +3271,40 @@ describe("useQueryExecution", () => {
       expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
         description: "Only a single statement can be explained.",
       });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test("a background plan the server declines is dropped: the run's rows land, with no toast and no plan", async () => {
+      const fetchMock = mockGlobalFetch({
+        "/api/db/query": async (req) => {
+          const body = (await req.json()) as { explain?: unknown };
+          return body.explain === undefined
+            ? { ok: true, json: mockQueryResult }
+            : {
+                ok: false,
+                status: 400,
+                json: { error: "declined", code: "PLAN_DECLINED", reason: "declined" },
+              };
+        },
+      });
+      const snapshots: QueryTab[][] = [];
+      const setTabsMock = mock((fn: unknown) => {
+        if (typeof fn === "function") snapshots.push((fn as (t: QueryTab[]) => QueryTab[])([createTab()]));
+      });
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams({ setTabs: setTabsMock })));
+
+      await act(async () => {
+        expect(await result.current.executeQuery("SELECT * FROM users")).toBe(true);
+      });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const tabs = snapshots.map((snapshot) => snapshot[0]);
+      expect(tabs.some((t) => t.result?.rows.length === 2)).toBe(true);
+      expect(tabs.some((t) => t.explainPlan)).toBe(false);
+      expect(mockToastError).not.toHaveBeenCalled();
     });
   });
 
@@ -3693,13 +3772,13 @@ describe("useQueryExecution", () => {
     expect(body.sql).not.toContain("EXPLAIN");
   });
 
-  // ── background EXPLAIN stores a format-tagged wrapper ──────────────────
+  // ── a background plan stores the plan its response carries ──────────────────
 
-  test("background EXPLAIN stores a format-tagged { format, raw } wrapper on the tab", async () => {
+  test("a background plan stores the plan its response carries on the tab", async () => {
     mockGlobalFetch({
       "/api/db/query": {
         ok: true,
-        json: { rows: [{ "QUERY PLAN": { plan: "Seq Scan" } }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 5 },
+        json: planAnswer("Seq Scan"),
       },
     });
 
@@ -3724,11 +3803,11 @@ describe("useQueryExecution", () => {
     });
 
     const tabWithPlan = snapshots.map((snapshot) => snapshot[0]).find((t) => t.explainPlan);
-    expect(tabWithPlan?.explainPlan).toEqual({ format: "postgres-json", raw: { plan: "Seq Scan" } });
+    expect(tabWithPlan?.explainPlan).toEqual(drawnPlan("Seq Scan"));
   });
 
-  // A null body names no plan format, so the run's own strategy reads it; that read
-  // throws, and the background catch logs a parse failure instead of breaking the run.
+  // A null body carries no plan, so reading its plan throws, and the background catch logs a parse failure instead of
+  // breaking the run.
   test("a background EXPLAIN answered with a null body is logged as a parse failure and the results stay", async () => {
     mockGlobalFetch({
       "/api/db/query": async (req) => {
@@ -3796,9 +3875,9 @@ describe("useQueryExecution", () => {
           // The first run's plan is still in flight while the second run starts,
           // runs, and finishes.
           await firstExplainGate;
-          return { ok: true, json: { rows: [{ "QUERY PLAN": { plan: "stale" } }], fields: ["QUERY PLAN"] } };
+          return { ok: true, json: planAnswer("stale") };
         }
-        return { ok: true, json: { rows: [{ "QUERY PLAN": { plan: "current" } }], fields: ["QUERY PLAN"] } };
+        return { ok: true, json: planAnswer("current") };
       },
     });
 
@@ -3823,10 +3902,10 @@ describe("useQueryExecution", () => {
     });
 
     const plans = snapshots
-      .map((snapshot) => snapshot[0].explainPlan as { raw?: { plan?: string } } | null | undefined)
-      .filter((plan): plan is { raw?: { plan?: string } } => Boolean(plan));
-    expect(plans.some((plan) => plan.raw?.plan === "current")).toBe(true);
-    expect(plans.some((plan) => plan.raw?.plan === "stale")).toBe(false);
+      .map((snapshot) => snapshot[0].explainPlan as { raw?: string } | null | undefined)
+      .filter((plan): plan is { raw?: string } => Boolean(plan));
+    expect(plans.some((plan) => plan.raw === "current")).toBe(true);
+    expect(plans.some((plan) => plan.raw === "stale")).toBe(false);
   });
 
   // ── setTabs updaters preserve non-target tabs ──────────────────────────
@@ -5059,7 +5138,7 @@ describe("useQueryExecution", () => {
         mainCalls(calls)[0].settle(mockQueryResult);
       });
       await act(async () => {
-        explainCalls(calls)[0].settle({ rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }] });
+        explainCalls(calls)[0].settle(planAnswer("Seq Scan"));
       });
       await flush();
 
@@ -5086,7 +5165,7 @@ describe("useQueryExecution", () => {
       await flush();
 
       await act(async () => {
-        explainCalls(calls)[0].settle({ rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }] });
+        explainCalls(calls)[0].settle(planAnswer("Seq Scan"));
       });
       await flush();
 
@@ -5104,7 +5183,7 @@ describe("useQueryExecution", () => {
       const calls = installDeferredFetch();
       const { params, readTabs } = statefulParams();
       const { result } = renderHook(() => useQueryExecution(params));
-      const plan = { rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }] };
+      const plan = planAnswer("Seq Scan");
 
       act(() => {
         result.current.executeQuery("SELECT * FROM users");
@@ -5159,7 +5238,7 @@ describe("useQueryExecution", () => {
         mainCalls(calls)[0].settle(mockQueryResult);
       });
       await act(async () => {
-        explainCalls(calls)[0].settle({ rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }] });
+        explainCalls(calls)[0].settle(planAnswer("Seq Scan"));
       });
       await flush();
 
@@ -5181,7 +5260,7 @@ describe("useQueryExecution", () => {
         await result.current.executeQuery("INSERT INTO users (id) VALUES (2)", undefined, true);
       });
       await act(async () => {
-        explainCalls(calls)[0].settle({ rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }] });
+        explainCalls(calls)[0].settle(planAnswer("Seq Scan"));
       });
       await flush();
 
@@ -5996,31 +6075,20 @@ describe("useQueryExecution on a server-level connection (#1530)", () => {
 });
 
 /**
- * The explain gates for a strategy that sends no background plan, and for an engine whose text is not SQL
- * (Firestore spec 3.2). Each test stands a stub strategy in for the registry's answer, so the rule is pinned apart from
- * any engine's own strategy.
+ * Which run asks for a plan beside it: the engine's catalog entry states how its plan is asked and whether beside every
+ * run (`ClientFactsEntry.editor.plan`), and a plan built of the engine's own language is asked only of a text that leads
+ * with SELECT or WITH, the server's own pre-screen. Each test crafts the PostgreSQL entry's offer, so the rule is pinned
+ * apart from any engine's own.
  */
-describe("the background plan opt-out and the non-SQL explain gate", () => {
-  let strategySpy: { mockRestore(): void } | undefined;
-
+describe("a run asks a plan beside it only where the entry says so and the text leads with a query", () => {
   beforeEach(() => {
     mockToastError.mockClear();
     addToHistorySpy = spyOn(storage, "addToHistory").mockImplementation(() => {});
   });
 
   afterEach(() => {
-    strategySpy?.mockRestore();
-    strategySpy = undefined;
     addToHistorySpy.mockRestore();
     restoreGlobalFetch();
-  });
-
-  const stub = (extra: Partial<ExplainStrategy> = {}): ExplainStrategy => ({
-    format: "postgres-json",
-    buildSql: (sql) => sql,
-    extractPlan: () => null,
-    toPlan: () => null,
-    ...extra,
   });
 
   const queryBodies = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
@@ -6028,33 +6096,95 @@ describe("the background plan opt-out and the non-SQL explain gate", () => {
       .filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/query"))
       .map((call) => JSON.parse((call[1] as RequestInit).body as string) as { sql: string; explain?: unknown });
 
-  test("an ordinary run asks for no plan when the strategy declares backgroundPlan: false", async () => {
-    strategySpy = spyOn(explainModule, "getExplainStrategy").mockImplementation(() => stub({ backgroundPlan: false }));
+  /** The `explain` field of each query request a run of `sql` sends, under a catalog whose entry offers `offer`. */
+  async function planAsks(offer: PlanOffer, sql: string) {
     const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-    const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
-    await act(async () => {
-      await result.current.executeQuery("SELECT * FROM users");
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams()), {
+      catalog: catalogWithPlanOffer(offer),
     });
-    const bodies = queryBodies(fetchMock);
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0].explain).toBeUndefined();
+    await act(async () => {
+      await result.current.executeQuery(sql, undefined, false, { skipSafety: true });
+    });
+    const asks = queryBodies(fetchMock).map((body) => body.explain ?? null);
+    restoreGlobalFetch();
+    return asks;
+  }
+
+  test("an entry whose plan is asked beside every run asks the estimate beside a query, and nothing beside another statement", async () => {
+    const offer: PlanOffer = { asked: "statement", background: true, liveEstimate: false };
+    expect(await planAsks(offer, "SELECT * FROM users")).toEqual([null, { mode: "estimate" }]);
+    expect(await planAsks(offer, "WITH t AS (SELECT 1) SELECT * FROM t")).toEqual([null, { mode: "estimate" }]);
+    expect(await planAsks(offer, "SHOW TABLES")).toEqual([null]);
   });
 
-  test("the same strategy without the field still asks for the estimate plan beside the run", async () => {
-    strategySpy = spyOn(explainModule, "getExplainStrategy").mockImplementation(() => stub());
+  test("an entry whose plan is not asked beside a run asks for none", async () => {
+    expect(
+      await planAsks({ asked: "statement", background: false, liveEstimate: false }, "SELECT * FROM users"),
+    ).toEqual([null]);
+    expect(await planAsks({ asked: "request", background: false, liveEstimate: true }, "SELECT * FROM users")).toEqual([
+      null,
+    ]);
+  });
+
+  test("a plan asked by request is asked beside any statement, since the engine plans its own text", async () => {
+    expect(await planAsks({ asked: "request", background: true, liveEstimate: false }, "SHOW TABLES")).toEqual([
+      null,
+      { mode: "estimate" },
+    ]);
+  });
+
+  /** Whether an Explain of `sql` under a catalog whose entry offers `offer` is sent, and the `explain` fields sent. */
+  async function explainAsks(offer: PlanOffer, sql: string) {
+    const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: planAnswer("Seq Scan") } });
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams()), {
+      catalog: catalogWithPlanOffer(offer),
+    });
+    let sent: boolean | undefined;
+    await act(async () => {
+      sent = await result.current.executeQuery(sql, undefined, true);
+    });
+    const asks = queryBodies(fetchMock).map((body) => body.explain);
+    restoreGlobalFetch();
+    return { sent, asks };
+  }
+
+  test("an Explain of a statement that is no query is sent where the plan is asked by request, and refused otherwise", async () => {
+    expect(await explainAsks({ asked: "request", background: false, liveEstimate: false }, "SHOW TABLES")).toEqual({
+      sent: true,
+      asks: [{ mode: "analyze" }],
+    });
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(await explainAsks({ asked: "statement", background: true, liveEstimate: false }, "SHOW TABLES")).toEqual({
+      sent: false,
+      asks: [],
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only SELECT statements can be explained.",
+    });
+  });
+
+  test("an entry that states no plan offers no Explain, whatever the connection answers", async () => {
     const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-    const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.plan = null;
+    });
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams()), { catalog });
+    await act(async () => {
+      expect(await result.current.executeQuery("SELECT * FROM users", undefined, true)).toBe(false);
+    });
     await act(async () => {
       await result.current.executeQuery("SELECT * FROM users");
     });
-    expect(queryBodies(fetchMock).map((body) => body.explain ?? null)).toEqual([null, { mode: "estimate" }]);
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "EXPLAIN is not available for this database type.",
+    });
+    expect(queryBodies(fetchMock).map((body) => body.explain ?? null)).toEqual([null]);
   });
 
   // The Explain on an engine whose text is not SQL left: MongoDB's move took the last legacy engine whose text is not
   // SQL (backlog PP383).
 
   test("a SQL engine's multi-statement Explain is still refused before anything is sent", async () => {
-    strategySpy = spyOn(explainModule, "getExplainStrategy").mockImplementation(() => stub());
     const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
     const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
     await act(async () => {
@@ -6847,8 +6977,15 @@ describe("a planted package engine's connection", () => {
   });
 
   /** The language engine's connection, run under the real predicate with `mockMetadata`, which states an explain format. */
-  function plantedLanguageRun() {
+  /** A run of the planted language engine; where `offer` is handed, its entry states its plan asked so. */
+  function plantedLanguageRun(offer?: PlanOffer) {
     const planted = plantedGateCatalog();
+    const catalog =
+      offer === undefined
+        ? planted.client
+        : craftedCatalog(planted.client, (crafted) => {
+            engineIn(crafted, PLANTED_GATE_IDS.language).client.editor.plan = { ...offer };
+          });
     isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
       statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
     const requests: { path: string; method: string; body: Record<string, unknown> }[] = [];
@@ -6863,9 +7000,7 @@ describe("a planted package engine's connection", () => {
       },
     });
     const language = { ...mockConnection, id: "qe-planted-run", type: PLANTED_GATE_IDS.language };
-    const hook = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: language })), {
-      catalog: planted.client,
-    });
+    const hook = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: language })), { catalog });
     return { hook, requests, fetchMock };
   }
 
@@ -6951,7 +7086,7 @@ describe("a planted package engine's connection", () => {
   });
 
   test("an explain of a package SQL engine's text is counted under its served grammar: one statement is asked, two are refused", async () => {
-    const { hook, requests } = plantedSqlRun();
+    const { hook, requests } = plannedSqlRun([withPlan()]);
     await act(async () => {
       await hook.result.current.executeQuery("SELECT * FROM users", undefined, true);
     });
@@ -6985,8 +7120,7 @@ describe("a planted package engine's connection", () => {
       "/api/db/": async (req: Request) => {
         const body = (await req.json()) as Record<string, unknown>;
         requests.push({ path: new URL(req.url).pathname, body });
-        const named = body.explain === undefined ? {} : { explainFormat: ownLanguagePlanFormat() };
-        return { json: { ...mockQueryResult, ...named } };
+        return { json: body.explain === undefined ? mockQueryResult : { ...mockQueryResult, plan: null } };
       },
     });
     const connection = { ...mockConnection, id: "qe-planned-sql", type: planted.engine.id };
@@ -7082,7 +7216,7 @@ describe("a planted package engine's connection", () => {
   });
 
   test("an explain of a planted package engine's statement is refused before any request, since a text read with no grammar is not counted as one statement", async () => {
-    const { hook, fetchMock } = plantedLanguageRun();
+    const { hook, fetchMock } = plantedLanguageRun({ asked: "statement", background: true, liveEstimate: false });
     await act(async () => {
       expect(await hook.result.current.executeQuery("SELECT * FROM users", undefined, true)).toBe(false);
     });

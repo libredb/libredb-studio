@@ -20,13 +20,12 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { logger } from "@/lib/logger";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
-import { getExplainStrategy, type ExplainStrategy } from "@/lib/explain";
-import type { ExplainFormat } from "@/lib/db/types";
+import { classifySelectPrefix } from "@/lib/explain/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import { executionUiOf } from "@/lib/catalog/editor-facts";
+import { executionUiOf, planOfferOf } from "@/lib/catalog/editor-facts";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { buildConnectionPayload } from "./use-connection-payload";
 import { transactionGone } from "./use-transaction-control";
@@ -199,49 +198,26 @@ const SANDBOX_NOT_ROLLED_BACK = {
  * "not loaded yet", not "unsupported" — blaming the database type there would be
  * misleading.
  *
- * `strategyReason` is the strategy's own sentence for a statement it declines (`declineReason`), and it comes
- * first: a strategy that declines a SELECT-shaped statement knows why, where the two sentences after it would call
- * that statement not a SELECT, or not one statement (CL-CORE-1).
+ * `planned` is whether the connection answers an explain format and its engine's entry states how its plan is asked.
+ * `declineReason` is the engine's own sentence for a statement its plan builder declines, which the server answers with
+ * `PLAN_DECLINED`, and it comes first: an engine that declines a SELECT-shaped statement knows why, where the two
+ * sentences after it would call that statement not a SELECT, or not one statement (CL-CORE-1).
  */
 function explainRefusal(
   metadata: ProviderMetadata | null,
-  hasStrategy: boolean,
+  planned: boolean,
   oneStatement: boolean,
-  strategyReason: string | null,
+  declineReason: string | null,
 ) {
   if (!metadata) {
     return { title: "Not Ready", description: "Connection metadata is still loading. Try again in a moment." };
   }
-  if (hasStrategy && metadata.capabilities.supportsExplain) {
-    if (strategyReason !== null) return { title: "Not Supported", description: strategyReason };
+  if (planned && metadata.capabilities.supportsExplain) {
+    if (declineReason !== null) return { title: "Not Supported", description: declineReason };
     if (!oneStatement) return { title: "Not Supported", description: "Only a single statement can be explained." };
     return { title: "Not Supported", description: "Only SELECT statements can be explained." };
   }
   return { title: "Not Supported", description: "EXPLAIN is not available for this database type." };
-}
-
-/**
- * Which strategy reads a plan the server just answered.
- *
- * The EXPLAIN statement is built on the server (#574), in the format the open session
- * states: on a wire-compatible family the provider only learns which form its server
- * accepts once connected (measured 2026-09-06: `EXPLAIN FORMAT=JSON SELECT 1` was refused
- * by four wire-compatible servers, while a plain `EXPLAIN SELECT 1` is accepted on every
- * one of them). A response that names a format this build registers is read by that
- * format's strategy; the static strategy reads any other, which is every response of
- * the query route, since it answers the plan it drew (`plan`) and names no format.
- */
-function planStrategy(payload: unknown, fallback: ExplainStrategy): ExplainStrategy {
-  const named =
-    typeof payload === "object" && payload !== null
-      ? (payload as { explainFormat?: unknown }).explainFormat
-      : undefined;
-  if (typeof named !== "string") return fallback;
-  // `getExplainStrategy` indexes an object literal, so an inherited key such as
-  // "constructor" resolves to a value that is truthy and is not a strategy. Every
-  // registered strategy names itself, so that identity is the guard.
-  const namedStrategy = getExplainStrategy(named as ExplainFormat);
-  return namedStrategy?.format === named ? namedStrategy : fallback;
 }
 
 /**
@@ -425,7 +401,7 @@ export function useQueryExecution({
 
   // Capability honesty: if the active provider has no explainFormat (e.g. the
   // user switched connections), never leave the panel stuck on a hidden tab.
-  // Keyed on explainFormat to match the BottomPanel tab filter and getExplainStrategy.
+  // Keyed on explainFormat to match the BottomPanel tab filter and the Explain gate below.
   // Adjusted during render rather than in an effect: React re-runs this hook
   // immediately and discards the render, so the panel never commits a frame
   // showing the explain body with the explain tab already filtered out of the
@@ -594,17 +570,21 @@ export function useQueryExecution({
       );
       setBottomPanelMode(isExplain ? "explain" : "results");
 
-      const explainStrategy = getExplainStrategy(metadata?.capabilities.explainFormat);
+      // How the engine's plan is asked, as its catalog entry states it, for a connection that answers an explain format;
+      // null where either says no plan is offered.
+      const planOffer = metadata?.capabilities.explainFormat === undefined ? null : planOfferOf(engine);
 
       // An explain run skips the dangerous-query gate above, so it may only ever
       // ask for a plan of a statement the dialect really explains, whether the
-      // provider denies EXPLAIN outright, ships no strategy, or the statement is not
+      // provider denies EXPLAIN outright, offers no plan, or the statement is not
       // a SELECT. Sending it anyway would ask the server to execute e.g. an UPDATE
       // unguarded (#201).
       //
-      // The refusal stays here even though the statement itself is now built on the
-      // server (#574): a statement nothing can explain must not become a request at
-      // all, so the user gets this toast rather than a 400.
+      // The statement is built on the server (#574), which declines what only the engine's builder knows it cannot
+      // explain (`PLAN_DECLINED`, answered below). The neutral checks stay here, so a statement no engine explains never
+      // becomes a request at all: one statement, and for a plan built of the engine's own language a text that leads
+      // with SELECT or WITH under the grammar the entry serves, the server's own pre-screen. A plan asked by request is
+      // the engine's to plan, whatever the statement, so the text is sent as written.
       //
       // And only of ONE statement. An EXPLAIN prefixes one, so `EXPLAIN SELECT 1; INSERT
       // ...` explains the SELECT and then RUNS the INSERT: measured on three wire-compatible
@@ -630,32 +610,25 @@ export function useQueryExecution({
             !hasUnterminatedSpan(queryToExecute, sqlText.grammar) &&
             !hasLoneCarriageReturnInLineComment(queryToExecute, sqlText.grammar)));
       const explainSupported = !metadata || metadata.capabilities.supportsExplain;
-      const explainAccepted =
-        isExplain &&
-        explainSupported &&
-        oneStatement &&
+      const planAsked =
+        planOffer !== null &&
         sqlText !== null &&
-        (explainStrategy?.buildSql(queryToExecute, "analyze", sqlText.grammar) ?? null) !== null;
-      if (isExplain && !explainAccepted) {
-        // The strategy reads the statement under the grammar the entry composes, the one the server's record holds; a
-        // text read with no grammar has no reason of the strategy's.
-        const strategyReason =
-          sqlText === null
-            ? null
-            : (explainStrategy?.declineReason?.(queryToExecute, "analyze", sqlText.grammar) ?? null);
-        toast({
-          ...explainRefusal(metadata, Boolean(explainStrategy), oneStatement, strategyReason),
-          variant: "destructive",
-        });
-        // The Explain tab was brought forward above, so a plan still on the tab would read as this statement's: it
-        // belongs to the statement before (GAP-CL-4). So does a plan a run still in flight asked for, which the new
-        // plan generation keeps off the tab.
+        (planOffer.asked === "request" || classifySelectPrefix(queryToExecute, sqlText.grammar) !== null);
+      const explainAccepted = isExplain && explainSupported && oneStatement && planAsked;
+
+      /**
+       * Ends a declined Explain: the Explain tab was brought forward above, so a plan still on the tab would read as this
+       * statement's, when it belongs to the statement before (GAP-CL-4). So does a plan a run still in flight asked for,
+       * which the new plan generation keeps off the tab. `commit` writes the tab.
+       */
+      const declineExplain = (commit: (update: (tab: QueryTab) => QueryTab) => void) => {
         planGenerationRef.current.set(targetTabId, (planGenerationRef.current.get(targetTabId) ?? 0) + 1);
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === targetTabId ? { ...t, isExecuting: false, isLoadingMore: false, explainPlan: undefined } : t,
-          ),
-        );
+        commit((t) => ({ ...t, isExecuting: false, isLoadingMore: false, explainPlan: undefined }));
+      };
+
+      if (isExplain && !explainAccepted) {
+        toast({ ...explainRefusal(metadata, planOffer !== null, oneStatement, null), variant: "destructive" });
+        declineExplain((update) => setTabs((prev) => prev.map((t) => (t.id === targetTabId ? update(t) : t))));
         return false;
       }
 
@@ -670,25 +643,17 @@ export function useQueryExecution({
       const abortController = new AbortController();
       const queryId = `q-${Date.now()}-${newLocalId()}`;
 
-      // Whether this run also asks for a plan in the background (SELECT only, one
-      // statement only). Asked of the STATIC strategy, which is all this side has before
-      // a response: whether a statement is explainable at all is a question about the
-      // statement, and every strategy answers it the same way. The statement the engine
-      // sees is built on the server (#574).
+      // Whether this run also asks for a plan in the background: one statement only, the
+      // plan asked as an Explain asks it (`planAsked`), and only where the entry states its
+      // plan asked beside every run. The statement the engine sees is built on the server
+      // (#574), and a plan request the server declines is dropped as every failed one is.
       //
       // The plan request gets an id of its own so Cancel can reach it on the server:
       // without one, measured on one shipped engine, Cancel left the plan statement
       // `active` after the run's own backend went idle (#1311). Its own rather than the
       // run's, because a provider tracks one statement per id.
-      // A strategy that declares backgroundPlan: false is never asked beside a run: its engine bills the plan.
-      const sendsPlan =
-        !isExplain &&
-        !isLoadMore &&
-        oneStatement &&
-        sqlText !== null &&
-        explainStrategy !== null &&
-        explainStrategy.backgroundPlan !== false &&
-        explainStrategy.buildSql(queryToExecute, "estimate", sqlText.grammar) !== null;
+      // An entry that states no background plan is never asked beside a run: its engine bills the plan.
+      const sendsPlan = !isExplain && !isLoadMore && oneStatement && planAsked && planOffer.background;
       const planQueryId = sendsPlan ? `${queryId}-plan` : undefined;
       const run = { controller: abortController, queryId, planQueryId, serverCancellable: false, sent: false };
       runsRef.current.set(targetTabId, run);
@@ -983,6 +948,17 @@ export function useQueryExecution({
           // The server's run gate refused the statement with its engine's reader's sentence before anything reached the
           // engine (an engine whose reader is its package's), so it is shown as this editor shows its own refusal and
           // enters no history. A SANDBOX run had opened its transaction, which is rolled back.
+          // The server's plan builder declined the Explain's statement before anything reached the engine, with the
+          // engine's own sentence where it has one: shown as this editor shows its own decline, and no history entry.
+          // A newer run on the tab owns its plan, so only a run that still owns the tab clears it.
+          if (isExplain && errorCode === ApiErrorCode.PLAN_DECLINED) {
+            toast({
+              ...explainRefusal(metadata, true, true, typeof error.reason === "string" ? error.reason : null),
+              variant: "destructive",
+            });
+            if (!isSuperseded()) declineExplain(commitToTab);
+            return false;
+          }
           if (errorCode === ApiErrorCode.STATEMENT_REFUSED) {
             if (isPlaygroundRun) await rollBackSandboxRun();
             showRefusal(errorMessage, commitToTab);
@@ -1106,21 +1082,15 @@ export function useQueryExecution({
           }
         }
 
-        // Process EXPLAIN results (from background or direct)
-        let explainPlanData = null;
-        if (isExplain) {
-          if (explainStrategy) {
-            const strategy = planStrategy(resultData, explainStrategy);
-            explainPlanData = { format: strategy.format, raw: strategy.extractPlan(resultData) };
-          }
-        } else if (explainPromise && explainStrategy) {
+        // The plan the server drew (`plan`), stored on the tab as it arrived; none where the server drew none. An
+        // Explain's arrives with its response, a run's with its background plan request.
+        if (!isExplain && explainPromise) {
           // Background EXPLAIN - don't block, update async
           explainPromise
             .then(async (explainRes) => {
               if (!explainRes?.ok) return;
               const explainData = await explainRes.json();
-              const strategy = planStrategy(explainData, explainStrategy);
-              const plan = { format: strategy.format, raw: strategy.extractPlan(explainData) };
+              const plan = explainData.plan ?? undefined;
               // `commitToTab` drops the plan if a newer run owns the tab: a plan
               // describing the previous statement is worse than no plan at all. A
               // declined Explain takes no run over, so it is asked of separately.
@@ -1170,7 +1140,7 @@ export function useQueryExecution({
             currentOffset: isExplain ? t.currentOffset : resultData.rows.length,
             isExecuting: false,
             isLoadingMore: false,
-            explainPlan: planCleared() ? t.explainPlan : explainPlanData || t.explainPlan,
+            explainPlan: planCleared() || !isExplain ? t.explainPlan : (resultData.plan ?? undefined),
             // A run that landed answers the failure before it. An EXPLAIN leaves the
             // results panel alone, so it leaves that panel's error alone too. A script that
             // stopped on an error keeps the earlier statements' rows AND says it stopped (#1385).

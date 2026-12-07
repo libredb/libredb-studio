@@ -293,8 +293,8 @@ export const druidNativeStrategy: ExplainStrategy = {
   format: "druid-native",
   // Druid's EXPLAIN never executes the statement, so there is nothing different to
   // build for analyze. Declining that mode would disable the feature instead of
-  // narrowing it - the direct Explain action always builds with mode "analyze"
-  // (`useQueryExecution` in use-query-execution.ts) and refuses the run when the strategy returns null -
+  // narrowing it - the direct Explain action always asks with mode "analyze"
+  // (`useQueryExecution` in use-query-execution.ts), and the server declines it when the strategy returns null -
   // so both modes return the same plan, as the SQLite and Couchbase strategies do.
   buildSql(sql) {
     // Druid's EXPLAIN never executes the statement, and its SQL cannot write at all

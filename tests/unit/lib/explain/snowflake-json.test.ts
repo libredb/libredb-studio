@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getExplainStrategy, resolveExplainPlan } from "@/lib/explain";
+import { getExplainStrategy } from "@/lib/explain";
 import {
   SNOWFLAKE_EXPLAIN_DECLINE,
   SNOWFLAKE_EXPLAIN_GATED_DECLINE,
@@ -181,8 +181,8 @@ describe("reading the plan", () => {
     });
   });
 
-  test("resolves through the registry from the stored value", () => {
-    expect(resolveExplainPlan({ format: "snowflake-json", raw: PLAN })).toEqual(snowflakeJsonStrategy.toPlan(PLAN));
+  test("is the strategy the registry holds for its format", () => {
+    expect(getExplainStrategy("snowflake-json")).toBe(snowflakeJsonStrategy);
   });
 
   test("a root that names parent -1, as a live plan does, is drawn with the operations under it", () => {

@@ -19,6 +19,10 @@
  * its engine's catalog entry. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
  * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
  *
+ * And no client module reaches a plan strategy, a module of src/lib/explain/ other than the neutral ones
+ * `NEUTRAL_EXPLAIN_MODULES` lists, or the server's plan seam (src/lib/plan/server-plan.ts): the server builds a plan
+ * statement, declines one with its sentence and draws the plan, and the browser draws the plan it is handed.
+ *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
  * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
  * module that wraps a published catalog reader, and that module imports the library's catalog itself, to render the
@@ -65,6 +69,20 @@ const LIBRARY_COMPONENTS = "src/workspace/library-components.tsx";
 const SDK = "packages/provider-sdk/";
 /** Studio's one Monaco binding of a completion table an engine states as data. */
 const DECLARED_COMPLETIONS = "src/lib/editor/declared-completions.ts";
+/** The directory of the plan strategies: each format's statement builder, its decline sentences and its reader. */
+const EXPLAIN_DIRECTORY = "src/lib/explain/";
+/**
+ * The modules of `EXPLAIN_DIRECTORY` a client module may reach, none of which builds a plan statement or reads a plan:
+ * the plan's types, the view's wording of a plan's amounts, and whether a text leads with SELECT or WITH, the editor's
+ * pre-screen before it asks for a built plan.
+ */
+const NEUTRAL_EXPLAIN_MODULES: readonly string[] = [
+  "src/lib/explain/types.ts",
+  "src/lib/explain/format.ts",
+  "src/lib/explain/select-prefix.ts",
+];
+/** The server's plan seam, which asks a format's strategy to build, decline and draw a plan. */
+const SERVER_PLAN_SEAM = "src/lib/plan/server-plan.ts";
 
 /** A client module that still imports the grant reader: why, which change removes it, and what alone imports it. */
 interface PendingCrossing {
@@ -410,6 +428,22 @@ describe("the browser's import graph", () => {
       ),
     ).toEqual([]);
     expect(reached.edges.get(DECLARED_COMPLETIONS)?.has(`${SDK}src/completion/index.ts`)).toBe(true);
+  }, 60_000);
+
+  // The server builds a plan statement, declines one with its sentence and draws the plan from the rows, so the browser
+  // asks and draws what it is handed: no client module carries a format's builder or reader.
+  test("no client module reaches a plan strategy or the server's plan seam", () => {
+    const tree = repositoryTree();
+    const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
+    const isPlanReader = (file: string) =>
+      file === SERVER_PLAN_SEAM || (file.startsWith(EXPLAIN_DIRECTORY) && !NEUTRAL_EXPLAIN_MODULES.includes(file));
+    expect(
+      importersOf(reached, isPlanReader).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
+    ).toEqual([]);
+    // Vacuity: the seam and every neutral module are tracked, and the plan view reaches the wording of a plan's amounts.
+    for (const file of [SERVER_PLAN_SEAM, ...NEUTRAL_EXPLAIN_MODULES])
+      expect([file, tree.has(file)]).toEqual([file, true]);
+    expect(reached.parent.has("src/lib/explain/format.ts")).toBe(true);
   }, 60_000);
 
   test("every component the components entry exports that reads the engine catalog serves the library's catalog", () => {

@@ -117,8 +117,8 @@ export const couchbaseJsonStrategy: ExplainStrategy = {
   // parameter, which ExplainStrategy cannot set because it emits SQL only - so
   // both modes return the estimate, exactly as the SQLite strategy does for
   // EXPLAIN QUERY PLAN. Declining analyze instead would disable the feature
-  // entirely rather than narrow it: the direct Explain action always builds with
-  // mode "analyze" (`useQueryExecution` in use-query-execution.ts) and refuses the run when the
+  // entirely rather than narrow it: the direct Explain action always asks with
+  // mode "analyze" (`useQueryExecution` in use-query-execution.ts), and the server declines it when the
   // strategy returns null.
   buildSql(sql) {
     // Couchbase's `EXPLAIN` describes without running, so a `WITH` binding is safe to explain.

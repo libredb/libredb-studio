@@ -18,7 +18,7 @@ import { describeExportScope } from "@/lib/export/scope";
 import { pageOfferFor } from "@/components/results-grid/page-offer";
 import type { ResultExportFormat } from "@/lib/export/result-export";
 
-import { resolveExplainPlan } from "@/lib/explain";
+import { readPlan } from "@/lib/plan/read-plan";
 import { hasGraphValues } from "@/lib/db/graph/result-graph";
 import { cn } from "@/lib/utils";
 import {
@@ -328,7 +328,8 @@ export const BottomPanel = React.memo(function BottomPanel({
   // Every connection a shell makes active is one its catalog serves.
   const dialect =
     activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type).client.editor.dialect;
-  const explainInput = useMemo(() => resolveExplainPlan(explainPlan), [explainPlan]);
+  // The tab stores the plan the query route drew as it arrived; a value that is no plan is drawn as none.
+  const explainInput = useMemo(() => readPlan(explainPlan), [explainPlan]);
   /*
     The Graph tab is offered by the result's shape, not by the engine: only a result
     that holds a node, a relationship or a path at any depth has anything to draw.
@@ -354,10 +355,7 @@ export const BottomPanel = React.memo(function BottomPanel({
     rows on screen into a file named after the run.
   */
   const hydratedResult = agentArtifact?.surface === "results" ? agentArtifact.result : null;
-  const hydratedPlan = useMemo(
-    () => (agentArtifact?.surface === "explain" ? resolveExplainPlan(agentArtifact.explainPlan) : null),
-    [agentArtifact],
-  );
+  const hydratedPlan = agentArtifact?.surface === "explain" ? agentArtifact.explainPlan : null;
   /*
     The run's own rows, drawn as the run said to draw them. `DataCharts` validates the
     specification against the result it was actually given and falls back to its own

@@ -3,8 +3,9 @@
  *
  * The rule these pin: an artifact is hydrated into an EXISTING surface, chosen from
  * the operation that produced it, and nothing is invented for a payload the server
- * did not send. A plan the app cannot parse is not a failure — the rows are still
- * rows, so it falls back to the grid rather than to an empty explain view.
+ * did not send. The server draws a plan artifact's plan; an artifact it drew none for
+ * is not a failure: the rows are still rows, so it falls back to the grid rather
+ * than to an empty explain view.
  */
 
 import fs from "node:fs";
@@ -33,7 +34,7 @@ function payload(overrides: Record<string, unknown> = {}): unknown {
 
 describe("hydrateAgentArtifact", () => {
   test("a read artifact hydrates the results grid, carrying the run it came from", () => {
-    const hydrated = hydrateAgentArtifact(payload(), "postgres-json");
+    const hydrated = hydrateAgentArtifact(payload());
 
     expect(hydrated).not.toBeNull();
     expect(hydrated?.surface).toBe("results");
@@ -85,7 +86,6 @@ describe("hydrateAgentArtifact", () => {
           executionTime: 40,
         },
       }),
-      undefined,
     );
 
     expect(hydrated?.surface).toBe("results");
@@ -95,42 +95,35 @@ describe("hydrateAgentArtifact", () => {
     expect(hydrated?.chartSpec).toBeNull();
   });
 
-  test("a plan artifact hydrates the explain surface, through the connection's own strategy", () => {
+  /** The plan the server drew for a plan artifact, its one step labelled `label`. */
+  const drawn = (label: string) => ({ root: { label, children: [] }, raw: [{ step: label }] });
+
+  test("a plan artifact hydrates the explain surface with the plan the server drew", () => {
+    const plan = drawn("Seq Scan");
     const hydrated = hydrateAgentArtifact(
       payload({
         operationId: "sql.explain.estimate",
-        result: {
-          rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }],
-          fields: ["QUERY PLAN"],
-          rowCount: 1,
-          executionTime: 3,
-        },
+        result: { rows: [{ "QUERY PLAN": "Seq Scan" }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 3 },
+        plan,
       }),
-      "postgres-json",
     );
 
     expect(hydrated?.surface).toBe("explain");
-    expect(hydrated?.explainPlan).toEqual({ format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] });
+    expect(hydrated?.explainPlan).toEqual(plan);
   });
 
-  test("a plan the connection has no strategy for falls back to the grid rather than an empty plan view", () => {
-    const hydrated = hydrateAgentArtifact(payload({ operationId: "sql.explain.estimate" }), undefined);
-
-    expect(hydrated?.surface).toBe("results");
-    expect(hydrated?.explainPlan).toBeNull();
-  });
-
-  test("a plan the strategy renders nothing from falls back the same way", () => {
-    const hydrated = hydrateAgentArtifact(
-      payload({
-        operationId: "sql.explain.estimate",
-        result: { rows: [], fields: [], rowCount: 0, executionTime: 1 },
-      }),
-      "postgres-json",
-    );
-
-    expect(hydrated?.surface).toBe("results");
-    expect(hydrated?.explainPlan).toBeNull();
+  test("an artifact goes to the explain surface exactly when it carries a plan", () => {
+    const surfaceOf = (overrides: Record<string, unknown>) => {
+      const hydrated = hydrateAgentArtifact(payload({ operationId: "sql.explain.estimate", ...overrides }));
+      return [hydrated?.surface, hydrated?.explainPlan];
+    };
+    expect(surfaceOf({ plan: drawn("Scan") })).toEqual(["explain", drawn("Scan")]);
+    // The server drew no plan: for a run of no engine, an engine that states no plan, or rows its reader cannot read.
+    expect(surfaceOf({ plan: null })).toEqual(["results", null]);
+    expect(surfaceOf({})).toEqual(["results", null]);
+    // A value that is no plan is read as none, so the explain view is never handed one.
+    expect(surfaceOf({ plan: { format: "postgres-json", raw: [] } })).toEqual(["results", null]);
+    expect(surfaceOf({ plan: "Seq Scan" })).toEqual(["results", null]);
   });
 
   /**
@@ -144,7 +137,7 @@ describe("hydrateAgentArtifact", () => {
     const SPEC = { type: "bar", x: "id", y: ["total"], caption: "Total by id." } as const;
 
     test("an answer recorded as a chart hydrates the charts surface, carrying its spec", () => {
-      const hydrated = hydrateAgentArtifact(payload(), "postgres-json", SPEC);
+      const hydrated = hydrateAgentArtifact(payload(), SPEC);
 
       expect(hydrated?.surface).toBe("charts");
       expect(hydrated?.chartSpec).toEqual(SPEC);
@@ -157,7 +150,7 @@ describe("hydrateAgentArtifact", () => {
       // The rows below are exactly what the inference in `DataCharts` would happily
       // chart. The run said table, so the app shows a table: this is the rule that
       // stops the surface being guessed from the data's shape.
-      const hydrated = hydrateAgentArtifact(payload(), "postgres-json");
+      const hydrated = hydrateAgentArtifact(payload());
 
       expect(hydrated?.surface).toBe("results");
       expect(hydrated?.chartSpec).toBeNull();
@@ -165,7 +158,7 @@ describe("hydrateAgentArtifact", () => {
 
     test("an artifact shown without any answer behind it is unaffected", () => {
       // Every existing caller passes no spec, and asks for what it always got.
-      const hydrated = hydrateAgentArtifact(payload({ operationId: "sql.explain.estimate" }), undefined);
+      const hydrated = hydrateAgentArtifact(payload({ operationId: "sql.explain.estimate" }));
 
       expect(hydrated?.surface).toBe("results");
       expect(hydrated?.chartSpec).toBeNull();
@@ -173,13 +166,13 @@ describe("hydrateAgentArtifact", () => {
   });
 
   test("a payload without a readable result is refused rather than rendered empty", () => {
-    expect(hydrateAgentArtifact(payload({ result: null }), "postgres-json")).toBeNull();
-    expect(hydrateAgentArtifact(payload({ result: { rows: "nope", fields: [] } }), "postgres-json")).toBeNull();
-    expect(hydrateAgentArtifact(payload({ runId: 42 }), "postgres-json")).toBeNull();
-    expect(hydrateAgentArtifact(payload({ correlationId: null }), "postgres-json")).toBeNull();
-    expect(hydrateAgentArtifact(payload({ operationId: undefined }), "postgres-json")).toBeNull();
-    expect(hydrateAgentArtifact("not an object", "postgres-json")).toBeNull();
-    expect(hydrateAgentArtifact(null, "postgres-json")).toBeNull();
+    expect(hydrateAgentArtifact(payload({ result: null }))).toBeNull();
+    expect(hydrateAgentArtifact(payload({ result: { rows: "nope", fields: [] } }))).toBeNull();
+    expect(hydrateAgentArtifact(payload({ runId: 42 }))).toBeNull();
+    expect(hydrateAgentArtifact(payload({ correlationId: null }))).toBeNull();
+    expect(hydrateAgentArtifact(payload({ operationId: undefined }))).toBeNull();
+    expect(hydrateAgentArtifact("not an object")).toBeNull();
+    expect(hydrateAgentArtifact(null)).toBeNull();
   });
 });
 

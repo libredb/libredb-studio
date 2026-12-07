@@ -8,7 +8,7 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
-import type { EngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { type ExplainMode, type ExplainStrategy, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import type { Plan } from "@/lib/explain/types";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
@@ -123,4 +123,23 @@ export function planOf(
   const strategy = heldStrategy(engine, format);
   const answered: Record<string, unknown>[] = JSON.parse(JSON.stringify(rows));
   return strategy.toPlan(strategy.extractPlan({ rows: answered }));
+}
+
+/**
+ * The plan drawn from `rows`, the rows a plan operation of an agent run on the engine `engine` stored, by the reader of
+ * the format the engine's record declares, the format the agent reads its plans by; null for a run that records no
+ * engine (a run header written before runs recorded one), for an engine whose record declares no format, and for rows
+ * the reader cannot read. The agent's artifact route answers it beside the rows.
+ *
+ * @throws {ProviderUnavailableError | UnknownProviderError} For an engine the catalog does not serve, which reading the
+ *   run's ledger refuses first (`runHeaderRefusal`).
+ */
+export function storedPlanOf(
+  engine: string | undefined,
+  rows: readonly Readonly<Record<string, unknown>>[],
+): Plan | null {
+  if (engine === undefined) return null;
+  const record = servedEngineRecord(engine);
+  const format = recordExplainSupport(record).explainFormat;
+  return format === undefined ? null : planOf(record, format, rows);
 }

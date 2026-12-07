@@ -37,8 +37,6 @@ export interface AgentArtifactReference {
 }
 
 export interface AgentArtifactOptions {
-  /** The connected provider's plan format, for a plan artifact. */
-  readonly explainFormat: string | undefined;
   /** Called once an artifact is hydrated, so the caller can show that surface. */
   readonly onShown: (surface: AgentArtifactHydration["surface"]) => void;
   /** The app's own words about why a result could not be shown. */
@@ -79,7 +77,7 @@ export function useAgentArtifact(options: AgentArtifactOptions): AgentArtifactHo
       if (!res.ok) {
         throw new Error(typeof body.error === "string" ? body.error : `This result could not be read (${res.status})`);
       }
-      const hydrated = hydrateAgentArtifact(body, options.explainFormat, chartSpec);
+      const hydrated = hydrateAgentArtifact(body, chartSpec);
       if (hydrated === null) throw new Error("The server answered with a result this build cannot read");
       if (ask !== latestAsk.current) return;
       setArtifact(hydrated);
