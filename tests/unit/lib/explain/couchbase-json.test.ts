@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { couchbaseJsonStrategy } from "@/lib/explain/couchbase-json";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 
 /** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
@@ -31,10 +31,10 @@ const PLAN = {
   ],
 };
 
-function treeRoot(raw: unknown): ExplainTreeNode {
-  const model = couchbaseJsonStrategy.toRenderModel(raw);
-  expect(model?.kind).toBe("tree");
-  return (model as { root: ExplainTreeNode }).root;
+function treeRoot(raw: unknown): PlanNode {
+  const model = couchbaseJsonStrategy.toPlan(raw);
+  expect(model?.root).toBeTruthy();
+  return (model as { root: PlanNode }).root;
 }
 
 describe("couchbaseJsonStrategy", () => {
@@ -86,21 +86,21 @@ describe("couchbaseJsonStrategy", () => {
     expect(couchbaseJsonStrategy.extractPlan({})).toBeUndefined();
   });
 
-  test("toRenderModel walks the operator tree, keeping the raw plan alongside it", () => {
-    const model = couchbaseJsonStrategy.toRenderModel(PLAN);
-    expect(model).toEqual({ kind: "tree", root: expect.anything(), raw: PLAN });
-    const root = (model as { root: ExplainTreeNode }).root;
+  test("toPlan walks the operator tree, keeping the raw plan alongside it", () => {
+    const model = couchbaseJsonStrategy.toPlan(PLAN);
+    expect(model).toEqual({ root: expect.anything(), raw: PLAN });
+    const root = (model as { root: PlanNode }).root;
     expect(root.label).toBe("Sequence");
     expect(root.children.map((child) => child.label)).toEqual(["IndexScan3", "Fetch", "Parallel"]);
   });
 
-  test("toRenderModel follows the single-operator ~child key, not just ~children", () => {
+  test("toPlan follows the single-operator ~child key, not just ~children", () => {
     const parallel = treeRoot(PLAN).children[2];
     expect(parallel.children.map((child) => child.label)).toEqual(["Sequence"]);
     expect(parallel.children[0].children.map((child) => child.label)).toEqual(["InitialProject"]);
   });
 
-  test("toRenderModel puts keyspace path and index name in detail", () => {
+  test("toPlan puts keyspace path and index name in detail", () => {
     const children = treeRoot(PLAN).children;
     expect(children[0].detail).toBe("travel.inventory.hotel index: idx_hotel_city");
     expect(children[1].detail).toBe("travel.inventory.hotel");
@@ -108,7 +108,7 @@ describe("couchbaseJsonStrategy", () => {
     expect(treeRoot({ "#operator": "IndexScan3", index: "idx_city" }).detail).toBe("index: idx_city");
   });
 
-  test("toRenderModel ignores tilde keys that do not carry operators", () => {
+  test("toPlan ignores tilde keys that do not carry operators", () => {
     const root = treeRoot({
       "#operator": "Sequence",
       "~versions": ["8.0.2"],
@@ -117,7 +117,7 @@ describe("couchbaseJsonStrategy", () => {
     expect(root.children.map((child) => child.label)).toEqual(["Fetch"]);
   });
 
-  test("toRenderModel maps cost-based optimizer estimates onto estCost and estRows", () => {
+  test("toPlan maps cost-based optimizer estimates onto estCost and estRows", () => {
     expect(treeRoot({ "#operator": "PrimaryScan3", cost: 12.5, cardinality: 3 }).metrics).toEqual({
       estCost: 12.5,
       estRows: 3,
@@ -131,7 +131,7 @@ describe("couchbaseJsonStrategy", () => {
     expect(treeRoot({ "#operator": "Fetch", cost: 4 }).metrics).toEqual({ estCost: 4 });
   });
 
-  test("toRenderModel omits metrics when estimates are absent, sentinel or non-numeric", () => {
+  test("toPlan omits metrics when estimates are absent, sentinel or non-numeric", () => {
     expect(treeRoot({ "#operator": "Fetch" }).metrics).toBeUndefined();
     // -1 is what Couchbase writes when the optimizer produced no estimate.
     expect(treeRoot({ "#operator": "Fetch", cost: -1, cardinality: -1 }).metrics).toBeUndefined();
@@ -142,21 +142,21 @@ describe("couchbaseJsonStrategy", () => {
     expect(treeRoot({ "#operator": "Fetch", optimizer_estimates: "none" }).metrics).toBeUndefined();
   });
 
-  test("toRenderModel unwraps the EXPLAIN row shapes extractPlan may have stored", () => {
+  test("toPlan unwraps the EXPLAIN row shapes extractPlan may have stored", () => {
     expect(treeRoot({ plan: PLAN }).label).toBe("Sequence");
     expect(treeRoot([{ plan: PLAN }]).label).toBe("Sequence");
   });
 
-  test("toRenderModel rejects shapes that are not Couchbase plans", () => {
-    expect(couchbaseJsonStrategy.toRenderModel(null)).toBeNull();
-    expect(couchbaseJsonStrategy.toRenderModel(undefined)).toBeNull();
-    expect(couchbaseJsonStrategy.toRenderModel("EXPLAIN")).toBeNull();
-    expect(couchbaseJsonStrategy.toRenderModel({})).toBeNull();
-    expect(couchbaseJsonStrategy.toRenderModel([])).toBeNull();
-    expect(couchbaseJsonStrategy.toRenderModel([{ id: 3, parent: 0, detail: "SCAN employee" }])).toBeNull();
-    expect(couchbaseJsonStrategy.toRenderModel({ "#operator": 7 })).toBeNull();
+  test("toPlan rejects shapes that are not Couchbase plans", () => {
+    expect(couchbaseJsonStrategy.toPlan(null)).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan(undefined)).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan("EXPLAIN")).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan({})).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan([])).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan([{ id: 3, parent: 0, detail: "SCAN employee" }])).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan({ "#operator": 7 })).toBeNull();
     // Unwrapping is depth-bounded so a pathological wrapper chain cannot loop.
-    expect(couchbaseJsonStrategy.toRenderModel({ plan: { plan: { plan: { plan: PLAN } } } })).toBeNull();
+    expect(couchbaseJsonStrategy.toPlan({ plan: { plan: { plan: { plan: PLAN } } } })).toBeNull();
   });
 
   // SQL++ spells a CTE differently - `WITH alias AS (<expression>)` binds a value

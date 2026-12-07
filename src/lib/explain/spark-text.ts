@@ -1,6 +1,6 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { buildTree, cellText, isRecord, type PlanLine, withRoot } from "./text-plan";
-import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 const PHYSICAL_PLAN = "== Physical Plan ==";
 
@@ -47,7 +47,7 @@ function sectionDetails(lines: readonly string[]): Map<string, string> {
  * numbered section becomes the detail of the node whose label ends with its number. `null` on any other shape; it
  * never throws.
  */
-function sparkPlanTree(raw: unknown): ExplainPlanInput | null {
+function sparkPlanTree(raw: unknown): Plan | null {
   if (!Array.isArray(raw) || raw.length === 0 || !isRecord(raw[0])) return null;
   const text = cellText(Object.values(raw[0])[0]);
   const lines = text.split("\n");
@@ -61,12 +61,12 @@ function sparkPlanTree(raw: unknown): ExplainPlanInput | null {
     const label = line.slice(indent).trimEnd();
     const number = NODE_NUMBER.exec(label)?.[1];
     const detail = number === undefined ? undefined : details.get(number);
-    const node: ExplainTreeNode = detail === undefined ? { label, children: [] } : { label, detail, children: [] };
+    const node: PlanNodeDraft = detail === undefined ? { label, children: [] } : { label, detail, children: [] };
     return { indent, text: label, node };
   });
   if (planLines.length === 0) return null;
   // The raw tab shows the plan as Spark printed it.
-  return { kind: "tree", root: withRoot(buildTree(planLines)), raw: text };
+  return { root: withRoot(buildTree(planLines)), raw: text };
 }
 
 /**
@@ -78,6 +78,5 @@ export const sparkTextStrategy: ExplainStrategy = {
   backgroundPlan: false,
   buildSql: (sql, _mode, grammar) => (classifySelectPrefix(sql, grammar) === null ? null : `EXPLAIN FORMATTED ${sql}`),
   extractPlan: (result) => result.rows ?? [],
-  toRenderModel: (raw) => sparkPlanTree(raw),
-  toPlan: (raw) => treePlan(sparkPlanTree(raw)),
+  toPlan: (raw) => sparkPlanTree(raw),
 };

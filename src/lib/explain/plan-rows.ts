@@ -1,4 +1,4 @@
-import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * How deep a plan row is drawn: a record or list nested deeper is drawn as its JSON text in its node's detail, so a
@@ -21,7 +21,7 @@ const scalarText = (value: unknown): string => (typeof value === "string" ? valu
  * order, with one node per nested member; a scalar as a node whose detail is its text; and a record or list past
  * `PLAN_ROW_MAX_DEPTH` as a node whose detail is its JSON text.
  */
-function valueNode(label: string, value: unknown, depth: number): ExplainTreeNode {
+function valueNode(label: string, value: unknown, depth: number): PlanNodeDraft {
   if (isNested(value) && depth >= PLAN_ROW_MAX_DEPTH) return { label, detail: JSON.stringify(value), children: [] };
   if (Array.isArray(value)) {
     return {
@@ -60,11 +60,9 @@ export const planRowsStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
-  toPlan: (raw) => treePlan(planRowsStrategy.toRenderModel(raw)),
-  toRenderModel(raw): ExplainPlanInput | null {
+  toPlan(raw): Plan | null {
     if (!Array.isArray(raw) || !raw.every(isRecord)) return null;
     return {
-      kind: "tree",
       root: {
         label: "Query plan",
         detail: `${raw.length} ${raw.length === 1 ? "row" : "rows"}`,

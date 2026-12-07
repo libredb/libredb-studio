@@ -3,16 +3,7 @@ import { classifySelectPrefix, hasDataModifyingStatement } from "./select-prefix
 import { isRecord } from "@/lib/is-record";
 import { type AccessTally, type AgentPlanSummary, accessOf, reportedNumber } from "./plan-access";
 import { formatPlanNumber as formatNumber, formatPlanTime as formatTime } from "./format";
-import type {
-  ExplainAgentReading,
-  ExplainPlanNode,
-  ExplainPlanResult,
-  ExplainStrategy,
-  Plan,
-  PlanCosting,
-  PlanNode,
-  PlanNodeRole,
-} from "./types";
+import type { ExplainAgentReading, ExplainStrategy, Plan, PlanCosting, PlanNode, PlanNodeRole } from "./types";
 
 /**
  * The one strategy that cannot simply take the shared classification, because it is
@@ -121,6 +112,31 @@ const AGENT_READING: ExplainAgentReading = Object.freeze({ costed: true, summari
 
 // ─── the costed plan's analysis ─────────────────────────────────────────────
 
+/** One node of the plan `EXPLAIN (FORMAT JSON)` answers, with the members this module reads. */
+type ExplainPlanNode = {
+  Plan?: ExplainPlanNode;
+  "Node Type"?: string;
+  Strategy?: string;
+  "Actual Rows"?: number;
+  "Plan Rows"?: number;
+  "Actual Total Time"?: number;
+  "Total Cost"?: number;
+  "Shared Hit Blocks"?: number;
+  "Shared Read Blocks"?: number;
+  "Relation Name"?: string;
+  "Actual Loops"?: number;
+  Filter?: string;
+  "Index Name"?: string;
+  Plans?: ExplainPlanNode[];
+};
+
+/** One element of the array `EXPLAIN (FORMAT JSON)` answers: the root node and the statement's times. */
+type ExplainPlanResult = {
+  Plan?: ExplainPlanNode;
+  "Execution Time"?: number;
+  "Planning Time"?: number;
+};
+
 /**
  * Whether this plan node reports what really happened (`EXPLAIN (ANALYZE ...)`) or
  * only what the planner expects (`EXPLAIN (FORMAT JSON)`). An estimate carries no
@@ -128,11 +144,11 @@ const AGENT_READING: ExplainAgentReading = Object.freeze({ costed: true, summari
  * in zero time. The background plan beside every run is an estimate since #1311,
  * because the ANALYZE form executed the user's statement a second time.
  */
-export function wasExecuted(node: ExplainPlanNode): boolean {
+function wasExecuted(node: ExplainPlanNode): boolean {
   return node["Actual Rows"] !== undefined;
 }
 
-export interface PlanAnalysis {
+interface PlanAnalysis {
   /** False for an estimated plan: the figures below are the planner's, nothing ran. */
   executed: boolean;
   /** The planner's row estimate for the statement's result (the root node's). */
@@ -162,7 +178,7 @@ interface Insight {
   status: "good" | "warning" | "critical";
 }
 
-export function analyzePlan(plan: ExplainPlanResult[]): PlanAnalysis {
+function analyzePlan(plan: ExplainPlanResult[]): PlanAnalysis {
   const warnings: Warning[] = [];
   const insights: Insight[] = [];
   let totalRows = 0;
@@ -370,10 +386,6 @@ export const postgresJsonStrategy: ExplainStrategy = {
   },
   extractPlan(result) {
     return result.rows?.[0]?.["QUERY PLAN"] || result.rows;
-  },
-  toRenderModel(raw) {
-    if (!Array.isArray(raw) || raw.length === 0) return null;
-    return { kind: "postgres-json", plan: raw as ExplainPlanResult[] };
   },
   toPlan,
   agentReading: AGENT_READING,

@@ -1,7 +1,7 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isExplainableUnderGrammar } from "./postgres-json";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import { type ExplainMode, type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type ExplainMode, type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * Plain `EXPLAIN <sql>` for the PostgreSQL-wire relatives whose grammar refuses
@@ -109,18 +109,17 @@ function toPlanLines(lines: readonly TextLine[]): PlanLine[] {
   return lines.map((line) => ({
     indent: line.indent,
     text: line.label,
-    node: { label: line.label, children: [] } as ExplainTreeNode,
+    node: { label: line.label, children: [] } as PlanNodeDraft,
   }));
 }
 
-function toRenderModel(raw: unknown): ExplainPlanInput | null {
+function toPlan(raw: unknown): Plan | null {
   if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
   const lines = toTextLines(raw);
   if (lines.length === 0) return null;
   const marked = lines.some((line) => line.label.startsWith(NODE_MARKER));
   const planLines = marked ? foldAttributes(lines) : toPlanLines(lines);
   return {
-    kind: "tree",
     root: withRoot(buildTree(planLines)),
     // The raw tab shows the plan as the engine printed it, glyphs and indentation
     // included - it is read beside the tree, not instead of it, and CockroachDB's
@@ -142,8 +141,7 @@ const readsTextPlans = {
   extractPlan(result: { rows?: Array<Record<string, unknown>> }) {
     return result.rows ?? [];
   },
-  toRenderModel,
-  toPlan: (raw: unknown) => treePlan(toRenderModel(raw)),
+  toPlan,
 } as const;
 
 /**

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getExplainStrategy } from "@/lib/explain";
 import { sparkTextStrategy } from "@/lib/explain/spark-text";
-import type { ExplainMode, ExplainTreeNode } from "@/lib/explain/types";
+import type { ExplainMode, PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -63,9 +63,9 @@ const JOIN = [
 ].join("\n");
 
 const rows = (plan: string) => [{ plan }];
-const model = (plan: string) => sparkTextStrategy.toRenderModel(sparkTextStrategy.extractPlan({ rows: rows(plan) }));
+const model = (plan: string) => sparkTextStrategy.toPlan(sparkTextStrategy.extractPlan({ rows: rows(plan) }));
 
-function flatten(node: ExplainTreeNode): ExplainTreeNode[] {
+function flatten(node: PlanNode): PlanNode[] {
   return [node, ...node.children.flatMap(flatten)];
 }
 
@@ -112,7 +112,7 @@ describe("sparkTextStrategy", () => {
 
   test("the measured text becomes the tree, each node with its numbered details, and the raw text as printed", () => {
     const result = model(MEASURED);
-    if (result?.kind !== "tree") throw new Error("expected a tree");
+    if (!result?.root) throw new Error("expected a tree");
     const labels = flatten(result.root).map((node) => node.label);
     expect(labels).toEqual([
       "AdaptiveSparkPlan (9)",
@@ -138,7 +138,7 @@ describe("sparkTextStrategy", () => {
 
   test("`:-` and `:` place a join's two inputs side by side", () => {
     const result = model(JOIN);
-    if (result?.kind !== "tree") throw new Error("expected a tree");
+    if (!result?.root) throw new Error("expected a tree");
     const join = result.root.children[0];
     expect(join.label).toBe("BroadcastHashJoin Inner BuildRight (5)");
     expect(join.children.map((node) => node.label)).toEqual(["Filter (2)", "BroadcastExchange (4)"]);
@@ -152,7 +152,7 @@ describe("sparkTextStrategy", () => {
 
   test("a line with no number keeps no detail", () => {
     const result = model("== Physical Plan ==\nLocalTableScan [a#1]\n");
-    if (result?.kind !== "tree") throw new Error("expected a tree");
+    if (!result?.root) throw new Error("expected a tree");
     expect(result.root).toEqual({ label: "LocalTableScan [a#1]", children: [] });
   });
 
@@ -163,7 +163,7 @@ describe("sparkTextStrategy", () => {
     ["text with no physical plan", rows("== Parsed Logical Plan ==\nProject")],
     ["a physical plan with no tree line", rows("== Physical Plan ==\n\n(1) Scan")],
   ])("%s is a foreign shape and gives null", (_label, raw) => {
-    expect(sparkTextStrategy.toRenderModel(raw)).toBeNull();
+    expect(sparkTextStrategy.toPlan(raw)).toBeNull();
   });
 
   test("the captured EXPLAIN FORMATTED text of 4.2.0 becomes its tree", () => {
@@ -172,7 +172,7 @@ describe("sparkTextStrategy", () => {
     const start = lines.indexOf("== Physical Plan ==");
     const treeLines = lines.slice(start + 1, lines.indexOf("", start + 1));
     const result = model(text);
-    if (result?.kind !== "tree") throw new Error("expected a tree");
+    if (!result?.root) throw new Error("expected a tree");
     const nodes = flatten(result.root);
     expect(nodes).toHaveLength(treeLines.length);
     for (const node of nodes) {

@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { postgresTextStrategy, postgresTextAnalyzeStrategy } from "@/lib/explain/postgres-text";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -52,13 +52,13 @@ const COCKROACH_ROWS = [
   { info: "        │ filter: amount > 10" },
 ];
 
-function asTree(raw: unknown): ExplainTreeNode {
-  const model = postgresTextStrategy.toRenderModel(raw);
-  if (model === null || model.kind !== "tree") throw new Error("expected a tree render model");
+function asTree(raw: unknown): PlanNode {
+  const model = postgresTextStrategy.toPlan(raw);
+  if (model === null || model.root === null) throw new Error("expected a tree plan");
   return model.root;
 }
 
-function labels(node: ExplainTreeNode): string[] {
+function labels(node: PlanNode): string[] {
   return [node.label, ...node.children.flatMap(labels)];
 }
 
@@ -96,9 +96,7 @@ describe("postgresTextAnalyzeStrategy.buildSql", () => {
   });
 
   test("reads a plan the same way as the plain-EXPLAIN strategy", () => {
-    expect(postgresTextAnalyzeStrategy.toRenderModel(COCKROACH_ROWS)).toEqual(
-      postgresTextStrategy.toRenderModel(COCKROACH_ROWS),
-    );
+    expect(postgresTextAnalyzeStrategy.toPlan(COCKROACH_ROWS)).toEqual(postgresTextStrategy.toPlan(COCKROACH_ROWS));
   });
 });
 
@@ -112,7 +110,7 @@ describe("postgresTextStrategy.extractPlan", () => {
   });
 });
 
-describe("postgresTextStrategy.toRenderModel - one cell holding the whole plan", () => {
+describe("postgresTextStrategy.toPlan - one cell holding the whole plan", () => {
   test("splits the cell into a tree, so a plan Materialize prints whole still nests", () => {
     const root = asTree(MATERIALIZE_ROWS);
     expect(root.label).toBe("EXPLAIN");
@@ -126,8 +124,8 @@ describe("postgresTextStrategy.toRenderModel - one cell holding the whole plan",
   });
 
   test("the raw tab shows the plan text the engine printed, blank padding dropped", () => {
-    const model = postgresTextStrategy.toRenderModel(MATERIALIZE_ROWS);
-    if (model === null || model.kind !== "tree") throw new Error("expected a tree render model");
+    const model = postgresTextStrategy.toPlan(MATERIALIZE_ROWS);
+    if (model === null || model.root === null) throw new Error("expected a tree plan");
     expect(model.raw).toBe(
       [
         "Explained Query:",
@@ -142,7 +140,7 @@ describe("postgresTextStrategy.toRenderModel - one cell holding the whole plan",
   });
 });
 
-describe("postgresTextStrategy.toRenderModel - one row per plan line", () => {
+describe("postgresTextStrategy.toPlan - one row per plan line", () => {
   test("a bulleted node's attribute lines become its detail, not children under it", () => {
     const root = asTree(COCKROACH_ROWS);
     const group = root.children.find((c) => c.label === "• group (hash)");
@@ -173,7 +171,7 @@ describe("postgresTextStrategy.toRenderModel - one row per plan line", () => {
   });
 });
 
-describe("postgresTextStrategy.toRenderModel - shapes it must not read", () => {
+describe("postgresTextStrategy.toPlan - shapes it must not read", () => {
   test.each([
     ["a foreign value", 42],
     ["no rows", []],
@@ -181,7 +179,7 @@ describe("postgresTextStrategy.toRenderModel - shapes it must not read", () => {
     ["rows that are not records", [["• scan"]]],
     ["rows whose cells are all blank", [{ info: "" }, { info: "   " }]],
   ])("%s reads as no plan", (_name, raw) => {
-    expect(postgresTextStrategy.toRenderModel(raw)).toBeNull();
+    expect(postgresTextStrategy.toPlan(raw)).toBeNull();
   });
 });
 

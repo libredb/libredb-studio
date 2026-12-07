@@ -3,7 +3,7 @@ import { hasConfirmCodeForm } from "@/lib/sql/confirm-forms";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import { findCodeWord } from "@/lib/sql/words";
 import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -101,13 +101,13 @@ function operationNode(
   byParent: ReadonlyMap<number, SnowflakeOperation[]>,
   drawn: Set<number>,
   depth: number,
-): ExplainTreeNode {
+): PlanNodeDraft {
   drawn.add(operation.id);
   const objects = strings(operation.objects);
   const details = [...strings(operation.expressions)];
   const partitions = partitionText(operation, "partitions", "");
   if (partitions !== undefined) details.push(partitions);
-  const node: ExplainTreeNode = {
+  const node: PlanNodeDraft = {
     label: objects.length > 0 ? `${operation.operation} ${objects.join(", ")}` : operation.operation,
     children: [],
   };
@@ -125,7 +125,7 @@ function operationNode(
  * The roots of one step: its operations with no parent, each with the operations that name it as a parent.
  * A parent counts only when it names an operation of the step: Snowflake gives the top operation the parent -1.
  */
-function stepRoots(step: readonly SnowflakeOperation[]): ExplainTreeNode[] {
+function stepRoots(step: readonly SnowflakeOperation[]): PlanNodeDraft[] {
   const ids = new Set(step.map((operation) => operation.id));
   const parentsOf = (operation: SnowflakeOperation): number[] =>
     (Array.isArray(operation.parentOperators) ? operation.parentOperators : []).filter(
@@ -169,17 +169,16 @@ export const snowflakeJsonStrategy: ExplainStrategy = {
       return null;
     }
   },
-  toPlan: (raw) => treePlan(snowflakeJsonStrategy.toRenderModel(raw)),
-  toRenderModel(raw) {
+  toPlan(raw) {
     const steps = readSteps(raw);
     if (steps === null || !isRecord(raw)) return null;
     const children =
       steps.length === 1
         ? stepRoots(steps[0])
         : steps.map((step, index) => ({ label: `Step ${index + 1}`, children: stepRoots(step) }));
-    const root: ExplainTreeNode = { label: "Snowflake plan", children };
+    const root: PlanNodeDraft = { label: "Snowflake plan", children };
     const stats = isRecord(raw.GlobalStats) ? partitionText(raw.GlobalStats, "partitions", " assigned") : undefined;
     if (stats !== undefined) root.detail = stats;
-    return { kind: "tree", root, raw };
+    return { root, raw };
   },
 };

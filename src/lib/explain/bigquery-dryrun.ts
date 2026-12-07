@@ -1,4 +1,4 @@
-import { type ExplainStrategy, treePlan } from "./types";
+import type { ExplainStrategy } from "./types";
 
 /**
  * BigQuery has no EXPLAIN statement. Its plan is asked by request: the statement is sent unchanged with the execute
@@ -35,19 +35,15 @@ export const bigqueryDryRunStrategy: ExplainStrategy = {
   },
   // The dry run's plan carries what it would process, as BigQuery words the amount, for the editor's live estimate.
   toPlan(raw) {
-    const plan = treePlan(bigqueryDryRunStrategy.toRenderModel(raw));
-    return plan === null || !isDryRunRow(raw) ? plan : { ...plan, processed: raw.bytes_processed_human };
-  },
-  toRenderModel(raw) {
     if (!isDryRunRow(raw)) return null;
     return {
-      kind: "tree",
       root: {
         label: `Dry run: ${raw.bytes_processed_human} would be processed`,
         detail: `${raw.bytes_processed.toLocaleString("en-US")} bytes`,
         children: [],
       },
       raw,
+      processed: raw.bytes_processed_human,
     };
   },
 };

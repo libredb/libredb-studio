@@ -6019,7 +6019,6 @@ describe("the background plan opt-out and the non-SQL explain gate", () => {
     format: "postgres-json",
     buildSql: (sql) => sql,
     extractPlan: () => null,
-    toRenderModel: () => null,
     toPlan: () => null,
     ...extra,
   });

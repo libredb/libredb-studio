@@ -1452,9 +1452,11 @@ describe("BottomPanel", () => {
       const { getByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
 
       expect(getByTestId("agent-provenance").textContent).toContain("sql.explain.estimate");
-      expect(capturedVisualExplainProps.plan).toEqual({
-        kind: "postgres-json",
-        plan: [{ Plan: { "Node Type": "Seq Scan" } }],
+      // The view is handed the neutral plan the artifact's format draws: its root step, its raw array and its costing.
+      expect(capturedVisualExplainProps.plan).toMatchObject({
+        root: { label: "Seq Scan", role: "full-scan", children: [] },
+        raw: [{ Plan: { "Node Type": "Seq Scan" } }],
+        costing: { executed: false },
       });
       // The plan came from the run, so the editor's statement is NOT sent with it:
       // the explain view's AI analysis posts query + plan together, and pairing them

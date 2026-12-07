@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { mysqlJsonStrategy } from "@/lib/explain/mysql-json";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 
 /** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
@@ -55,11 +55,11 @@ describe("mysqlJsonStrategy", () => {
  * WHERE c.city = 'x' GROUP BY c.city`, trimmed of keys these tests do not read (#1389).
  * Until then every one of them drew an empty plan under "Query looks good".
  */
-describe("mysqlJsonStrategy.toRenderModel (#1389)", () => {
-  type Node = ExplainTreeNode;
+describe("mysqlJsonStrategy.toPlan (#1389)", () => {
+  type Node = PlanNode;
   const tree = (rows: unknown): Node => {
-    const model = mysqlJsonStrategy.toRenderModel(rows);
-    if (model?.kind !== "tree") throw new Error(`expected a tree, got ${JSON.stringify(model)}`);
+    const model = mysqlJsonStrategy.toPlan(rows);
+    if (!model?.root) throw new Error(`expected a tree, got ${JSON.stringify(model)}`);
     return model.root;
   };
   const labels = (node: Node): string[] => [node.label, ...node.children.flatMap(labels)];
@@ -211,26 +211,26 @@ describe("mysqlJsonStrategy.toRenderModel (#1389)", () => {
 
   test("OceanBase's text plan is shown as text, one line per node", () => {
     const text = "=====\n|ID|OPERATOR   |NAME|\n-----\n|0 |HASH JOIN  |    |\n=====";
-    const model = mysqlJsonStrategy.toRenderModel([{ "Query Plan": text }]);
+    const model = mysqlJsonStrategy.toPlan([{ "Query Plan": text }]);
 
-    expect(model?.kind).toBe("tree");
-    if (model?.kind !== "tree") return;
+    expect(model?.root).toBeTruthy();
+    if (!model?.root) return;
     expect(model.raw).toBe(text);
     expect(labels(model.root)).toContain("|0 |HASH JOIN  |    |");
   });
 
   test("a JSON document of an unknown shape is shown as text, never as an empty plan", () => {
-    const model = mysqlJsonStrategy.toRenderModel([{ EXPLAIN: '{"steps":[]}' }]);
-    expect(model?.kind).toBe("tree");
-    if (model?.kind !== "tree") return;
+    const model = mysqlJsonStrategy.toPlan([{ EXPLAIN: '{"steps":[]}' }]);
+    expect(model?.root).toBeTruthy();
+    if (!model?.root) return;
     expect(model.raw).toBe('{"steps":[]}');
   });
 
   test("nothing to read is no plan", () => {
-    expect(mysqlJsonStrategy.toRenderModel([])).toBeNull();
-    expect(mysqlJsonStrategy.toRenderModel(null)).toBeNull();
-    expect(mysqlJsonStrategy.toRenderModel([{ EXPLAIN: 7 }, "x"])).toBeNull();
-    expect(mysqlJsonStrategy.toRenderModel([{ EXPLAIN: null }])).toBeNull();
+    expect(mysqlJsonStrategy.toPlan([])).toBeNull();
+    expect(mysqlJsonStrategy.toPlan(null)).toBeNull();
+    expect(mysqlJsonStrategy.toPlan([{ EXPLAIN: 7 }, "x"])).toBeNull();
+    expect(mysqlJsonStrategy.toPlan([{ EXPLAIN: null }])).toBeNull();
   });
 
   test("a figure that is blank, non-numeric or infinite is no figure", () => {

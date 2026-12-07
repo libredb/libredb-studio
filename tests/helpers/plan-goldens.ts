@@ -10,13 +10,14 @@
  *   `raw`, a stored value handed straight to the drawing; each case also holds `plan`, the neutral plan `toPlan` answers
  *   for its stored value (`null` where it reads none). A statement answer is `{ statement }`, the text the builder
  *   built, or `{ declined }`, the builder's null with the strategy's decline sentence (null where it has none).
- * - `<format>.dom.json` holds, per case, the markup `VisualExplain` draws for the case's stored value: `opens`, the label
+ * - `<format>.dom.json` holds, per case, the markup `VisualExplain` draws for the case's plan: `opens`, the label
  *   of the tab it opens on (the markup itself where it shows no tab strip), `tabs`, each tab of its strip by the tab's
  *   label, and `aiPlan`, the plan the AI tab sends to `/api/ai/explain`. An icon is held by its classes alone.
  *
  * A case's input (its name with its `rows` or `raw`) is the file's own: copied once from the literals each format's
- * unit test under tests/unit/lib/explain/ fed `extractPlan` or `toRenderModel` (a value JSON cannot carry, such as
- * `undefined`, is not a case), plus four PostgreSQL plans the costed view reads. Everything else is an answer, and
+ * unit test under tests/unit/lib/explain/ fed `extractPlan` or the reader that drew a stored value, `toRenderModel` then
+ * and `toPlan` now (a value JSON cannot carry, such as `undefined`, is not a case), plus four PostgreSQL plans the costed
+ * view reads. Everything else is an answer, and
  * `PLAN_GOLDENS=write` rewrites the answers from the code as it is, keeping every input. Without it the tests compare.
  *
  * The files are written with every character outside printable ASCII as a `\u` escape, so no invisible or

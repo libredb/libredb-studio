@@ -34,7 +34,6 @@ describe("the plan-rows format", () => {
     ];
     const model = resolveExplainPlan({ format: "plan-rows", raw });
     expect(model).toEqual({
-      kind: "tree",
       raw,
       root: {
         label: "Query plan",
@@ -59,11 +58,11 @@ describe("the plan-rows format", () => {
   });
 
   test("a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text", () => {
-    for (const raw of [null, {}, "plan", [1], [null], [[]]]) expect(planRowsStrategy.toRenderModel(raw)).toBeNull();
+    for (const raw of [null, {}, "plan", [1], [null], [[]]]) expect(planRowsStrategy.toPlan(raw)).toBeNull();
     let deep: unknown = { leaf: 1 };
     for (let depth = 0; depth < 40; depth += 1) deep = { inner: deep };
-    const model = planRowsStrategy.toRenderModel([deep]);
-    if (model === null || model.kind !== "tree") throw new Error("a deep plan row was drawn as nothing");
+    const model = planRowsStrategy.toPlan([deep]);
+    if (model === null || model.root === null) throw new Error("a deep plan row was drawn as nothing");
     let node = model.root.children[0];
     let levels = 0;
     while (node !== undefined && node.children.length > 0) {

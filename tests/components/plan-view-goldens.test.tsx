@@ -1,9 +1,10 @@
 /**
  * Holds what `VisualExplain` draws for every case of every explain format to the markup golden written from the view as
  * it was before the plan's drawing became one neutral tree (#3255): a characterisation test, so a change to any tab of
- * any case, or to the plan the AI tab sends, fails here. Each case is drawn from its stored value exactly as the bottom
- * panel draws a tab's plan, through `resolveExplainPlan({ format, raw })`. The goldens and how they are rewritten are
- * described in tests/helpers/plan-goldens.ts.
+ * any case, or to the plan the AI tab sends, fails here. Each case is drawn from the neutral plan its golden holds, the
+ * plan its format's strategy answers for the case (held to the strategy by tests/unit/lib/explain/plan-goldens.test.ts),
+ * so the view draws every format from that plan alone. The goldens and how they are rewritten are described in
+ * tests/helpers/plan-goldens.ts.
  */
 import "../setup-dom";
 import "../helpers/mock-sonner";
@@ -13,8 +14,8 @@ import React from "react";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { VisualExplain } from "@/components/VisualExplain";
-import type { ExplainFormat } from "@/lib/db/types";
-import { EXPLAIN_FORMATS, resolveExplainPlan } from "@/lib/explain";
+import type { Plan } from "@/lib/explain/types";
+import { EXPLAIN_FORMATS } from "@/lib/explain";
 import {
   type DrawnCase,
   domGoldenPath,
@@ -56,12 +57,12 @@ function heldMarkup(markup: string): string {
 }
 
 /**
- * `format`'s stored value for one case, drawn: the label of the tab the view opens on (its markup where the view shows
- * no tab strip), each tab's markup by its label, and the plan the AI tab sends.
+ * One case's neutral plan, drawn: the label of the tab the view opens on (its markup where the view shows no tab strip),
+ * each tab's markup by its label, and the plan the AI tab sends.
  */
-async function draw(format: ExplainFormat, stored: unknown): Promise<Omit<DrawnCase, "name">> {
+async function draw(plan: Plan | null): Promise<Omit<DrawnCase, "name">> {
   aiBodies = [];
-  const view = render(<VisualExplain plan={resolveExplainPlan({ format, raw: stored })} query="SELECT 1" />);
+  const view = render(<VisualExplain plan={plan} query="SELECT 1" />);
   try {
     const initial = heldMarkup(view.container.innerHTML);
     const tabs: Record<string, string> = {};
@@ -92,8 +93,8 @@ describe("the plan view goldens", () => {
       const golden = readGoldenFile<FormatGolden>(goldenPath(format));
       const drawn: DrawnCase[] = [];
       for (const planCase of golden.plans) {
-        const stored = "raw" in planCase ? planCase.raw : planCase.stored;
-        drawn.push({ name: planCase.name, ...(await draw(format, stored)) });
+        if (planCase.plan === undefined) throw new Error(`${format}: the case "${planCase.name}" holds no plan`);
+        drawn.push({ name: planCase.name, ...(await draw(planCase.plan as Plan | null)) });
       }
       const answered = JSON.parse(JSON.stringify({ format, cases: drawn })) as FormatDomGolden;
       if (WRITING_GOLDENS) writeGoldenFile(domGoldenPath(format), answered);

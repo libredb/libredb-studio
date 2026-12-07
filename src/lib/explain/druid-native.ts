@@ -2,7 +2,7 @@
 // from a provider would tie the registry to it (the rule clickhouse-json.ts records).
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
 import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * Druid's EXPLAIN is a statement prefix, not a modifier with options, and it never
@@ -180,7 +180,7 @@ function readDimensions(query: DruidNativeQuery): string[] {
  * These are attributes of the query, never metrics: Druid's planner emits no cost and
  * no row estimate anywhere in this payload.
  */
-function collectAttributeRows(query: DruidNativeQuery): ExplainTreeNode[] {
+function collectAttributeRows(query: DruidNativeQuery): PlanNodeDraft[] {
   const rows: string[] = [];
   const granularity = readGranularity(query.granularity);
   if (granularity !== undefined) rows.push(`granularity: ${granularity}`);
@@ -211,7 +211,7 @@ function countLabel(value: unknown, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function toDataSourceNodes(value: unknown, depth: number): ExplainTreeNode[] {
+function toDataSourceNodes(value: unknown, depth: number): PlanNodeDraft[] {
   const node = toDataSourceNode(value, depth);
   return node === null ? [] : [node];
 }
@@ -220,7 +220,7 @@ function toDataSourceNodes(value: unknown, depth: number): ExplainTreeNode[] {
  * The recursion that IS the operator tree: a query's `dataSource` is either a leaf
  * (table, lookup, inline, external) or another layer of queries (query, join, union).
  */
-function toDataSourceNode(value: unknown, depth: number): ExplainTreeNode | null {
+function toDataSourceNode(value: unknown, depth: number): PlanNodeDraft | null {
   if (!isRecord(value)) return null;
   if (depth >= MAX_PLAN_DEPTH) return { label: TRUNCATED_LABEL, children: [] };
   const type = isNonEmptyString(value.type) ? value.type : UNKNOWN_TYPE;
@@ -235,7 +235,7 @@ function toDataSourceNode(value: unknown, depth: number): ExplainTreeNode | null
     case DATA_SOURCE.join: {
       // rightPrefix is what disambiguates the right leg's columns inside the join
       // condition ("j0." live), so it belongs beside the condition, not instead of it.
-      const node: ExplainTreeNode = {
+      const node: PlanNodeDraft = {
         label: buildJoinLabel(value),
         children: [...toDataSourceNodes(value.left, depth + 1), ...toDataSourceNodes(value.right, depth + 1)],
       };
@@ -252,7 +252,7 @@ function toDataSourceNode(value: unknown, depth: number): ExplainTreeNode | null
     case DATA_SOURCE.lookup:
       return { label: buildNamedLabel(DATA_SOURCE.lookup, value.lookup), children: [] };
     case DATA_SOURCE.inline: {
-      const node: ExplainTreeNode = {
+      const node: PlanNodeDraft = {
         label: `${DATA_SOURCE.inline} (${countLabel(value.rows, "row")})`,
         children: [],
       };
@@ -278,7 +278,7 @@ function toDataSourceNode(value: unknown, depth: number): ExplainTreeNode | null
  * children down the tree follows the data - the same ordering ClickHouse uses for its
  * plan children ahead of its index rows.
  */
-function toQueryNode(query: DruidNativeQuery, depth: number): ExplainTreeNode {
+function toQueryNode(query: DruidNativeQuery, depth: number): PlanNodeDraft {
   return {
     label: query.queryType,
     children: [...toDataSourceNodes(query.dataSource, depth), ...collectAttributeRows(query)],
@@ -314,8 +314,7 @@ export const druidNativeStrategy: ExplainStrategy = {
     if (plan === undefined && resources === undefined && attributes === undefined) return result.rows;
     return { plan, resources, attributes };
   },
-  toPlan: (raw) => treePlan(druidNativeStrategy.toRenderModel(raw)),
-  toRenderModel(raw) {
+  toPlan(raw) {
     const entries = toPlanEntries(raw);
     if (entries === null) return null;
     const queries = entries.map(readEntryQuery).filter(isNativeQuery);
@@ -326,6 +325,6 @@ export const druidNativeStrategy: ExplainStrategy = {
     // synthetic root is the only way to show both without pretending one is the
     // parent of the other; a single query is its own root.
     const root = roots.length === 1 ? roots[0] : { label: `${roots.length} native queries`, children: roots };
-    return { kind: "tree", root, raw };
+    return { root, raw };
   },
 };

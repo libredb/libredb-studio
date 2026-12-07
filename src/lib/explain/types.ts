@@ -4,36 +4,6 @@ import type { AgentPlanSummary } from "./plan-access";
 
 export type ExplainMode = "estimate" | "analyze";
 
-export type ExplainPlanNode = {
-  Plan?: ExplainPlanNode;
-  "Node Type"?: string;
-  Strategy?: string;
-  "Actual Rows"?: number;
-  "Plan Rows"?: number;
-  "Actual Total Time"?: number;
-  "Total Cost"?: number;
-  "Shared Hit Blocks"?: number;
-  "Shared Read Blocks"?: number;
-  "Relation Name"?: string;
-  "Actual Loops"?: number;
-  Filter?: string;
-  "Index Name"?: string;
-  Plans?: ExplainPlanNode[];
-};
-
-export type ExplainPlanResult = {
-  Plan?: ExplainPlanNode;
-  "Execution Time"?: number;
-  "Planning Time"?: number;
-};
-
-export interface ExplainTreeNode {
-  label: string;
-  detail?: string;
-  metrics?: { estRows?: number; estCost?: number; actualRows?: number; actualTimeMs?: number };
-  children: ExplainTreeNode[];
-}
-
 /** How the costed view draws a step: its icon and its tint. */
 export type PlanNodeRole = "full-scan" | "index-scan" | "scan" | "join" | "sort" | "limit" | "aggregate" | "hash";
 
@@ -57,6 +27,17 @@ export interface PlanNode {
   readonly cacheHits?: number;
   readonly diskReads?: number;
   readonly children: readonly PlanNode[];
+}
+
+/**
+ * A step of a plan while a reader builds it, before the plan is answered: the members of {@link PlanNode} a tree reader
+ * sets, each still open to setting, and its children still open to appending to. A finished draft is a `PlanNode`.
+ */
+export interface PlanNodeDraft {
+  label: string;
+  detail?: string;
+  metrics?: { estRows?: number; estCost?: number; actualRows?: number; actualTimeMs?: number };
+  children: PlanNodeDraft[];
 }
 
 interface PlanFinding {
@@ -92,17 +73,6 @@ export interface Plan {
   /** What the statement would process when run, as the engine words the amount. */
   readonly processed?: string;
 }
-
-/** The plan of a tree render model: its root and its raw value, or null where the strategy drew none. */
-export function treePlan(model: ExplainPlanInput | null): Plan | null {
-  if (model === null) return null;
-  if (model.kind !== "tree") throw new Error("treePlan reads a tree render model, not a costed one");
-  return { root: model.root, raw: model.raw };
-}
-
-export type ExplainPlanInput =
-  | { kind: "postgres-json"; plan: ExplainPlanResult[] }
-  | { kind: "tree"; root: ExplainTreeNode; raw: unknown };
 
 export interface StoredExplainPlan {
   format: ExplainFormat;
@@ -176,9 +146,7 @@ export interface ExplainStrategy {
   declineReason?(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null;
   /** Maps a raw /api/db/query result to the value stored on QueryTab.explainPlan. Never throws. */
   extractPlan(result: { rows?: Array<Record<string, unknown>> }): unknown;
-  /** Maps the stored raw value to the VisualExplain render model. Never throws; null on foreign shapes. */
-  toRenderModel(raw: unknown): ExplainPlanInput | null;
-  /** Maps the stored raw value to the neutral plan. Never throws; null on foreign shapes. */
+  /** Maps the stored raw value to the neutral plan the plan view draws. Never throws; null on foreign shapes. */
   toPlan(raw: unknown): Plan | null;
   /** The agent's reading of this format's estimating plan, once verified; absent reads as unverified. */
   readonly agentReading?: ExplainAgentReading;

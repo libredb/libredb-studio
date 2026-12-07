@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { druidNativeStrategy } from "@/lib/explain/druid-native";
-import type { ExplainTreeNode } from "@/lib/explain/types";
+import type { PlanNode } from "@/lib/explain/types";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 
 /** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
@@ -20,7 +20,7 @@ const INTERVALS = { type: "intervals", intervals: [ETERNITY] };
  *   INNER JOIN (SELECT region, MAX(qty) AS mq FROM libredb_rollup GROUP BY region) b
  *   ON a.region = b.region WHERE a.qty > 5 GROUP BY a.region`.
  *
- * This is the shape that settled the render model: a table under a join under a
+ * This is the shape that settled the plan tree: a table under a join under a
  * groupBy, with the right leg wrapped in a `query` dataSource. The recursion
  * through `dataSource` is the operator tree. Only the per-request `context`
  * ({queryId, sqlQueryId}) is dropped - it is a fresh UUID on every call and
@@ -245,10 +245,10 @@ function stored(plan: unknown): unknown {
   return { plan, resources: LIVE_RESOURCES, attributes: LIVE_ATTRIBUTES };
 }
 
-function treeRoot(raw: unknown): ExplainTreeNode {
-  const model = druidNativeStrategy.toRenderModel(raw);
-  expect(model?.kind).toBe("tree");
-  return (model as { root: ExplainTreeNode }).root;
+function treeRoot(raw: unknown): PlanNode {
+  const model = druidNativeStrategy.toPlan(raw);
+  expect(model?.root).toBeTruthy();
+  return (model as { root: PlanNode }).root;
 }
 
 /** Builds a one-entry plan around a single native query. */
@@ -261,21 +261,21 @@ function planWithDataSource(dataSource: unknown): unknown {
   return planOf({ queryType: "scan", dataSource });
 }
 
-function labels(nodes: ExplainTreeNode[]): string[] {
+function labels(nodes: readonly PlanNode[]): string[] {
   return nodes.map((node) => node.label);
 }
 
 /** Follows first children down from the root, collecting every label on the way. */
-function spineLabels(root: ExplainTreeNode): string[] {
+function spineLabels(root: PlanNode): string[] {
   const collected: string[] = [];
-  for (let node: ExplainTreeNode | undefined = root; node !== undefined; node = node.children[0]) {
+  for (let node: PlanNode | undefined = root; node !== undefined; node = node.children[0]) {
     collected.push(node.label);
   }
   return collected;
 }
 
 /** The dataSource node of a plan built by planWithDataSource. */
-function dataSourceNode(dataSource: unknown): ExplainTreeNode {
+function dataSourceNode(dataSource: unknown): PlanNode {
   return treeRoot(planWithDataSource(dataSource)).children[0];
 }
 
@@ -465,15 +465,15 @@ describe("druidNativeStrategy", () => {
   });
 
   // The tree carries no metrics anywhere: Druid's planner emits no cost and no row
-  // estimate, and ExplainTreeNode.metrics is optional, so leaving it out is what
+  // estimate, and PlanNode.metrics is optional, so leaving it out is what
   // keeps the render honest rather than showing fabricated zeros.
-  test("toRenderModel builds the join tree and puts no metrics on any node", () => {
-    const model = druidNativeStrategy.toRenderModel(stored(LIVE_JOIN_PLAN));
-    expect(model).toEqual({ kind: "tree", root: expect.anything(), raw: stored(LIVE_JOIN_PLAN) });
-    const root = (model as { root: ExplainTreeNode }).root;
+  test("toPlan builds the join tree and puts no metrics on any node", () => {
+    const model = druidNativeStrategy.toPlan(stored(LIVE_JOIN_PLAN));
+    expect(model).toEqual({ root: expect.anything(), raw: stored(LIVE_JOIN_PLAN) });
+    const root = (model as { root: PlanNode }).root;
     expect(spineLabels(root)).toEqual(["groupBy", 'join INNER on ("region" == "j0.d0")', "table libredb_demo"]);
-    const nodes: ExplainTreeNode[] = [];
-    const walk = (node: ExplainTreeNode) => {
+    const nodes: PlanNode[] = [];
+    const walk = (node: PlanNode) => {
       nodes.push(node);
       node.children.forEach(walk);
     };
@@ -481,7 +481,7 @@ describe("druidNativeStrategy", () => {
     expect(nodes.every((node) => node.metrics === undefined)).toBe(true);
   });
 
-  test("toRenderModel names the query type at the root and hangs the dataSource off it", () => {
+  test("toPlan names the query type at the root and hangs the dataSource off it", () => {
     const root = treeRoot(stored(LIVE_JOIN_PLAN));
     expect(labels(root.children)).toEqual([
       'join INNER on ("region" == "j0.d0")',
@@ -494,7 +494,7 @@ describe("druidNativeStrategy", () => {
 
   // rightPrefix is what disambiguates the right leg's columns in the join
   // condition; it is secondary to the condition itself, so it goes in detail.
-  test("toRenderModel walks both legs of a join and keeps rightPrefix as detail", () => {
+  test("toPlan walks both legs of a join and keeps rightPrefix as detail", () => {
     const join = treeRoot(stored(LIVE_JOIN_PLAN)).children[0];
     expect(join.detail).toBe("rightPrefix: j0.");
     expect(labels(join.children)).toEqual(["table libredb_demo", "query"]);
@@ -507,12 +507,12 @@ describe("druidNativeStrategy", () => {
     ]);
   });
 
-  test("toRenderModel renders end to end from what extractPlan stored", () => {
+  test("toPlan renders end to end from what extractPlan stored", () => {
     const root = treeRoot(druidNativeStrategy.extractPlan(explainResult(LIVE_JOIN_PLAN)));
     expect(root.label).toBe("groupBy");
   });
 
-  test("toRenderModel renders the simplest scan plan as a query over one table", () => {
+  test("toPlan renders the simplest scan plan as a query over one table", () => {
     const root = treeRoot(stored(LIVE_SCAN_PLAN));
     expect(root.label).toBe("scan");
     expect(labels(root.children)).toEqual(["table libredb_demo", "granularity: all"]);
@@ -521,20 +521,20 @@ describe("druidNativeStrategy", () => {
 
   // dimensions: [] is live on the outer groupBy here, and an empty row would say
   // nothing, so it is omitted rather than rendered blank.
-  test("toRenderModel renders a subquery dataSource and omits an empty dimensions list", () => {
+  test("toPlan renders a subquery dataSource and omits an empty dimensions list", () => {
     const root = treeRoot(stored(LIVE_SUBQUERY_PLAN));
     expect(spineLabels(root)).toEqual(["groupBy", "query", "groupBy", "table libredb_demo"]);
     expect(labels(root.children)).toEqual(["query", "granularity: all", "aggregations: count AS a0"]);
   });
 
-  test("toRenderModel renders every branch of a union dataSource", () => {
+  test("toPlan renders every branch of a union dataSource", () => {
     const root = treeRoot(stored(LIVE_UNION_PLAN));
     const union = root.children[0];
     expect(union.label).toBe("union (2 sources)");
     expect(labels(union.children)).toEqual(["table libredb_demo", "table libredb_rollup"]);
   });
 
-  test("toRenderModel reads topN's singular dimension as well as groupBy's array", () => {
+  test("toPlan reads topN's singular dimension as well as groupBy's array", () => {
     const root = treeRoot(stored(LIVE_TOPN_PLAN));
     expect(root.label).toBe("topN");
     expect(labels(root.children)).toEqual([
@@ -547,7 +547,7 @@ describe("druidNativeStrategy", () => {
 
   // Live: TIME_FLOOR turns granularity into a bare string and dimensions into
   // explicit null, which no other plan shape shows.
-  test("toRenderModel reads a bare-string granularity and tolerates a null dimensions field", () => {
+  test("toPlan reads a bare-string granularity and tolerates a null dimensions field", () => {
     const root = treeRoot(stored(LIVE_TIMESERIES_PLAN));
     expect(root.label).toBe("timeseries");
     expect(labels(root.children)).toEqual(["table libredb_demo", "granularity: DAY", "aggregations: count AS a0"]);
@@ -555,7 +555,7 @@ describe("druidNativeStrategy", () => {
 
   // PLAN holds two independent native queries here, so a synthetic root is the
   // only way to show both without pretending one is the parent of the other.
-  test("toRenderModel groups a multi-query plan under a synthetic root", () => {
+  test("toPlan groups a multi-query plan under a synthetic root", () => {
     const root = treeRoot(stored(LIVE_TWO_QUERY_PLAN));
     expect(root).toMatchObject({ label: "2 native queries" });
     expect(labels(root.children)).toEqual(["groupBy", "groupBy"]);
@@ -573,19 +573,19 @@ describe("druidNativeStrategy", () => {
     ]);
   });
 
-  test("toRenderModel counts the rows of an inline dataSource and names its columns in detail", () => {
+  test("toPlan counts the rows of an inline dataSource and names its columns in detail", () => {
     const inline = treeRoot(stored(LIVE_INLINE_PLAN)).children[0];
     expect(inline).toEqual({ label: "inline (2 rows)", detail: "columns: x", children: [] });
   });
 
-  test("toRenderModel accepts the plan at every wrapper depth storage may present", () => {
+  test("toPlan accepts the plan at every wrapper depth storage may present", () => {
     expect(treeRoot(LIVE_SCAN_PLAN).label).toBe("scan");
     expect(treeRoot({ plan: LIVE_SCAN_PLAN }).label).toBe("scan");
     expect(treeRoot(JSON.stringify(LIVE_SCAN_PLAN)).label).toBe("scan");
     expect(treeRoot(JSON.stringify({ plan: LIVE_SCAN_PLAN })).label).toBe("scan");
   });
 
-  test("toRenderModel skips a plan entry that carries no native query", () => {
+  test("toPlan skips a plan entry that carries no native query", () => {
     expect(treeRoot([{ signature: [] }, LIVE_SCAN_PLAN[0]]).label).toBe("scan");
     expect(treeRoot([7, { query: { queryType: 7 } }, LIVE_SCAN_PLAN[0]]).label).toBe("scan");
   });
@@ -735,7 +735,7 @@ describe("druidNativeStrategy", () => {
   // Depth is bounded so a plan that somehow nests without end cannot recurse away
   // the stack. The bound is far past any real plan - the deepest live one is three
   // dataSource hops - so it only ever fires on a pathological shape.
-  test("toRenderModel bounds the dataSource recursion depth", () => {
+  test("toPlan bounds the dataSource recursion depth", () => {
     const deep = spineLabels(treeRoot(nestedQueryChain(40)));
     expect(deep.at(-1)).toBe("plan truncated: nesting limit reached");
     expect(deep.length).toBeLessThan(70);
@@ -743,21 +743,21 @@ describe("druidNativeStrategy", () => {
     expect(spineLabels(treeRoot(nestedQueryChain(3))).at(-1)).toBe("table libredb_demo");
   });
 
-  test("toRenderModel rejects shapes that are not Druid plans", () => {
-    expect(druidNativeStrategy.toRenderModel(null)).toBeNull();
-    expect(druidNativeStrategy.toRenderModel(undefined)).toBeNull();
-    expect(druidNativeStrategy.toRenderModel(7)).toBeNull();
-    expect(druidNativeStrategy.toRenderModel([])).toBeNull();
-    expect(druidNativeStrategy.toRenderModel({})).toBeNull();
-    expect(druidNativeStrategy.toRenderModel({ plan: undefined })).toBeNull();
-    expect(druidNativeStrategy.toRenderModel([{ signature: [] }])).toBeNull();
-    expect(druidNativeStrategy.toRenderModel([{ id: 3, parent: 0, detail: "SCAN users" }])).toBeNull();
+  test("toPlan rejects shapes that are not Druid plans", () => {
+    expect(druidNativeStrategy.toPlan(null)).toBeNull();
+    expect(druidNativeStrategy.toPlan(undefined)).toBeNull();
+    expect(druidNativeStrategy.toPlan(7)).toBeNull();
+    expect(druidNativeStrategy.toPlan([])).toBeNull();
+    expect(druidNativeStrategy.toPlan({})).toBeNull();
+    expect(druidNativeStrategy.toPlan({ plan: undefined })).toBeNull();
+    expect(druidNativeStrategy.toPlan([{ signature: [] }])).toBeNull();
+    expect(druidNativeStrategy.toPlan([{ id: 3, parent: 0, detail: "SCAN users" }])).toBeNull();
   });
 
-  test("toRenderModel rejects column text that is not JSON, and a pathological wrapper chain", () => {
-    expect(druidNativeStrategy.toRenderModel("[{ oops")).toBeNull();
-    expect(druidNativeStrategy.toRenderModel("")).toBeNull();
-    expect(druidNativeStrategy.toRenderModel({ plan: { plan: { plan: { plan: LIVE_SCAN_PLAN } } } })).toBeNull();
+  test("toPlan rejects column text that is not JSON, and a pathological wrapper chain", () => {
+    expect(druidNativeStrategy.toPlan("[{ oops")).toBeNull();
+    expect(druidNativeStrategy.toPlan("")).toBeNull();
+    expect(druidNativeStrategy.toPlan({ plan: { plan: { plan: { plan: LIVE_SCAN_PLAN } } } })).toBeNull();
   });
 });
 
@@ -769,7 +769,7 @@ describe("druidNativeStrategy", () => {
 // that answer, as the legacy provider's suite held them over its own query.
 // ============================================================================
 
-function walk(node: ExplainTreeNode, seen: ExplainTreeNode[] = []): ExplainTreeNode[] {
+function walk(node: PlanNode, seen: PlanNode[] = []): PlanNode[] {
   seen.push(node);
   for (const child of node.children) walk(child, seen);
   return seen;
@@ -815,16 +815,16 @@ describe("DruidProvider explain", () => {
     ];
 
     const stored = strategy?.extractPlan({ rows });
-    const model = strategy?.toRenderModel(stored);
+    const model = strategy?.toPlan(stored);
 
     expect(sql).toBe('EXPLAIN PLAN FOR SELECT * FROM "libredb_demo" LIMIT 500');
     // The three columns arrive as JSON TEXT, so the envelope parse leaves three
     // escaped blobs behind; parsing them here is what gives the raw-JSON and AI
     // tabs a structure rather than one long escaped string.
     expect(stored).toEqual({ plan: SCAN_500_PLAN, resources: SCAN_500_RESOURCES, attributes: SCAN_500_ATTRIBUTES });
-    expect(model?.kind).toBe("tree");
+    expect(model?.root).toBeTruthy();
 
-    const root = (model as { root: ExplainTreeNode }).root;
+    const root = (model as { root: PlanNode }).root;
     expect(root.label).toBe("scan");
     expect(root.children.map((child) => child.label)).toEqual(["table libredb_demo", "granularity: all"]);
     // No cost and no row estimate on any node: Druid's planner emits neither, and

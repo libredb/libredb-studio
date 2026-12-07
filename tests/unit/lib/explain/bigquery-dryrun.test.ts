@@ -14,8 +14,8 @@ describe("bigquery dry-run explain", () => {
     const raw = bigqueryDryRunStrategy.extractPlan({
       rows: [{ bytes_processed: 1073741824, bytes_processed_human: "1 GB" }],
     });
-    const model = bigqueryDryRunStrategy.toRenderModel(raw);
-    expect(model?.kind === "tree" && model.root.label).toBe("Dry run: 1 GB would be processed");
-    expect(bigqueryDryRunStrategy.toRenderModel({ nope: 1 })).toBeNull();
+    const model = bigqueryDryRunStrategy.toPlan(raw);
+    expect(model?.root?.label).toBe("Dry run: 1 GB would be processed");
+    expect(bigqueryDryRunStrategy.toPlan({ nope: 1 })).toBeNull();
   });
 });

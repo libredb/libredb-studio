@@ -1,6 +1,6 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /**
  * Plain `EXPLAIN <sql>` for the MySQL-wire relatives whose grammar refuses
@@ -55,7 +55,7 @@ function toPlanLine(row: Record<string, unknown>): PlanLine | null {
   const indent = first.length - label.length;
   if (label.trim() === "") return null;
 
-  const node: ExplainTreeNode = { label, children: [] };
+  const node: PlanNodeDraft = { label, children: [] };
   const detail = entries
     .slice(1)
     .filter(([, value]) => cellText(value) !== "")
@@ -82,13 +82,11 @@ export const mysqlTextStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
-  toPlan: (raw) => treePlan(mysqlTextStrategy.toRenderModel(raw)),
-  toRenderModel(raw): ExplainPlanInput | null {
+  toPlan(raw): Plan | null {
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
     const lines = raw.map(toPlanLine).filter((line): line is PlanLine => line !== null);
     if (lines.length === 0) return null;
     return {
-      kind: "tree",
       root: withRoot(buildTree(lines)),
       raw: lines.map((line) => line.text).join("\n"),
     };

@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
+import { type ExplainStrategy, type PlanNodeDraft } from "./types";
 
 /** How many wrapper layers ({ plan }, row arrays) toPlanRoot peels before giving up. */
 const MAX_UNWRAP_DEPTH = 4;
@@ -63,11 +63,11 @@ function readEstimate(op: CouchbaseOperator, key: "cost" | "cardinality"): numbe
   return isEstimate(nested) ? nested : undefined;
 }
 
-function buildMetrics(op: CouchbaseOperator): ExplainTreeNode["metrics"] {
+function buildMetrics(op: CouchbaseOperator): PlanNodeDraft["metrics"] {
   const estCost = readEstimate(op, "cost");
   const estRows = readEstimate(op, "cardinality");
   if (estCost === undefined && estRows === undefined) return undefined;
-  const metrics: NonNullable<ExplainTreeNode["metrics"]> = {};
+  const metrics: NonNullable<PlanNodeDraft["metrics"]> = {};
   if (estCost !== undefined) metrics.estCost = estCost;
   if (estRows !== undefined) metrics.estRows = estRows;
   return metrics;
@@ -98,8 +98,11 @@ function collectChildren(op: CouchbaseOperator): CouchbaseOperator[] {
   return children;
 }
 
-function toTreeNode(op: CouchbaseOperator): ExplainTreeNode {
-  const node: ExplainTreeNode = { label: op["#operator"], children: collectChildren(op).map(toTreeNode) };
+function toTreeNode(op: CouchbaseOperator): PlanNodeDraft {
+  const node: PlanNodeDraft = {
+    label: op["#operator"],
+    children: collectChildren(op).map((child) => toTreeNode(child)),
+  };
   const detail = buildDetail(op);
   if (detail !== undefined) node.detail = detail;
   const metrics = buildMetrics(op);
@@ -126,10 +129,9 @@ export const couchbaseJsonStrategy: ExplainStrategy = {
     const plan = result.rows?.[0]?.plan;
     return plan === undefined ? result.rows : plan;
   },
-  toPlan: (raw) => treePlan(couchbaseJsonStrategy.toRenderModel(raw)),
-  toRenderModel(raw) {
+  toPlan(raw) {
     const root = toPlanRoot(raw);
     if (!root) return null;
-    return { kind: "tree", root: toTreeNode(root), raw };
+    return { root: toTreeNode(root), raw };
   },
 };

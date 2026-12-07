@@ -6,7 +6,9 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { VisualExplain, type ExplainPlanResult } from "@/components/VisualExplain";
+import { VisualExplain } from "@/components/VisualExplain";
+import { getExplainStrategy } from "@/lib/explain";
+import type { Plan } from "@/lib/explain/types";
 import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 
@@ -48,8 +50,18 @@ function mockFetchStreamMulti(body: string) {
   );
 }
 
+/**
+ * The neutral plan the costed format draws from `array`, the value its strategy stores for an `EXPLAIN (FORMAT JSON)`
+ * answer: the view draws only neutral plans, so the PostgreSQL arrays below reach it through the strategy that reads them.
+ */
+function planOf(array: unknown[]): Plan | null {
+  const strategy = getExplainStrategy("postgres-json");
+  if (strategy === null) throw new Error("the registry holds no strategy for postgres-json");
+  return strategy.toPlan(array);
+}
+
 // Sample plan with Seq Scan on large table + row estimate mismatch
-const samplePlan: ExplainPlanResult[] = [
+const samplePlan: unknown[] = [
   {
     Plan: {
       "Node Type": "Seq Scan",
@@ -79,7 +91,7 @@ const samplePlan: ExplainPlanResult[] = [
 ];
 
 // Healthy plan — no warnings
-const healthyPlan: ExplainPlanResult[] = [
+const healthyPlan: unknown[] = [
   {
     Plan: {
       "Node Type": "Index Scan",
@@ -95,7 +107,7 @@ const healthyPlan: ExplainPlanResult[] = [
 ];
 
 // Plan with expensive sort
-const sortPlan: ExplainPlanResult[] = [
+const sortPlan: unknown[] = [
   {
     Plan: {
       "Node Type": "Sort",
@@ -110,7 +122,7 @@ const sortPlan: ExplainPlanResult[] = [
 ];
 
 // Plan with high nested loop count
-const nestedLoopPlan: ExplainPlanResult[] = [
+const nestedLoopPlan: unknown[] = [
   {
     Plan: {
       "Node Type": "Nested Loop",
@@ -147,7 +159,7 @@ describe("VisualExplain", () => {
   });
 
   test("shows empty state when plan is empty array", () => {
-    const { queryByText } = render(<VisualExplain plan={[]} />);
+    const { queryByText } = render(<VisualExplain plan={planOf([])} />);
     expect(queryByText("No execution plan")).not.toBeNull();
   });
 
@@ -161,7 +173,7 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("renders execution time, rows, and cost in header", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("execution")).not.toBeNull();
     expect(queryByText("rows")).not.toBeNull();
     expect(queryByText("cost")).not.toBeNull();
@@ -172,7 +184,7 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("plan node rows are native buttons with expansion state", () => {
-    const { getAllByRole } = render(<VisualExplain plan={samplePlan} />);
+    const { getAllByRole } = render(<VisualExplain plan={planOf(samplePlan)} />);
     const nodeButtons = getAllByRole("button", { name: /Seq Scan/ });
     expect(nodeButtons.length).toBeGreaterThan(0);
     expect(nodeButtons[0].tagName).toBe("BUTTON");
@@ -182,13 +194,13 @@ describe("VisualExplain", () => {
   });
 
   test("displays formatted execution time", () => {
-    const { queryAllByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryAllByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     // 42.50ms appears in header + insights + plan node
     expect(queryAllByText("42.50ms").length).toBeGreaterThan(0);
   });
 
   test("displays formatted row count", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     // 15000 + 200 = 15200 → "15.2K"
     expect(queryByText("15.2K")).not.toBeNull();
   });
@@ -198,20 +210,20 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("shows Sequential Scan warning for large table", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("Performance Issues")).not.toBeNull();
     expect(queryByText("Sequential Scan")).not.toBeNull();
     expect(queryByText(/Full table scan on "users"/)).not.toBeNull();
   });
 
   test("shows Estimate Mismatch warning", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("Estimate Mismatch")).not.toBeNull();
     expect(queryByText(/Statistics may be outdated/)).not.toBeNull();
   });
 
   test("does not report a downward estimate mismatch for an index scan stopped by Limit", () => {
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Limit",
@@ -221,13 +233,13 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Estimate Mismatch")).toBeNull();
     expect(queryByText("Query looks good")).not.toBeNull();
   });
 
   test("reports a downward estimate mismatch for a scan below Limit and Sort", () => {
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Limit",
@@ -244,7 +256,7 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Estimate Mismatch")).not.toBeNull();
     expect(queryByText("Expected 25.0K rows, got 10. Statistics may be outdated.")).not.toBeNull();
   });
@@ -252,7 +264,7 @@ describe("VisualExplain", () => {
   test("reports a downward estimate mismatch for a scan below Limit and a Hashed SetOp", () => {
     // The plan PostgreSQL 18.6 gives `SELECT x FROM a EXCEPT SELECT x FROM b LIMIT 5`
     // with stale statistics on `a`: the Hashed SetOp read the whole scan before its first row.
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Limit",
@@ -273,12 +285,12 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Expected 50.0K rows, got 300. Statistics may be outdated.")).not.toBeNull();
   });
 
   test("reports an upward estimate mismatch for an index scan below Limit", () => {
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Limit",
@@ -288,14 +300,14 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Estimate Mismatch")).not.toBeNull();
     expect(queryByText("Expected 100 rows, got 5.0K. Statistics may be outdated.")).not.toBeNull();
   });
 
   test("reports a downward estimate mismatch when there is no Limit", () => {
-    const plan: ExplainPlanResult[] = [{ Plan: { "Node Type": "Index Scan", "Plan Rows": 25000, "Actual Rows": 10 } }];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const plan: unknown[] = [{ Plan: { "Node Type": "Index Scan", "Plan Rows": 25000, "Actual Rows": 10 } }];
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Estimate Mismatch")).not.toBeNull();
   });
 
@@ -304,7 +316,7 @@ describe("VisualExplain", () => {
     ["Aggregate", "Plain"],
     ["Aggregate", "Hashed"],
   ])("reports a scan's mismatch below Limit and %s (%s)", (nodeType, strategy) => {
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Limit",
@@ -322,7 +334,7 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText, getAllByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText, getAllByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(getAllByText("Estimate Mismatch")).toHaveLength(1);
     expect(queryByText("Expected 25.0K rows, got 10. Statistics may be outdated.")).not.toBeNull();
   });
@@ -332,7 +344,7 @@ describe("VisualExplain", () => {
     ["Aggregate", "Sorted"],
     ["Hash Join", undefined],
   ])("carries Limit context through streaming %s (%s)", (nodeType, strategy) => {
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Limit",
@@ -350,12 +362,12 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Estimate Mismatch")).toBeNull();
   });
 
   test("a nested Limit stops its scan even below a blocking Sort", () => {
-    const plan: ExplainPlanResult[] = [
+    const plan: unknown[] = [
       {
         Plan: {
           "Node Type": "Sort",
@@ -372,12 +384,12 @@ describe("VisualExplain", () => {
         },
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={plan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(plan)} />);
     expect(queryByText("Estimate Mismatch")).toBeNull();
   });
 
   test('shows "Query looks good" for healthy plan', () => {
-    const { queryByText } = render(<VisualExplain plan={healthyPlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(healthyPlan)} />);
     expect(queryByText("Query looks good")).not.toBeNull();
     expect(queryByText(/No obvious performance issues/)).not.toBeNull();
   });
@@ -387,27 +399,25 @@ describe("VisualExplain", () => {
    * showed "Operations 0" under the green card. Nothing parsed is nothing judged.
    */
   test('a plan with no node it can read never says "Query looks good"', () => {
-    const { queryByText } = render(
-      <VisualExplain plan={[{ EXPLAIN: '{"query_block":{}}' } as unknown as ExplainPlanResult]} />,
-    );
+    const { queryByText } = render(<VisualExplain plan={planOf([{ EXPLAIN: '{"query_block":{}}' }])} />);
     expect(queryByText("Query looks good")).toBeNull();
     expect(queryByText("Plan could not be read")).not.toBeNull();
   });
 
   test("shows Expensive Sort warning", () => {
-    const { queryByText } = render(<VisualExplain plan={sortPlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(sortPlan)} />);
     expect(queryByText("Expensive Sort")).not.toBeNull();
     expect(queryByText(/Sort operation took/)).not.toBeNull();
   });
 
   test("shows High Loop Count warning for nested loops", () => {
-    const { queryByText } = render(<VisualExplain plan={nestedLoopPlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(nestedLoopPlan)} />);
     expect(queryByText("High Loop Count")).not.toBeNull();
     expect(queryByText(/N\+1 problem/)).not.toBeNull();
   });
 
   test("renders insight metrics (Cache Hit Rate, Operations, Execution)", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("Cache Hit Rate")).not.toBeNull();
     expect(queryByText("Operations")).not.toBeNull();
     expect(queryByText("Execution")).not.toBeNull();
@@ -415,12 +425,12 @@ describe("VisualExplain", () => {
 
   test("calculates cache hit rate", () => {
     // 80 hits / (80+5) = 94.1%
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("94.1%")).not.toBeNull();
   });
 
   test('shows "Execution Plan" section with plan tree', () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("Execution Plan")).not.toBeNull();
     expect(queryByText("Seq Scan")).not.toBeNull();
   });
@@ -430,26 +440,26 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("switches to tree tab and shows plan nodes", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     fireEvent.click(queryByText("tree")!);
     expect(queryByText("Seq Scan")).not.toBeNull();
     expect(queryByText("users")).not.toBeNull();
   });
 
   test("tree shows filter info for nodes with filters", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     fireEvent.click(queryByText("tree")!);
     expect(queryByText("status = active")).not.toBeNull();
   });
 
   test("tree shows index name for index scans", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     fireEvent.click(queryByText("tree")!);
     expect(queryByText("idx_orders_user_id")).not.toBeNull();
   });
 
   test("tree shows buffer stats", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     fireEvent.click(queryByText("tree")!);
     expect(queryByText(/Cache hits: 80/)).not.toBeNull();
     expect(queryByText(/Disk reads: 5/)).not.toBeNull();
@@ -460,7 +470,7 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("switches to raw tab and shows JSON", () => {
-    const { container, queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { container, queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     fireEvent.click(queryByText("raw")!);
     expect(container.textContent).toContain('"Node Type"');
     expect(container.textContent).toContain('"Seq Scan"');
@@ -471,14 +481,14 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("switches to AI tab and shows initial state", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT * FROM users" />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" />);
     fireEvent.click(queryByText("AI Explain")!);
     expect(queryByText("AI Query Analysis")).not.toBeNull();
     expect(queryByText("Analyze with AI")).not.toBeNull();
   });
 
   test("AI tab shows disabled state when no query", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     fireEvent.click(queryByText("AI Explain")!);
     expect(queryByText(/Run a query first/)).not.toBeNull();
   });
@@ -488,7 +498,7 @@ describe("VisualExplain", () => {
     globalThis.fetch = mockFetchStream("## Analysis\nThis query performs a seq scan.") as unknown as typeof fetch;
 
     const { queryByText } = render(
-      <VisualExplain plan={samplePlan} query="SELECT * FROM users" databaseType="postgres" />,
+      <VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" databaseType="postgres" />,
     );
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
@@ -511,7 +521,7 @@ describe("VisualExplain", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("## Performance\nThe query uses a sequential scan.") as unknown as typeof fetch;
 
-    const { queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT * FROM users" />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" />);
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
 
@@ -535,7 +545,7 @@ describe("VisualExplain", () => {
       Promise.resolve({ ok: true, body: stream, json: () => Promise.resolve({}) }),
     ) as unknown as typeof fetch;
 
-    const { queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT * FROM users" />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" />);
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
 
@@ -557,7 +567,7 @@ describe("VisualExplain", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("", false, { error: "Model unavailable" }) as unknown as typeof fetch;
 
-    const { queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT 1" />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT 1" />);
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
 
@@ -570,7 +580,7 @@ describe("VisualExplain", () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("Analysis result") as unknown as typeof fetch;
 
-    const { queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT 1" />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT 1" />);
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
 
@@ -587,7 +597,7 @@ describe("VisualExplain", () => {
     ) as unknown as typeof fetch;
 
     const { queryByText, container } = render(
-      <VisualExplain plan={samplePlan} query="SELECT * FROM users" onLoadQuery={onLoadQuery} />,
+      <VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" onLoadQuery={onLoadQuery} />,
     );
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
@@ -631,7 +641,7 @@ describe("VisualExplain", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     try {
-      const { queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT 1" />);
+      const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT 1" />);
       fireEvent.click(queryByText("AI Explain")!);
       await user.click(queryByText("Analyze with AI")!);
 
@@ -679,7 +689,7 @@ describe("VisualExplain", () => {
       "```\n";
     globalThis.fetch = mockFetchStream(markdown) as unknown as typeof fetch;
 
-    const { queryByText, container } = render(<VisualExplain plan={samplePlan} query="SELECT * FROM users" />);
+    const { queryByText, container } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" />);
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
 
@@ -717,7 +727,7 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("all 4 tabs are rendered: insights, AI Explain, tree, raw", () => {
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     expect(queryByText("insights")).not.toBeNull();
     expect(queryByText("AI Explain")).not.toBeNull();
     expect(queryByText("tree")).not.toBeNull();
@@ -729,19 +739,19 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("formatTime: seconds for >= 1000ms", () => {
-    const bigPlan: ExplainPlanResult[] = [
+    const bigPlan: unknown[] = [
       {
         Plan: { "Node Type": "Seq Scan", "Actual Rows": 1, "Plan Rows": 1, "Actual Total Time": 2500, "Total Cost": 1 },
         "Execution Time": 2500,
         "Planning Time": 0,
       },
     ];
-    const { queryAllByText } = render(<VisualExplain plan={bigPlan} />);
+    const { queryAllByText } = render(<VisualExplain plan={planOf(bigPlan)} />);
     expect(queryAllByText("2.50s").length).toBeGreaterThan(0);
   });
 
   test("formatTime: microseconds for < 1ms", () => {
-    const tinyPlan: ExplainPlanResult[] = [
+    const tinyPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Index Scan",
@@ -754,12 +764,12 @@ describe("VisualExplain", () => {
         "Planning Time": 0,
       },
     ];
-    const { queryAllByText } = render(<VisualExplain plan={tinyPlan} />);
+    const { queryAllByText } = render(<VisualExplain plan={planOf(tinyPlan)} />);
     expect(queryAllByText("50μs").length).toBeGreaterThan(0);
   });
 
   test("formatNumber: millions", () => {
-    const bigRowPlan: ExplainPlanResult[] = [
+    const bigRowPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Seq Scan",
@@ -772,12 +782,12 @@ describe("VisualExplain", () => {
         "Planning Time": 0,
       },
     ];
-    const { queryAllByText } = render(<VisualExplain plan={bigRowPlan} />);
+    const { queryAllByText } = render(<VisualExplain plan={planOf(bigRowPlan)} />);
     expect(queryAllByText("2.5M").length).toBeGreaterThan(0);
   });
 
   test("shows N/A for cache hit rate when no buffer data", () => {
-    const { queryByText } = render(<VisualExplain plan={healthyPlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(healthyPlan)} />);
     expect(queryByText("N/A")).not.toBeNull();
   });
 
@@ -787,7 +797,7 @@ describe("VisualExplain", () => {
 
   test("PlanNode at depth 0 starts expanded and collapses on click", () => {
     // samplePlan root has a child "Index Scan" — it should be visible initially
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(samplePlan)} />);
     // Switch to tree tab for a clean view of the plan
     fireEvent.click(queryByText("tree")!);
 
@@ -803,7 +813,7 @@ describe("VisualExplain", () => {
 
   test("PlanNode at depth >= 2 starts collapsed", () => {
     // Build a 3-level deep plan: root (depth 0) → child (depth 1) → grandchild (depth 2)
-    const deepPlan: ExplainPlanResult[] = [
+    const deepPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Nested Loop",
@@ -835,7 +845,7 @@ describe("VisualExplain", () => {
         "Planning Time": 0.1,
       },
     ];
-    const { queryByText } = render(<VisualExplain plan={deepPlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(deepPlan)} />);
     fireEvent.click(queryByText("tree")!);
 
     // depth 0 (Nested Loop) is expanded → depth 1 (Hash Join) is visible
@@ -850,7 +860,7 @@ describe("VisualExplain", () => {
     expect(queryByText("deep_table")).not.toBeNull();
 
     // Now build a 4-level plan to truly test depth 2 collapse:
-    const deeperPlan: ExplainPlanResult[] = [
+    const deeperPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Nested Loop",
@@ -892,7 +902,7 @@ describe("VisualExplain", () => {
       },
     ];
     cleanup();
-    const { queryByText: q2 } = render(<VisualExplain plan={deeperPlan} />);
+    const { queryByText: q2 } = render(<VisualExplain plan={planOf(deeperPlan)} />);
     fireEvent.click(q2("tree")!);
 
     // depth 0 = Nested Loop (expanded), depth 1 = Hash Join (expanded)
@@ -906,7 +916,7 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("NodeIcon renders Layers icon for Join type", () => {
-    const joinPlan: ExplainPlanResult[] = [
+    const joinPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Hash Join",
@@ -919,7 +929,7 @@ describe("VisualExplain", () => {
         "Planning Time": 0.1,
       },
     ];
-    const { container } = render(<VisualExplain plan={joinPlan} />);
+    const { container } = render(<VisualExplain plan={planOf(joinPlan)} />);
     // Layers icon for Join carries the purple identity hue token
     const purpleIcon = container.querySelector(".text-hue-purple");
     expect(purpleIcon).not.toBeNull();
@@ -927,7 +937,7 @@ describe("VisualExplain", () => {
 
   test("NodeIcon renders ArrowDown icon for Sort type", () => {
     // sortPlan already has Node Type = 'Sort'
-    const { container } = render(<VisualExplain plan={sortPlan} />);
+    const { container } = render(<VisualExplain plan={planOf(sortPlan)} />);
     // Sort nodes use ArrowDown icon with the amber identity hue token
     // Seq Scan also uses text-hue-amber, but sortPlan has 'Sort' not 'Seq Scan'
     const amberIcon = container.querySelector(".text-hue-amber");
@@ -935,7 +945,7 @@ describe("VisualExplain", () => {
   });
 
   test("NodeIcon renders Zap icon for Aggregate type", () => {
-    const aggPlan: ExplainPlanResult[] = [
+    const aggPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Aggregate",
@@ -948,14 +958,14 @@ describe("VisualExplain", () => {
         "Planning Time": 0.1,
       },
     ];
-    const { container } = render(<VisualExplain plan={aggPlan} />);
+    const { container } = render(<VisualExplain plan={planOf(aggPlan)} />);
     // Aggregate uses Zap icon with the pink identity hue token
     const pinkIcon = container.querySelector(".text-hue-pink");
     expect(pinkIcon).not.toBeNull();
   });
 
   test("NodeIcon renders HardDrive icon for Hash type", () => {
-    const hashPlan: ExplainPlanResult[] = [
+    const hashPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Hash",
@@ -968,14 +978,14 @@ describe("VisualExplain", () => {
         "Planning Time": 0.1,
       },
     ];
-    const { container } = render(<VisualExplain plan={hashPlan} />);
+    const { container } = render(<VisualExplain plan={planOf(hashPlan)} />);
     // Hash uses HardDrive icon with the cyan identity hue token
     const cyanIcon = container.querySelector(".text-hue-cyan");
     expect(cyanIcon).not.toBeNull();
   });
 
   test("NodeIcon renders Database icon for unknown type", () => {
-    const unknownPlan: ExplainPlanResult[] = [
+    const unknownPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Materialize",
@@ -988,7 +998,7 @@ describe("VisualExplain", () => {
         "Planning Time": 0.1,
       },
     ];
-    const { container } = render(<VisualExplain plan={unknownPlan} />);
+    const { container } = render(<VisualExplain plan={planOf(unknownPlan)} />);
     // Unknown type uses Database icon with text-fg-muted
     // Need to find the icon inside the node icon wrapper (p-1 rounded div)
     const iconWrappers = container.querySelectorAll(".bg-fill");
@@ -1013,7 +1023,7 @@ describe("VisualExplain", () => {
     ) as unknown as typeof fetch;
 
     const { queryByText } = render(
-      <VisualExplain plan={samplePlan} query="SELECT * FROM users" onLoadQuery={onLoadQuery} />,
+      <VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" onLoadQuery={onLoadQuery} />,
     );
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
@@ -1032,7 +1042,7 @@ describe("VisualExplain", () => {
   // -----------------------------------------------------------------------
 
   test("formatTime shows microseconds for sub-millisecond execution", () => {
-    const microPlan: ExplainPlanResult[] = [
+    const microPlan: unknown[] = [
       {
         Plan: {
           "Node Type": "Result",
@@ -1045,7 +1055,7 @@ describe("VisualExplain", () => {
         "Planning Time": 0,
       },
     ];
-    const { queryAllByText } = render(<VisualExplain plan={microPlan} />);
+    const { queryAllByText } = render(<VisualExplain plan={planOf(microPlan)} />);
     // 0.002ms * 1000 = 2μs
     expect(queryAllByText("2μs").length).toBeGreaterThan(0);
   });
@@ -1056,7 +1066,7 @@ describe("VisualExplain", () => {
 
   test("leaf nodes show spacer div instead of chevron icon", () => {
     // healthyPlan has a single Index Scan with no children → leaf node
-    const { container, queryByText } = render(<VisualExplain plan={healthyPlan} />);
+    const { container, queryByText } = render(<VisualExplain plan={planOf(healthyPlan)} />);
     fireEvent.click(queryByText("tree")!);
 
     // The leaf node should have a <div class="w-3"> spacer instead of a ChevronRight svg
@@ -1090,7 +1100,7 @@ describe("VisualExplain", () => {
 describe("VisualExplain with an estimated plan", () => {
   // The shape `EXPLAIN (FORMAT JSON)` answers on PostgreSQL 18: no Actual fields, no
   // Execution Time, no buffer counts.
-  const estimatedPlan: ExplainPlanResult[] = [
+  const estimatedPlan: unknown[] = [
     {
       Plan: {
         "Node Type": "Seq Scan",
@@ -1107,14 +1117,14 @@ describe("VisualExplain with an estimated plan", () => {
   });
 
   test("the header says the plan was not executed and shows the planned rows", () => {
-    const { queryByText, queryAllByText } = render(<VisualExplain plan={estimatedPlan} />);
+    const { queryByText, queryAllByText } = render(<VisualExplain plan={planOf(estimatedPlan)} />);
     expect(queryByText("not executed")).not.toBeNull();
     expect(queryByText("execution")).toBeNull();
     expect(queryAllByText("~250.0K").length).toBeGreaterThan(0);
   });
 
   test("plan nodes show planned rows and cost, never zero rows in zero time", () => {
-    const { queryByText, queryAllByText } = render(<VisualExplain plan={estimatedPlan} />);
+    const { queryByText, queryAllByText } = render(<VisualExplain plan={planOf(estimatedPlan)} />);
     fireEvent.click(queryByText("tree")!);
     expect(queryAllByText("~250.0K rows").length).toBeGreaterThan(0);
     expect(queryAllByText("cost 4.8K").length).toBeGreaterThan(0);
@@ -1123,22 +1133,22 @@ describe("VisualExplain with an estimated plan", () => {
   });
 
   test("a large planned sequential scan is still flagged, from the planner's row count", () => {
-    const { queryByText } = render(<VisualExplain plan={estimatedPlan} />);
+    const { queryByText } = render(<VisualExplain plan={planOf(estimatedPlan)} />);
     expect(queryByText("Sequential Scan")).not.toBeNull();
     expect(queryByText(/Full table scan on "events" \(250\.0K rows\)/)).not.toBeNull();
   });
 
   test("the Execution insight says the plan was not executed", () => {
-    const { queryAllByText } = render(<VisualExplain plan={estimatedPlan} />);
+    const { queryAllByText } = render(<VisualExplain plan={planOf(estimatedPlan)} />);
     expect(queryAllByText("Not executed").length).toBeGreaterThan(0);
   });
 });
 
 // ============================================================================
-// Tree render model (sqlite-queryplan and other tagged-tree strategies)
+// A plan without costing (sqlite-queryplan and every other tree strategy)
 // ============================================================================
 
-describe("tree render model (sqlite-queryplan)", () => {
+describe("a plan without costing (sqlite-queryplan)", () => {
   beforeEach(() => {
     originalFetch = globalThis.fetch;
   });
@@ -1149,7 +1159,6 @@ describe("tree render model (sqlite-queryplan)", () => {
   });
 
   const TREE_INPUT = {
-    kind: "tree" as const,
     root: {
       label: "Query Plan",
       children: [{ label: "SCAN employee", children: [{ label: "USING INDEX idx_dept", children: [] }] }],
@@ -1187,7 +1196,6 @@ describe("tree render model (sqlite-queryplan)", () => {
     // A renderer that shows only the label would throw away most of that plan - and
     // TiDB's extra EXPLAIN columns with it, which is the same field (#597).
     const withDetail = {
-      kind: "tree" as const,
       root: {
         label: "EXPLAIN",
         children: [{ label: "\u2022 scan", detail: "table: orders@orders_pkey, spans: FULL SCAN", children: [] }],
@@ -1203,7 +1211,6 @@ describe("tree render model (sqlite-queryplan)", () => {
     // 2026-09-06, `EXPLAIN SELECT 1` on StarRocks 3.3.22 answers one column of plain
     // text. JSON.stringify would show it wrapped in quotes with escaped newlines.
     const textPlan = {
-      kind: "tree" as const,
       root: { label: "EXPLAIN", children: [{ label: "PLAN FRAGMENT 0", children: [] }] },
       raw: "PLAN FRAGMENT 0\n  RESULT SINK",
     };
@@ -1213,13 +1220,6 @@ describe("tree render model (sqlite-queryplan)", () => {
     expect(pre.textContent).toBe("PLAN FRAGMENT 0\n  RESULT SINK");
   });
 
-  test("legacy array prop still renders the postgres pipeline", () => {
-    // reuse the file's existing postgres plan fixture through the UNCHANGED array prop
-    // and assert the insights tab is present — proves the widening is additive.
-    const { queryByText } = render(<VisualExplain plan={samplePlan} />);
-    expect(queryByText("insights")).not.toBeNull();
-  });
-
   test("empty tree input falls back to the empty state", () => {
     const { getByText } = render(<VisualExplain plan={null} query="" />);
     expect(getByText("No execution plan")).toBeTruthy();
@@ -1227,7 +1227,6 @@ describe("tree render model (sqlite-queryplan)", () => {
 
   test("renders metric badges only for nodes that carry them", () => {
     const treeWithMetrics = {
-      kind: "tree" as const,
       root: {
         label: "Query Plan",
         children: [
@@ -1261,7 +1260,7 @@ describe("tree render model (sqlite-queryplan)", () => {
   test("resyncs the active tab when the mounted instance's plan kind changes", () => {
     // BottomPanel keeps one VisualExplain mounted across query-tab/connection switches,
     // so the SAME instance can flip from a postgres plan to a tree plan without unmounting.
-    const { rerender, getByText, queryByText } = render(<VisualExplain plan={samplePlan} query="SELECT 1" />);
+    const { rerender, getByText, queryByText } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT 1" />);
     // postgres kind defaults to the insights tab
     expect(queryByText("Performance Issues")).not.toBeNull();
 
@@ -1276,7 +1275,6 @@ describe("tree render model (sqlite-queryplan)", () => {
 
   test("renders estimate badges for estimate-only metrics", () => {
     const estimateTree = {
-      kind: "tree" as const,
       root: {
         label: "Query Plan",
         children: [{ label: "SCAN employee", metrics: { estRows: 1200, estCost: 7 }, children: [] }],
@@ -1292,7 +1290,6 @@ describe("tree render model (sqlite-queryplan)", () => {
 
   test("a node that carries only a planner cost shows the cost badge alone", () => {
     const costTree = {
-      kind: "tree" as const,
       root: {
         label: "Query Plan",
         children: [{ label: "SCAN employee", metrics: { estCost: 42 }, children: [] }],
@@ -1338,7 +1335,7 @@ describe("tree render model (sqlite-queryplan)", () => {
 
     try {
       const { queryByText, rerender } = render(
-        <VisualExplain plan={samplePlan} query="SELECT * FROM users" databaseType="postgres" />,
+        <VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" databaseType="postgres" />,
       );
       fireEvent.click(queryByText("AI Explain")!);
       await user.click(queryByText("Analyze with AI")!);
@@ -1375,7 +1372,7 @@ describe("tree render model (sqlite-queryplan)", () => {
     globalThis.fetch = mockFetchStream("## Old Analysis\nPostgres plan details.") as unknown as typeof fetch;
 
     const { queryByText, rerender } = render(
-      <VisualExplain plan={samplePlan} query="SELECT * FROM users" databaseType="postgres" />,
+      <VisualExplain plan={planOf(samplePlan)} query="SELECT * FROM users" databaseType="postgres" />,
     );
     fireEvent.click(queryByText("AI Explain")!);
     await user.click(queryByText("Analyze with AI")!);
@@ -1384,7 +1381,7 @@ describe("tree render model (sqlite-queryplan)", () => {
     });
 
     // identical plan reference, different statement
-    rerender(<VisualExplain plan={samplePlan} query="SELECT id FROM users" databaseType="postgres" />);
+    rerender(<VisualExplain plan={planOf(samplePlan)} query="SELECT id FROM users" databaseType="postgres" />);
 
     await waitFor(() => {
       expect(queryByText("Old Analysis") === null).toBe(true);
@@ -1395,20 +1392,15 @@ describe("tree render model (sqlite-queryplan)", () => {
   test("a tab valid for both kinds survives a kind change and a change back", () => {
     // "raw" belongs to both tab sets, so a kind flip must leave the selection alone —
     // in both directions. Pins the resync as an overwrite-only-when-invalid rule.
-    const { container, getByText, rerender } = render(<VisualExplain plan={samplePlan} query="SELECT 1" />);
+    const { container, getByText, rerender } = render(<VisualExplain plan={planOf(samplePlan)} query="SELECT 1" />);
     fireEvent.click(getByText("raw"));
     expect(container.textContent).toContain('"Node Type"');
 
     rerender(<VisualExplain plan={TREE_INPUT} query="SELECT 1" databaseType="sqlite" />);
     expect(container.textContent).toContain('"notused"');
 
-    rerender(<VisualExplain plan={samplePlan} query="SELECT 1" databaseType="postgres" />);
+    rerender(<VisualExplain plan={planOf(samplePlan)} query="SELECT 1" databaseType="postgres" />);
     expect(container.textContent).toContain('"Node Type"');
-  });
-
-  test("tagged postgres-json input with an empty plan falls back to the empty state", () => {
-    const { getByText } = render(<VisualExplain plan={{ kind: "postgres-json", plan: [] }} />);
-    expect(getByText("No execution plan")).toBeTruthy();
   });
 });
 
@@ -1427,7 +1419,7 @@ describe("VisualExplain and a column the engine only inferred from sampled data"
     globalThis.fetch = mockFetchStream("## Analysis") as unknown as typeof fetch;
     const { queryByText } = render(
       <VisualExplain
-        plan={samplePlan}
+        plan={planOf(samplePlan)}
         query="SELECT * FROM articles"
         databaseType="postgres"
         schemaContext={schemaContextOf(sampledSchema)}
@@ -1445,5 +1437,63 @@ describe("VisualExplain and a column the engine only inferred from sampled data"
     expect(url).toBe("/api/ai/explain");
     expect(String(init.body)).toContain("category");
     expect(String(init.body)).not.toContain(SAMPLED_MARKER);
+  });
+});
+
+describe("VisualExplain and the neutral plan", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  /** An estimate's costing: nothing ran, no finding, one insight. */
+  const ESTIMATE_COSTING = {
+    executed: false,
+    plannedRows: 7,
+    executionTimeMs: 0,
+    totalRows: 0,
+    totalCost: 12,
+    findings: [],
+    insights: [{ label: "Operations", value: "1", status: "good" as const }],
+  };
+
+  test("a plan with costing opens on insights and a plan without opens on the tree", () => {
+    // The step's label names no engine's node type: the tint and the icon come from its role alone.
+    const costed = render(
+      <VisualExplain
+        plan={{
+          root: {
+            label: "Whole read",
+            target: "users",
+            role: "full-scan",
+            metrics: { estRows: 7, estCost: 12 },
+            children: [],
+          },
+          raw: [],
+          costing: ESTIMATE_COSTING,
+        }}
+      />,
+    );
+    expect(costed.getByText("insights")).toBeTruthy();
+    expect(costed.getByText("Estimated plan")).toBeTruthy();
+    expect(costed.getByText("Query looks good")).toBeTruthy();
+    expect(costed.getByText("Whole read")).toBeTruthy();
+    expect(costed.getByText("users")).toBeTruthy();
+    expect(costed.container.querySelector(".bg-hue-amber-tint\\/10 .text-hue-amber")).not.toBeNull();
+    costed.unmount();
+
+    const tree = render(
+      <VisualExplain plan={{ root: { label: "SCAN users", children: [] }, raw: "SCAN users" }} query="SELECT 1" />,
+    );
+    expect(tree.queryByText("insights")).toBeNull();
+    expect(tree.getByText("SCAN users")).toBeTruthy();
+    expect(tree.getByText("nodes")).toBeTruthy();
+  });
+
+  test("a costed plan with no root says the plan could not be read", () => {
+    const { getByText, queryByText } = render(
+      <VisualExplain plan={{ root: null, raw: [{ EXPLAIN: "{}" }], costing: ESTIMATE_COSTING }} />,
+    );
+    expect(getByText("Plan could not be read")).toBeTruthy();
+    expect(queryByText("Query looks good")).toBeNull();
   });
 });

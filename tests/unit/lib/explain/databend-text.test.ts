@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { DATABEND_EXPLAIN_DECLINES, DATABEND_NESTED_DECLINE, databendTextStrategy } from "@/lib/explain/databend-text";
-import type { ExplainMode, ExplainTreeNode } from "@/lib/explain/types";
+import type { ExplainMode, PlanNode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -98,9 +98,9 @@ const JOIN_LINES = [
 
 const rowsOf = (lines: string[]) => lines.map((explain) => ({ explain }));
 
-function renderTree(lines: string[]): { root: ExplainTreeNode; raw: unknown } {
-  const model = databendTextStrategy.toRenderModel(rowsOf(lines));
-  if (model?.kind !== "tree") throw new Error("expected a tree");
+function renderTree(lines: string[]): { root: PlanNode; raw: unknown } {
+  const model = databendTextStrategy.toPlan(rowsOf(lines));
+  if (!model?.root) throw new Error("expected a tree");
   return { root: model.root, raw: model.raw };
 }
 
@@ -449,12 +449,12 @@ describe("databendTextStrategy.extractPlan", () => {
   });
 });
 
-describe("databendTextStrategy.toRenderModel", () => {
+describe("databendTextStrategy.toPlan", () => {
   test("rejects foreign shapes", () => {
-    expect(databendTextStrategy.toRenderModel(null)).toBeNull();
-    expect(databendTextStrategy.toRenderModel([])).toBeNull();
-    expect(databendTextStrategy.toRenderModel(["EvalScalar"])).toBeNull();
-    expect(databendTextStrategy.toRenderModel(rowsOf(["", "   "]))).toBeNull();
+    expect(databendTextStrategy.toPlan(null)).toBeNull();
+    expect(databendTextStrategy.toPlan([])).toBeNull();
+    expect(databendTextStrategy.toPlan(["EvalScalar"])).toBeNull();
+    expect(databendTextStrategy.toPlan(rowsOf(["", "   "]))).toBeNull();
   });
 
   test("the measured GROUP BY plan nests nodes by indentation with properties as detail", () => {
@@ -464,7 +464,7 @@ describe("databendTextStrategy.toRenderModel", () => {
     expect(root.metrics).toEqual({ estRows: 16.67 });
 
     const labels: string[] = [];
-    let node: ExplainTreeNode | undefined = root;
+    let node: PlanNode | undefined = root;
     while (node !== undefined) {
       labels.push(node.label);
       expect(node.children.length).toBeLessThanOrEqual(1);
@@ -519,8 +519,8 @@ describe("databendTextStrategy.toRenderModel", () => {
   });
 
   test("reads the first column whatever it is called, and skips blank and null cells", () => {
-    const model = databendTextStrategy.toRenderModel([{ plan: "EvalScalar" }, { plan: null }, { plan: "" }]);
-    expect(model).toEqual({ kind: "tree", root: { label: "EvalScalar", children: [] }, raw: "EvalScalar" });
+    const model = databendTextStrategy.toPlan([{ plan: "EvalScalar" }, { plan: null }, { plan: "" }]);
+    expect(model).toEqual({ root: { label: "EvalScalar", children: [] }, raw: "EvalScalar" });
   });
 });
 
