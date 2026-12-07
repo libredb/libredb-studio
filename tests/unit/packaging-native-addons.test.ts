@@ -17,7 +17,7 @@
  * tests below hold it to the release's steps.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
@@ -214,6 +214,99 @@ describe("the payload builder and the AppImage builder", () => {
     expect(job).toContain("\n  desktop-appimage:\n");
     expect(job).toContain("uses: ./.github/actions/bun-install");
   });
+});
+
+/**
+ * A Dockerfile's instruction lines, comments dropped and backslash continuations joined, as the daemon reads them; each
+ * `FROM <base> AS <name>` opens a stage.
+ */
+function dockerStages(
+  dockerfile: string,
+): { readonly base: string; readonly name: string; readonly lines: string[] }[] {
+  const stages: { base: string; name: string; lines: string[] }[] = [];
+  const instructions = dockerfile
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n")
+    .replace(/\\\r?\n\s*/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const line of instructions) {
+    const from = /^FROM\s+(\S+)\s+AS\s+(\S+)$/i.exec(line);
+    if (from) stages.push({ base: from[1] as string, name: from[2] as string, lines: [] });
+    else stages.at(-1)?.lines.push(line);
+  }
+  return stages;
+}
+
+/** A Dockerfile's stage by name, or a thrown error naming it. */
+function stageOf(dockerfile: string, file: string, name: string): { readonly base: string; readonly lines: string[] } {
+  const stage = dockerStages(dockerfile).find((candidate) => candidate.name === name);
+  if (stage === undefined) throw new Error(`${file} has no stage ${name}`);
+  return stage;
+}
+
+describe("the images", () => {
+  /** Every Dockerfile at the repository root, each an image the build matrix publishes. */
+  const IMAGES = readdirSync(ROOT)
+    .filter((entry) => entry === "Dockerfile" || entry.startsWith("Dockerfile."))
+    .sort();
+  /** The build matrix's variant table, read out of the prepare job's shell (packaging-image-variants.test.ts). */
+  const MATRIX = JSON.parse(
+    /VARIANTS='(\[[^']*\])'/.exec(readRepoFile(".github/workflows/docker-build-push.yml"))?.[1] ?? "[]",
+  ) as { readonly variant: string; readonly dockerfile: string }[];
+  /** The variants the bundled list states, each a distribution's packing policy (scripts/bundled-providers.ts). */
+  const LISTED_VARIANTS = Object.keys(
+    (JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { readonly variants?: object }).variants ?? {},
+  );
+  const PROBE = "scripts/lib/probe-native-addons.mjs";
+
+  test.each(IMAGES)(
+    "%s writes its providers directory with the bundled step for its libc, checks no file by hand, and probes it under its runner's Node",
+    (file) => {
+      const dockerfile = readRepoFile(file);
+      const runner = stageOf(dockerfile, file, "runner");
+      // The runner's libc is the one the image loads with: an Alpine base runs on musl, any other on glibc.
+      const libc = /alpine/.test(runner.base) ? "musl" : "glibc";
+      // A variant the bundled list states for this image's matrix entry is the image's packing policy, stated by name.
+      const variant = MATRIX.find((entry) => entry.dockerfile === file)?.variant;
+      expect(variant).toBeDefined();
+      const policy = LISTED_VARIANTS.includes(variant as string) ? ` --variant ${variant}` : "";
+
+      const bundled = stageOf(dockerfile, file, "bundled-providers");
+      const step = bundled.lines.filter((line) => line.includes("scripts/bundled-providers.ts"));
+      expect(step).toHaveLength(1);
+      const commands = (step[0] as string).split(";").map((command) => command.replace(/^RUN\s+/, "").trim());
+      expect(commands).toContain(
+        `bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-\${ARCH}-${libc}"${policy}`,
+      );
+      // The step requires every stated target's declared files, so no command tests, finds or counts one.
+      expect(commands.filter((command) => command.includes("/usr/src/bundled-providers"))).toEqual([
+        "mkdir /usr/src/bundled-providers",
+        `bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-\${ARCH}-${libc}"${policy}`,
+      ]);
+      const lines = dockerStages(dockerfile).flatMap((stage) => stage.lines);
+      expect(lines.filter((line) => line.includes("--without-native"))).toEqual([]);
+
+      // The probe is bind mounted from the builder, which holds the build context, so the image gains no file; it runs
+      // after the providers directory is in place, under the runner's own Node, and states no target, since the
+      // bundled step one stage earlier required them.
+      expect(existsSync(join(ROOT, PROBE))).toBe(true);
+      const builder = stageOf(dockerfile, file, "builder");
+      expect(builder.lines).toContain("WORKDIR /usr/src/app");
+      expect(builder.lines).toContain("COPY . .");
+      const probe = `RUN --mount=type=bind,from=builder,source=/usr/src/app/${PROBE},target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers`;
+      expect(runner.lines.filter((line) => line.includes("probe-native-addons"))).toEqual([probe]);
+      const copied = runner.lines.findIndex((line) =>
+        / --from=bundled-providers \/usr\/src\/bundled-providers \.\/providers$/.test(line),
+      );
+      expect(copied).toBeGreaterThanOrEqual(0);
+      expect(runner.lines.indexOf(probe)).toBeGreaterThan(copied);
+      // Nothing else of the runner reaches into a package of the directory.
+      expect(runner.lines.filter((line) => line.includes("/app/providers/"))).toEqual([]);
+    },
+  );
 });
 
 interface WorkflowStep {

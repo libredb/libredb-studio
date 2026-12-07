@@ -11,11 +11,11 @@
  * The addons statically link Rust crates whose notices the npm tarball does not carry, so THIRD_PARTY_NOTICES.txt
  * still travels with every artifact.
  *
- * Asserted as text where a real image build is out of reach in a unit test. The runtime proofs are the image build
- * asserts and load probes and the engine-smoke Db2 connection (tests/unit/scripts/engine-smoke.test.ts). The driver's
- * dependency, the builds' externals, the payload, the AppImage and the Windows zip's load probe are held for every
- * package that declares native files, by tests/unit/packaging-native-addons.test.ts,
- * tests/unit/packaging-bundled-providers.test.ts and tests/integration/packaging-native-addons.test.ts.
+ * Asserted as text where a real build is out of reach in a unit test. The runtime proof is the engine-smoke Db2
+ * connection (tests/unit/scripts/engine-smoke.test.ts). The driver's dependency, the builds' externals, the payload,
+ * the AppImage, the images and the Windows zip's load probe are held for every package that declares native files, by
+ * tests/unit/packaging-native-addons.test.ts, tests/unit/packaging-bundled-providers.test.ts and
+ * tests/integration/packaging-native-addons.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -26,34 +26,6 @@ const ROOT = join(import.meta.dir, "..", "..");
 function readRepoFile(relativePath: string): string {
   return readFileSync(join(ROOT, relativePath), "utf8");
 }
-
-/** Where a bundled providers directory holds the Db2 driver's copy. */
-const DRIVER_DIR = "@libredb/provider-db2/0.1.0/dist/db2-node";
-
-describe("the images", () => {
-  test.each([
-    // The addon count holds DuckDB's too, and on glibc Oracle's Thick mode addon: the slim image keeps none of DuckDB's
-    // native files, and no musl image holds an Oracle addon, since the package declares glibc alone on Linux.
-    ["Dockerfile", "glibc", "gnu", 3],
-    ["Dockerfile.alpine", "musl", "musl", 2],
-    ["Dockerfile.alpine-slim", "musl", "musl", 1],
-  ])(
-    "%s keeps the build arch's %s addon in the bundled providers directory and load-probes it in the runner",
-    (file, libc, triple, addons) => {
-      const dockerfile = readRepoFile(file);
-      expect(dockerfile).toContain(
-        `bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-\${ARCH}-${libc}"`,
-      );
-      expect(dockerfile).toContain(
-        `test -f "/usr/src/bundled-providers/${DRIVER_DIR}/db2-node.linux-\${ARCH}-${triple}.node"`,
-      );
-      expect(dockerfile).toContain(`test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq ${addons}`);
-      const runner = dockerfile.slice(dockerfile.lastIndexOf("AS runner"));
-      expect(runner).toContain(`RUN node -e "require('/app/providers/${DRIVER_DIR}/index.cjs')"`);
-      expect(dockerfile).not.toContain("node_modules/db2-node");
-    },
-  );
-});
 
 describe("the standalone payload", () => {
   const script = readRepoFile("scripts/build-standalone-payload.sh");

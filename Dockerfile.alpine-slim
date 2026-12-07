@@ -30,8 +30,8 @@
 #   1. DuckDB (-22 MB). The single biggest removable item in the image: the
 #      driver's native files are an addon and a ~64 MB `libduckdb.so`, which
 #      the DuckDB provider package carries per platform. The bundled-providers
-#      stage leaves that package's native files out (`--without-native`) and
-#      keeps the package, whose session loads the driver lazily
+#      stage leaves that package's native files out (`--variant alpine-slim`)
+#      and keeps the package, whose session loads the driver lazily
 #      (`loadDuckDBDriver` in packages/provider-duckdb/src/driver.ts), so the
 #      absence is inert until somebody opens a DuckDB connection - and then
 #      `describeDriverAbsence` there turns the missing addon into a sentence
@@ -110,19 +110,17 @@ RUN bun install --frozen-lockfile
 # (scripts/bundled-providers.ts); the runner copies that directory to
 # /app/providers. A packed package is JavaScript, but for the native files its
 # manifest declares under runtime.native, one set per platform: the step keeps
-# only the musl files for the build arch (--native-target), Db2's addon among
-# them, and none of the DuckDB provider package's (--without-native, item 1
-# above), which the test lines then hold, so the directory is this image's
-# platform's.
+# only the musl files for the build arch (--native-target) and requires every
+# one the manifests declare for that target, but for the packages this image's
+# variant of distribution/bundled-providers.json leaves out (--variant
+# alpine-slim, item 1 above), whose native files it keeps none of, so the
+# directory is this image's platform's.
 FROM deps AS bundled-providers
 COPY . .
 RUN set -eux; \
     ARCH="$(bun -e 'console.log(process.arch)')"; \
     mkdir /usr/src/bundled-providers; \
-    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-musl" --without-native @libredb/provider-duckdb; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-musl.node"; \
-    test -z "$(find /usr/src/bundled-providers/@libredb/provider-duckdb -type f -name 'libduckdb.so')"; \
-    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 1
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-musl" --variant alpine-slim
 
 # The BUILD still runs on the official, version-pinned Node: `next build` is the
 # step most sensitive to the toolchain, and pinning it keeps this file's output
@@ -272,10 +270,14 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt .
 # the group of .next, and not recursive, so no file is copied into a new layer.
 RUN chgrp 0 /app/data /app/.next && chmod g=u /app/data && chmod g=u,+t /app/.next
 
-# The Db2 driver's addon load probe belongs in the runner: this runtime is
-# Alpine's own nodejs, not the builder's node image, and the x64 musl addon
-# NEEDS libgcc_s.so.1, which only a require under this runtime proves present.
-RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
+# The load probe belongs in the runner: this runtime is Alpine's own nodejs, not
+# the builder's node image, and an addon that links a shared library of the
+# system loads only where this runtime carries it, which only a load under this
+# runtime proves. The probe (scripts/lib/probe-native-addons.mjs) reads the
+# packages' manifests and loads every addon the bundled-providers stage kept for
+# this platform; it is bind mounted from the builder for this step alone, so the
+# image gains no file.
+RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-addons.mjs,target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers
 
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY docker/bind-address.mjs /usr/local/lib/libredb-studio/bind-address.mjs

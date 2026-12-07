@@ -5,9 +5,9 @@
  * The package's driver is bundled beside its entry (dist/duckdb/api.cjs, build-steps.mjs), and its loader
  * (native/bindings.cjs) requires this platform's addon by a literal path. Two failures mean the addon is not in this
  * build: the resolution of that path failing, which is how the -alpine-slim image's build looks, since its bundled step
- * leaves the package's native files out (`--without-native`), and the loader's own sentence for a platform the manifest
- * declares no target for. Every other failure of the load is re-raised untouched: "DuckDB is not in this build" is a
- * false statement about a corrupt addon, a library the addon cannot link or another missing module.
+ * leaves the package's native files out (`--variant alpine-slim`), and the loader's own sentence for a platform the
+ * manifest declares no target for. Every other failure of the load is re-raised untouched: "DuckDB is not in this
+ * build" is a false statement about a corrupt addon, a library the addon cannot link or another missing module.
  *
  * No addon is loaded here: each load is a function the test hands the driver's loader.
  */

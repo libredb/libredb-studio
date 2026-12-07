@@ -183,8 +183,9 @@ const ADDON_FILE = "duckdb.node";
  * What an operator is told when this build does not carry this platform's addon.
  *
  * It names the remedy, which is the only reason this message exists: the -alpine-slim image's
- * bundled step leaves the package's native files out (`--without-native`), so on that tag the
- * load is expected to fail, and the operator needs to be told which tags do carry it.
+ * bundled step leaves the package's native files out (its variant of Studio's bundled list,
+ * `--variant alpine-slim`), so on that tag the load is expected to fail, and the operator needs
+ * to be told which tags do carry it.
  */
 function driverAbsentMessage(): string {
   return (

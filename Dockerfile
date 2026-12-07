@@ -43,23 +43,17 @@ RUN bun install --frozen-lockfile
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
 # /app/providers. A packed package is JavaScript, but for the native files its
-# manifest declares under runtime.native (Db2's driver, one addon per platform,
-# DuckDB's, an addon and the shared library it links, one pair per platform,
-# and Oracle's Thick mode addon, glibc alone on Linux): the step keeps only the
-# glibc files for the build arch
-# (--native-target), which the test lines then require, so the directory is this
-# image's platform's.
+# manifest declares under runtime.native, an addon per platform and the shared
+# libraries an addon links from beside it: the step keeps only the glibc files
+# for the build arch (--native-target) and requires every one the manifests
+# declare for that target, so the directory is this image's platform's and holds
+# each native file it ships.
 FROM deps AS bundled-providers
 COPY . .
 RUN set -eux; \
     ARCH="$(bun -e 'console.log(process.arch)')"; \
     mkdir /usr/src/bundled-providers; \
-    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-gnu.node"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/duckdb.node"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/libduckdb.so"; \
-    test -f "/usr/src/bundled-providers/@libredb/provider-oracle/0.1.0/dist/oracledb/oracledb-26.0.0-linux-${ARCH}.node"; \
-    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 3
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 # trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but
@@ -233,14 +227,13 @@ COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.t
 COPY --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
 
-# The Db2 driver's addon, which the bundled-providers stage kept for this
-# platform, loads under this runtime (its x64 builds need libgcc_s.so.1).
-RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
-
-# The DuckDB driver's addon, which the bundled-providers stage kept for this
-# platform, loads under this runtime with the libduckdb.so it links from beside
-# it (NEEDED libduckdb.so, RUNPATH $ORIGIN).
-RUN node -e "require('/app/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/api.cjs')"
+# Every addon the bundled-providers stage kept for this platform loads under
+# this runtime, with the libraries it links from beside it: the load probe
+# (scripts/lib/probe-native-addons.mjs) reads the packages' manifests and loads
+# each one, so an addon that needs a library this runtime lacks fails the build
+# by name. The probe is bind mounted from the builder for this step alone, so
+# the image gains no file.
+RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-addons.mjs,target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers
 
 # Create non-root user for security
 #
