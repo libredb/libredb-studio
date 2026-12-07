@@ -19,7 +19,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingBundledCommittedPackages } from "../helpers/committed-package-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 
 const logged: unknown[] = [];
 const record = mock((...args: unknown[]) => {
@@ -213,9 +213,9 @@ function exportedSecret(name: string): unknown {
 }
 
 beforeAll(async () => {
-  // The MongoDB Community row's engine is served by the MongoDB provider package, and the PostgreSQL operators' rows'
-  // engine by the PostgreSQL provider package (#3177), as a deployment bundles them.
-  installServerCatalog(servingBundledCommittedPackages("provider-mongodb", "provider-postgres"));
+  // The MongoDB Community kind is declared by the MongoDB provider package, and the PostgreSQL operators' kinds by the
+  // PostgreSQL provider package (#3177), each mapped by its package's function, as a deployment bundles them.
+  installServerCatalog(await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
   for (const c of GOLDEN_CASES) api.addGoldenCase(c);
   seedAdversaries();

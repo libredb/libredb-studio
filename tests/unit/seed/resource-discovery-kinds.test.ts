@@ -2,27 +2,18 @@
  * The resource kinds Studio's server serves for platform discovery, and its reading of an exported resource by its
  * kind's declaration (src/lib/seed/resource-discovery-kinds.ts).
  *
- * Every package of the first blocks is planted in memory (tests/helpers/package-catalog.ts) with an `acme...` engine
+ * Every package is planted in memory (tests/helpers/package-catalog.ts) with an `acme...` engine
  * id and kinds of neutral names; no file is read, so the directories named here are never opened, and every Secret
  * value is generated at run time.
- *
- * While Studio's contract table (`KUBERNETES_CONTRACT`, src/lib/seed/kubernetes-discovery-contract.ts) still holds its
- * own rows, the last block holds Studio's reading and the bundled packages' functions to those rows over every
- * resource the exporter writes from a generated odd-value corpus (tests/helpers/kubernetes-discovery/odd-resources.ts),
- * crossed with Secret values derived from the golden fixture's: they agree on the user, the Secret's and the
- * Service's names, the TLS mode and the connection's fields or the reason it is skipped, but where a row has both a
- * host problem and a Secret problem, where the reason now names the Secret problem; it goes when Studio's rows go.
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
-import type { ResourceKind } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { KUBERNETES_CONTRACT, serviceHost } from "@/lib/seed/kubernetes-discovery-contract";
 import {
   type PrunedResource,
   readPrunedResource,
@@ -30,12 +21,7 @@ import {
   type ServedResourceKind,
   servedResourceKinds,
 } from "@/lib/seed/resource-discovery-kinds";
-import golden from "../../fixtures/kubernetes-discovery-golden.json";
-import { declaredExporterRows } from "../../helpers/kubernetes-discovery/declared-rows";
-import { oddResources } from "../../helpers/kubernetes-discovery/odd-resources";
 import { admittedFor, admittedManifest, withCatalog, withResourceDiscovery } from "../../helpers/package-catalog";
-import { publishedPackageEngineDeclarations } from "../../helpers/published-engines";
-import { publishedFunctionTables, publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 
 const ARTIFACTS = path.join(path.parse(process.cwd()).root, "never-read", "providers");
 const CONNECT = "acmeResourceConnection";
@@ -404,218 +390,4 @@ describe("reading an exported resource", () => {
       logged.mockRestore();
     }
   });
-});
-
-/** An exporter row built from a declared kind, as this block reads one. */
-interface ExporterRow {
-  readonly slug: string;
-  serviceName(resource: unknown): string;
-  expand(item: unknown): {
-    candidates: { resource: PrunedResource; secretName?: string; precheck?: string }[];
-    leftOut: number;
-  };
-}
-
-/** One golden case, as far as this block reads it. */
-interface GoldenCase {
-  readonly resource: {
-    readonly apiVersion: string;
-    readonly kind: string;
-    readonly metadata: PrunedResource["metadata"];
-  };
-  readonly secretData: Readonly<Record<string, string>>;
-}
-
-/** Every port text the corpus writes into a port-like key: absent and empty are written by the key variants. */
-const PORT_TEXTS = ["5432", "0", "65536", "letters", "65535", "123456", " 5432"];
-
-/** The three cluster domains: the default, another, and one long enough that every host is over 253 characters. */
-const CLUSTER_DOMAINS = [
-  "cluster.local",
-  "corp.example",
-  `${"d".repeat(60)}.${"e".repeat(60)}.${"f".repeat(60)}.${"g".repeat(39)}`,
-];
-
-/** The names of a row a Secret value names, the golden case's or the corpus row's, by role. */
-interface RowNames {
-  readonly name: string;
-  readonly namespace: string;
-  readonly serviceName: string;
-  readonly user: string | null;
-  readonly domain: string;
-}
-
-/** `value` with each of `from`'s names replaced by `to`'s, in one pass, longest name first. */
-function renamed(value: string, from: RowNames, to: RowNames): string {
-  const pairs = new Map<string, string>();
-  for (const role of ["serviceName", "domain", "namespace", "user", "name"] as const) {
-    const before = from[role];
-    const after = to[role];
-    if (before !== null && after !== null && !pairs.has(before)) pairs.set(before, after);
-  }
-  const names = [...pairs.keys()].sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
-  return value.replace(pattern, (name) => pairs.get(name) as string);
-}
-
-/** Each change of one Secret value: generic edits of its text, each breaking one rule a value is read by. */
-function valueVariants(value: string, names: RowNames): string[] {
-  const service = `${names.serviceName}.${names.namespace}.svc`;
-  return [
-    value,
-    ...PORT_TEXTS,
-    service,
-    `${service}.${names.domain}`,
-    `elsewhere.${names.namespace}.svc`,
-    "intruder",
-    `x${value}`,
-    value.replace(/:\d+/, ":0"),
-    value.replace(/:\d+/, ":70000"),
-    value.replace(/:\d+/, ""),
-    value.replace(/-0\./, "-01."),
-    value.replace(/-0\./, "-1."),
-    value.replace(/@[^/?]*/, "@"),
-    value.replace(/@[^,/?]*/, "@elsewhere.example:27017"),
-    value.replace(/@([^/?]*)/, "@$1,$1"),
-    value.replace(/:\/\//, "://a@b:"),
-    value.replace(/\?.*$/, ""),
-  ];
-}
-
-describe("the served kinds against Studio's rows, while it holds them", () => {
-  test("Studio's reading and the packages' functions map every exported resource of every bundled kind as Studio's rows do, but where two problems meet", async () => {
-    const { admitted, rows } = publishedPackagesAdmitted({ bundled: true, functions: await publishedFunctionTables() });
-    const catalog = composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
-    const exporterRows = declaredExporterRows<ExporterRow>();
-    const declared = new Map<string, ResourceKind>();
-    for (const engine of publishedPackageEngineDeclarations()) {
-      const discovery = engine.resourceDiscovery as { kinds: readonly ResourceKind[] } | undefined;
-      for (const kind of discovery?.kinds ?? []) declared.set(kind.slug, kind);
-    }
-    const hostReasons = new Set([
-      "the resource's metadata.name is not a single DNS label, which the host's Service name needs",
-      "the host is not a DNS name: it is over 253 characters",
-      "the host is not a DNS name: one of its labels is not 1 to 63 characters",
-    ]);
-    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
-    const tally: Record<string, { rows: number; cases: number; twoProblems: number }> = {};
-    const differences: unknown[] = [];
-    try {
-      await withCatalog(catalog, () => {
-        const served = servedResourceKinds();
-        expect([...served.kinds.keys()]).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
-        for (const studio of KUBERNETES_CONTRACT) {
-          const kind = served.kinds.get(studio.slug) as ServedResourceKind;
-          const exporter = exporterRows.find((row) => row.slug === studio.slug) as ExporterRow;
-          const counts = { rows: 0, cases: 0, twoProblems: 0 };
-          tally[studio.slug] = counts;
-          expect([kind.label, kind.engine, kind.secret.type]).toEqual([studio.label, studio.type, studio.secretType]);
-
-          const goldenCase = (golden.cases as unknown as GoldenCase[]).find(
-            (c) => c.resource.apiVersion === `${kind.group}/${kind.version}` && c.resource.kind === kind.kind,
-          ) as GoldenCase;
-          const goldenRowOf = exporter.expand({ ...goldenCase.resource, metadata: { ...goldenCase.resource.metadata } })
-            .candidates[0] as { resource: PrunedResource };
-          const goldenReading = readPrunedResource(kind, goldenRowOf.resource);
-          const goldenNames: RowNames = {
-            ...goldenCase.resource.metadata,
-            serviceName: goldenReading.serviceName,
-            user: goldenReading.user,
-            domain: "cluster.local",
-          };
-
-          const items = oddResources(declared.get(studio.slug) as ResourceKind).flatMap((item) => {
-            const named = item as { metadata?: { name?: unknown; namespace?: unknown } };
-            if (named.metadata?.name !== "orders" || named.metadata.namespace !== "team-a") return [item];
-            return [item, { ...named, metadata: { ...named.metadata, name: "a".repeat(60) } }];
-          });
-          const seen = new Set<string>();
-          for (const item of items) {
-            for (const candidate of exporter.expand(item).candidates) {
-              if (candidate.secretName === undefined) continue;
-              const key = JSON.stringify([candidate.resource, candidate.secretName]);
-              if (seen.has(key)) continue;
-              seen.add(key);
-              counts.rows += 1;
-              const { resource, secretName } = candidate;
-              const reading = readPrunedResource(kind, resource);
-              const mainReading = {
-                user: studio.user(resource as never) ?? null,
-                secretName: studio.secretName(resource as never),
-                serviceName: studio.serviceName(resource as never),
-                ssl: studio.ssl(resource as never),
-              };
-              expect({
-                user: reading.user,
-                secretName: reading.secretName,
-                serviceName: reading.serviceName,
-                ssl: reading.ssl,
-              }).toEqual(mainReading);
-              expect(reading.secretName).toBe(secretName);
-
-              const { namespace, name } = resource.metadata;
-              const secretNamed = `the credential Secret ${secretName} `;
-              for (const domain of CLUSTER_DOMAINS) {
-                const names: RowNames = {
-                  name,
-                  namespace,
-                  serviceName: reading.serviceName,
-                  user: reading.user,
-                  domain,
-                };
-                const base: Record<string, string> = {};
-                for (const key of kind.secret.kept) {
-                  const value = goldenCase.secretData[key];
-                  if (value !== undefined) base[key] = renamed(value, goldenNames, names);
-                }
-                base.password = randomUUID();
-                const variants: Record<string, string>[] = [base];
-                for (const key of kind.secret.kept) {
-                  const without = { ...base };
-                  delete without[key];
-                  variants.push(without, { ...base, [key]: "" });
-                  for (const value of valueVariants(base[key] ?? "", names)) variants.push({ ...base, [key]: value });
-                }
-                for (const data of variants) {
-                  counts.cases += 1;
-                  const main = studio.fields(resource as never, secretName, data, domain);
-                  const answer = readResourceConnection(kind, resource, reading, data, domain);
-                  let mapped: { ok: true; fields: unknown } | { ok: false; reason: string } = answer.ok
-                    ? { ok: false, reason: "" }
-                    : answer;
-                  if (answer.ok) {
-                    const serviceName =
-                      answer.member === null ? reading.serviceName : `${answer.member}.${reading.serviceName}`;
-                    const host = serviceHost(name, serviceName, namespace, domain);
-                    mapped = host.ok
-                      ? { ok: true, fields: { ...answer.fields, host: host.host, port: answer.port } }
-                      : host;
-                  }
-                  if (main.ok && mapped.ok && Bun.deepEquals(mapped.fields, main.fields)) continue;
-                  if (!main.ok && !mapped.ok && mapped.reason === main.reason) continue;
-                  if (!main.ok && !mapped.ok && hostReasons.has(main.reason) && mapped.reason.startsWith(secretNamed)) {
-                    counts.twoProblems += 1;
-                    continue;
-                  }
-                  if (differences.length < 5) differences.push({ slug: studio.slug, resource, domain, main, mapped });
-                }
-              }
-            }
-          }
-        }
-      });
-    } finally {
-      logged.mockRestore();
-    }
-    expect(differences).toEqual([]);
-    // The measured tally, in the table's order: the rows the exporter writes, the cases mapped, and the cases where a
-    // host problem and a Secret problem meet and the reason now names the Secret problem; a row of the table that read
-    // its whole Secret before it built the host has none.
-    expect(KUBERNETES_CONTRACT.map((row) => tally[row.slug])).toEqual([
-      { rows: 46, cases: 13_938, twoProblems: 112 },
-      { rows: 46, cases: 13_938, twoProblems: 112 },
-      { rows: 15, cases: 5_670, twoProblems: 780 },
-      { rows: 144, cases: 32_832, twoProblems: 0 },
-    ]);
-  }, 120_000);
 });

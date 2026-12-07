@@ -7,16 +7,9 @@
  * namespace, the spec values exported, and the names never requested. So a package cannot change what Studio's
  * exporters request or forward without a change to this file in Studio's repository: adding a kind or a key widens
  * what leaves the opted-in namespaces, so it is a separate, reviewed change.
- *
- * While Studio's contract table (`KUBERNETES_CONTRACT`, src/lib/seed/kubernetes-discovery-contract.ts) still holds its
- * own rows, the second block holds each declared kind to Studio's row of its slug, member for member, with the names
- * the exporter's row built from the kind (docker/discover-kubernetes.mjs, `declaredKinds`) gives a planted resource;
- * it goes when Studio's rows go. The planted resource names are fixed lower-case words and no Secret value is read.
  */
 import { describe, expect, test } from "bun:test";
 import type { ResourceKind } from "@libredb/provider-sdk/manifest";
-import { KUBERNETES_CONTRACT } from "@/lib/seed/kubernetes-discovery-contract";
-import { declaredExporterRows } from "../../helpers/kubernetes-discovery/declared-rows";
 import { publishedPackageEngineDeclarations } from "../../helpers/published-engines";
 
 /** A declared kind with the id of the engine whose manifest declares it. */
@@ -202,116 +195,5 @@ describe("what the bundled packages declare platform discovery reads", () => {
       };
     }
     expect(declared).toEqual(REVIEWED_CONTAINER_READS);
-  });
-});
-
-/** An exporter row built from a declared kind, as the exporter's tests read one. */
-interface ExporterRow {
-  readonly slug: string;
-  requiredKeys(candidate: unknown): readonly string[];
-  serviceName(resource: unknown): string;
-  reserves(item: unknown): readonly string[];
-  expand(item: unknown): { candidates: { resource: unknown; secretName?: string }[]; leftOut: number };
-}
-
-/** Sets `value` at the pointer `at` under `target`; a `*` segment adds one object to the list it stands in. */
-function plant(target: Record<string, unknown>, at: string, value: unknown): void {
-  const segments = at.split("/").slice(1);
-  let node = target;
-  for (const [index, segment] of segments.slice(0, -1).entries()) {
-    if (segment === "*") {
-      const item: Record<string, unknown> = {};
-      (node as unknown as Record<string, unknown>[]).push(item);
-      node = item;
-      continue;
-    }
-    node[segment] ??= segments[index + 1] === "*" ? [] : {};
-    node = node[segment] as Record<string, unknown>;
-  }
-  node[segments[segments.length - 1] as string] = value;
-}
-
-const NAMESPACE = "orders";
-const NAME = "ledger";
-const USER = "reader";
-
-/** A listed resource of `kind` with plain names, and one user for a kind whose rows are per user without a default. */
-function plantedItem(kind: ResourceKind): Record<string, unknown> {
-  const item: Record<string, unknown> = { metadata: { namespace: NAMESPACE, name: NAME, uid: "ledger-uid" } };
-  if (kind.users !== undefined && kind.users.defaultUser !== true) plant(item, kind.users.at, [{ name: USER }]);
-  return item;
-}
-
-/** A name template filled for {@link plantedItem}: the names, the row's user and each user field's absent text. */
-function filled(template: string, kind: ResourceKind): string {
-  const user = kind.users === undefined ? undefined : kind.users.defaultUser === true ? NAME : USER;
-  const absent = new Map((kind.users?.fields ?? []).map((field) => [field.id, field.absent]));
-  return template.replace(/\{([A-Za-z0-9]+)\}/g, (_, slot: string) => {
-    const value = slot === "name" ? NAME : slot === "user" ? user : absent.get(slot);
-    if (value === undefined) throw new Error(`the template ${template} holds the slot {${slot}}, which nothing fills`);
-    return value;
-  });
-}
-
-describe("the declared kinds against Studio's rows, while it holds them", () => {
-  const rows = declaredExporterRows<ExporterRow>();
-
-  test("the declared slugs are Studio's rows' slugs", () => {
-    const declared = Object.keys(declaredKinds()).sort();
-    expect(KUBERNETES_CONTRACT.map((row) => row.slug).sort()).toEqual(declared);
-  });
-
-  test("every declared kind states what Studio's row of its slug states, and the exporter's row reads it alike", () => {
-    for (const [slug, { engine, kind }] of Object.entries(declaredKinds())) {
-      const studio = KUBERNETES_CONTRACT.find((row) => row.slug === slug);
-      const exporter = rows.find((row) => row.slug === slug);
-      if (studio === undefined || exporter === undefined) throw new Error(`no row holds the slug ${slug}`);
-      const resource = { group: kind.group, version: kind.version, kind: kind.kind, plural: kind.plural };
-      expect({
-        slug: studio.slug,
-        group: studio.group,
-        version: studio.version,
-        kind: studio.kind,
-        plural: studio.plural,
-      }).toEqual({ slug, ...resource });
-      expect(studio.label).toBe(kind.label);
-      expect(studio.type).toBe(engine);
-      expect(studio.secretType).toBe(kind.secret.type);
-      expect([...studio.secretKeys]).toEqual([...kind.secret.kept]);
-      expect(studio.perUser).toBe(kind.users !== undefined);
-
-      // The names one plain resource gives: its Service, its Secret, and the keys the exporter requires of it.
-      const item = plantedItem(kind);
-      const [candidate] = exporter.expand(item).candidates;
-      if (candidate === undefined) throw new Error(`the exporter gives no candidate for a plain ${slug} resource`);
-      const service = filled(kind.service.name, kind);
-      expect(exporter.serviceName(candidate.resource)).toBe(service);
-      expect(studio.serviceName(candidate.resource as never)).toBe(service);
-      const secret = filled(kind.secret.name, kind);
-      expect(candidate.secretName).toBe(secret);
-      expect(studio.secretName(candidate.resource as never)).toBe(secret);
-      expect([...exporter.requiredKeys(candidate)]).toEqual([...kind.secret.kept]);
-
-      // The Secret the resource's author supplies, and the keys it must hold.
-      if (kind.secret.supplied !== undefined) {
-        const field = kind.fields?.find(({ id }) => id === kind.secret.supplied?.field);
-        if (field === undefined) throw new Error(`${slug} names no supplied field`);
-        const supplying = plantedItem(kind);
-        plant(supplying, field.at, "own-credentials");
-        const [own] = exporter.expand(supplying).candidates;
-        expect(own?.secretName).toBe("own-credentials");
-        expect(studio.secretName(own?.resource as never)).toBe("own-credentials");
-        expect([...exporter.requiredKeys(own)]).toEqual([...kind.secret.supplied.required]);
-      }
-
-      // Each reserve path names one Secret the exporter reserves, and the exporter reserves no other.
-      const reserving = plantedItem(kind);
-      const planted = (kind.reserves ?? []).map((at, index) => {
-        const name = `reserved-${index}`;
-        plant(reserving, at, name);
-        return name;
-      });
-      expect([...exporter.reserves(reserving)].sort()).toEqual(planted.sort());
-    }
   });
 });

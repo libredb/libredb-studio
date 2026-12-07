@@ -35,8 +35,9 @@
  *     owns, and retries a conflict once.
  *
  * Its rows, one per resource kind, are built at start from the kinds the image's bundled provider packages declare in
- * their manifests (readBundledManifests, declaredKinds), and the operator's providers directory is never read; a unit
- * test holds them to Studio's table in src/lib/seed/kubernetes-discovery-contract.ts. Like docker/discover.mjs it is
+ * their manifests (readBundledManifests, declaredKinds), and the operator's providers directory is never read;
+ * tests/unit/seed/resource-discovery-two-readers.test.ts holds them to Studio's reading of the same declarations
+ * (src/lib/seed/resource-discovery-kinds.ts). Like docker/discover.mjs it is
  * hand-written ESM on Node core modules only, every API it uses exists in Node 24, it sits outside src/ and outside
  * the standalone payload, and every I/O dependency is a seam so tests/unit/docker-discover-kubernetes.test.ts can
  * drive it against a fake API server.
