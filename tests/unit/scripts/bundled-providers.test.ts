@@ -35,7 +35,7 @@ import { providerPackageDirectories } from "../../../scripts/workspace-packages.
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 const PREFIX = "bundled-providers";
 const USAGE =
-  "Usage: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...]";
+  "Usage: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...] [--variant <name>]";
 
 const scratch = fs.realpathSync.native(scratchDirectory("libredb-bundled-providers-test-"));
 const roots: string[] = [];
@@ -95,20 +95,21 @@ const WRITING_BUILD = [
 /** A `build.mjs` that exits 3 and writes nothing. */
 const FAILING_BUILD = "process.exit(3);\n";
 
-/** The list text naming `packages`. */
-function list(packages: readonly unknown[]): string {
-  return `${JSON.stringify({ packages }, null, 2)}\n`;
+/** The list text naming `packages`, and stating `variants` where it is given. */
+function list(packages: readonly unknown[], variants?: unknown): string {
+  return `${JSON.stringify(variants === undefined ? { packages } : { packages, variants }, null, 2)}\n`;
 }
 
 /**
  * The options the step takes for the planted root `repositoryRoot`, writing into `out`, keeping `nativeFiles` but every
- * native file of the packages `withoutNative` names.
+ * native file of the packages `withoutNative` names and of those the list's variant `variant` names.
  */
 function options(
   repositoryRoot: string,
   out: string,
   nativeFiles: NativeFiles = "all",
   withoutNative: readonly string[] = [],
+  variant: string | undefined = undefined,
 ) {
   return {
     repositoryRoot,
@@ -117,6 +118,7 @@ function options(
     environment: process.env,
     nativeFiles,
     withoutNative,
+    variant,
   };
 }
 
@@ -239,8 +241,9 @@ describe("the bundled list", () => {
     expect(bundledProviderPackages(listed)).toEqual({
       ok: true,
       packages: ["packages/provider-planted", "packages/provider-other"],
+      variants: new Map(),
     });
-    expect(bundledProviderPackages(withList(list([])))).toEqual({ ok: true, packages: [] });
+    expect(bundledProviderPackages(withList(list([])))).toEqual({ ok: true, packages: [], variants: new Map() });
     // The shipped list names provider packages of the repository, each once.
     const shippedList = bundledProviderPackages(REPOSITORY_ROOT);
     if (!shippedList.ok) throw new Error(shippedList.refusal);
@@ -263,7 +266,10 @@ describe("the bundled list", () => {
       [null, "the list is missing"],
       ["{", "the list is not UTF-8 JSON without a byte order mark"],
       ['["packages/provider-planted"]\n', "the list is not a JSON object"],
-      ['{ "packages": [], "engines": [] }\n', 'the list has the key "engines", and its only key is "packages"'],
+      [
+        '{ "packages": [], "engines": [] }\n',
+        'the list has the key "engines", and its keys are "packages" and "variants"',
+      ],
       ["{}\n", 'the list\'s "packages" is not an array'],
       ['{ "packages": "packages/provider-planted" }\n', 'the list\'s "packages" is not an array'],
       [list(["packages/provider-planted", 7]), "the entry packages[1] is not a string"],
@@ -291,6 +297,87 @@ describe("the bundled list", () => {
       expect([text, bundledProviderPackages(planted)]).toEqual([
         text,
         { ok: false, refusal: `${PREFIX}: ${path.join(planted, ...BUNDLED_LIST.split("/"))}: ${why}` },
+      ]);
+    }
+  });
+
+  test("the list's variants name listed packages, each once, and are refused by name otherwise", () => {
+    const planted = {
+      ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
+      ...plantedPackage("provider-other", "@acme/provider-other", WRITING_BUILD),
+      ...plantedPackage("provider-unlisted", "@acme/provider-unlisted", WRITING_BUILD),
+    };
+    const packages = ["packages/provider-planted", "packages/provider-other"];
+    const withVariants = (variants: unknown): string => root({ ...planted, [BUNDLED_LIST]: list(packages, variants) });
+
+    expect(
+      bundledProviderPackages(
+        withVariants({
+          slim: { withoutNative: ["packages/provider-other", "packages/provider-planted"] },
+          "tiny-2": { withoutNative: ["packages/provider-planted"] },
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      packages,
+      variants: new Map([
+        ["slim", ["packages/provider-other", "packages/provider-planted"]],
+        ["tiny-2", ["packages/provider-planted"]],
+      ]),
+    });
+    expect(bundledProviderPackages(withVariants({}))).toEqual({ ok: true, packages, variants: new Map() });
+    // The shipped list's variants each name packages it lists, each once.
+    const shippedList = bundledProviderPackages(REPOSITORY_ROOT);
+    if (!shippedList.ok) throw new Error(shippedList.refusal);
+    for (const [name, directories] of shippedList.variants) {
+      expect([name, directories.filter((directory) => !shippedList.packages.includes(directory))]).toEqual([name, []]);
+      expect([name, new Set(directories).size]).toEqual([name, directories.length]);
+    }
+
+    const cases: [unknown, string][] = [
+      [[], 'the list\'s "variants" is not an object'],
+      ["slim", 'the list\'s "variants" is not an object'],
+      [
+        { Slim: { withoutNative: packages } },
+        'the variant name "Slim" is not lower-case letters, digits and hyphens, starting with a letter',
+      ],
+      [
+        { "-slim": { withoutNative: packages } },
+        'the variant name "-slim" is not lower-case letters, digits and hyphens, starting with a letter',
+      ],
+      [
+        { "": { withoutNative: packages } },
+        'the variant name "" is not lower-case letters, digits and hyphens, starting with a letter',
+      ],
+      [{ slim: [] }, 'the variant "slim" is not an object whose one key is "withoutNative"'],
+      [{ slim: {} }, 'the variant "slim" is not an object whose one key is "withoutNative"'],
+      [
+        { slim: { withoutNative: packages, packages } },
+        'the variant "slim" is not an object whose one key is "withoutNative"',
+      ],
+      [
+        { slim: { withoutNative: "packages/provider-planted" } },
+        'the variant "slim"\'s "withoutNative" is not an array of one entry or more',
+      ],
+      [{ slim: { withoutNative: [] } }, 'the variant "slim"\'s "withoutNative" is not an array of one entry or more'],
+      [
+        { slim: { withoutNative: ["packages/provider-planted", 7] } },
+        "the entry variants.slim.withoutNative[1] is not a string",
+      ],
+      [
+        { slim: { withoutNative: ["packages/provider-unlisted"] } },
+        'the entry "packages/provider-unlisted" of the variant "slim" is not a package the list names',
+      ],
+      [
+        { slim: { withoutNative: ["packages/provider-planted", "packages/provider-planted"] } },
+        'the entry "packages/provider-planted" of the variant "slim" is listed twice',
+      ],
+    ];
+    for (const [variants, why] of cases) {
+      const refused = withVariants(variants);
+      expect([variants, bundledProviderPackages(refused)]).toEqual([
+        variants,
+        { ok: false, refusal: `${PREFIX}: ${path.join(refused, ...BUNDLED_LIST.split("/"))}: ${why}` },
       ]);
     }
   });
@@ -520,6 +607,88 @@ describe("the bundled step", () => {
     expect(fs.existsSync(path.join(emptyOut, LOCK_FILE_NAME))).toBe(false);
   });
 
+  test("--variant leaves out the native files of the packages its variant lists, as --without-native does for the same package, tree and lock equal", () => {
+    const planted = root({
+      ...nativePackage("provider-linked", "@acme/provider-linked", LIBRARY_TARGETS),
+      ...nativePackage(),
+      ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-linked", "packages/provider-native", "packages/provider-planted"], {
+        slim: { withoutNative: ["packages/provider-linked"] },
+      }),
+    });
+    /** Every file under `directory`, by its POSIX relative path, with its bytes in hexadecimal. */
+    const tree = (directory: string): [string, string][] =>
+      (fs.readdirSync(directory, { recursive: true }) as string[])
+        .map((entry) => entry.split(path.sep).join("/"))
+        .filter((entry) => fs.statSync(path.join(directory, ...entry.split("/"))).isFile())
+        .sort()
+        .map((entry) => [entry, fs.readFileSync(path.join(directory, ...entry.split("/"))).toString("hex")]);
+    const targets: NativeFiles = { targets: ["linux-x64-glibc", "linux-x64-musl"] };
+
+    const byVariant = fresh("out");
+    const variant = captured(() => buildBundledProviders(options(planted, byVariant, targets, [], "slim")));
+    const byName = fresh("out");
+    const named = captured(() => buildBundledProviders(options(planted, byName, targets, ["@acme/provider-linked"])));
+    expect([variant.answer, variant.errors]).toEqual([{ refusals: [] }, []]);
+    expect([named.answer, named.errors]).toEqual([{ refusals: [] }, []]);
+    // The same tree, lock included, and the same native lines: the variant's package keeps none of its files.
+    expect(tree(byVariant)).toEqual(tree(byName));
+    expect(tree(byVariant).filter(([file]) => file.startsWith("@acme/provider-linked/1.0.0/dist/linked/"))).toEqual([]);
+    // The lock command's lines name the directory it wrote, so each run's directory is set aside.
+    expect(variant.output.map((line) => line.replace(byVariant, "<out>"))).toEqual(
+      named.output.map((line) => line.replace(byName, "<out>")),
+    );
+    expect(variant.output.filter((line) => line.startsWith("native "))).toEqual([
+      `native @acme/provider-native 1.0.0 linux-x64-glibc ${(NATIVE_TARGETS[0] as PlantedTarget).file}`,
+      `native @acme/provider-native 1.0.0 linux-x64-musl ${(NATIVE_TARGETS[1] as PlantedTarget).file}`,
+    ]);
+    // Beside --without-native naming the same package, or another, the variant's packages join the named ones.
+    const both = fresh("out");
+    expect(
+      captured(() =>
+        buildBundledProviders(
+          options(planted, both, targets, ["@acme/provider-linked", "@acme/provider-native"], "slim"),
+        ),
+      ).answer,
+    ).toEqual({ refusals: [] });
+    expect(tree(both).filter(([file]) => /\/dist\/(?:linked|native)\//.test(file))).toEqual([]);
+  });
+
+  test("a variant the list does not hold is refused", () => {
+    const planted = root({
+      ...nativePackage(),
+      ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-native", "packages/provider-planted"], {
+        slim: { withoutNative: ["packages/provider-native"] },
+        plain: { withoutNative: ["packages/provider-planted"] },
+      }),
+    });
+    // A name the list does not hold is refused before anything is packed, and no lock is written.
+    const out = fresh("out");
+    const packed = spyOn(pack, "packProviders");
+    try {
+      expect(captured(() => buildBundledProviders(options(planted, out, "all", [], "absent"))).answer).toEqual({
+        refusals: [`${PREFIX}: --variant absent: the bundled list holds no variant of that name`],
+      });
+      expect(packed.mock.calls.length).toBe(0);
+    } finally {
+      packed.mockRestore();
+    }
+    expect(fs.readdirSync(out)).toEqual([]);
+    // A variant naming a package that declares no runtime.native is refused as --without-native is, and no lock.
+    const plain = fresh("out");
+    expect(captured(() => buildBundledProviders(options(planted, plain, "all", [], "plain"))).answer).toEqual({
+      refusals: [`${PREFIX}: --variant plain: the package @acme/provider-planted 1.0.0 declares no runtime.native`],
+    });
+    expect(fs.existsSync(path.join(plain, LOCK_FILE_NAME))).toBe(false);
+    // The command refuses an unknown variant with exit 1, the sentence on standard error.
+    const run = captured(() => main(["--out", fresh("out"), "--variant", "absent"]));
+    expect([run.answer, run.errors]).toEqual([
+      1,
+      [`${PREFIX}: --variant absent: the bundled list holds no variant of that name`],
+    ]);
+  });
+
   test("a stated target a package declares must hold its addon and each library after the build, or the step is refused by name and writes no lock", () => {
     const [glibc, musl] = LIBRARY_TARGETS as readonly PlantedTarget[] as [PlantedTarget, PlantedTarget];
     const [, muslExtra] = musl.libraries as [string, string];
@@ -670,19 +839,31 @@ describe("the bundled step", () => {
 
   test("the command line states the native targets to keep, or none, or keeps every addon when it states neither", () => {
     const out = fresh("out");
-    expect(bundledArguments(["--out", out])).toEqual({ out, nativeFiles: "all", withoutNative: [] });
-    expect(bundledArguments(["--out", out, "--no-native-files"])).toEqual({
+    expect(bundledArguments(["--out", out])).toStrictEqual({
+      out,
+      nativeFiles: "all",
+      withoutNative: [],
+      variant: undefined,
+    });
+    expect(bundledArguments(["--out", out, "--no-native-files"])).toStrictEqual({
       out,
       nativeFiles: "none",
       withoutNative: [],
+      variant: undefined,
     });
     expect(
       bundledArguments(["--out", out, "--native-target", "linux-x64-glibc", "--native-target", "win32-x64"]),
-    ).toEqual({ out, nativeFiles: { targets: ["linux-x64-glibc", "win32-x64"] }, withoutNative: [] });
-    expect(bundledArguments(["--native-target", "darwin-arm64", "--out", out])).toEqual({
+    ).toStrictEqual({
+      out,
+      nativeFiles: { targets: ["linux-x64-glibc", "win32-x64"] },
+      withoutNative: [],
+      variant: undefined,
+    });
+    expect(bundledArguments(["--native-target", "darwin-arm64", "--out", out])).toStrictEqual({
       out,
       nativeFiles: { targets: ["darwin-arm64"] },
       withoutNative: [],
+      variant: undefined,
     });
     expect(
       bundledArguments([
@@ -695,15 +876,17 @@ describe("the bundled step", () => {
         "--without-native",
         "@acme/provider-other",
       ]),
-    ).toEqual({
+    ).toStrictEqual({
       out,
       nativeFiles: { targets: ["linux-x64-musl"] },
       withoutNative: ["@acme/provider-native", "@acme/provider-other"],
+      variant: undefined,
     });
-    expect(bundledArguments(["--out", out, "--without-native", "@acme/provider-native"])).toEqual({
+    expect(bundledArguments(["--out", out, "--without-native", "@acme/provider-native"])).toStrictEqual({
       out,
       nativeFiles: "all",
       withoutNative: ["@acme/provider-native"],
+      variant: undefined,
     });
     for (const argv of [
       ["--out", out, "--native-target"],
@@ -720,6 +903,47 @@ describe("the bundled step", () => {
       ["--out", out, "--without-native", ""],
       ["--out", out, "--without-native", "@acme/provider-native", "--without-native", "@acme/provider-native"],
       ["--out", out, "--without-native", "@acme/provider-native", "--no-native-files"],
+      ["--out", out, "--variant"],
+      ["--out", out, "--variant", ""],
+      ["--out", out, "--variant", "Slim"],
+      ["--out", out, "--variant", "alpine-slim", "--variant", "alpine-slim"],
+      ["--out", out, "--variant", "alpine-slim", "--variant", "other"],
+      ["--out", out, "--variant", "alpine-slim", "--no-native-files"],
+    ]) {
+      expect([argv, bundledArguments(argv)]).toEqual([argv, undefined]);
+      const refused = captured(() => main(argv));
+      expect([argv, refused.answer, refused.errors]).toEqual([argv, 2, [USAGE]]);
+    }
+  });
+
+  test("the command line states one variant at most", () => {
+    const out = fresh("out");
+    expect(bundledArguments(["--out", out, "--variant", "alpine-slim"])).toEqual({
+      out,
+      nativeFiles: "all",
+      withoutNative: [],
+      variant: "alpine-slim",
+    });
+    expect(
+      bundledArguments([
+        "--variant",
+        "slim-2",
+        "--out",
+        out,
+        "--native-target",
+        "linux-arm64-musl",
+        "--without-native",
+        "@acme/provider-native",
+      ]),
+    ).toEqual({
+      out,
+      nativeFiles: { targets: ["linux-arm64-musl"] },
+      withoutNative: ["@acme/provider-native"],
+      variant: "slim-2",
+    });
+    for (const argv of [
+      ["--out", out, "--variant", "alpine-slim", "--variant", "alpine-slim"],
+      ["--out", out, "--variant", "alpine-slim", "--variant", "other"],
     ]) {
       expect([argv, bundledArguments(argv)]).toEqual([argv, undefined]);
       const refused = captured(() => main(argv));

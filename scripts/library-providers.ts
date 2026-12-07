@@ -194,6 +194,7 @@ async function stageInto(staging: string, options: StageOptions): Promise<readon
       environment: options.environment,
       nativeFiles: "all",
       withoutNative: [],
+      variant: undefined,
     });
     if (refusals.length > 0) return refusals;
     fs.cpSync(bundled, providers, { recursive: true });

@@ -6,8 +6,12 @@
  * operator's.
  *
  * Which packages a distribution bundles is distribution data outside core: the list `distribution/bundled-providers.json`
- * (`BUNDLED_LIST`), a JSON object whose one key, `packages`, is an array of repository-relative POSIX paths, each a
- * provider package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs), none twice.
+ * (`BUNDLED_LIST`), a JSON object whose key `packages` is an array of repository-relative POSIX paths, each a provider
+ * package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs), none twice. Its one other
+ * key, `variants`, which it may leave out, is the packing policy of a distribution that bundles the same packages with
+ * less native code: an object from a variant's name, lower-case letters, digits and hyphens starting with a letter, to
+ * an object whose one key, `withoutNative`, is an array of one or more of the listed `packages`, none twice, each of
+ * which that variant ships without its native files (step 4). So a build file names a variant, never a package.
  * `bundledProviderPackages(root)` reads it once, a read whose ENOENT is the list's absence, and refuses it by one
  * sentence naming the file and the entry.
  *
@@ -30,9 +34,13 @@
  *    package) and, where it states `libraries`, a list of paths in the same form, is one sentence naming the package,
  *    and no lock is written. Each package `options.withoutNative` names, by its package.json name, loses every declared
  *    target's files whatever `options.nativeFiles` states, so a channel that serves one package's engine without its
- *    native code (the alpine-slim image, whose musl runtime lacks what that package's addons link) still ships another
- *    package's addons; a name no packed package bears, or one whose package declares no `runtime.native`, is one
- *    sentence naming it, so a stale name in a channel's command line fails its build, and no lock is written;
+ *    native code still ships another package's addons; a name no packed package bears, or one whose package declares
+ *    no `runtime.native`, is one sentence naming it, so a stale name in a channel's command line fails its build, and
+ *    no lock is written. `options.variant` names a variant of the list, whose `withoutNative` packages join the names
+ *    `options.withoutNative` gives, each by its package.json name; a name the list holds no variant of is one sentence
+ *    naming it, before anything is packed, and a variant package that declares no `runtime.native` is refused as a
+ *    `--without-native` name is, so a channel whose policy is data (the alpine-slim image's, whose musl runtime lacks
+ *    what one package's addons link) states it by the variant's name alone;
  * 5. requires, where `options.nativeFiles` states targets, every declared target whose name is stated, of a package
  *    `options.withoutNative` does not name, to hold its `file` and each of its `libraries` as a regular file
  *    (`requireNativeFiles`); each missing one is one sentence naming the package, the file and the target, since the
@@ -53,7 +61,8 @@
  * for any command line but `--out <absolute directory>`, once, with either `--native-target <os>-<cpu>[-<libc>]`
  * repeated without a repeat, each part in the manifest schema's vocabulary (`$defs.targetOs`, `targetCpu`,
  * `targetLibc`), or `--no-native-files` once, or neither, which keeps every addon, and, but beside `--no-native-files`,
- * which already removes every one, `--without-native <package name>` repeated without a repeat (`bundledArguments`).
+ * which already removes every one, `--without-native <package name>` repeated without a repeat and `--variant <name>`
+ * at most once, the name in the list's form of a variant's name (`bundledArguments`).
  * It runs under
  * Bun, since the pack step runs each package's build with Bun. Callers: scripts/build-standalone-payload.sh, into the payload's `providers/`,
  * scripts/build-desktop-appimage.sh, into the glibc-only directory the AppImage stages in place of the payload's,
@@ -63,7 +72,7 @@
  * The payload, AppImage and image callers state their targets, so step 5 requires their files; the checkout run and
  * the library's stage step keep every addon, and nothing is required of them.
  *
- * Run: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...]
+ * Run: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...] [--variant <name>]
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -78,12 +87,22 @@ import { providerPackageDirectories } from "./workspace-packages.mjs";
 export const BUNDLED_LIST = "distribution/bundled-providers.json";
 
 const USAGE =
-  "Usage: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...]";
+  "Usage: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...] [--variant <name>]";
 const PREFIX = "bundled-providers";
 
-/** The list's answer: the listed package directories, repository-relative, in the list's order, or its refusal. */
+/** The form of a variant's name, in the list and on the command line; see the module's docblock. */
+const VARIANT_NAME = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * The list's answer: the listed package directories, repository-relative, in the list's order, and each variant's
+ * `withoutNative` directories by its name, in the list's order, or its refusal.
+ */
 type ListRead =
-  | { readonly ok: true; readonly packages: readonly string[] }
+  | {
+      readonly ok: true;
+      readonly packages: readonly string[];
+      readonly variants: ReadonlyMap<string, readonly string[]>;
+    }
   | { readonly ok: false; readonly refusal: string };
 
 /** Whether `value` is a JSON object: not null, not an array. */
@@ -106,9 +125,10 @@ export function bundledProviderPackages(root: string): ListRead {
   if (decoded === undefined) return refuse("the list is not UTF-8 JSON without a byte order mark");
   const value = decoded.value;
   if (!isObject(value)) return refuse("the list is not a JSON object");
-  const extra = Object.keys(value).find((key) => key !== "packages");
-  if (extra !== undefined)
-    return refuse(`the list has the key ${JSON.stringify(extra)}, and its only key is "packages"`);
+  const extra = Object.keys(value).find((key) => key !== "packages" && key !== "variants");
+  if (extra !== undefined) {
+    return refuse(`the list has the key ${JSON.stringify(extra)}, and its keys are "packages" and "variants"`);
+  }
   const entries = value.packages;
   if (!Array.isArray(entries)) return refuse('the list\'s "packages" is not an array');
   const providers = new Set<string>(providerPackageDirectories(root));
@@ -121,7 +141,35 @@ export function bundledProviderPackages(root: string): ListRead {
     if (packages.includes(entry)) return refuse(`the entry ${JSON.stringify(entry)} is listed twice`);
     packages.push(entry);
   }
-  return { ok: true, packages };
+  const stated = value.variants ?? {};
+  if (!isObject(stated)) return refuse('the list\'s "variants" is not an object');
+  const variants = new Map<string, readonly string[]>();
+  for (const [name, variant] of Object.entries(stated)) {
+    if (!VARIANT_NAME.test(name)) {
+      return refuse(
+        `the variant name ${JSON.stringify(name)} is not lower-case letters, digits and hyphens, starting with a letter`,
+      );
+    }
+    const quoted = JSON.stringify(name);
+    if (!isObject(variant) || Object.keys(variant).join() !== "withoutNative") {
+      return refuse(`the variant ${quoted} is not an object whose one key is "withoutNative"`);
+    }
+    const without = variant.withoutNative;
+    if (!Array.isArray(without) || without.length === 0) {
+      return refuse(`the variant ${quoted}'s "withoutNative" is not an array of one entry or more`);
+    }
+    const directories: string[] = [];
+    for (const [index, entry] of without.entries()) {
+      if (typeof entry !== "string")
+        return refuse(`the entry variants.${name}.withoutNative[${index}] is not a string`);
+      const named = `the entry ${JSON.stringify(entry)} of the variant ${quoted}`;
+      if (!packages.includes(entry)) return refuse(`${named} is not a package the list names`);
+      if (directories.includes(entry)) return refuse(`${named} is listed twice`);
+      directories.push(entry);
+    }
+    variants.set(name, directories);
+  }
+  return { ok: true, packages, variants };
 }
 
 /** What the bundled step needs: the pack step's own options but the package directories, which the list names. */
@@ -138,6 +186,8 @@ export interface BundledOptions {
   readonly nativeFiles: NativeFiles;
   /** The package names whose every declared native file the directory leaves out; see the module's docblock, step 4. */
   readonly withoutNative: readonly string[];
+  /** The list's variant whose packages also leave out every declared native file, or none; see step 4. */
+  readonly variant: string | undefined;
 }
 
 /**
@@ -181,8 +231,11 @@ function isTargetName(name: string): boolean {
 /** The output directory and the native files the command line states, or undefined when it is not the usage. */
 export function bundledArguments(
   argv: readonly string[],
-): { out: string; nativeFiles: NativeFiles; withoutNative: readonly string[] } | undefined {
+):
+  | { out: string; nativeFiles: NativeFiles; withoutNative: readonly string[]; variant: string | undefined }
+  | undefined {
   let out: string | undefined;
+  let variant: string | undefined;
   let none = false;
   const targets: string[] = [];
   const withoutNative: string[] = [];
@@ -198,12 +251,16 @@ export function bundledArguments(
       targets.push(value);
     } else if (flag === "--without-native" && value !== undefined && value !== "" && !withoutNative.includes(value)) {
       withoutNative.push(value);
+    } else if (flag === "--variant" && value !== undefined && VARIANT_NAME.test(value) && variant === undefined) {
+      variant = value;
     } else {
       return undefined;
     }
   }
-  if (out === undefined || (none && (targets.length > 0 || withoutNative.length > 0))) return undefined;
-  return { out, nativeFiles: none ? "none" : targets.length > 0 ? { targets } : "all", withoutNative };
+  if (out === undefined || (none && (targets.length > 0 || withoutNative.length > 0 || variant !== undefined))) {
+    return undefined;
+  }
+  return { out, nativeFiles: none ? "none" : targets.length > 0 ? { targets } : "all", withoutNative, variant };
 }
 
 /** The `runtime.native` the manifest of the packed package at `directory` states, undefined where it states none. */
@@ -309,19 +366,25 @@ export function requireNativeFiles(
 }
 
 /**
- * The refusal of each name in `withoutNative` that no package of `packed` bears, or whose package declares no
- * `runtime.native`; see the module's docblock, step 4.
+ * Why the package name `name` cannot leave out its native files, that no package of `packed` bears it or that its package
+ * declares no `runtime.native`, or undefined; see the module's docblock, step 4.
  */
-function withoutNativeRefusals(packed: readonly PackedPackage[], withoutNative: readonly string[]): string[] {
-  return withoutNative.flatMap((name) => {
-    const pkg = packed.find((candidate) => candidate.name === name);
-    const refuse = (why: string): string[] => [`${PREFIX}: --without-native ${name}: ${why}`];
-    if (pkg === undefined) return refuse("the bundled list packs no package of that name");
-    if (declaredNative(pkg.directory) === undefined) {
-      return refuse(`the package ${pkg.name} ${pkg.version} declares no runtime.native`);
+function withoutNativeRefusal(packed: readonly PackedPackage[], name: string): string | undefined {
+  const pkg = packed.find((candidate) => candidate.name === name);
+  if (pkg === undefined) return "the bundled list packs no package of that name";
+  if (declaredNative(pkg.directory) === undefined) {
+    return `the package ${pkg.name} ${pkg.version} declares no runtime.native`;
+  }
+  return undefined;
+}
+
+/** The package.json name of the repository's package at the repository-relative `directory`, which the pack step read. */
+function packageName(repositoryRoot: string, directory: string): string {
+  return (
+    JSON.parse(fs.readFileSync(path.join(repositoryRoot, ...directory.split("/"), "package.json"), "utf8")) as {
+      name: string;
     }
-    return [];
-  });
+  ).name;
 }
 
 /** Whether `inner` is `outer` or lies inside it; both are real paths. */
@@ -350,6 +413,10 @@ function outputDirectory(out: string, repositoryRoot: string): { real: string } 
 export function buildBundledProviders(options: BundledOptions): { readonly refusals: readonly string[] } {
   const listed = bundledProviderPackages(options.repositoryRoot);
   if (!listed.ok) return { refusals: [listed.refusal] };
+  const variantDirectories = options.variant === undefined ? [] : listed.variants.get(options.variant);
+  if (variantDirectories === undefined) {
+    return { refusals: [`${PREFIX}: --variant ${options.variant}: the bundled list holds no variant of that name`] };
+  }
   const out = outputDirectory(options.out, options.repositoryRoot);
   if (typeof out === "string") return { refusals: [out] };
   let packed: readonly PackedPackage[] = [];
@@ -366,10 +433,21 @@ export function buildBundledProviders(options: BundledOptions): { readonly refus
     if (pack.refusals.length > 0) return { refusals: pack.refusals };
     packed = pack.packed;
   }
-  const unnamed = withoutNativeRefusals(packed, options.withoutNative);
+  const variantNames = variantDirectories.map((directory) => packageName(options.repositoryRoot, directory));
+  const unnamed = [
+    ...options.withoutNative.flatMap((name) => {
+      const why = withoutNativeRefusal(packed, name);
+      return why === undefined ? [] : [`${PREFIX}: --without-native ${name}: ${why}`];
+    }),
+    ...variantNames.flatMap((name) => {
+      const why = withoutNativeRefusal(packed, name);
+      return why === undefined ? [] : [`${PREFIX}: --variant ${options.variant}: ${why}`];
+    }),
+  ];
   if (unnamed.length > 0) return { refusals: unnamed };
+  const withoutNative = new Set([...options.withoutNative, ...variantNames]);
   const nativeFilesOf = (pkg: PackedPackage): NativeFiles =>
-    options.withoutNative.includes(pkg.name) ? "none" : options.nativeFiles;
+    withoutNative.has(pkg.name) ? "none" : options.nativeFiles;
   const unread = packed.flatMap(
     (pkg) => keepNativeFiles(pkg.directory, `${pkg.name} ${pkg.version}`, nativeFilesOf(pkg)) ?? [],
   );
@@ -402,6 +480,7 @@ export function main(argv: readonly string[]): number {
     environment: process.env,
     nativeFiles: stated.nativeFiles,
     withoutNative: stated.withoutNative,
+    variant: stated.variant,
   });
   for (const refusal of refusals) console.error(refusal);
   return refusals.length > 0 ? 1 : 0;
