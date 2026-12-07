@@ -6,17 +6,18 @@
  * with the TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build when an
  * ordinary edit crosses one of these lines:
  *
- * - AUTH1, imports: a file of the layer imports only jose, node:crypto (in aws/sigv4.ts alone), @/lib/db/errors,
- *   @/lib/db/http/*, @/lib/db/utils/*, @/lib/types and files of the layer, type-only imports included, so no
- *   provider, no logger and no module of Studio's user sign-in is ever reached;
+ * - AUTH1, imports: a file of the layer imports only jose, @/lib/db/errors, @/lib/db/http/*, @/lib/db/utils/*,
+ *   @/lib/types and files of the layer, type-only imports included, so no provider, no logger, no node:crypto and no
+ *   module of Studio's user sign-in is ever reached;
  * - AUTH2, ambient effects: no process.env, Date.now, new Date() without an argument, setTimeout, setInterval,
  *   AbortSignal.timeout or console: every effect comes in as a parameter;
  * - AUTH3, names: no external engine's type id, as a whole word in any case, comments included;
  * - AUTH4, module state: a closed list of top-level code, so no module keeps a value between two connections;
  * - AUTH5, direction: under src/, only providers and the layer import the layer, and only the layer imports lanes.ts;
- * - AUTH6, one copy of each mechanism: under src/, the mechanism markers appear only in the layer, apart from the
+ * - AUTH6, one copy of each mechanism: under src/, the Google markers appear only in the layer, apart from the
  *   listed exceptions, each with its finding count and the PR that removes it; an exception that no longer matches
- *   fails too.
+ *   fails too. SigV4's markers appear nowhere under src/, the layer included: the S3 package signs with its own copy
+ *   and core holds no AWS signer.
  *
  * Each rule is a pure function of a repository root, proven both ways: the real tree passes, and a violation planted
  * in a temporary git repository fails by name. The planted files are never added, so every proof is of an untracked
@@ -38,7 +39,6 @@ const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const LAYER = "src/lib/db/auth";
 const LANES = `${LAYER}/lanes`;
 const PROVIDERS = "src/lib/db/providers";
-const SIGV4 = `${LAYER}/aws/sigv4.ts`;
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
 /**
@@ -51,11 +51,10 @@ interface MarkerException {
   readonly removedBy: string;
 }
 const MARKER_EXCEPTIONS: readonly MarkerException[] = [];
-/**
- * The markers of each mechanism the layer holds: the Google token endpoint, the JWT-bearer grant, the metadata path,
- * and SigV4's algorithm name and scope terminator.
- */
-const MARKERS = /oauth2\.googleapis\.com|grant-type:jwt-bearer|computeMetadata\/v1|AWS4-HMAC-SHA256|aws4_request/;
+/** The markers of the mechanism the layer holds: the Google token endpoint, the JWT-bearer grant and the metadata path. */
+const MARKERS = /oauth2\.googleapis\.com|grant-type:jwt-bearer|computeMetadata\/v1/;
+/** SigV4's algorithm name and scope terminator, which no core file holds, the layer included. */
+const SIGV4_MARKERS = /AWS4-HMAC-SHA256|aws4_request/;
 
 // -- reading files ------------------------------------------------------------------------------------------------
 
@@ -191,7 +190,6 @@ const auth1Imports: Rule = (root, env) =>
     moduleNames(sf)
       .filter(({ specifier }) => {
         if (specifier === "jose") return false;
-        if (specifier === "node:crypto") return path !== SIGV4;
         const target = targetOf(specifier, path, root);
         if (target === undefined) return true;
         return !ALLOWED_FILES.includes(target) && !ALLOWED_DIRECTORIES.some((prefix) => target.startsWith(prefix));
@@ -359,7 +357,10 @@ const auth5Direction: Rule = (root, env) =>
       }),
     );
 
-/** AUTH6: under src/, outside the layer, a mechanism marker only in a listed exception, with its count. */
+/**
+ * AUTH6: under src/, outside the layer, a Google marker only in a listed exception, with its count; a SigV4 marker
+ * nowhere under src/.
+ */
 function auth6OneCopy(
   root: string,
   env?: NodeJS.ProcessEnv,
@@ -368,9 +369,15 @@ function auth6OneCopy(
   const { paths } = repositoryOf(root, env);
   const holding = new Map<string, number>();
   const findings: string[] = [];
-  for (const path of paths.filter((candidate) => candidate.startsWith("src/") && !inLayer(candidate))) {
+  for (const path of paths.filter((candidate) => candidate.startsWith("src/"))) {
     const lines = readFileSync(join(root, path), "utf8").split("\n");
     lines.forEach((line, index) => {
+      const sigv4 = SIGV4_MARKERS.exec(line);
+      if (sigv4 !== null) {
+        findings.push(`AUTH6 one copy: ${path}:${index + 1} holds ${sigv4[0]}, and core holds no AWS signer`);
+        return;
+      }
+      if (inLayer(path)) return;
       const match = MARKERS.exec(line);
       if (match === null) return;
       holding.set(path, (holding.get(path) ?? 0) + 1);
@@ -409,10 +416,6 @@ describe("the real tree holds every rule", () => {
   test("the rules read files, so none passes over nothing", () => {
     const { files } = repositoryOf(ROOT);
     expect(files.filter((file) => inLayer(file.path)).map((file) => file.path)).toEqual([
-      `${LAYER}/aws/credentials.ts`,
-      `${LAYER}/aws/endpoints.ts`,
-      `${LAYER}/aws/signer.ts`,
-      SIGV4,
       `${LAYER}/google/credentials.ts`,
       `${LAYER}/google/token-source.ts`,
       `${LAYER}/lanes.ts`,
@@ -421,7 +424,7 @@ describe("the real tree holds every rule", () => {
     ]);
     expect(MARKER_EXCEPTIONS).toEqual([]);
     const marked = files.filter((file) => inLayer(file.path) && MARKERS.test(file.text)).map((file) => file.path);
-    expect(marked).toEqual([SIGV4, `${LAYER}/google/token-source.ts`]);
+    expect(marked).toEqual([`${LAYER}/google/token-source.ts`]);
   });
 });
 
@@ -547,9 +550,6 @@ describe("planted violations: each rule fails by name", () => {
         `AUTH1 imports: ${LANES_FILE} imports @/lib/logger, which is not on the allow-list`,
         `AUTH1 imports: ${LANES_FILE} imports node:crypto, which is not on the allow-list`,
       ]);
-      expect(
-        planted({ [SIGV4]: 'import { createHash } from "node:crypto";\nexport { createHash };\n' }, auth1Imports),
-      ).toEqual([]);
       expect(planted({ [GATE]: 'import got from "got";\nexport { got };\n' }, auth1Imports)).toEqual([
         `AUTH1 imports: ${GATE} imports got, which is not on the allow-list`,
       ]);
@@ -725,7 +725,7 @@ describe("planted violations: each rule fails by name", () => {
   );
 
   test(
-    "AUTH6: a Google or SigV4 marker outside the layer, in a comment too, and an exception whose count no longer matches",
+    "AUTH6: a Google marker outside the layer, a SigV4 marker anywhere, in a comment too, and an exception whose count no longer matches",
     () => {
       const copy = "src/lib/db/providers/document/sample/token.ts";
       expect(
@@ -747,15 +747,19 @@ describe("planted violations: each rule fails by name", () => {
           (root, env) => auth6OneCopy(root, env),
         ),
       ).toEqual([
-        `AUTH6 one copy: ${signer}:2 holds AWS4-HMAC-SHA256 outside ${LAYER}/`,
-        `AUTH6 one copy: ${signer}:3 holds aws4_request outside ${LAYER}/`,
+        `AUTH6 one copy: ${signer}:2 holds AWS4-HMAC-SHA256, and core holds no AWS signer`,
+        `AUTH6 one copy: ${signer}:3 holds aws4_request, and core holds no AWS signer`,
       ]);
+      const layerSigner = `${LAYER}/aws/sigv4.ts`;
       expect(
         planted(
-          { [SIGV4]: 'export const ALGORITHM = "AWS4-HMAC-SHA256";\nexport const END = "aws4_request";\n' },
+          { [layerSigner]: 'export const ALGORITHM = "AWS4-HMAC-SHA256";\nexport const END = "aws4_request";\n' },
           (root, env) => auth6OneCopy(root, env),
         ),
-      ).toEqual([]);
+      ).toEqual([
+        `AUTH6 one copy: ${layerSigner}:1 holds AWS4-HMAC-SHA256, and core holds no AWS signer`,
+        `AUTH6 one copy: ${layerSigner}:2 holds aws4_request, and core holds no AWS signer`,
+      ]);
       expect(
         planted({ [EXCEPTION.path]: EXCEPTION_COPY }, (root, env) => auth6OneCopy(root, env, [EXCEPTION])),
       ).toEqual([]);
