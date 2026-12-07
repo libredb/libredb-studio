@@ -5,14 +5,16 @@
  * provider package's engine can read a pasted URL in the browser and in the VS Code extension's backend.
  *
  * It decodes only the parts the form reads: a form that reads no user must not refuse a paste whose user holds a broken
- * percent escape. Leaf module: it imports `./types`, `./shared` and the composed form's type (`./composed-paste`) only.
+ * percent escape. Leaf module: it imports `./types`, `./shared` and the composed form's type (../connection-compose)
+ * only.
  */
-import type { ComposedUrlForm } from "./composed-paste";
+import type { ComposedUrlForm } from "@/lib/db/connection-compose";
 import { safeDecodeURIComponent } from "./shared";
 import type { ConnectionStringPasteReader, ParsedConnection } from "./types";
 
 /**
- * The reader of `form`, a declared URL form composed (`composePaste`), for engine `type`, built from the data alone, frozen:
+ * The reader of `form`, a declared URL form composed (`composeStringEntry`), for engine `type`, built from the data
+ * alone, frozen:
  *
  * - `claims` and `names`: whether the text starts with `<scheme>://` for a scheme the form lists. The parser hands
  *   `claims` the paste with its scheme lower-cased and `names` the whole paste lower-cased, and a listed scheme is

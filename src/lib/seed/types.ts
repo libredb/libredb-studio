@@ -13,6 +13,7 @@ import type { DatabaseConnection, WithLiteralSeedFile } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
 import { seedOnlyRefusal } from "@/lib/db/connection-fields";
+import { type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import { checkPackageSeed } from "@/lib/provider-host/package-functions";
@@ -893,19 +894,23 @@ function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
 }
 
 /**
- * The load's refusal of each select field of `checked` whose value is not one of the choices the engine declares for it
- * (`connection.dialog.options`), as the dialog offers only those choices: every select field of a provider package's
+ * The load's refusal of each select field of `options`, the engine's composed `connection.dialog.options`
+ * (`composeFormEntry`), whose value is not one of the choices the engine declares for it, as the dialog offers only
+ * those choices: every select field of a provider package's
  * engine. A value not judged whole (`judgedWhole`) is not checked, since
  * the file does not hold the value the provider receives. Names the connection, the field and the engine, and neither
  * the value written nor the declared choices: a choice is package text with no character pattern, and this sentence
  * reaches the server log and the admin seed report.
  */
-function refuseUndeclaredChoices(engine: EngineRecord, literalValues: boolean, checked: readonly string[]) {
+function refuseUndeclaredChoices(
+  engine: EngineRecord,
+  literalValues: boolean,
+  options: ComposedFormEntry["dialog"]["options"],
+) {
   return (conn: PackageSeedConnection | SeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
     const whole = judgedWhole(engine, values, literalValues);
-    for (const { field, choices } of engine.client.connection.form.dialog.options) {
-      if (!checked.includes(field)) continue;
+    for (const { field, choices } of options) {
       const value = values[field];
       if (value === undefined || !whole(field)) continue;
       if (choices.some((choice) => choice.value === value)) continue;
@@ -973,11 +978,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
   const entry = fields
     .superRefine(refuseByFieldRules(engine, literalValues))
     .superRefine(
-      refuseUndeclaredChoices(
-        engine,
-        literalValues,
-        engine.client.connection.form.dialog.options.map(({ field }) => field),
-      ),
+      refuseUndeclaredChoices(engine, literalValues, composeFormEntry(engine.client.connection.form).dialog.options),
     )
     .superRefine(refuseReadRootsWhereNotRead(servedGrants))
     .superRefine(refuseMalformedReadRoots(engine))

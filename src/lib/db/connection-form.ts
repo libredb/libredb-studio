@@ -6,16 +6,15 @@
  * Each engine's form is composed from its entry in the page's engine catalog (docs/providers/CONTRACT.md, clause
  * M-72): its declaration's `displayName` and, of its `connection`, the `defaults`, `tls`, `dialog`, `hostUriSchemes`,
  * `fieldRules` and `import` (`connectionFormOf`, read through `engineConnectionForm` in src/lib/db-ui-config.ts), each
- * fact the entry may leave out composed once at its none (`composeFormEntry`). A declaration names a function and never
- * carries one, and the composition binds none, since no package function runs in a browser (docs/providers/CONTRACT.md,
- * clause M-32): an import is read on the server.
+ * fact the entry may leave out composed once at its none (`composeFormEntry` in ./connection-compose). A declaration
+ * names a function and never carries one, and the composition binds none, since no package function runs in a browser
+ * (docs/providers/CONTRACT.md, clause M-32): an import is read on the server.
  *
  * UI-free: nothing here imports `react`, `lucide-react` or a module under src/components/, so a bundle with no React
  * can load it. The VS Code extension's child reads nothing here: its `engines/list` and the label of its
  * `connection/parse` read each served engine record's client facts instead. tests/unit/lib/db/connection-form.test.ts
  * holds the run-time import graph.
  */
-import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   DeclaredFieldDialog,
   DeclaredFieldName,
@@ -39,8 +38,9 @@ import {
   type FieldPlacement,
   type PlaceableField,
 } from "@/lib/db/connection-fields";
+import { type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
 import type { CredentialWarning } from "@/lib/db/credential-warnings";
-import type { ClientDeclaredField, ClientFactsEntry, ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
+import type { ClientDeclaredField, ClientFactsEntry } from "@/lib/db/engine-catalog/projection";
 import type { SSLMode } from "@/lib/types";
 
 /**
@@ -339,31 +339,6 @@ function ruleOf(rule: FieldRule): ConnectionFieldRule {
     ...(charRange === null
       ? {}
       : { charRange: Object.freeze({ min: charRange.min, max: charRange.max, sentence: charRange.sentence }) }),
-  });
-}
-
-/**
- * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
- * dialog's field conditions (`shownWhen`), none where the dialog draws every field, and the import, null where the
- * dialog offers none, each read from the SDK's table of absent readings (`absentReading`). The one reading of those facts, for the dialog's form (`composedForm`), the server's field rules
- * (`packageFieldRules`) and the import route (src/app/api/connections/import/route.ts).
- */
-export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "import"> {
-  readonly dialog: Omit<ConnectionFormEntry["dialog"], "shownWhen"> & {
-    readonly shownWhen: NonNullable<ConnectionFormEntry["dialog"]["shownWhen"]>;
-  };
-  readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
-}
-
-/** `entry` with each fact it may leave out composed at its none (`ComposedFormEntry`). Frozen. */
-export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry {
-  return Object.freeze({
-    ...entry,
-    dialog: Object.freeze({
-      ...entry.dialog,
-      shownWhen: entry.dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
-    }),
-    import: entry.import ?? absentReading("engines[].connection.import"),
   });
 }
 

@@ -131,6 +131,7 @@ import type {
   SqlWriting,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
+import { composeConnection } from "@/lib/db/connection-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
 type Connection = EngineDeclaration["connection"];
@@ -463,9 +464,10 @@ function inIdOrder<Declaration extends AuthoredDeclaration>(declarations: readon
 
 /**
  * One frozen record over `ordered`, each declaration's value read by `read`, or no entry where `read` answers
- * undefined.
+ * undefined. A declaration is anything keyed by its engine's `id`: an authored declaration, or one paired with its
+ * composed connection (`composeConnection`).
  */
-function recordOf<Value, Declaration extends AuthoredDeclaration>(
+function recordOf<Value, Declaration extends { readonly id: string }>(
   ordered: readonly Declaration[],
   read: (declaration: Declaration) => Value | undefined,
 ): Readonly<Record<string, Value>> {
@@ -516,11 +518,16 @@ function warningOf(warning: CredentialWarning): CredentialWarning {
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
 export function projectConnectionTables(declarations: readonly AuthoredDeclaration[]): ConnectionTables {
-  const ordered = inIdOrder(declarations);
+  // Each declaration's connection composed once (`composeConnection`), read beside the members it does not compose.
+  const ordered = inIdOrder(declarations).map(({ id, connection }) => ({
+    id,
+    connection,
+    composed: composeConnection(connection),
+  }));
   return Object.freeze({
     fields: recordOf(ordered, ({ connection }) => Object.freeze([...connection.fields])),
-    declaredFields: recordOf(ordered, ({ connection }) => frozenCopy(connection.declaredFields)),
-    seedOnly: recordOf(ordered, ({ connection: { seedOnly } }) =>
+    declaredFields: recordOf(ordered, ({ composed }) => frozenCopy(composed.declaredFields)),
+    seedOnly: recordOf(ordered, ({ composed: { seedOnly } }) =>
       seedOnly === null
         ? null
         : Object.freeze({
@@ -539,7 +546,7 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
     ),
     readsTrustMaterial: recordOf(ordered, ({ connection }) => connection.readsTrustMaterial),
     connectionStringAccepted: recordOf(ordered, ({ connection }) => connection.connectionString.accepted),
-    dialogOffersUri: recordOf(ordered, ({ connection }) => connection.connectionString.dialogOffersUri),
+    dialogOffersUri: recordOf(ordered, ({ composed }) => composed.connectionString.dialogOffersUri),
   });
 }
 
@@ -815,7 +822,7 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
         hostPathFields: connection.hostPathFields,
         opensLocalFile: connection.opensLocalFile,
         serverLevel: connection.serverLevel,
-        agentCredential: connection.agentCredential,
+        agentCredential: composeConnection(connection).agentCredential,
       },
       facets: { agentReadings: facets.agentReadings },
       agent: {

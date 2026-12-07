@@ -109,8 +109,8 @@ import {
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
-import { composeFormEntry, packageFieldRules } from "./connection-form";
-import { composePaste } from "./connection-string/composed-paste";
+import { composeConnection, composeFormEntry, composeStringEntry } from "./connection-compose";
+import { packageFieldRules } from "./connection-form";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -498,18 +498,18 @@ function statedBy(claims: readonly Claim[], read: (engine: EngineDeclaration) =>
 
 /** The schemes `engine`'s paste URL form lists; none where its paste states no URL form. */
 function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
-  return engine.connection.connectionString.paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  return paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
 }
 
 /**
- * The prefixes `engine`'s paste claims where it is no catch-all (`composePaste`): its named reader's declared claims, or its URL form's
- * schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no paste.
+ * The prefixes `engine`'s paste claims where it is no catch-all (`composeStringEntry`): its named reader's declared
+ * claims, or its URL form's schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no
+ * paste.
  */
 function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
-  const declared = engine.connection.connectionString.paste;
-  if (declared === null) return [];
-  const paste = composePaste(declared);
-  if (paste.catchAll) return [];
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  if (paste === null || paste.catchAll) return [];
   return paste.claims ?? urlFormSchemes(engine).map((scheme) => `${scheme}://`);
 }
 
@@ -820,7 +820,7 @@ export function declaredLanguageDataRequest(engine: EngineDeclaration): Language
  * for itself, `connection.declaredFields`, each its name and the class it asks to be stored as.
  */
 function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFieldRequest {
-  return { declaredFields: engine.connection.declaredFields };
+  return { declaredFields: composeConnection(engine.connection).declaredFields };
 }
 
 /** The route the composition's log lines name. */
@@ -894,6 +894,8 @@ export function composeServerCatalog(
     // grant, and its host files offer, which follows the row's review of the host path fields the grant names.
     const row = claimRow(claim, register);
     const grants = grantsUnderRow(claim, row);
+    // The engine's connection with each member its declaration may leave out composed, read once.
+    const connection = composeConnection(engine.connection);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
     // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
     // clause S-8). An engine that states no SQL text has none (clause S-3).
@@ -994,7 +996,7 @@ export function composeServerCatalog(
           dialogOffersUri: tables.dialogOffersUri[id],
           hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
           billedCompute: composedBilledCompute(engine.connection.billedCompute),
-          ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
+          ...composeDeclaredFieldRoles(connection.declaredFields, grants.connectionFieldClasses),
         }),
         fieldRules: packageFieldRules(id, composeFormEntry(forms[id]), fields, grants.connectionFieldClasses),
         grants,

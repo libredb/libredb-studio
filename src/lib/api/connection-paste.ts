@@ -15,6 +15,7 @@ import {
   PASTE_NOT_CLAIMED,
   pasteText,
 } from "@/lib/connection-string-parser";
+import { composeStringEntry } from "@/lib/db/connection-compose";
 import { claimsText } from "@/lib/db/connection-string";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -72,8 +73,8 @@ function withheldSentences(engine: EngineRecord, reading: PasteReading): PasteRe
  */
 export function readServedPaste(engine: EngineRecord, input: string): ServedPasteRead {
   const declaration = engine.source.package.manifest.engines.find((candidate) => candidate.id === engine.id);
-  const paste = declaration?.connection.connectionString.paste;
-  if (paste === undefined || paste === null || paste.reader === null || paste.claims === undefined) {
+  const paste = declaration === undefined ? null : composeStringEntry(declaration.connection.connectionString).paste;
+  if (paste === null || paste.reader === null || paste.claims === undefined) {
     return refused(400, NO_SERVER_PASTE);
   }
   if (utf8Bytes(input, CONNECTION_PASTE_TEXT_MAX_BYTES) > CONNECTION_PASTE_TEXT_MAX_BYTES) {

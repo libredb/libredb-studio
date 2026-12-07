@@ -6,7 +6,7 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { guardRoute } from "@/lib/api/require-session";
 import { CUSTOM_CONNECTIONS_DISABLED_MESSAGE, customConnectionsAllowed } from "@/lib/config/custom-connections";
 import { CONNECTION_IMPORT_TEXT_TOO_LARGE, NO_SERVER_IMPORT } from "@/lib/connection-import";
-import { composeFormEntry } from "@/lib/db/connection-form";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { readPackageConnectionImport } from "@/lib/provider-host/package-functions";
 
