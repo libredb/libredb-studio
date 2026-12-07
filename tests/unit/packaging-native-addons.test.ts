@@ -113,6 +113,10 @@ const SCANNED: readonly ScannedPart[] = [
   { file: "Dockerfile.alpine-slim" },
   { file: "bin/studio.js" },
   { file: "bin/lib/launcher-utils.mjs" },
+  ...readdirSync(join(ROOT, "vscode-extension", "scripts"))
+    .filter((entry) => entry.endsWith(".mjs"))
+    .sort()
+    .map((entry) => ({ file: `vscode-extension/scripts/${entry}` })),
   ...readdirSync(join(ROOT, "packaging", "winget"))
     .filter((entry) => entry.endsWith(".tmpl"))
     .sort()

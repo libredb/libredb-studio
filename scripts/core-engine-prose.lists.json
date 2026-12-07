@@ -169,16 +169,6 @@
       "reason": "the server half of the SQL language pack (SQL_SERVER_PACK, SqlServerDialect), not the product"
     },
     {
-      "paths": "^vscode-extension/scripts/bundle-checks\\.mjs$",
-      "words": [
-        "mongodb",
-        "mysql",
-        "mssql",
-        "cassandra"
-      ],
-      "reason": "npm package names of drivers in the extension's bundle rules, not prose about the engine"
-    },
-    {
       "paths": "^vscode-extension/scripts/coexistence-extensions\\.mjs$",
       "words": [
         "mssql",
@@ -570,6 +560,22 @@
         "postgresql"
       ],
       "reason": "the name of a dialect of the sql-formatter library, a third party's vocabulary and the default every dialect used before one declared its own (SF-041), not an engine (N1 Q4)"
+    },
+    {
+      "file": "vscode-extension/src/backend/channel.ts",
+      "line": "duckdb:",
+      "words": [
+        "duckdb"
+      ],
+      "reason": "the VS Code channel's packing policy (#3257, scope 3)"
+    },
+    {
+      "file": "vscode-extension/src/backend/channel.ts",
+      "line": "db2: \"its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon.\",",
+      "words": [
+        "db2"
+      ],
+      "reason": "the VS Code channel's packing policy (#3257, scope 3)"
     }
   ],
   "jsonMembers": [

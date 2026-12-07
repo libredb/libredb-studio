@@ -20,23 +20,6 @@ export const CHILD_IMPORT_META = {
   logOverride: { "empty-import-meta": "error" },
 };
 
-/**
- * Optional packages the bundled drivers require inside their own try, none installed: import -> packages allowed to require it.
- * esbuild leaves such a require() for the runtime, where it throws MODULE_NOT_FOUND into the driver's own catch,
- * so the driver runs without that feature; the child accepts one only as a require() call from a package named here.
- */
-export const OPTIONAL_REQUIRES = {
-  "pg-native": ["pg"],
-  cardinal: ["mysql2"],
-  kerberos: ["mongodb", "cassandra-driver"],
-  "@mongodb-js/zstd": ["mongodb"],
-  "@aws-sdk/credential-providers": ["mongodb"],
-  "gcp-metadata": ["mongodb"],
-  snappy: ["mongodb"],
-  socks: ["mongodb"],
-  "mongodb-client-encryption": ["mongodb"],
-};
-
 /** "vscode-extension/src/host/extension.ts", "src/lib/types.ts" or "node_modules/pg/lib/index.js": the input's path from the repository root. */
 export function repoPath(input, workingDir) {
   const root = posix.dirname(toPosix(workingDir));
@@ -64,23 +47,21 @@ export function hostViolations(metafile, workingDir) {
 }
 
 /**
- * The outputs say which imports stay external, and the inputs say who makes each one and how: an input also lists
- * as external an import TypeScript elides and esbuild's own <runtime>, though neither reaches the bundle.
+ * The outputs say which imports stay external, never the inputs: an input also lists as external an import TypeScript
+ * elides and esbuild's own <runtime>, though neither reaches the bundle. A driver reaches no bundle, since the engines'
+ * code lives in provider packages the child does not bundle, so an optional package a driver requires inside its own
+ * try is refused like any other external not on CHILD_EXTERNALS.
  */
 export function childViolations(metafile, workingDir) {
   const violations = inputViolations(metafile, workingDir, CHILD_INPUT_RULES);
-  const importers = externalImporters(metafile);
   for (const path of externalImports(metafile)) {
     if (path === "vscode") violations.push("vscode: the child never imports vscode");
-    else if (isChildExternal(path)) continue;
-    else if (Object.hasOwn(OPTIONAL_REQUIRES, path)) {
-      violations.push(...optionalRequireViolations(path, importers.get(path) ?? [], workingDir));
-    } else violations.push(`${path}: an external import that is not on CHILD_EXTERNALS or OPTIONAL_REQUIRES`);
+    else if (!isChildExternal(path)) violations.push(`${path}: an external import that is not on CHILD_EXTERNALS`);
   }
   return violations;
 }
 
-/** Packages the webview must never carry: next, Monaco, the replaced sonner, and the v0 drivers. */
+/** Packages the webview must never carry: next, Monaco, the replaced sonner, and pg, the storage layer's driver. */
 export const WEBVIEW_FORBIDDEN_PACKAGES = [
   "next",
   "monaco-editor",
@@ -88,10 +69,6 @@ export const WEBVIEW_FORBIDDEN_PACKAGES = [
   "@monaco-editor/loader",
   "sonner",
   "pg",
-  "mysql2",
-  "mssql",
-  "tedious",
-  "mongodb",
 ];
 
 /** Packages the webview must carry from exactly one directory: two Reacts break hooks, two get-nonce copies lose the nonce. */
@@ -135,8 +112,9 @@ const SDK_TAGGED_JSON_FILES = [
 /**
  * The webview's input rules (part 4 criterion 3). The grid reads every engine fact from its grid context, so the
  * webview bundles no engine catalog module, no provider file and no workspace package code but the SDK's SQL grammar,
- * row helper, vector and tagged JSON entries. Drivers reach a bundle only through a provider module, which the provider rule refuses; the
- * driver names are kept beside it because pg is also imported outside the providers.
+ * row helper, vector and tagged JSON entries. A driver reaches a bundle only through a provider package's code, which the
+ * workspace package rule refuses; pg is named in WEBVIEW_FORBIDDEN_PACKAGES as well because Studio's own storage layer
+ * imports it outside the provider packages.
  */
 export function webviewViolations(metafile, workingDir) {
   const violations = externalImports(metafile).map((path) => `${path}: the webview leaves nothing external`);
@@ -241,37 +219,6 @@ function inputViolations(metafile, workingDir, rules) {
     if (broken) violations.push(`${path}: ${broken[1]}`);
   }
   return violations;
-}
-
-/** Each import an input lists as external, by path: the inputs that make it and esbuild's kind for each. */
-function externalImporters(metafile) {
-  const importers = new Map();
-  for (const [importer, input] of Object.entries(metafile.inputs)) {
-    for (const imported of input.imports) {
-      if (!imported.external) continue;
-      if (!importers.has(imported.path)) importers.set(imported.path, []);
-      importers.get(imported.path).push({ importer, kind: imported.kind });
-    }
-  }
-  return importers;
-}
-
-/** One violation per input that makes this optional import other than as a require() call or from outside its packages. */
-function optionalRequireViolations(path, records, workingDir) {
-  if (records.length === 0) return [`${path}: an output leaves it external, but no input imports it`];
-  const requirers = OPTIONAL_REQUIRES[path];
-  const violations = new Set();
-  for (const { importer, kind } of records) {
-    const from = repoPath(importer, workingDir);
-    if (kind !== "require-call") {
-      violations.add(`${path}: imported by ${kind} from ${from}; an optional require must be a require() call`);
-    } else if (!requirers.includes(inputPackage(importer))) {
-      violations.add(
-        `${path}: required from ${from}, but OPTIONAL_REQUIRES lets only ${requirers.join(", ")} require it`,
-      );
-    }
-  }
-  return [...violations];
 }
 
 /** Every import an output leaves external, once. */
