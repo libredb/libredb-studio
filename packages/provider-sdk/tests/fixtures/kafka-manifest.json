@@ -44,7 +44,6 @@
             "name": "saslMechanism",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": { "control": { "kind": "select", "offerNone": true }, "save": "nonEmpty", "icon": "key" }
@@ -53,13 +52,10 @@
         "defaults": {
           "port": 9092
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -84,8 +80,6 @@
             { "field": "saslMechanism", "text": "SASL mechanism" }
           ],
           "hints": [{ "field": "host", "text": "A bootstrap broker: the client learns every other broker from it." }],
-          "placeholders": [],
-          "placement": [],
           "options": [
             {
               "field": "saslMechanism",
@@ -98,7 +92,6 @@
           ],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

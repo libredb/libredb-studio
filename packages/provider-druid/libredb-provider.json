@@ -41,17 +41,12 @@
           "user",
           "password"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8888
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -76,14 +71,8 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

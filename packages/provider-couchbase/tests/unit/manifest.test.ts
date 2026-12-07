@@ -93,7 +93,6 @@ describe("the manifest", () => {
 
   test("a pasted URL is read by its scheme: couchbase:// on 8091 without TLS and couchbases:// on 18091 with it", () => {
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
       formats: ["couchbase://", "couchbases://"],
       urlForm: {
         schemes: [

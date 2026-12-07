@@ -68,13 +68,7 @@ beforeAll(() => {
         // An engine that offers no import leaves the member out (#3247).
         delete engine.connection.import;
         // A paste of its own would claim the importing engine's prefix, which the paste-scheme set rule refuses.
-        engine.connection.connectionString = {
-          accepted: true,
-          dialogOffersUri: false,
-          scheme: null,
-          paste: null,
-          seedCheck: null,
-        };
+        engine.connection.connectionString = { accepted: true, seedCheck: null };
       }),
     ],
     [],

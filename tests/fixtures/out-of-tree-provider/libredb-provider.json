@@ -34,15 +34,10 @@
       "location": "external",
       "connection": {
         "fields": [],
-        "declaredFields": [],
         "defaults": {},
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -62,17 +57,10 @@
         "hostPathFields": [],
         "opensLocalFile": true,
         "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
           "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

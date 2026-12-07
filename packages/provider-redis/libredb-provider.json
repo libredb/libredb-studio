@@ -42,18 +42,14 @@
           "password",
           "database"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 6379
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
           "scheme": "redis",
           "paste": {
-            "reader": null,
             "formats": [
               "redis://",
               "rediss://"
@@ -99,14 +95,8 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

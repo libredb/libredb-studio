@@ -43,11 +43,9 @@
           "database",
           "schema"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 15002
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "user",
@@ -56,8 +54,6 @@
         ],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
           "paste": {
             "reader": "pasteReader",
             "formats": [
@@ -86,7 +82,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
           "order": null,
           "labels": [
@@ -139,11 +134,8 @@
               "text": "catalog default"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [
           {

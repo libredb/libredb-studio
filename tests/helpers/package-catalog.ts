@@ -548,7 +548,6 @@ const SASL_MECHANISM_DECLARATION = Object.freeze({
   name: "saslMechanism",
   class: "identity",
   cacheKey: true,
-  resolvable: false,
   fingerprint: false,
   agentIdentity: false,
   dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
@@ -618,15 +617,19 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
       name: entry.name,
       class: entry.class,
       cacheKey: entry.cacheKey,
-      resolvable: entry.resolvable ?? false,
+      // A field whose references are not resolved leaves the member out, its only spelling of none (#3252).
+      ...(entry.resolvable === true ? { resolvable: true } : {}),
       fingerprint: entry.fingerprint ?? false,
       agentIdentity: entry.agentIdentity ?? false,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
     }));
-    const dialog = engine.connection.dialog as { labels: readonly unknown[] };
+    const dialog = engine.connection.dialog as { labels?: readonly unknown[] };
     engine.connection.dialog = {
       ...dialog,
-      labels: [...dialog.labels, ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name }))],
+      labels: [
+        ...(dialog.labels ?? []),
+        ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name })),
+      ],
     };
   };
 }
@@ -642,7 +645,6 @@ export function withOperatorOnlyFields(fields: readonly string[]): (engine: Edit
       name,
       class: "identity",
       cacheKey: true,
-      resolvable: false,
       fingerprint: false,
       agentIdentity: false,
       dialog: null,
@@ -973,7 +975,6 @@ export function withDialogFacts(engine: EditableEngine): void {
   connection.import = { label: "Import Acme profile", importer: "importer" };
   connection.connectionString = {
     accepted: true,
-    dialogOffersUri: false,
     scheme: "acmeform",
     paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
     seedCheck: null,
@@ -990,27 +991,31 @@ export interface PlantedUrlForm {
 
 /**
  * The edit stating `form` as an engine's paste (docs/providers/CONTRACT.md, clause M-95): a connection string it
- * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise), and a paste naming no
- * reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where `options.catchAll` says
- * so. A user or database `form` leaves out is false, and a query parameter it leaves out is left out.
+ * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise, none where it says null),
+ * and a paste naming no reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where
+ * `options.catchAll` says so. A user or database `form` leaves out or states false, a scheme's TLS mode it states as
+ * null and a query parameter it leaves out are left out, each member's only spelling of none (#3252).
  */
 export function withUrlForm(
   form: PlantedUrlForm,
   options: { readonly catchAll?: boolean; readonly scheme?: string | null } = {},
 ): (engine: EditableEngine) => void {
   return (engine) => {
+    const scheme = options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme;
     engine.connection.connectionString = {
       accepted: true,
-      dialogOffersUri: false,
-      scheme: options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme,
+      ...(scheme === null ? {} : { scheme }),
       paste: {
-        reader: null,
         ...(options.catchAll === true ? { catchAll: true } : {}),
-        formats: form.schemes.map(([scheme]) => `${scheme}://`),
+        formats: form.schemes.map(([stated]) => `${stated}://`),
         urlForm: {
-          schemes: form.schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
-          user: form.user ?? false,
-          database: form.database ?? false,
+          schemes: form.schemes.map(([stated, defaultPort, tls]) => ({
+            scheme: stated,
+            defaultPort,
+            ...(tls === null ? {} : { tls }),
+          })),
+          ...(form.user === true ? { user: true } : {}),
+          ...(form.database === true ? { database: true } : {}),
           ...(form.queryParameter === undefined ? {} : { queryParameter: form.queryParameter }),
         },
       },

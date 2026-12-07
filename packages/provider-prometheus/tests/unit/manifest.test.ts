@@ -49,7 +49,7 @@ describe("the manifest", () => {
     // The label and hint tests/components/ConnectionModal.test.tsx reads through its mock's mirror.
     expect(engine?.connection.dialog.labels).toEqual(legacyDeclaration.connection.dialog.labels as never);
     expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints as never);
-    expect(engine?.connection.dialog.labels.find((label) => label.field === "password")?.text).toBe(
+    expect(engine?.connection.dialog.labels?.find((label) => label.field === "password")?.text).toBe(
       "Password or token",
     );
     expect(legacyDeclaration.statementLanguageData).toBeNull();

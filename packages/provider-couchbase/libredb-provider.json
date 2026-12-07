@@ -42,18 +42,15 @@
           "database",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8091
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "couchbase",
           "paste": {
-            "reader": null,
             "formats": [
               "couchbase://",
               "couchbases://"
@@ -106,18 +103,14 @@
               "text": "Bucket Name"
             }
           ],
-          "hints": [],
           "placeholders": [
             {
               "field": "connectionString",
               "text": "couchbase://localhost:8091/travel-sample  or  couchbases://cb.<id>.cloud.couchbase.com/..."
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

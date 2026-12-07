@@ -11,7 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { absentReading } from "@libredb/provider-sdk/absent-readings";
+import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ConnectionStringPaste, EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { composeConnection, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
@@ -45,12 +45,79 @@ function formEntryOf(engine: EngineDeclaration): ConnectionFormEntry {
   };
 }
 
-/** A paste that reads a URL form and states neither its catch-all flag nor its form's query parameter. */
+/**
+ * A paste that reads a URL form and states neither a reader, nor its catch-all flag, nor its form's query parameter,
+ * nor its scheme's TLS mode.
+ */
 const URL_FORM_PASTE: NonNullable<ConnectionStringPaste> = {
-  reader: null,
   formats: ["exampledb://host:port/database"],
-  urlForm: { schemes: [{ scheme: "exampledb", defaultPort: 7000, tls: null }], user: true, database: true },
+  urlForm: { schemes: [{ scheme: "exampledb", defaultPort: 7000 }], user: true, database: true },
 };
+
+/** The smallest engine's connection with `member` left out: a copy, so the fixture read stays as it is. */
+function connectionWithout(member: string): EngineDeclaration["connection"] {
+  const connection: Partial<Record<string, unknown>> = { ...structuredClone(smallestEngine().connection) };
+  delete connection[member];
+  return connection as unknown as EngineDeclaration["connection"];
+}
+
+/** The smallest engine's connection form entry with `list`, one of the dialog's lists, left out. */
+function formEntryWithoutDialogList(list: string): ConnectionFormEntry {
+  const entry = formEntryOf(smallestEngine());
+  const dialog: Partial<Record<string, unknown>> = { ...entry.dialog };
+  delete dialog[list];
+  return { ...entry, dialog: dialog as unknown as ConnectionFormEntry["dialog"] };
+}
+
+/** `URL_FORM_PASTE` with `member` of its URL form left out. */
+function pasteWithoutFormMember(member: "user" | "database"): NonNullable<ConnectionStringPaste> {
+  const urlForm = { ...(URL_FORM_PASTE.urlForm as NonNullable<typeof URL_FORM_PASTE.urlForm>) };
+  delete urlForm[member];
+  return { ...URL_FORM_PASTE, urlForm };
+}
+
+const CONNECTION = "engines[].connection";
+// Each member a declaration may leave out, by its path in the table of absent readings, and its composed value read
+// from a connection, form entry or string entry that leaves it out.
+const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
+  [`${CONNECTION}.declaredFields`, () => composeConnection(connectionWithout("declaredFields")).declaredFields],
+  [`${CONNECTION}.seedOnly`, () => composeConnection(connectionWithout("seedOnly")).seedOnly],
+  [
+    `${CONNECTION}.connectionString.dialogOffersUri`,
+    () => composeConnection({ ...smallestEngine().connection, connectionString: {} }).connectionString.dialogOffersUri,
+  ],
+  [`${CONNECTION}.agentCredential`, () => composeConnection(connectionWithout("agentCredential")).agentCredential],
+  ...(["labels", "hints", "placeholders", "placement", "options"] as const).map(
+    (list) =>
+      [
+        `${CONNECTION}.dialog.${list}` as AbsentReadingMember,
+        () => composeFormEntry(formEntryWithoutDialogList(list)).dialog[list],
+      ] as const,
+  ),
+  [
+    `${CONNECTION}.hostUriSchemes`,
+    () => {
+      const entry: Partial<Record<string, unknown>> = { ...formEntryOf(smallestEngine()) };
+      delete entry.hostUriSchemes;
+      return composeFormEntry(entry as unknown as ConnectionFormEntry).hostUriSchemes;
+    },
+  ],
+  [`${CONNECTION}.connectionString.scheme`, () => composeStringEntry({}).scheme],
+  [`${CONNECTION}.connectionString.paste`, () => composeStringEntry({}).paste],
+  [`${CONNECTION}.connectionString.paste.reader`, () => composeStringEntry({ paste: URL_FORM_PASTE }).paste?.reader],
+  [
+    `${CONNECTION}.connectionString.paste.urlForm.user`,
+    () => composeStringEntry({ paste: pasteWithoutFormMember("user") }).paste?.urlForm?.user,
+  ],
+  [
+    `${CONNECTION}.connectionString.paste.urlForm.database`,
+    () => composeStringEntry({ paste: pasteWithoutFormMember("database") }).paste?.urlForm?.database,
+  ],
+  [
+    `${CONNECTION}.connectionString.paste.urlForm.schemes[].tls`,
+    () => composeStringEntry({ paste: URL_FORM_PASTE }).paste?.urlForm?.schemes[0]?.tls,
+  ],
+];
 
 describe("composing an engine's connection", () => {
   test("a connection, its form entry and its string entry are each composed once, with every member a declaration may leave out at its default", () => {
@@ -59,10 +126,10 @@ describe("composing an engine's connection", () => {
 
     const composed = composeConnection(connection);
     expect(composed).toEqual({
-      declaredFields: connection.declaredFields,
-      seedOnly: connection.seedOnly,
-      connectionString: { dialogOffersUri: connection.connectionString.dialogOffersUri },
-      agentCredential: connection.agentCredential,
+      declaredFields: absentReading("engines[].connection.declaredFields"),
+      seedOnly: absentReading("engines[].connection.seedOnly"),
+      connectionString: { dialogOffersUri: absentReading("engines[].connection.connectionString.dialogOffersUri") },
+      agentCredential: absentReading("engines[].connection.agentCredential"),
     });
     expect(Object.isFrozen(composed)).toBe(true);
     expect(Object.isFrozen(composed.connectionString)).toBe(true);
@@ -70,12 +137,16 @@ describe("composing an engine's connection", () => {
     const form = composeFormEntry(formEntryOf(engine));
     expect(form.dialog.shownWhen).toEqual(absentReading("engines[].connection.dialog.shownWhen"));
     expect(form.import).toBe(absentReading("engines[].connection.import"));
-    expect(form.dialog.labels).toEqual(connection.dialog.labels);
+    expect(form.dialog.labels).toEqual(absentReading("engines[].connection.dialog.labels"));
+    expect(form.hostUriSchemes).toEqual(absentReading("engines[].connection.hostUriSchemes"));
     expect(Object.isFrozen(form)).toBe(true);
     expect(Object.isFrozen(form.dialog)).toBe(true);
 
     const none = composeStringEntry(connection.connectionString);
-    expect(none).toEqual({ scheme: connection.connectionString.scheme, paste: null });
+    expect(none).toEqual({
+      scheme: absentReading("engines[].connection.connectionString.scheme"),
+      paste: absentReading("engines[].connection.connectionString.paste"),
+    });
     expect(Object.isFrozen(none)).toBe(true);
 
     const read = composeStringEntry({ scheme: "exampledb", paste: URL_FORM_PASTE });
@@ -83,9 +154,19 @@ describe("composing an engine's connection", () => {
     expect(read.paste?.urlForm?.queryParameter).toBe(
       absentReading("engines[].connection.connectionString.paste.urlForm.queryParameter"),
     );
+    expect(read.paste?.reader).toBe(absentReading("engines[].connection.connectionString.paste.reader"));
+    expect(read.paste?.urlForm?.schemes[0]?.tls).toBe(
+      absentReading("engines[].connection.connectionString.paste.urlForm.schemes[].tls"),
+    );
     expect(read.paste?.formats).toEqual(URL_FORM_PASTE.formats);
     expect(Object.isFrozen(read.paste)).toBe(true);
     expect(Object.isFrozen(read.paste?.urlForm)).toBe(true);
+  });
+
+  test.each(LEFT_OUT)("a declaration that leaves out %s composes it at its absent reading", (member, composed) => {
+    const value = composed();
+    expect(value).not.toBeUndefined();
+    expect(value).toEqual(absentReading(member));
   });
 
   test("a member a declaration states is composed as it states it", () => {

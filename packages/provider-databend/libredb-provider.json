@@ -41,15 +41,12 @@
           "warehouse",
           "allowInsecureAuth"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8000
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
           "scheme": "databend",
           "paste": {
             "reader": "pasteReader",
@@ -127,8 +124,6 @@
               "text": "default"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [

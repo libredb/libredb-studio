@@ -42,18 +42,15 @@
           "password",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8080
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "libsql",
           "paste": {
-            "reader": null,
             "formats": [
               "libsql://"
             ],
@@ -65,8 +62,6 @@
                   "tls": "require"
                 }
               ],
-              "user": false,
-              "database": false,
               "queryParameter": "authToken"
             }
           },
@@ -116,11 +111,8 @@
               "text": "libsql://<database>-<org>.turso.io?authToken=<jwt>"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

@@ -47,15 +47,12 @@
           "database",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 5432
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
-          "dialogOffersUri": false,
           "scheme": "postgres",
           "paste": {
             "reader": "pasteReader",
@@ -96,14 +93,8 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

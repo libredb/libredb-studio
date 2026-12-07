@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7b920f401af7f7f4467bf5f43543b1803e59eb34cce0f7347d179602ed52e966";
+export const MANIFEST_SCHEMA_SHA256 = "5ffffba686494b5ec7e6575f43fff5974e9620ef63ce773385e44daa0f78d91a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -384,10 +384,10 @@ export type EngineLocation = "external" | "embedded";
 export interface Connection {
   /** The fields the connection dialog draws and a save writes, in the order the VS Code extension prompts in: each a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
   readonly fields: readonly (FieldName | DeclaredFieldName)[];
-  /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry with a dialog names one of fields, each entry with none names one of seedOnly.fields and none of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
-  readonly declaredFields: readonly DeclaredConnectionField[];
+  /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; left out where the engine declares none. Each entry with a dialog names one of fields, each entry with none names one of seedOnly.fields and none of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
+  readonly declaredFields?: readonly DeclaredConnectionField[];
   readonly defaults: ConnectionDefaults;
-  readonly seedOnly: SeedOnly;
+  readonly seedOnly?: SeedOnly;
   /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once. */
   readonly refused: readonly RefusedField[];
   readonly connectionString: ConnectionStringOffer;
@@ -401,10 +401,10 @@ export interface Connection {
   readonly opensLocalFile: boolean;
   /** The server level of an engine whose connection reaches every database of the server where one field is empty: the field that selects the database and the words of the level above the model's levels; null where the engine has none. */
   readonly serverLevel: ServerLevel | null;
-  readonly agentCredential: AgentCredential;
+  readonly agentCredential?: AgentCredential;
   readonly dialog: ConnectionDialog;
-  /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; empty where it accepts none. */
-  readonly hostUriSchemes: readonly HostUriScheme[];
+  /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; left out where it accepts none. */
+  readonly hostUriSchemes?: readonly HostUriScheme[];
   readonly hostEndpoint?: HostEndpointForm;
   /** The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read. */
   readonly credentialWarnings: readonly CredentialWarning[];
@@ -471,17 +471,17 @@ export interface RefusedField {
   readonly refusal: string;
 }
 
-/** How the connection dialog presents the engine's fields. Each list holds at most one entry per field, each naming a field the engine takes; a field with no entry keeps the dialog's own word. */
+/** How the connection dialog presents the engine's fields. Each list holds at most one entry per field, each naming a field the engine takes; a field with no entry keeps the dialog's own word, and a list with no entry is left out. */
 export interface ConnectionDialog {
   /** The order the dialog draws the fields in, the fields left out drawn after them; null where the dialog keeps its own order. */
   readonly order: readonly DialogFieldName[] | null;
-  readonly labels: readonly FieldLabel[];
-  readonly hints: readonly FieldHint[];
-  readonly placeholders: readonly FieldPlaceholder[];
-  /** Where each placeable field the engine takes is drawn; every one of them has an entry. */
-  readonly placement: readonly FieldPlacementEntry[];
-  /** The choices of each select field the engine takes; every one of them has an entry. */
-  readonly options: readonly FieldOptions[];
+  readonly labels?: readonly FieldLabel[];
+  readonly hints?: readonly FieldHint[];
+  readonly placeholders?: readonly FieldPlaceholder[];
+  /** Where each placeable field the engine takes is drawn; every one of them has an entry, and the list is left out where the engine takes none. */
+  readonly placement?: readonly FieldPlacementEntry[];
+  /** The choices of each select field the engine takes; every one of them has an entry, and the list is left out where the engine takes none. */
+  readonly options?: readonly FieldOptions[];
   /** The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required. Left out where the dialog draws every field. */
   readonly shownWhen?: readonly FieldShownWhen[];
   /** The value a connection that leaves a field absent is read as, declared for a field a condition reads. */
@@ -591,40 +591,40 @@ export interface ConnectionDefaults {
   readonly host?: string;
 }
 
-/** The fields only this engine's provider reads, each a field of the contract's closed vocabulary or one the engine declares for itself, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads. */
-export type SeedOnly = {
+/** The fields only this engine's provider reads, each a field of the contract's closed vocabulary or one the engine declares for itself, and how a seed of another type that carries one is refused; left out where a seed of another type may carry every field this engine reads. */
+export interface SeedOnly {
   readonly fields: readonly DialogFieldName[];
   /** each: one refusal per present field. set: one refusal for the whole set. */
   readonly scope: "each" | "set";
   /** The refusal sentence, in which {field} stands for the field refused. */
   readonly refusal: string;
-} | null;
+}
 
-/** What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: whether the connection dialog offers a connection string box. scheme: the one URI scheme shown for the engine. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket. */
+/** What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: true where the connection dialog offers a connection string box; left out where it offers none. scheme: the one URI scheme shown for the engine. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket. */
 export interface ConnectionStringOffer {
   readonly accepted: boolean;
-  readonly dialogOffersUri: boolean;
-  /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; null where the engine has none. It names no alias the paste also accepts. */
-  readonly scheme: string | null;
-  readonly paste: ConnectionStringPaste;
+  readonly dialogOffersUri?: true;
+  /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; left out where the engine has none. It names no alias the paste also accepts. */
+  readonly scheme?: string;
+  readonly paste?: ConnectionStringPaste;
   /** The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Null where the engine is not checked at load. */
   readonly seedCheck: FunctionName | null;
 }
 
-/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; null where the paste states a URL form. catchAll: true where it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader; left out where it claims none. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form. */
-export type ConnectionStringPaste = {
-  readonly reader: FunctionName | null;
+/** How an engine reads a pasted connection string; left out where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with no reader, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; left out where the paste states a URL form. catchAll: true where it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader; left out where it claims none. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form. */
+export interface ConnectionStringPaste {
+  readonly reader?: FunctionName;
   readonly catchAll?: true;
   readonly formats: readonly string[];
   readonly urlForm?: ConnectionStringUrlForm;
   readonly claims?: readonly string[];
-} | null;
+}
 
-/** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; left out where only the URL's password carries it. */
+/** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: true where it fills user from the URL's user, percent-decoded; left out where it does not. database: true where it fills database from the URL's path after its first slash, percent-decoded; left out where it does not. queryParameter: the name of the query parameter that carries the password, matched in its letter case; left out where only the URL's password carries it. */
 export interface ConnectionStringUrlForm {
   readonly schemes: readonly ConnectionStringUrlScheme[];
-  readonly user: boolean;
-  readonly database: boolean;
+  readonly user?: true;
+  readonly database?: true;
   readonly queryParameter?: string;
 }
 
@@ -654,11 +654,11 @@ export interface HostEndpointScheme {
   readonly defaultPort: number | null;
 }
 
-/** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; null where the paste leaves the form's mode as it is. */
+/** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; left out where the paste leaves the form's mode as it is. */
 export interface ConnectionStringUrlScheme {
   readonly scheme: string;
   readonly defaultPort: number;
-  readonly tls: TlsMode | null;
+  readonly tls?: TlsMode;
 }
 
 /** A TLS mode a connection asks for. Each means what Studio's published SSLMode type says, the same on every engine that lists it, so no engine's modes are mapped onto another's. An engine lists its modes in this order. */
@@ -684,12 +684,12 @@ export interface SshTunnelRefused {
   readonly refusal: string;
 }
 
-/** The agent credential a seed connection of the engine may carry; null where it carries none. */
-export type AgentCredential = {
+/** The agent credential a seed connection of the engine may carry; left out where it carries none. */
+export interface AgentCredential {
   readonly form: AgentCredentialForm;
   /** Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused. */
   readonly supersededBy: readonly FieldName[];
-} | null;
+}
 
 /** pair: a user and a password. dedicated-pair: a pair whose user differs from the connection's own. secret: a password alone. */
 export type AgentCredentialForm = "pair" | "dedicated-pair" | "secret";
@@ -724,12 +724,12 @@ export type FieldName =
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is neither one of fieldName nor one of connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
 
-/** One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it. */
+/** One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: true where a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields; left out where it is not. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it. */
 export interface DeclaredConnectionField {
   readonly name: DeclaredFieldName;
   readonly class: "secret" | "public" | "identity";
   readonly cacheKey: boolean;
-  readonly resolvable: boolean;
+  readonly resolvable?: true;
   readonly fingerprint: boolean;
   readonly agentIdentity: boolean;
   readonly dialog: DeclaredFieldDialog | null;

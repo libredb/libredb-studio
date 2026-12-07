@@ -28,7 +28,6 @@ describe("the Paste URL box's formats", () => {
       acmepaste: (engine) => {
         engine.connection.connectionString = {
           accepted: true,
-          dialogOffersUri: false,
           scheme: "acmepaste",
           paste: { reader: "pasteReader", formats: ["acmepaste://"], claims: ["acmepaste://"] },
           seedCheck: null,

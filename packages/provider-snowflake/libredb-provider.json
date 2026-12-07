@@ -46,16 +46,12 @@
           "schema",
           "role"
         ],
-        "declaredFields": [],
         "defaults": {
           "host": ""
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
           "paste": {
             "reader": "pasteReader",
             "formats": [
@@ -82,7 +78,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
           "order": null,
           "labels": [
@@ -187,7 +182,6 @@
               "text": ""
             }
           ],
-          "placement": [],
           "options": [
             {
               "field": "authMethod",
@@ -233,7 +227,6 @@
             }
           ]
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [
           {

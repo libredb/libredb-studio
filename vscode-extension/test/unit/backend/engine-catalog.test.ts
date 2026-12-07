@@ -74,7 +74,6 @@ describe("engines/list's projection", () => {
           name: operatorOnly,
           class: "identity",
           cacheKey: true,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: null,
@@ -134,6 +133,21 @@ describe("engines/list's projection", () => {
       engineCatalog(served, [PACKAGE_ENGINE]).engines.map((form) => form.type),
       [PACKAGE_ENGINE],
     );
+  });
+
+  it("an engine whose form leaves its dialog lists out answers no label, hint or placeholder and no paste scheme", () => {
+    // The engine leaves each list and its connection string's scheme and paste out, an engine's only spelling of none
+    // (#3252).
+    const { engines: served } = plantedPackageCatalog((engine) => {
+      const dialog = engine.connection.dialog as Record<string, unknown>;
+      for (const list of ["labels", "hints", "placeholders", "placement", "options"]) delete dialog[list];
+      const connectionString = engine.connection.connectionString as Record<string, unknown>;
+      delete connectionString.scheme;
+      delete connectionString.paste;
+    });
+    const form = engineForm(served.get(PACKAGE_ENGINE) as EngineRecord);
+    assert.equal(form.pasteScheme, null);
+    assert.deepEqual(form.fields, ADDRESS);
   });
 
   it("a package engine's declared fields are listed with their granted class and how the flow asks them", () => {

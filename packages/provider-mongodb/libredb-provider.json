@@ -46,11 +46,9 @@
           "connectionString",
           "authSource"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 27017
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
@@ -90,7 +88,6 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
           "hints": [
             {
               "field": "authSource",
@@ -109,10 +106,8 @@
               "where": "open"
             }
           ],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

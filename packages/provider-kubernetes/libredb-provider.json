@@ -60,11 +60,9 @@
           "apiPath",
           "tlsServerName"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 6443
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "user",
@@ -73,9 +71,6 @@
         ],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -162,8 +157,6 @@
               "text": "default"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [

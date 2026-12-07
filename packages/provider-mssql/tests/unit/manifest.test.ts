@@ -35,7 +35,7 @@ describe("the manifest", () => {
       claims: ["mssql://", "sqlserver://", "server=", "server ="],
     });
     expect(engine?.connection.connectionString.accepted).toBe(false);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBe(false);
+    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
   });
 
   test("Generate Query bounds its rows with TOP at the head, under Studio's default quoting and generators", () => {

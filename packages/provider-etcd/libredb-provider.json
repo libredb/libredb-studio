@@ -41,17 +41,12 @@
           "user",
           "password"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 2379
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": "seedCheck"
         },
         "tls": {
@@ -76,7 +71,6 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
           "hints": [
             {
               "field": "host",
@@ -91,12 +85,8 @@
               "text": "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel."
             }
           ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

@@ -81,13 +81,13 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       },
     },
   ])(engine);
-  const dialog = engine.connection.dialog as Record<string, unknown[]>;
+  const dialog = engine.connection.dialog as Partial<Record<string, unknown[]>>;
   engine.connection.dialog = {
     ...dialog,
-    hints: [...dialog.hints, { field: "routeMap", text: "One route per line." }],
-    placeholders: [...dialog.placeholders, { field: "viewNote", text: "a note for this view" }],
+    hints: [...(dialog.hints ?? []), { field: "routeMap", text: "One route per line." }],
+    placeholders: [...(dialog.placeholders ?? []), { field: "viewNote", text: "a note for this view" }],
     options: [
-      ...dialog.options,
+      ...(dialog.options ?? []),
       {
         field: "tenantRegion",
         choices: [
@@ -97,7 +97,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       },
     ],
     shownWhen: [...(dialog.shownWhen ?? []), { field: "routeMap", when: { field: "tenantRegion", equals: "eu" } }],
-    absentValues: [...dialog.absentValues, { field: "tenantRegion", value: "eu" }],
+    absentValues: [...(dialog.absentValues ?? []), { field: "tenantRegion", value: "eu" }],
   };
   engine.connection.fieldRules = [
     ...(engine.connection.fieldRules as unknown[]),

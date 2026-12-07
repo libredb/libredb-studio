@@ -2012,8 +2012,6 @@ describe("the set rules", () => {
       admittedManifest(id, (engine) => {
         engine.connection.connectionString = {
           accepted: true,
-          dialogOffersUri: false,
-          scheme: null,
           paste: {
             reader: "pasteReader",
             ...(catchAll ? { catchAll: true as const } : {}),
@@ -2063,7 +2061,6 @@ describe("the set rules", () => {
       admittedManifest("acmeurlreader", (engine) => {
         engine.connection.connectionString = {
           accepted: true,
-          dialogOffersUri: false,
           scheme: "acmeurlreader",
           paste: {
             reader: "pasteReader",

@@ -756,8 +756,9 @@ describe("the out-of-tree fixture", () => {
       // is the restrictive value at the choice of database.
       "/engines/0/connection/serverLevel": null,
       "/engines/0/connection/sshTunnel/offered": false,
-      "/engines/0/connection/agentCredential": null,
-      "/engines/0/connection/seedOnly": null,
+      // Left out, an engine's one spelling of no agent credential and no seed-only field (#3252).
+      "/engines/0/connection/agentCredential": undefined,
+      "/engines/0/connection/seedOnly": undefined,
       "/engines/0/facets/agentReadings": [],
       // Forced by the statement language's agent part (below): the engine speaks the language it states.
       "/engines/0/agent/statementLanguage": fixture.language.name,

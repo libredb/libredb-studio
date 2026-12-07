@@ -69,7 +69,6 @@
         "defaults": {
           "port": 15672
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "database",
@@ -86,9 +85,6 @@
         ],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -164,8 +160,6 @@
               "text": "Empty: browse only"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [

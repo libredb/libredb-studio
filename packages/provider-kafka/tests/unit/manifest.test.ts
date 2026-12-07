@@ -37,7 +37,6 @@ describe("the manifest", () => {
         name: "saslMechanism",
         class: "identity",
         cacheKey: true,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: false,
         dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },

@@ -82,18 +82,14 @@
           "connectionString",
           "serviceName"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 1521
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
-          "dialogOffersUri": false,
           "scheme": "oracle",
           "paste": {
-            "reader": null,
             "formats": [
               "oracle://"
             ],
@@ -101,8 +97,7 @@
               "schemes": [
                 {
                   "scheme": "oracle",
-                  "defaultPort": 1521,
-                  "tls": null
+                  "defaultPort": 1521
                 }
               ],
               "user": true,
@@ -133,24 +128,20 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
           "hints": [
             {
               "field": "serviceName",
               "text": "If empty, the Database Name field is used as the service name."
             }
           ],
-          "placeholders": [],
           "placement": [
             {
               "field": "serviceName",
               "where": "advanced"
             }
           ],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

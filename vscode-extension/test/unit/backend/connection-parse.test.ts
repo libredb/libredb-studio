@@ -76,13 +76,11 @@ describe("connection/parse", () => {
       plantedPackageCatalog((engine) => {
         engine.connection.connectionString = {
           accepted: true,
-          dialogOffersUri: false,
           scheme: PACKAGE_ENGINE,
           paste: {
-            reader: null,
             formats: [`${PACKAGE_ENGINE}://`],
             urlForm: {
-              schemes: [{ scheme: PACKAGE_ENGINE, defaultPort: PACKAGE_FORM.port, tls: null }],
+              schemes: [{ scheme: PACKAGE_ENGINE, defaultPort: PACKAGE_FORM.port }],
               user: true,
               database: true,
             },

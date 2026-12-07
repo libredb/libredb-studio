@@ -42,18 +42,15 @@
           "database",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 8123
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "clickhouse",
           "paste": {
-            "reader": null,
             "catchAll": true,
             "formats": [
               "clickhouse://",
@@ -64,8 +61,7 @@
               "schemes": [
                 {
                   "scheme": "clickhouse",
-                  "defaultPort": 8123,
-                  "tls": null
+                  "defaultPort": 8123
                 },
                 {
                   "scheme": "http",
@@ -106,19 +102,14 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
-          "hints": [],
           "placeholders": [
             {
               "field": "connectionString",
               "text": "mongodb://localhost:27017/mydb  or  mongodb+srv://..."
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

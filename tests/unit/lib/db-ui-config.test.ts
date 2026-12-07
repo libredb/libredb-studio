@@ -14,6 +14,7 @@ import {
   type ConnectionField,
 } from "@/lib/db-ui-config";
 import type { ConnectionFormSpec } from "@/lib/db/connection-form";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { requiredSecretOf } from "@/lib/db/connection-field-rules";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -256,7 +257,7 @@ describe("Host box addresses and credential warnings", () => {
   /** The first published engine other than postgres whose form declares no Host address scheme, read at run time. */
   const NO_SCHEME_TYPE: string = (() => {
     const engine = CATALOG.engines.find(
-      ({ id, client }) => id !== "postgres" && client.connection.form.hostUriSchemes.length === 0,
+      ({ id, client }) => id !== "postgres" && composeFormEntry(client.connection.form).hostUriSchemes.length === 0,
     );
     if (engine === undefined)
       throw new Error("no published engine other than postgres declares no Host address scheme");

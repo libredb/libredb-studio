@@ -39,11 +39,9 @@
           "port",
           "password"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 6333
         },
-        "seedOnly": null,
         "refused": [
           {
             "field": "user",
@@ -52,9 +50,6 @@
         ],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -95,9 +90,6 @@
               "text": "Qdrant receives the API key or JWT on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A read-only or collection-scoped key with an expiry is the safest choice."
             }
           ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [

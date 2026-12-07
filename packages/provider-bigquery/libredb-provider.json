@@ -70,15 +70,10 @@
           "password",
           "location"
         ],
-        "declaredFields": [],
         "defaults": {},
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -141,11 +136,8 @@
               "text": "detected (e.g. EU, US, europe-west3)"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": 140000

@@ -48,7 +48,6 @@
             "name": "hostKeyFingerprint",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -75,9 +74,6 @@
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -102,18 +98,14 @@
               "text": "Host key fingerprint"
             }
           ],
-          "hints": [],
           "placeholders": [
             {
               "field": "hostKeyFingerprint",
               "text": "SHA256:..."
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

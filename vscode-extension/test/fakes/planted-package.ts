@@ -248,41 +248,40 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
   if (pkg.speaksJson === true) withJsonDialect(engine as Record<string, unknown>, pkg.engine, undefined);
   const declared = pkg.declaredFields ?? [];
-  const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[]> };
-  connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
-  connection.declaredFields = declared.map(({ name, choices }) =>
-    choices === undefined
-      ? {
-          name,
-          class: "secret",
-          cacheKey: true,
-          resolvable: false,
-          fingerprint: false,
-          agentIdentity: false,
-          dialog: {
-            control: { kind: "text", typing: "verbatim", monospace: false },
-            save: "typed",
-            icon: null,
+  // A package that declares no field of its own leaves the members out, their only spelling of none.
+  if (declared.length > 0) {
+    const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[] | undefined> };
+    connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
+    connection.declaredFields = declared.map(({ name, choices }) =>
+      choices === undefined
+        ? {
+            name,
+            class: "secret",
+            cacheKey: true,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: {
+              control: { kind: "text", typing: "verbatim", monospace: false },
+              save: "typed",
+              icon: null,
+            },
+          }
+        : {
+            name,
+            class: "identity",
+            cacheKey: true,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
           },
-        }
-      : {
-          name,
-          class: "identity",
-          cacheKey: true,
-          resolvable: false,
-          fingerprint: false,
-          agentIdentity: false,
-          dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
-        },
-  );
-  connection.dialog.options = [
-    ...connection.dialog.options,
-    ...declared.flatMap(({ name, choices }) => (choices === undefined ? [] : [{ field: name, choices }])),
-  ];
-  connection.dialog.labels = [
-    ...connection.dialog.labels,
-    ...declared.map(({ name, label }) => ({ field: name, text: label })),
-  ];
+    );
+    const options = declared.flatMap(({ name, choices }) => (choices === undefined ? [] : [{ field: name, choices }]));
+    if (options.length > 0) connection.dialog.options = [...(connection.dialog.options ?? []), ...options];
+    connection.dialog.labels = [
+      ...(connection.dialog.labels ?? []),
+      ...declared.map(({ name, label }) => ({ field: name, text: label })),
+    ];
+  }
   return manifest;
 }
 

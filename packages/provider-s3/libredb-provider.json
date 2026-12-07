@@ -43,17 +43,12 @@
           "region",
           "allowInsecureAuth"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 9000
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -140,8 +135,6 @@
               "text": "us-east-1"
             }
           ],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [

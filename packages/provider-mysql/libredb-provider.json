@@ -43,15 +43,12 @@
           "database",
           "connectionString"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 3306
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": true,
-          "dialogOffersUri": false,
           "scheme": "mysql",
           "paste": {
             "reader": "pasteReader",
@@ -86,14 +83,8 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

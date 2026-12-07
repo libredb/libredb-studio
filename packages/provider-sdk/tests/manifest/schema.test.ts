@@ -561,13 +561,36 @@ describe("the manifest schema", () => {
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
-    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint", "import"]);
+    // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
+    // leaves the member out (#3252).
+    expect(optional("connection")).toEqual([
+      "agentCredential",
+      "billedCompute",
+      "declaredFields",
+      "hostEndpoint",
+      "hostUriSchemes",
+      "import",
+      "seedOnly",
+    ]);
     // A paste that is no catch-all, a URL form whose password travels only in the URL, a text box with no digit
-    // keyboard and a dialog with no field condition leave the member out (#3247).
-    expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "urlForm"]);
-    expect(optional("connectionStringUrlForm")).toEqual(["queryParameter"]);
+    // keyboard and a dialog with no field condition leave the member out (#3247); so do a connection string with no
+    // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
+    // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
+    // placement or choices (#3252).
+    expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme"]);
+    expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
+    expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
+    expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);
+    expect(optional("declaredConnectionField")).toEqual(["resolvable"]);
     expect(optional("declaredTextControl")).toEqual(["numeric"]);
-    expect(optional("connectionDialog")).toEqual(["shownWhen"]);
+    expect(optional("connectionDialog")).toEqual([
+      "hints",
+      "labels",
+      "options",
+      "placeholders",
+      "placement",
+      "shownWhen",
+    ]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
     expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
     // Inside each new member every fact is required.

@@ -139,7 +139,6 @@ export function declaresFields(engine: Editable): void {
       name,
       class: declared,
       cacheKey: declared === "secret",
-      resolvable: false,
       fingerprint: false,
       agentIdentity: false,
       dialog: Object.hasOwn(dialogs, name) ? dialogs[name] : TEXT_BOX,
@@ -348,7 +347,8 @@ export function opensFile(engine: Editable): void {
     offered: false,
     refusal: "This engine opens a file, so there is no address to forward.",
   };
-  engine.connection.dialog.labels = [];
-  engine.connection.dialog.hints = [];
-  engine.connection.dialog.placeholders = [];
+  // The engine takes no field the planted dialog labels, hints or exemplifies, so it leaves the three lists out.
+  delete engine.connection.dialog.labels;
+  delete engine.connection.dialog.hints;
+  delete engine.connection.dialog.placeholders;
 }

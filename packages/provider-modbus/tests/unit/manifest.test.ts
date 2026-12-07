@@ -46,9 +46,9 @@ describe("the manifest", () => {
     // The map is named and explained, because an empty box on an engine with no discovery looks like a broken
     // connection rather than an unnamed device.
     const text = (rows: readonly { field: string; text: string }[]) => rows.find((row) => row.field === "registerMap");
-    expect(text(connection.dialog.labels)?.text).toBe("Register map");
-    expect(text(connection.dialog.hints)?.text).toContain("zero-based PDU address");
-    expect(text(connection.dialog.placeholders)?.text).toContain('"table": "holding_register"');
+    expect(text(connection.dialog.labels ?? [])?.text).toBe("Register map");
+    expect(text(connection.dialog.hints ?? [])?.text).toContain("zero-based PDU address");
+    expect(text(connection.dialog.placeholders ?? [])?.text).toContain('"table": "holding_register"');
     // The register map is Modbus's own declared field, so the box Studio draws for it is the declaration's.
     const [declared] = connection.declaredFields ?? [];
     expect(declared?.name).toBe("registerMap");

@@ -44,15 +44,12 @@
           "database",
           "instanceName"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 1433
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
           "scheme": "mssql",
           "paste": {
             "reader": "pasteReader",
@@ -92,24 +89,20 @@
         },
         "dialog": {
           "order": null,
-          "labels": [],
           "hints": [
             {
               "field": "instanceName",
               "text": "For named instances (e.g. SQLEXPRESS). Leave empty for default instance."
             }
           ],
-          "placeholders": [],
           "placement": [
             {
               "field": "instanceName",
               "where": "advanced"
             }
           ],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

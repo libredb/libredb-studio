@@ -10,9 +10,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { parsePaste, readPaste, type ServerPasteAnswer } from "@/lib/connection-string-parser";
+import { readServedPaste } from "@/lib/api/connection-paste";
+import { NO_SERVER_PASTE, parsePaste, readPaste, type ServerPasteAnswer } from "@/lib/connection-string-parser";
 import { type PasteSource, servedPasteRows } from "@/lib/db/connection-string";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import { admittedManifest, withUrlForm } from "../../../helpers/package-catalog";
 
 /** A served engine `id` whose admitted manifest names the paste reader `pasteReader` claiming `claims`. */
@@ -20,8 +22,6 @@ function readerSource(id: string, claims: readonly string[], catchAll = false) {
   const [engine] = admittedManifest(id, (declared) => {
     declared.connection.connectionString = {
       accepted: true,
-      dialogOffersUri: false,
-      scheme: null,
       paste: {
         reader: "pasteReader",
         // A paste that claims no generic transport scheme leaves the flag out.
@@ -83,12 +83,10 @@ describe("a served paste read on the server", () => {
   });
 
   test("a paste that states no catch-all keeps its place and a URL form with no query parameter fills no password", () => {
-    // Each engine leaves the member out, an engine's only spelling of none (#3247).
+    // Each engine leaves the member out, an engine's only spelling of none (#3247, #3252).
     const [named] = admittedManifest("acmepastebare", (declared) => {
       declared.connection.connectionString = {
         accepted: true,
-        dialogOffersUri: false,
-        scheme: null,
         paste: { reader: "pasteReader", formats: ["acmepastebare://"], claims: ["acmepastebare://"] },
         seedCheck: null,
       };
@@ -96,16 +94,10 @@ describe("a served paste read on the server", () => {
     const [form] = admittedManifest("acmepasteplain", (declared) => {
       declared.connection.connectionString = {
         accepted: true,
-        dialogOffersUri: false,
         scheme: "acmepasteplain",
         paste: {
-          reader: null,
           formats: ["acmepasteplain://"],
-          urlForm: {
-            schemes: [{ scheme: "acmepasteplain", defaultPort: 7000, tls: null }],
-            user: false,
-            database: false,
-          },
+          urlForm: { schemes: [{ scheme: "acmepasteplain", defaultPort: 7000 }] },
         },
         seedCheck: null,
       };
@@ -197,5 +189,46 @@ describe("a served paste read on the server", () => {
     expect(() => parsePaste("https://first.example.test", rows)).toThrow(
       "acmepastefirst reads its paste on Studio's server, and no server reader was handed to read it",
     );
+  });
+
+  test("an engine that states no paste has no paste row and its server route refuses, and a URL form that leaves user, database or a scheme's TLS out fills none of them", () => {
+    // Each engine leaves the member out, an engine's only spelling of none (#3252).
+    const manifest = admittedManifest("acmepasteabsent", (declared) => {
+      declared.connection.connectionString = { accepted: false, seedCheck: null };
+    });
+    const [absent] = manifest.engines;
+    if (absent === undefined) throw new Error("the planted manifest of acmepasteabsent has no engine");
+    expect(
+      servedPasteRows([{ id: absent.id, client: { connectionString: absent.connection.connectionString } }]),
+    ).toEqual([]);
+    // The route reads the engine's admitted declaration only, and refuses before any package code runs.
+    const record = { id: absent.id, source: { package: { manifest } } } as unknown as EngineRecord;
+    expect(readServedPaste(record, "acmepasteabsent://db.example.test")).toEqual({
+      kind: "refused",
+      status: 400,
+      sentence: NO_SERVER_PASTE,
+    });
+
+    const [bare] = admittedManifest("acmepastelean", (declared) => {
+      declared.connection.fields = ["host", "port", "user", "password", "database"];
+      declared.connection.connectionString = {
+        accepted: true,
+        paste: {
+          formats: ["acmepastelean://"],
+          urlForm: { schemes: [{ scheme: "acmepastelean", defaultPort: 7000 }] },
+        },
+        seedCheck: null,
+      };
+    }).engines;
+    if (bare === undefined) throw new Error("the planted manifest of acmepastelean has no engine");
+    const [row] = servedPasteRows([{ id: bare.id, client: { connectionString: bare.connection.connectionString } }]);
+    if (row === undefined || row.reads !== "browser") throw new Error("the URL form's row is not read in the browser");
+    const ticket = randomUUID();
+    expect(row.paste.parse(`acmepastelean://reader:${ticket}@db.example.test:7100/shop`)).toEqual({
+      type: "acmepastelean",
+      host: "db.example.test",
+      port: "7100",
+      password: ticket,
+    });
   });
 });

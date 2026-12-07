@@ -40,17 +40,12 @@
           "user",
           "password"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 9090
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -91,12 +86,8 @@
               "text": "Leave User empty to send this as a bearer token."
             }
           ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

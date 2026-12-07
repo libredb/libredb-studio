@@ -18,93 +18,155 @@
  * the browser and the VS Code extension's backend may take it.
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
-import type { ConnectionStringUrlForm, EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import type {
+  AgentCredential,
+  ConnectionStringUrlForm,
+  ConnectionStringUrlScheme,
+  DeclaredConnectionField,
+  EngineDeclaration,
+  SeedOnly,
+} from "@libredb/provider-sdk/manifest";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 
 type Connection = EngineDeclaration["connection"];
 type ConnectionStringOffer = Connection["connectionString"];
 type DeclaredPaste = NonNullable<ConnectionStringOffer["paste"]>;
 
-/** The members of an admitted declaration's connection `composeConnection` reads. */
+/** The members of an admitted declaration's connection `composeConnection` reads, each as the declaration states it. */
 export interface ConnectionSource {
-  readonly declaredFields: Connection["declaredFields"];
-  readonly seedOnly: Connection["seedOnly"];
+  readonly declaredFields?: Connection["declaredFields"];
+  readonly seedOnly?: Connection["seedOnly"];
   readonly connectionString: Pick<ConnectionStringOffer, "dialogOffersUri">;
-  readonly agentCredential: Connection["agentCredential"];
+  readonly agentCredential?: Connection["agentCredential"];
 }
 
-/** An admitted declaration's connection as the server's readers take it, each member required. */
+/** A field an engine declares for itself, with whether a reference written in it is resolved composed: false where unstated. */
+export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable"> {
+  readonly resolvable: boolean;
+}
+
+/**
+ * An admitted declaration's connection as the server's readers take it, each member required: the fields the engine
+ * declares for itself, none where it declares none; its seed-only row and its agent credential, null where it states
+ * none; and whether its dialog offers a connection string box, false where it offers none.
+ */
 export interface ComposedConnection {
-  readonly declaredFields: Connection["declaredFields"];
-  readonly seedOnly: Connection["seedOnly"];
+  readonly declaredFields: readonly ComposedDeclaredField[];
+  readonly seedOnly: SeedOnly | null;
   readonly connectionString: { readonly dialogOffersUri: boolean };
-  readonly agentCredential: Connection["agentCredential"];
+  readonly agentCredential: AgentCredential | null;
 }
 
-/** `connection`, an admitted declaration's, composed (`ComposedConnection`). Frozen at its top two levels. */
+/** `connection`, an admitted declaration's, composed (`ComposedConnection`). Frozen at its top two levels and each field. */
 export function composeConnection(connection: ConnectionSource): ComposedConnection {
+  const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
   return Object.freeze({
-    declaredFields: connection.declaredFields,
-    seedOnly: connection.seedOnly,
-    connectionString: Object.freeze({ dialogOffersUri: connection.connectionString.dialogOffersUri }),
-    agentCredential: connection.agentCredential,
+    declaredFields: Object.freeze(
+      declaredFields.map(({ resolvable, ...field }) =>
+        Object.freeze({
+          ...field,
+          resolvable: resolvable ?? absentReading("engines[].connection.declaredFields[].resolvable"),
+        }),
+      ),
+    ),
+    seedOnly: connection.seedOnly ?? absentReading("engines[].connection.seedOnly"),
+    connectionString: Object.freeze({
+      dialogOffersUri:
+        connection.connectionString.dialogOffersUri ??
+        absentReading("engines[].connection.connectionString.dialogOffersUri"),
+    }),
+    agentCredential: connection.agentCredential ?? absentReading("engines[].connection.agentCredential"),
   });
 }
 
 /**
  * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
- * dialog's field conditions (`shownWhen`), none where the dialog draws every field, and the import, null where the
- * dialog offers none.
+ * dialog's labels, hints, placeholders, placements and choices, none where the dialog keeps its own word or the engine
+ * takes no field that needs one; the dialog's field conditions (`shownWhen`), none where the dialog draws every field;
+ * the Host URI schemes, none where the Host box accepts no URI; and the import, null where the dialog offers none.
  */
-export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "import"> {
-  readonly dialog: Omit<ConnectionFormEntry["dialog"], "shownWhen"> & {
-    readonly shownWhen: NonNullable<ConnectionFormEntry["dialog"]["shownWhen"]>;
-  };
+export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "hostUriSchemes" | "import"> {
+  readonly dialog: Omit<
+    ConnectionFormEntry["dialog"],
+    "labels" | "hints" | "placeholders" | "placement" | "options" | "shownWhen"
+  > &
+    Required<Pick<ConnectionFormEntry["dialog"], "labels" | "hints" | "placeholders" | "placement" | "options">> & {
+      readonly shownWhen: NonNullable<ConnectionFormEntry["dialog"]["shownWhen"]>;
+    };
+  readonly hostUriSchemes: NonNullable<ConnectionFormEntry["hostUriSchemes"]>;
   readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
 }
 
 /** `entry` with each fact it may leave out composed at its none (`ComposedFormEntry`). Frozen. */
 export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry {
+  const { dialog } = entry;
   return Object.freeze({
     ...entry,
     dialog: Object.freeze({
-      ...entry.dialog,
-      shownWhen: entry.dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
+      ...dialog,
+      labels: dialog.labels ?? absentReading("engines[].connection.dialog.labels"),
+      hints: dialog.hints ?? absentReading("engines[].connection.dialog.hints"),
+      placeholders: dialog.placeholders ?? absentReading("engines[].connection.dialog.placeholders"),
+      placement: dialog.placement ?? absentReading("engines[].connection.dialog.placement"),
+      options: dialog.options ?? absentReading("engines[].connection.dialog.options"),
+      shownWhen: dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
     }),
+    hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
     import: entry.import ?? absentReading("engines[].connection.import"),
   });
 }
 
-/** A declared URL form with its query parameter composed: null where the form names none. */
-export interface ComposedUrlForm extends Omit<ConnectionStringUrlForm, "queryParameter"> {
+/** A URL form's scheme with its TLS mode composed: null where a paste of it leaves the form's mode as it is. */
+export interface ComposedUrlScheme extends Omit<ConnectionStringUrlScheme, "tls"> {
+  readonly tls: NonNullable<ConnectionStringUrlScheme["tls"]> | null;
+}
+
+/**
+ * A declared URL form with whether it fills the user and the database, false where it does not, each scheme's TLS mode
+ * and its query parameter, null where only the URL's password carries the password, composed.
+ */
+export interface ComposedUrlForm
+  extends Omit<ConnectionStringUrlForm, "schemes" | "user" | "database" | "queryParameter"> {
+  readonly schemes: readonly ComposedUrlScheme[];
+  readonly user: boolean;
+  readonly database: boolean;
   readonly queryParameter: string | null;
 }
 
 /**
- * A declared paste with its catch-all flag, false where the paste claims no generic transport scheme, and its URL
- * form's query parameter, null where only the URL's password carries the password, composed.
+ * A declared paste with its reader, null where the paste states a URL form, its catch-all flag, false where the paste
+ * claims no generic transport scheme, and its URL form composed (`ComposedUrlForm`).
  */
-export interface ComposedPaste extends Omit<DeclaredPaste, "catchAll" | "urlForm"> {
+export interface ComposedPaste extends Omit<DeclaredPaste, "reader" | "catchAll" | "urlForm"> {
+  readonly reader: NonNullable<DeclaredPaste["reader"]> | null;
   readonly catchAll: boolean;
   readonly urlForm?: ComposedUrlForm;
 }
 
+/** `form`, a URL form a paste states, with each fact it may leave out composed at its none. Frozen. */
+function composeUrlForm(form: ConnectionStringUrlForm): ComposedUrlForm {
+  const URL_FORM = "engines[].connection.connectionString.paste.urlForm";
+  return Object.freeze({
+    ...form,
+    schemes: Object.freeze(
+      form.schemes.map((scheme) =>
+        Object.freeze({ ...scheme, tls: scheme.tls ?? absentReading(`${URL_FORM}.schemes[].tls`) }),
+      ),
+    ),
+    user: form.user ?? absentReading(`${URL_FORM}.user`),
+    database: form.database ?? absentReading(`${URL_FORM}.database`),
+    queryParameter: form.queryParameter ?? absentReading(`${URL_FORM}.queryParameter`),
+  });
+}
+
 /** `paste`, a paste an engine declares, with each fact it may leave out composed at its none. Frozen. */
 function composePaste(paste: DeclaredPaste): ComposedPaste {
-  const { catchAll, urlForm, ...stated } = paste;
+  const { reader, catchAll, urlForm, ...stated } = paste;
   return Object.freeze({
     ...stated,
+    reader: reader ?? absentReading("engines[].connection.connectionString.paste.reader"),
     catchAll: catchAll ?? absentReading("engines[].connection.connectionString.paste.catchAll"),
-    ...(urlForm === undefined
-      ? {}
-      : {
-          urlForm: Object.freeze({
-            ...urlForm,
-            queryParameter:
-              urlForm.queryParameter ??
-              absentReading("engines[].connection.connectionString.paste.urlForm.queryParameter"),
-          }),
-        }),
+    ...(urlForm === undefined ? {} : { urlForm: composeUrlForm(urlForm) }),
   });
 }
 
@@ -116,11 +178,15 @@ export interface ComposedStringEntry {
 
 /**
  * `entry`, the scheme and paste of an engine's connection string offer as its projected entry or its admitted
- * declaration states them, composed (`ComposedStringEntry`): the paste null where the engine reads none. Frozen.
+ * declaration states them, composed (`ComposedStringEntry`): the scheme null where the engine shows none, and the paste
+ * null where the engine reads none. Frozen.
  */
 export function composeStringEntry(entry: Pick<ConnectionStringOffer, "scheme" | "paste">): ComposedStringEntry {
   return Object.freeze({
-    scheme: entry.scheme,
-    paste: entry.paste === null ? null : composePaste(entry.paste),
+    scheme: entry.scheme ?? absentReading("engines[].connection.connectionString.scheme"),
+    paste:
+      entry.paste === undefined
+        ? absentReading("engines[].connection.connectionString.paste")
+        : composePaste(entry.paste),
   });
 }

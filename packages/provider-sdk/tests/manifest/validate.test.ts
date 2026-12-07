@@ -958,19 +958,16 @@ function paste(formats: unknown[] = ["exampledb://"]): Json {
 }
 
 /**
- * A paste that reads a URL form of `schemes`, each `[scheme, defaultPort, tls]`, naming no reader and listing each
- * scheme as `<scheme>://` among its formats, a catch-all only where `catchAll` says so; the form reads no user and no
- * database and names no query parameter unless `members` says so.
+ * A paste that reads a URL form of `schemes`, each `[scheme, defaultPort, tls]` with a null TLS mode left out, naming
+ * no reader and listing each scheme as `<scheme>://` among its formats, a catch-all only where `catchAll` says so; the
+ * form reads no user and no database and names no query parameter unless `members` says so.
  */
 function urlFormPaste(schemes: [string, number, string | null][], members: Json = {}, catchAll = false): Json {
   return {
-    reader: null,
     ...(catchAll ? { catchAll: true } : {}),
     formats: schemes.map(([scheme]) => `${scheme}://`),
     urlForm: {
-      schemes: schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
-      user: false,
-      database: false,
+      schemes: schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, ...(tls === null ? {} : { tls }) })),
       ...members,
     },
   };
@@ -1069,16 +1066,10 @@ describe("schema refusals", () => {
       "fieldRules",
     ],
     [
-      "connection.connectionString.scheme",
-      (m: Json) => delete m.engines[0].connection.connectionString.scheme,
+      "connection.connectionString.accepted",
+      (m: Json) => delete m.engines[0].connection.connectionString.accepted,
       "/engines/0/connection/connectionString",
-      "scheme",
-    ],
-    [
-      "connection.connectionString.paste",
-      (m: Json) => delete m.engines[0].connection.connectionString.paste,
-      "/engines/0/connection/connectionString",
-      "paste",
+      "accepted",
     ],
     [
       "connection.connectionString.seedCheck",
@@ -1816,15 +1807,15 @@ describe("schema refusals", () => {
     expect(refusalsFor(seedCheck)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/seedCheck")]);
   });
 
-  test("a paste reader named in another form is one no-variant refusal", () => {
+  test("a paste reader named in another form is refused as pattern-mismatch", () => {
     const changed = manifest((m) => (connectionStringOf(m).paste = { ...paste(), reader: "paste-reader" }));
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("no-variant", "/engines/0/connection/connectionString/paste/reader"),
+      refusal("pattern-mismatch", "/engines/0/connection/connectionString/paste/reader"),
     ]);
   });
 
-  test("a paste's URL form is one to eight schemes, each a lower-case scheme, a port from 1 to 65535 and a TLS mode or null, with a parameter name or null", () => {
+  test("a paste's URL form is one to eight schemes, each a lower-case scheme, a port from 1 to 65535 and a TLS mode where it sets one, with a parameter name or null", () => {
     const at = "/engines/0/connection/connectionString/paste/urlForm";
     const withForm = (change: (form: Json) => void) =>
       manifest((m) => {
@@ -1833,13 +1824,18 @@ describe("schema refusals", () => {
         connectionStringOf(m).paste = { ...pasted, formats: pasted.urlForm.schemes.map((s: Json) => `${s.scheme}://`) };
       });
     const schemes = (count: number) =>
-      Array.from({ length: count }, (_, index) => ({ scheme: `exampledb${index}`, defaultPort: 1, tls: null }));
+      Array.from({ length: count }, (_, index) => ({ scheme: `exampledb${index}`, defaultPort: 1 }));
 
     expect(refusalsFor(withForm(() => {}))).toEqual([]);
     expect(refusalsFor(withForm((form) => (form.schemes = schemes(8))))).toEqual([]);
-    expect(refusalsFor(withForm((form) => Object.assign(form.schemes[0], { defaultPort: 65535, tls: null })))).toEqual(
-      [],
-    );
+    expect(
+      refusalsFor(
+        withForm((form) => {
+          form.schemes[0].defaultPort = 65535;
+          delete form.schemes[0].tls;
+        }),
+      ),
+    ).toEqual([]);
     expect(refusalsFor(withForm((form) => (form.queryParameter = `t${"x".repeat(63)}`)))).toEqual([]);
     expect(refusalsFor(withForm((form) => (form.schemes = [])))).toEqual([
       refusal("too-few", "/engines/0/connection/connectionString/paste/formats"),
@@ -1854,7 +1850,7 @@ describe("schema refusals", () => {
       ]);
     }
     expect(refusalsFor(withForm((form) => (form.schemes[0].tls = "verify")))).toEqual([
-      refusal("no-variant", `${at}/schemes/0/tls`),
+      refusal("value-not-allowed", `${at}/schemes/0/tls`),
     ]);
     for (const scheme of ["ExampleDB", "1db", "a".repeat(33)]) {
       expect(refusalsFor(withForm((form) => (form.schemes[0].scheme = scheme)))).toEqual([
@@ -1867,7 +1863,10 @@ describe("schema refusals", () => {
       ]);
     }
     expect(refusalsFor(withForm((form) => (form.order = 1)))).toEqual([refusal("unknown-key", at, "order")]);
-    expect(refusalsFor(withForm((form) => delete form.user))).toEqual([refusal("missing-key", at, "user")]);
+    const schemeless = manifest(
+      (m) => (connectionStringOf(m).paste = { formats: ["exampledb://"], urlForm: { queryParameter: "ticket" } }),
+    );
+    expect(refusalsFor(schemeless)).toEqual([refusal("missing-key", at, "schemes")]);
   });
 
   test("a paste with no format is refused as too-few, and one naming a format twice as duplicate", () => {
@@ -4356,15 +4355,15 @@ describe("schema refusals", () => {
           name: "acmeCertificatePath",
           class: "identity",
           cacheKey: true,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: null,
         },
       ],
       hostPathFields: ["acmeCertificatePath"],
-      agentCredential: null,
     });
+    // No agent credential is the restrictive value, and absence is its one spelling.
+    delete connectionOf(restrictive).agentCredential;
     restrictive.engines[0].agent.statementLanguage = null;
     restrictive.engines[0].agent.overlay = null;
     restrictive.engines[0].facets.agentReadings = [];
@@ -4997,7 +4996,6 @@ describe("rules the schema cannot state", () => {
           name: "agentReadRoots",
           class: "public",
           cacheKey: true,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: null,
@@ -5036,7 +5034,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "identity",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
           },
@@ -5044,7 +5041,6 @@ describe("rules the schema cannot state", () => {
             name: "shownNote",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
           },
@@ -5052,7 +5048,6 @@ describe("rules the schema cannot state", () => {
             name: "tenantToken",
             class: "secret",
             cacheKey: true,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
           },
@@ -5068,7 +5063,6 @@ describe("rules the schema cannot state", () => {
             {
               name: "brokerMode",
               cacheKey: false,
-              resolvable: false,
               fingerprint: false,
               agentIdentity: false,
               dialog: TEXT_DIALOG,
@@ -5085,7 +5079,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "nested",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
           },
@@ -5099,7 +5092,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             roles: [],
@@ -5116,7 +5108,6 @@ describe("rules the schema cannot state", () => {
               name: "Broker_mode",
               class: "public",
               cacheKey: false,
-              resolvable: false,
               fingerprint: false,
               agentIdentity: false,
               dialog: TEXT_DIALOG,
@@ -5150,7 +5141,6 @@ describe("rules the schema cannot state", () => {
             name,
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5178,7 +5168,6 @@ describe("rules the schema cannot state", () => {
               name: "brokerMode",
               class: "public",
               cacheKey: false,
-              resolvable: false,
               fingerprint: false,
               agentIdentity: false,
               dialog: TEXT_DIALOG,
@@ -5187,7 +5176,6 @@ describe("rules the schema cannot state", () => {
               name: "brokerMode",
               class: "identity",
               cacheKey: false,
-              resolvable: false,
               fingerprint: false,
               agentIdentity: false,
               dialog: TEXT_DIALOG,
@@ -5210,7 +5198,6 @@ describe("rules the schema cannot state", () => {
           name: "brokerMode",
           class: "identity",
           cacheKey: false,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: TEXT_DIALOG,
@@ -5230,9 +5217,9 @@ describe("rules the schema cannot state", () => {
     expect(refusalSentence(refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"))).toBe(
       "The declared field at /engines/0/connection/declaredFields/0/name is not one of the engine's connection fields.",
     );
-    // A core field needs no declaration, and the fixture states none.
+    // A core field needs no declaration, and the fixture leaves the declarations out.
     expect(refusalsFor(manifest())).toEqual([]);
-    expect(manifest().engines[0].connection.declaredFields).toEqual([]);
+    expect(manifest().engines[0].connection.declaredFields).toBeUndefined();
   });
 
   test("a declared field names how the dialog draws and saves it", () => {
@@ -5247,7 +5234,6 @@ describe("rules the schema cannot state", () => {
           name: "tenantRegion",
           class: "identity",
           cacheKey: false,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: select,
@@ -5256,7 +5242,6 @@ describe("rules the schema cannot state", () => {
           name: "tenantPhrase",
           class: "secret",
           cacheKey: true,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: {
@@ -5269,7 +5254,6 @@ describe("rules the schema cannot state", () => {
           name: "routeMap",
           class: "public",
           cacheKey: false,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: textarea,
@@ -5293,7 +5277,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
           },
@@ -5310,7 +5293,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: withoutSave,
@@ -5333,7 +5315,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: { ...TEXT_DIALOG, control },
@@ -5353,7 +5334,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: { ...TEXT_DIALOG, save: "upper" },
@@ -5368,7 +5348,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: { ...TEXT_DIALOG, icon: "rocket" },
@@ -5389,7 +5368,6 @@ describe("rules the schema cannot state", () => {
           name: "brokerMode",
           class: "public",
           cacheKey: false,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: TEXT_DIALOG,
@@ -5407,7 +5385,6 @@ describe("rules the schema cannot state", () => {
         name: "brokerMode",
         class: "public",
         cacheKey: false,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: false,
         dialog: select,
@@ -5421,7 +5398,6 @@ describe("rules the schema cannot state", () => {
           name: "brokerMode",
           class: "public",
           cacheKey: false,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: TEXT_DIALOG,
@@ -5446,7 +5422,6 @@ describe("rules the schema cannot state", () => {
           name: "brokerMode",
           class: "public",
           cacheKey: false,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: select,
@@ -5470,7 +5445,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "secret",
             cacheKey: true,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog,
@@ -5497,7 +5471,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "identity",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: textarea,
@@ -5517,7 +5490,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "identity",
             cacheKey: true,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5526,7 +5498,6 @@ describe("rules the schema cannot state", () => {
             name: "shownNote",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5535,7 +5506,6 @@ describe("rules the schema cannot state", () => {
             name: "planNote",
             class: "identity",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5544,7 +5514,6 @@ describe("rules the schema cannot state", () => {
             name: "tenantToken",
             class: "secret",
             cacheKey: true,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5559,7 +5528,6 @@ describe("rules the schema cannot state", () => {
           {
             name: "brokerMode",
             class: "public",
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5574,7 +5542,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: "yes",
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5590,7 +5557,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5599,7 +5565,6 @@ describe("rules the schema cannot state", () => {
             name: "tenantToken",
             class: "secret",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5614,7 +5579,7 @@ describe("rules the schema cannot state", () => {
 
   test("a declared field names its class and roles, and an undeclared role is refused", () => {
     const DECLARED = "/engines/0/connection/declaredFields";
-    const roles = { cacheKey: false, resolvable: false, fingerprint: false, agentIdentity: false };
+    const roles = { cacheKey: false, fingerprint: false, agentIdentity: false };
     // Admitted: each role either way on a readable field, and seed resolution on a secret one.
     expect(
       refusalsFor(
@@ -5634,8 +5599,18 @@ describe("rules the schema cannot state", () => {
         ]),
       ),
     ).toEqual([]);
-    // Each role is required, so a declaration with no decision on one is refused by the schema, and each is a boolean.
-    for (const role of ["resolvable", "fingerprint", "agentIdentity"]) {
+    // A field whose references are not resolved leaves resolvable out (#3252), and a stated resolvable is true.
+    expect(
+      refusalsFor(declaringFields([{ name: "brokerMode", class: "public", ...roles, dialog: TEXT_DIALOG }])),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        declaringFields([{ name: "brokerMode", class: "public", ...roles, resolvable: "yes", dialog: TEXT_DIALOG }]),
+      ),
+    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/resolvable`)]);
+    // Each other role is required, so a declaration with no decision on one is refused by the schema, and each is a
+    // boolean.
+    for (const role of ["fingerprint", "agentIdentity"]) {
       const without = Object.fromEntries(Object.entries(roles).filter(([key]) => key !== role));
       expect({
         role,
@@ -5660,7 +5635,7 @@ describe("rules the schema cannot state", () => {
 
   test("a field declared secret states that neither the fingerprint nor the agent identity frames it", () => {
     const DECLARED = "/engines/0/connection/declaredFields";
-    const secret = { class: "secret", cacheKey: true, resolvable: false, fingerprint: false, agentIdentity: false };
+    const secret = { class: "secret", cacheKey: true, fingerprint: false, agentIdentity: false };
 
     expect(
       refusalsFor(
@@ -5694,7 +5669,6 @@ describe("rules the schema cannot state", () => {
             name: "registerPlan",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5720,7 +5694,6 @@ describe("rules the schema cannot state", () => {
           name: "hostKeyFingerprint",
           class: "identity",
           cacheKey: true,
-          resolvable: false,
           fingerprint: false,
           agentIdentity: false,
           dialog: TEXT_DIALOG,
@@ -5761,7 +5734,6 @@ describe("rules the schema cannot state", () => {
         name,
         class: "identity",
         cacheKey: true,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: false,
         dialog: TEXT_DIALOG,
@@ -5783,7 +5755,6 @@ describe("rules the schema cannot state", () => {
         name,
         class: "identity",
         cacheKey: true,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: false,
         dialog: null,
@@ -5801,7 +5772,6 @@ describe("rules the schema cannot state", () => {
       name: "acmePolicy",
       class: "identity",
       cacheKey: true,
-      resolvable: false,
       fingerprint: false,
       agentIdentity: false,
       dialog: null,
@@ -5812,7 +5782,8 @@ describe("rules the schema cannot state", () => {
         const connection = connectionOf(m);
         connection.fields.push(...listed);
         connection.declaredFields = entries;
-        connection.seedOnly = seedOnlyFields === null ? null : { ...SEED_ONLY, fields: seedOnlyFields };
+        if (seedOnlyFields === null) delete connection.seedOnly;
+        else connection.seedOnly = { ...SEED_ONLY, fields: seedOnlyFields };
       });
 
     // Set only by the operator's seed file: no dialog, no label, a seed-only field and none of fields.
@@ -5845,7 +5816,6 @@ describe("rules the schema cannot state", () => {
       name: "acmePolicy",
       class: "public",
       cacheKey: false,
-      resolvable: false,
       fingerprint: false,
       agentIdentity: false,
       dialog,
@@ -5873,7 +5843,6 @@ describe("rules the schema cannot state", () => {
         name: "secretFields",
         class: "public",
         cacheKey: false,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: false,
         dialog: TEXT_DIALOG,
@@ -5896,7 +5865,6 @@ describe("rules the schema cannot state", () => {
             name: "brokerMode",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: select,
@@ -5905,7 +5873,6 @@ describe("rules the schema cannot state", () => {
             name: "tenantNote",
             class: "public",
             cacheKey: false,
-            resolvable: false,
             fingerprint: false,
             agentIdentity: false,
             dialog: TEXT_DIALOG,
@@ -5978,7 +5945,6 @@ describe("rules the schema cannot state", () => {
       name,
       class: "identity",
       cacheKey: true,
-      resolvable: false,
       fingerprint: false,
       agentIdentity: false,
       dialog: null,
@@ -5990,10 +5956,12 @@ describe("rules the schema cannot state", () => {
         const connection = connectionOf(m);
         const drawn = declared.filter((entry) => entry.dialog !== null);
         connection.fields.push(...drawn.map((entry) => entry.name));
-        connection.dialog.labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
+        if (drawn.length > 0) {
+          connection.dialog.labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
+        }
         connection.declaredFields = declared;
         const operatorOnly = declared.filter((entry) => entry.dialog === null).map((entry) => entry.name);
-        connection.seedOnly = operatorOnly.length === 0 ? null : { ...SEED_ONLY, fields: operatorOnly };
+        if (operatorOnly.length > 0) connection.seedOnly = { ...SEED_ONLY, fields: operatorOnly };
         connection.hostPathFields = hostPaths;
       });
 
@@ -6651,9 +6619,9 @@ describe("rules the schema cannot state", () => {
 
     expect(refusalsFor(pasted(oneScheme))).toEqual([]);
     expect(refusalsFor(pasted(threeSchemes))).toEqual([]);
-    expect(refusalsFor(pasted({ ...paste(), reader: null }))).toEqual([
-      refusal("paste-reading-not-one", `${PASTE}/reader`),
-    ]);
+    const readerless = paste();
+    delete readerless.reader;
+    expect(refusalsFor(pasted(readerless))).toEqual([refusal("paste-reading-not-one", `${PASTE}/reader`)]);
     expect(refusalsFor(pasted({ ...oneScheme, reader: "pasteReader" }))).toEqual([
       refusal("paste-reading-not-one", `${PASTE}/urlForm`),
     ]);
@@ -7142,14 +7110,15 @@ describe("rules the schema cannot state", () => {
   test("an agent credential required of an engine whose seeds take none is refused as agent-credential-form-missing", () => {
     const changed = manifest((m) => (mcpOf(m).agentCredentialRequired = true));
 
-    expect(connectionOf(changed).agentCredential).toBeNull();
+    expect(connectionOf(changed).agentCredential).toBeUndefined();
     expect(refusalsFor(changed)).toEqual([refusal("agent-credential-form-missing", `${MCP}/agentCredentialRequired`)]);
   });
 
   test("a seed agent credential whose form is not the one the agent credential form request names is refused as agent-credential-seed-form-differs, a request of none excepted", () => {
     const pairing = (seedForm: string | null, request: string): Json => {
       const changed = kafkaManifest();
-      connectionOf(changed).agentCredential = seedForm === null ? null : { form: seedForm, supersededBy: [] };
+      if (seedForm === null) delete connectionOf(changed).agentCredential;
+      else connectionOf(changed).agentCredential = { form: seedForm, supersededBy: [] };
       policyOf(changed).agentCredentialForm = request;
       return changed;
     };
@@ -7207,7 +7176,7 @@ describe("rules the schema cannot state", () => {
       refusal: "{field} is Kafka only.",
     };
 
-    expect(connectionOf(unseeded).seedOnly).toBeNull();
+    expect(connectionOf(unseeded).seedOnly).toBeUndefined();
     expect(refusalsFor(unseeded)).toEqual([]);
     expect(refusalsFor(otherField)).toEqual([]);
   });
@@ -10148,12 +10117,11 @@ describe("an engine that reaches the whole server when its server-level field is
     const connection = connectionOf(m);
     connection.fields = [...connection.fields, name];
     connection.declaredFields = [
-      ...connection.declaredFields,
+      ...(connection.declaredFields ?? []),
       {
         name,
         class: "identity",
         cacheKey: true,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: true,
         dialog: {
@@ -10164,7 +10132,7 @@ describe("an engine that reaches the whole server when its server-level field is
         ...facts,
       },
     ];
-    connection.dialog.labels = [...connection.dialog.labels, { field: name, text: `The ${name}` }];
+    connection.dialog.labels = [...(connection.dialog.labels ?? []), { field: name, text: `The ${name}` }];
   };
 
   test("is admitted with a schema level and its server level's field among the connection's fields", () => {
@@ -13059,7 +13027,6 @@ describe("the optional facts of the connection", () => {
         name: "routeNote",
         class: "public",
         cacheKey: false,
-        resolvable: false,
         fingerprint: false,
         agentIdentity: false,
         dialog: { control, save: "typed", icon: null },
@@ -13074,14 +13041,8 @@ describe("the optional facts of the connection", () => {
     ...members,
   });
   const formPaste = (members: Json = {}) => ({
-    reader: null,
     formats: ["exampledb://"],
-    urlForm: {
-      schemes: [{ scheme: "exampledb", defaultPort: 7443, tls: null }],
-      user: false,
-      database: false,
-      ...members,
-    },
+    urlForm: { schemes: [{ scheme: "exampledb", defaultPort: 7443 }], ...members },
   });
   // Each converted member by its path, the oneOf parent that also matches none of its shapes where there is one, a
   // change that leaves it out and a change that states its default (#3247): absence is the member's only spelling of
@@ -13149,6 +13110,86 @@ describe("the optional facts of the connection", () => {
       ),
     ).toEqual([refusal("unknown-key", `${CONNECTION}/fieldRules/0`, "check")]);
   });
+
+  /** The fixture's engine with one public text field of its own, `routeNote`, whose dialog is a free text box. */
+  const declaringOwnField = (m: Json, members: Json = {}): void => {
+    connectionOf(m).fields.push("routeNote");
+    connectionOf(m).declaredFields = [
+      {
+        name: "routeNote",
+        class: "public",
+        cacheKey: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control: { kind: "text", typing: "free", monospace: false }, save: "typed", icon: null },
+        ...members,
+      },
+    ];
+    connectionOf(m).dialog.labels = [{ field: "routeNote", text: "Route note" }];
+  };
+  /** A paste reading a URL form of one scheme that states neither a reader, nor user and database, nor a TLS mode. */
+  const bareFormPaste = (form: Json = {}, scheme: Json = {}, paste: Json = {}) => ({
+    formats: ["exampledb://"],
+    urlForm: { schemes: [{ scheme: "exampledb", defaultPort: 7443, ...scheme }], ...form },
+    ...paste,
+  });
+  // Each member stage 4.3 of #3252 converts, by its path, a change that leaves it out and a change that states its
+  // default: absence is the member's only spelling of none, and its default stated is refused as default-stated alone,
+  // since its shape refuses the same pointer.
+  const leftOutWhereNone: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
+    ["declaredFields", (m) => delete connectionOf(m).declaredFields, (m) => (connectionOf(m).declaredFields = [])],
+    ["declaredFields/0/resolvable", (m) => declaringOwnField(m), (m) => declaringOwnField(m, { resolvable: false })],
+    ["seedOnly", (m) => delete connectionOf(m).seedOnly, (m) => (connectionOf(m).seedOnly = null)],
+    [
+      "connectionString/dialogOffersUri",
+      (m) => delete connectionStringOf(m).dialogOffersUri,
+      (m) => (connectionStringOf(m).dialogOffersUri = false),
+    ],
+    [
+      "connectionString/scheme",
+      (m) => delete connectionStringOf(m).scheme,
+      (m) => (connectionStringOf(m).scheme = null),
+    ],
+    ["connectionString/paste", (m) => delete connectionStringOf(m).paste, (m) => (connectionStringOf(m).paste = null)],
+    [
+      "connectionString/paste/reader",
+      (m) => (connectionStringOf(m).paste = bareFormPaste()),
+      (m) => (connectionStringOf(m).paste = bareFormPaste({}, {}, { reader: null })),
+    ],
+    [
+      "connectionString/paste/urlForm/schemes/0/tls",
+      (m) => (connectionStringOf(m).paste = bareFormPaste()),
+      (m) => (connectionStringOf(m).paste = bareFormPaste({}, { tls: null })),
+    ],
+    [
+      "connectionString/paste/urlForm/user",
+      (m) => (connectionStringOf(m).paste = bareFormPaste()),
+      (m) => (connectionStringOf(m).paste = bareFormPaste({ user: false })),
+    ],
+    [
+      "connectionString/paste/urlForm/database",
+      (m) => (connectionStringOf(m).paste = bareFormPaste()),
+      (m) => (connectionStringOf(m).paste = bareFormPaste({ database: false })),
+    ],
+    ["agentCredential", (m) => delete connectionOf(m).agentCredential, (m) => (connectionOf(m).agentCredential = null)],
+    ...(["labels", "hints", "placeholders", "placement", "options"] as const).map(
+      (list) =>
+        [
+          `dialog/${list}`,
+          (m: Json) => delete connectionOf(m).dialog[list],
+          (m: Json) => (connectionOf(m).dialog[list] = []),
+        ] as const,
+    ),
+    ["hostUriSchemes", (m) => delete connectionOf(m).hostUriSchemes, (m) => (connectionOf(m).hostUriSchemes = [])],
+  ];
+
+  test.each(leftOutWhereNone)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${CONNECTION}/${member}`)]);
+    },
+  );
 
   test("a seed-only block stating a projection refusal is refused as an unknown key", () => {
     // Nothing read the sentence since the served records replaced the generated catalog: another engine's seed carrying

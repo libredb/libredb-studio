@@ -35,6 +35,7 @@ import {
   UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { TUNNEL_FAR_END } from "@/lib/types";
 import { parseGrantRegister } from "@libredb/grant-register";
 import {
@@ -713,7 +714,9 @@ describe("the published packages' records", () => {
     const opened: string[] = [];
     for (const { manifest } of admitted) {
       for (const declared of manifest.engines) {
-        const example = declared.connection.dialog.placeholders.find(({ field }) => field === "host")?.text;
+        const placeholders =
+          declared.connection.dialog.placeholders ?? absentReading("engines[].connection.dialog.placeholders");
+        const example = placeholders.find(({ field }) => field === "host")?.text;
         if (example === undefined) continue;
         const engine = catalog.engines.get(declared.id) as EngineRecord;
         const port = engine.connection.fields.includes("port") ? { port: declared.connection.defaults.port } : {};

@@ -28,12 +28,9 @@ describe("the manifest", () => {
 
   test("a pasted libsql:// URL fills the form as the legacy reader did: port 443, the authToken parameter or the URL's password, and TLS required", () => {
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
       formats: ["libsql://"],
       urlForm: {
         schemes: [{ scheme: "libsql", defaultPort: 443, tls: "require" }],
-        user: false,
-        database: false,
         queryParameter: "authToken",
       },
     });

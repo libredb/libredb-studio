@@ -324,6 +324,7 @@ import { defaultClientCatalog } from "../helpers/engine-catalog";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
 import { CONNECTION_FIELD_DESCRIPTORS } from "@/lib/db/connection-fields";
+import { composeConnection } from "@/lib/db/connection-compose";
 import { shippedEngines } from "../helpers/shipped-engines";
 
 // ── Mock @/lib/db-ui-config ─────────────────────────────────────────────────
@@ -1943,7 +1944,7 @@ describe("ConnectionModal", () => {
         [
           ...new Set(
             shipped.flatMap(({ connection }) => {
-              const declared = new Set(connection.declaredFields.map(({ name }) => name));
+              const declared = new Set(composeConnection(connection).declaredFields.map(({ name }) => name));
               return connection.fields.filter((field) => !declared.has(field));
             }),
           ),

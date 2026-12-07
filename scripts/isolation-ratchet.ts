@@ -801,7 +801,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "Its none, false, is a claim against the family's true, so a member left out would read as a positive value.",
   },
   { member: "engines[].agent.statementLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.agentCredential", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.agentCredential.supersededBy",
     fails: "direction",
@@ -823,29 +822,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, false, the connection string is not read, so the reserved-path refusal is not applied to the file it names.",
   },
-  {
-    member: "engines[].connection.connectionString.dialogOffersUri",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].connection.connectionString.paste", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.connectionString.paste.reader", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].connection.connectionString.paste.urlForm.database",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].connection.connectionString.paste.urlForm.schemes[].tls",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  {
-    member: "engines[].connection.connectionString.paste.urlForm.user",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].connection.connectionString.scheme", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].connection.connectionString.seedCheck", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].connection.credentialWarnings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
@@ -857,7 +833,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, a credential caution is withheld.",
   },
-  { member: "engines[].connection.declaredFields", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.declaredFields[].agentIdentity",
     fails: "direction",
@@ -896,7 +871,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
   },
-  { member: "engines[].connection.declaredFields[].resolvable", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.dialog.absentValues",
     fails: "direction",
@@ -906,9 +880,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the open check skips its required-secret refusal.",
   },
-  { member: "engines[].connection.dialog.hints", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.labels", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.options", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.dialog.order",
     fails: "one spelling",
@@ -918,8 +889,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "A stated null and an empty list both keep the dialog's own order, two spellings of one none.",
   },
-  { member: "engines[].connection.dialog.placeholders", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.dialog.placement", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].connection.fieldRules", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.fieldRules[].charRange",
@@ -941,7 +910,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the reserved-path refusal is skipped and the raw path is handed over.",
   },
-  { member: "engines[].connection.hostUriSchemes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.opensLocalFile",
     fails: "direction",
@@ -962,7 +930,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: "At its none, false, an unreadable trust file is not refused.",
   },
   { member: "engines[].connection.refused", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.seedOnly", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.serverLevel",
     fails: "direction",

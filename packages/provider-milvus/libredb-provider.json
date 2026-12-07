@@ -41,17 +41,12 @@
           "password",
           "database"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 19530
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -100,9 +95,6 @@
               "text": "Optional; empty means default. A dbName in a request body overrides it."
             }
           ],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [

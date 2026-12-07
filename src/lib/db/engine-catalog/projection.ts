@@ -131,7 +131,7 @@ import type {
   SqlWriting,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import { composeConnection } from "@/lib/db/connection-compose";
+import { type ComposedConnection, composeConnection } from "@/lib/db/connection-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
 type Connection = EngineDeclaration["connection"];
@@ -144,15 +144,15 @@ export interface AuthoredDeclaration {
   readonly location: EngineLocation;
   readonly connection: {
     readonly fields: Connection["fields"];
-    readonly declaredFields: Connection["declaredFields"];
+    readonly declaredFields?: Connection["declaredFields"];
     readonly defaults: Connection["defaults"];
-    readonly seedOnly: Connection["seedOnly"];
+    readonly seedOnly?: Connection["seedOnly"];
     readonly refused: Connection["refused"];
     readonly connectionString: {
       readonly accepted: ConnectionStringOffer["accepted"];
-      readonly dialogOffersUri: ConnectionStringOffer["dialogOffersUri"];
-      readonly scheme: ConnectionStringOffer["scheme"];
-      readonly paste: ConnectionStringOffer["paste"];
+      readonly dialogOffersUri?: ConnectionStringOffer["dialogOffersUri"];
+      readonly scheme?: ConnectionStringOffer["scheme"];
+      readonly paste?: ConnectionStringOffer["paste"];
       readonly seedCheck: ConnectionStringOffer["seedCheck"];
     };
     readonly tls: Connection["tls"];
@@ -161,9 +161,9 @@ export interface AuthoredDeclaration {
     readonly hostPathFields: Connection["hostPathFields"];
     readonly opensLocalFile: Connection["opensLocalFile"];
     readonly serverLevel: Connection["serverLevel"];
-    readonly agentCredential: Connection["agentCredential"];
+    readonly agentCredential?: Connection["agentCredential"];
     readonly dialog: Connection["dialog"];
-    readonly hostUriSchemes: Connection["hostUriSchemes"];
+    readonly hostUriSchemes?: Connection["hostUriSchemes"];
     readonly credentialWarnings: Connection["credentialWarnings"];
     readonly fieldRules: Connection["fieldRules"];
     readonly import?: Connection["import"];
@@ -214,11 +214,13 @@ export type SqlWritingEntry = NonNullable<SqlWriting>;
  */
 export type MigrationDdlEntry = NonNullable<MigrationDdl>;
 
-/** The connection claims a declaration authors, in the declaration's own member order. */
-export type ConnectionClaims = Pick<
-  Connection,
-  "sshTunnel" | "hostPathFields" | "opensLocalFile" | "serverLevel" | "agentCredential"
->;
+/**
+ * The connection claims a declaration authors, in the declaration's own member order: its agent credential composed
+ * (`composeConnection`), null where it states none.
+ */
+export type ConnectionClaims = Pick<Connection, "sshTunnel" | "hostPathFields" | "opensLocalFile" | "serverLevel"> & {
+  readonly agentCredential: ComposedConnection["agentCredential"];
+};
 
 /** The facets claim a declaration authors: the curated readings it asks agent mode to offer. */
 export type FacetClaims = Pick<EngineDeclaration["facets"], "agentReadings">;
@@ -291,11 +293,12 @@ export interface ConnectionTables {
   /** Each engine's fields, a field of the contract's closed vocabulary or one the engine declares for itself. */
   readonly fields: Readonly<Record<string, EngineDeclaration["connection"]["fields"]>>;
   /**
-   * Each engine's fields of its own, `connection.declaredFields`, each entry as the declaration states it: its name,
-   * the class it asks to be stored as, its roles and its dialog. Only the grant reader reads an entry's class; every
-   * other reader reads the class Studio grants (src/lib/db/claim-grants.ts).
+   * Each engine's fields of its own, `connection.declaredFields` composed (`composeConnection`), none where it declares
+   * none, each entry as the declaration states it: its name, the class it asks to be stored as, its roles and its
+   * dialog. Only the grant reader reads an entry's class; every other reader reads the class Studio grants
+   * (src/lib/db/claim-grants.ts).
    */
-  readonly declaredFields: Readonly<Record<string, Connection["declaredFields"]>>;
+  readonly declaredFields: Readonly<Record<string, ComposedConnection["declaredFields"]>>;
   readonly seedOnly: Readonly<Record<string, SeedOnlyTemplate | null>>;
   /**
    * Each refused field mapped to its sentence, in the order the declaration lists them, which is the order core
@@ -318,7 +321,8 @@ export interface ConnectionFormEntry {
   readonly defaults: Connection["defaults"];
   readonly tls: Connection["tls"];
   readonly dialog: Connection["dialog"];
-  readonly hostUriSchemes: Connection["hostUriSchemes"];
+  /** The Host URI schemes, left out where the declaration states none. */
+  readonly hostUriSchemes?: Connection["hostUriSchemes"];
   readonly fieldRules: Connection["fieldRules"];
   /** The import the dialog offers, left out where the declaration states none. */
   readonly import?: Connection["import"];
@@ -329,11 +333,12 @@ export type ConnectionForms = Readonly<Record<string, ConnectionFormEntry>>;
 
 /**
  * One engine's connection string: the scheme shown for it, and its paste (a named reader or a URL form) with its
- * catch-all flag and formats, and the name of its seed check, each as the declaration states it, a function as its name.
+ * catch-all flag and formats, each left out where the declaration states none, and the name of its seed check, each as
+ * the declaration states it, a function as its name. Its readers take it composed (`composeStringEntry`).
  */
 export interface ConnectionStringEntry {
-  readonly scheme: ConnectionStringOffer["scheme"];
-  readonly paste: ConnectionStringOffer["paste"];
+  readonly scheme?: ConnectionStringOffer["scheme"];
+  readonly paste?: ConnectionStringOffer["paste"];
   readonly seedCheck: ConnectionStringOffer["seedCheck"];
 }
 
@@ -576,9 +581,9 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
       defaults: connection.defaults,
       tls: connection.tls,
       dialog: connection.dialog,
-      hostUriSchemes: connection.hostUriSchemes,
       fieldRules: connection.fieldRules,
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connection.hostUriSchemes === undefined ? {} : { hostUriSchemes: connection.hostUriSchemes }),
       ...(connection.import === undefined ? {} : { import: connection.import }),
     }),
   );
@@ -592,8 +597,9 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
 export function projectConnectionStrings(declarations: readonly AuthoredDeclaration[]): ConnectionStrings {
   return recordOf(inIdOrder(declarations), ({ connection: { connectionString } }) =>
     frozenCopy<ConnectionStringEntry>({
-      scheme: connectionString.scheme,
-      paste: connectionString.paste,
+      // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connectionString.scheme === undefined ? {} : { scheme: connectionString.scheme }),
+      ...(connectionString.paste === undefined ? {} : { paste: connectionString.paste }),
       seedCheck: connectionString.seedCheck,
     }),
   );
@@ -884,7 +890,7 @@ export interface ClientFactsSource {
   /**
    * The fields the engine declares for itself, as its declaration states them; empty for an engine that declares none.
    */
-  readonly declaredFields: EngineDeclaration["connection"]["declaredFields"];
+  readonly declaredFields: ComposedConnection["declaredFields"];
   readonly refused: Readonly<Partial<Record<FieldName, string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];
   readonly connectionStringAccepted: boolean;
@@ -1109,13 +1115,13 @@ export function projectClientFacts(
   const editorFacts = projectEditorFacts(ordered);
   const queryEditor = projectQueryEditorFacts(ordered, besideLanguages);
   const languageData = projectStatementLanguageData(ordered);
-  return recordOf(ordered, ({ id, connection, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) =>
+  return recordOf(ordered, ({ id, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) =>
     clientFactsOf({
       id,
       catalog: catalog[id],
       form: forms[id],
       fields: tables.fields[id],
-      declaredFields: connection.declaredFields,
+      declaredFields: tables.declaredFields[id],
       refused: tables.refused[id],
       // The projection holds a row only for an engine that declares a warning.
       credentialWarnings: tables.credentialWarnings[id] ?? Object.freeze([]),

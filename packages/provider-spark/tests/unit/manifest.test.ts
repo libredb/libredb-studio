@@ -66,7 +66,7 @@ describe("the manifest", () => {
     const { catchAll: _, ...legacyPaste } = legacyDeclaration.connection.connectionString.paste;
     expect(engine?.connection.connectionString.paste).toMatchObject(legacyPaste);
     expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints);
-    const host = engine?.connection.dialog.hints.find(({ field }) => field === "host")?.text ?? "";
+    const host = engine?.connection.dialog.hints?.find(({ field }) => field === "host")?.text ?? "";
     expect(host).toEndWith("Paste an sc:// address with Paste URL.");
   });
 

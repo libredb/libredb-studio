@@ -14,6 +14,7 @@ import {
   declaredFieldStarts,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { withDialogFacts } from "../../../helpers/package-catalog";
@@ -111,6 +112,32 @@ describe("connectionFormOf", () => {
     expect(stated.fields).not.toContain("privateKey");
   });
 
+  test("a form whose dialog states no list draws Studio's own word, no hint, its own example, and takes a host alone", () => {
+    const engine = plantedClientCatalog(["acmebare"], [], {
+      acmebare: (planted) => {
+        withDialogFacts(planted);
+        // Fields that need neither a placement nor choices, so each of the dialog's lists has nothing to state and the
+        // dialog leaves every one of them out (#3252), with the Host URI schemes and the engine's own fields.
+        planted.connection.fields = ["host", "port", "user", "password", "database"];
+        delete planted.connection.declaredFields;
+        delete planted.connection.hostUriSchemes;
+        planted.connection.dialog = { order: null, absentValues: [] };
+        planted.connection.fieldRules = [];
+        planted.connection.credentialWarnings = [];
+      },
+    }).client.engines.find(({ id }) => id === "acmebare");
+    if (engine === undefined) throw new Error("the planted catalog serves no acmebare");
+
+    const form = connectionFormOf(engine);
+    expect(
+      ["fieldLabels", "fieldHints", "fieldPlaceholders", "fieldPlacement", "fieldOptions", "hostAcceptsUri"].filter(
+        (member) => Object.hasOwn(form, member),
+      ),
+    ).toEqual([]);
+    expect(connectionFieldLabel(form, "database", "Database")).toBe("Database");
+    expect(form.connectionFields).toEqual(["host", "port", "user", "password", "database"]);
+  });
+
   test("the Host row's port label is an engine's own only where its form declares one, and the shared Port everywhere else", () => {
     const marker = randomUUID();
     const planted = plantedClientCatalog(["acmeport", "acmeform"], [], {
@@ -129,7 +156,7 @@ describe("connectionFormOf", () => {
     const published = publishedClientCatalog().engines;
     // The label each engine's catalog entry declares for `port`, read from the data rather than the composed form.
     const declared = (engine: ClientEngine) =>
-      engine.client.connection.form.dialog.labels.find(({ field }) => field === "port")?.text;
+      composeFormEntry(engine.client.connection.form).dialog.labels.find(({ field }) => field === "port")?.text;
 
     expect(planted.map((engine) => [engine.id, declared(engine)])).toEqual([
       ["acmeport", `Admin port ${marker}`],

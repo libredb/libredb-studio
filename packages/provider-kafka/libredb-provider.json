@@ -45,7 +45,6 @@
             "name": "saslMechanism",
             "class": "identity",
             "cacheKey": true,
-            "resolvable": false,
             "fingerprint": false,
             "agentIdentity": false,
             "dialog": {
@@ -61,13 +60,9 @@
         "defaults": {
           "port": 9092
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -105,8 +100,6 @@
               "text": "PLAIN and SCRAM require TLS"
             }
           ],
-          "placeholders": [],
-          "placement": [],
           "options": [
             {
               "field": "saslMechanism",
@@ -128,7 +121,6 @@
           ],
           "absentValues": []
         },
-        "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
         "connectBudgetMs": null

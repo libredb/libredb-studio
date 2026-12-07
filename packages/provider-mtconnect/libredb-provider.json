@@ -39,17 +39,12 @@
           "port",
           "apiPath"
         ],
-        "declaredFields": [],
         "defaults": {
           "port": 5000
         },
-        "seedOnly": null,
         "refused": [],
         "connectionString": {
           "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "paste": null,
           "seedCheck": null
         },
         "tls": {
@@ -68,7 +63,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "serverLevel": null,
-        "agentCredential": null,
         "dialog": {
           "order": null,
           "labels": [
@@ -81,10 +75,6 @@
               "text": "Path prefix"
             }
           ],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
           "absentValues": []
         },
         "hostUriSchemes": [
