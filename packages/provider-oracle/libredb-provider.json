@@ -604,8 +604,7 @@
         "addColumn": "oracleAddColumn",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "oracleModifyColumn",
-        "dropTable": "dropTableBare",
-        "reasons": []
+        "dropTable": "dropTableBare"
       },
       "sqlStatements": {
         "identifierQuoting": "double-always",

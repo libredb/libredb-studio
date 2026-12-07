@@ -54,11 +54,6 @@ describe("the manifest", () => {
           '-- libSQL: Cannot alter column "{name}". SQLite cannot retype a column; recreate the table and copy the rows.',
       },
       dropColumn: "dropColumnStandard",
-      reasons: [
-        "SQLite cannot retype a column; recreate the table and copy the rows.",
-        "SQLite declares one only in CREATE TABLE; recreate the table and copy the rows.",
-        "Requires table recreation.",
-      ],
     });
   });
 

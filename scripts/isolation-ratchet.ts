@@ -753,10 +753,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   },
 ];
 
-/** The reason of every member the widened guard found held only at its none value and not yet read (#3252). */
-const UNCLASSIFIED_STAMPED =
-  "held only at its none value by an engine or package when the guard was widened to members several state (#3252); not yet read against the rule";
-
 /**
  * The reviewed verdicts on stamped required members, sorted by member: each stamped member outside the never-converted
  * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
@@ -1020,7 +1016,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a migration silently keeps a dropped default.",
   },
-  { member: "engines[].migrationDdl.reasons", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].migrationDdl.transactionWrapper",
     fails: "direction",

@@ -1,18 +1,16 @@
 /**
  * The package's manifest, libredb-provider.json: ClickHouse's declaration, its object model, its grants and the calls
  * its record serves, read as the SDK's validator reads it, the members a test below names held to the legacy
- * declaration and register row it was composed from.
+ * register row it was composed from.
  *
- * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (4ea90e7c0), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/clickhouse.json, and
- * `legacy-register-row.json` is ClickHouse's row of packages/grant-register/src/register.json. The package imports
- * nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
+ * The legacy text is copied under tests/fixtures from Studio's tree at the parent of the move (4ea90e7c0), as Studio
+ * held it: `legacy-register-row.json` is ClickHouse's row of packages/grant-register/src/register.json. The package
+ * imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from that copy.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
@@ -67,7 +65,6 @@ describe("the manifest", () => {
       addColumn: "addColumnStandard",
       dropColumn: "dropColumnStandard",
       dropTable: "dropTableStandard",
-      reasons: legacyDeclaration.migrationDdl.reasons,
     });
   });
 
@@ -150,8 +147,6 @@ describe("the manifest", () => {
         },
       },
     });
-    // The reason the removal line gives is one the declaration lists, as the legacy declaration listed it.
-    expect(ddl.reasons).toContain("REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column.");
   });
 
   test("the capability answers the legacy provider gave are stated as data: the page, the refresh pattern, Create Table, inline edit and test data", () => {

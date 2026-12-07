@@ -7168,7 +7168,7 @@
       "openedBy": "#3158",
       "legacy": "SNOWFLAKE_MODIFY_COLUMN in src/lib/db/providers/sql/snowflake/migration-ddl.ts@fd6431523 wrote a column's type change as ALTER COLUMN <column> SET DATA TYPE <type> and declined a new default in one comment line, -- Snowflake: Cannot set the default of column \"<column>\". ALTER COLUMN sets a default only to a sequence's NEXTVAL; recreate the column with its default. (tests/unit/db/migration-ddl/golden/snowflake.txt@fd6431523).",
       "now": "Snowflake's manifest states modifyColumn modifyColumnStandard, so the schema diff's migration writes ALTER COLUMN <column> TYPE <type>, which Snowflake reads as the same change, and a new default as ALTER COLUMN <column> SET DEFAULT <value>, which Snowflake refuses when the script runs unless the value is a sequence's NEXTVAL (measured over the migration golden's diff through the served entry); the index declines, the nullability and DROP DEFAULT lines are unchanged: the schema diff's migration view.",
-      "why": "Studio's shared migration functions hold no form of Snowflake's, and modifyColumnStandard is the one shared name for a column change; the declined default leaves the manifest's reasons with the index sentence alone."
+      "why": "Studio's shared migration functions hold no form of Snowflake's, and modifyColumnStandard is the one shared name for a column change, so the manifest declines no default."
     },
     {
       "id": "snowflake/resultPagination",

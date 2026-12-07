@@ -53,10 +53,6 @@ describe("the manifest", () => {
     expect(ddl.dropForeignKey).toEqual({
       decline: "-- DuckDB: Cannot drop a foreign key directly. Requires table recreation.",
     });
-    expect(ddl.reasons).toEqual([
-      "ALTER TABLE cannot add one yet; recreate the table and copy the rows.",
-      "Requires table recreation.",
-    ]);
   });
 
   test("the export writes a list, a MAP and a STRUCT cell by its composite form, and an INTERVAL by the package's typed literal", () => {

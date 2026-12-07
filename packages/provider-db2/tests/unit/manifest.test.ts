@@ -82,7 +82,6 @@ describe("the manifest", () => {
     expect(ddl.dropIndex).toBe("dropIndexBare");
     // The legacy text, the column's name filled by Studio as it filled it.
     expect(ddl.modifyColumn).toEqual({ decline: `-- Db2 LUW: Cannot alter column "{name}". ${reasons[0]}` });
-    expect(ddl.reasons).toEqual(reasons);
     expect(ddl.addColumn).toBe("addColumnStandard");
     expect(ddl.dropTable).toBe("dropTableStandard");
   });

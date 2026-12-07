@@ -3,7 +3,7 @@
  * catalog entry states and Studio's shared migration DDL functions, `MIGRATION_DDL_FUNCTIONS`, which bind each function
  * name a declaration gives to the function Studio's own source holds for that slot, for every engine alike.
  *
- * A refused form is its refusal line, no wrapper and its reasons, and names no function; a written form is its
+ * A refused form is its refusal line and no wrapper, and names no function; a written form is its
  * transaction wrapper, its CREATE TABLE form and its nine statement writers, each bound through the table.
  *
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
@@ -226,7 +226,7 @@ function modifyColumnOf(
 /**
  * The written row `entry` declares: its wrapper a frozen `{ begin, commit }` or null, its CREATE TABLE by
  * `createTableOf`, its nine writers bound by `bound`, `columnDef` and `modifyColumn` by `columnDefOf` and
- * `modifyColumnOf` where a slot states the data Studio writes it from, and its reasons a frozen copy in their order.
+ * `modifyColumnOf` where a slot states the data Studio writes it from.
  */
 function writtenOf(id: string, entry: WrittenEntry, own: PackageMigrationDdlFunctions): TableDdlWritten {
   const wrapper = entry.transactionWrapper;
@@ -243,14 +243,13 @@ function writtenOf(id: string, entry: WrittenEntry, own: PackageMigrationDdlFunc
     dropColumn: bound(id, own, "dropColumn", entry.dropColumn),
     modifyColumn: modifyColumnOf(id, entry, own),
     dropTable: bound(id, own, "dropTable", entry.dropTable),
-    reasons: Object.freeze([...entry.reasons]),
   });
 }
 
 /**
  * Engine `id`'s migration DDL row, composed from `entry`, its declared migration DDL, and `own`, its package's own
- * functions where Studio's server composes it (empty in the browser): a refused form as its refusal line, no wrapper
- * and a frozen copy of its reasons, naming no function; a written form by `writtenOf`, each slot a shared function by
+ * functions where Studio's server composes it (empty in the browser): a refused form as its refusal line and no
+ * wrapper, naming no function; a written form by `writtenOf`, each slot a shared function by
  * its vocabulary name for any engine, a package's own function from `own`, or a declined change's writer. The row and
  * every record in it are frozen.
  *
@@ -263,11 +262,7 @@ export function composeMigrationDdl(
   own: PackageMigrationDdlFunctions,
 ): MigrationDdlSpec {
   if (entry.tableDdl === "refused") {
-    return Object.freeze({
-      tableDdl: "refused",
-      refusal: entry.refusal,
-      reasons: Object.freeze([...entry.reasons]),
-    });
+    return Object.freeze({ tableDdl: "refused", refusal: entry.refusal });
   }
   return writtenOf(id, entry, own);
 }

@@ -49,7 +49,6 @@ export interface TableDdlRefused {
   readonly tableDdl: "refused";
   /** The one line after the header in place of any DDL ("-- <label>: Cannot generate table DDL. <reason>"). */
   readonly refusal: string;
-  readonly reasons: readonly string[];
 }
 
 export interface TableDdlWritten {
@@ -65,8 +64,6 @@ export interface TableDdlWritten {
   readonly dropColumn: (col: ColumnDiff, column: string, table: string) => string;
   readonly modifyColumn: (col: ColumnDiff, column: string, table: string) => readonly string[];
   readonly dropTable: (table: string) => string;
-  /** Every refusal sentence the row's writers can print, verbatim (spec 5.5 "each refusal's reason"); [] when none. */
-  readonly reasons: readonly string[];
 }
 
 export type MigrationDdlSpec = TableDdlRefused | TableDdlWritten;

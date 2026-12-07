@@ -772,10 +772,7 @@
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Redis: Cannot generate table DDL. Keys are not tables and have no column definitions to change.",
-        "reasons": [
-          "Keys are not tables and have no column definitions to change."
-        ]
+        "refusal": "-- Redis: Cannot generate table DDL. Keys are not tables and have no column definitions to change."
       },
       "policy": {
         "writeReach": "open",

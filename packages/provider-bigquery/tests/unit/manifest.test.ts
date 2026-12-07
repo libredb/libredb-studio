@@ -65,8 +65,11 @@ describe("the manifest", () => {
       modifyColumn:
         '-- BigQuery: Cannot alter column "{name}". BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules, and nothing else; write the change by hand.',
     };
+    // The legacy reasons list has no member in a manifest, since nothing read it (#3252).
+    const legacyMigrationDdl: Record<string, unknown> = { ...legacyDeclaration.migrationDdl };
+    delete legacyMigrationDdl.reasons;
     expect(ddl).toEqual({
-      ...legacyDeclaration.migrationDdl,
+      ...legacyMigrationDdl,
       createTable: {
         kind: "written",
         primaryKey: { decline: declined.primaryKey },

@@ -3,20 +3,18 @@
  * its caution and the calls its record serves, read as the SDK's validator reads it, the members a test below names
  * held to the legacy texts it was composed from.
  *
- * The four legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (543ead32f), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/trino.json, `legacy-register-row.json`
- * is Trino's row of packages/grant-register/src/register.json, `legacy-capabilities.json` is what the legacy
- * `TrinoProvider` answered from `getCapabilities()` and `getLabels()`, and `legacy-migration-ddl.json` is what each of
- * the legacy migration DDL functions (src/lib/db/providers/sql/trino/migration-ddl.ts) wrote, the column change for a
- * column named `price`. The package imports nothing of Studio's core, so a test below that holds a member to its legacy
- * text reads it from those copies.
+ * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (543ead32f), as
+ * Studio held them: `legacy-register-row.json` is Trino's row of packages/grant-register/src/register.json,
+ * `legacy-capabilities.json` is what the legacy `TrinoProvider` answered from `getCapabilities()` and `getLabels()`,
+ * and `legacy-migration-ddl.json` is what each of the legacy migration DDL functions
+ * (src/lib/db/providers/sql/trino/migration-ddl.ts) wrote, the column change for a column named `price`. The package
+ * imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyDdl from "../fixtures/legacy-migration-ddl.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -151,7 +149,6 @@ describe("the manifest", () => {
       "dropColumnStandard",
       "dropTableStandard",
     ]);
-    expect(ddl.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
   });
 
   test("the composite literal forms write ARRAY, MAP and ROW as the legacy writer did", () => {

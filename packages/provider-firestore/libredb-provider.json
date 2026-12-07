@@ -1554,10 +1554,7 @@
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Firestore: Cannot generate table DDL. A document store keeps no schema, so there is no column definition to change.",
-        "reasons": [
-          "A document store keeps no schema, so there is no column definition to change."
-        ]
+        "refusal": "-- Firestore: Cannot generate table DDL. A document store keeps no schema, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "none",

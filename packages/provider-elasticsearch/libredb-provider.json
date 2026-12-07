@@ -309,10 +309,7 @@
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Elasticsearch: Cannot generate table DDL. Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-        "reasons": [
-          "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
-        ]
+        "refusal": "-- Elasticsearch: Cannot generate table DDL. Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
       },
       "sqlStatements": {
         "identifierQuoting": "double",
@@ -794,10 +791,7 @@
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- OpenSearch: Cannot generate table DDL. OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-        "reasons": [
-          "OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
-        ]
+        "refusal": "-- OpenSearch: Cannot generate table DDL. OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
       },
       "sqlStatements": {
         "identifierQuoting": "backtick",

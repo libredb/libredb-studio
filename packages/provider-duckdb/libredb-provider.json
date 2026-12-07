@@ -552,11 +552,7 @@
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "modifyColumnStandard",
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "ALTER TABLE cannot add one yet; recreate the table and copy the rows.",
-          "Requires table recreation."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "policy": {
         "writeReach": "open",

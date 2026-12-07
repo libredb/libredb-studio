@@ -79,7 +79,6 @@ describe("the manifest", () => {
     // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
     expect(ddl.dropIndex).toBe("mysqlDropIndex");
     expect(ddl.dropForeignKey).toBe("mysqlDropForeignKey");
-    expect(ddl.reasons).toEqual([]);
     // The slots the shared functions write as MySQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
     expect(ddl.addColumn).toBe("addColumnStandard");

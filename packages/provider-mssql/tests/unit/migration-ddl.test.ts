@@ -132,8 +132,9 @@ describe("SQL Server's migration DDL", () => {
       addColumn: "mssqlAddColumn",
       dropIndex: "mssqlDropIndex",
       modifyColumn: "mssqlModifyColumn",
-      reasons: [],
     });
+    // No slot of the migration is a declined change.
+    expect(JSON.stringify(engine.migrationDdl)).not.toContain('"decline"');
     const names = readFunctionSlots(engine).names;
     expect(names).toContainEqual({ slot: "/migrationDdl/addColumn", name: "mssqlAddColumn" });
     expect(names).toContainEqual({ slot: "/migrationDdl/dropIndex", name: "mssqlDropIndex" });

@@ -61,9 +61,9 @@
  * writing fact is shared between engines, so nothing is refused across the set but a second declaration of one id.
  *
  * The migration DDL answers, per engine, its whole `migrationDdl` segment as the declaration states it: a refused form
- * as its refusal line and reasons, a written form as its transaction wrapper, its CREATE TABLE form, the names of its
- * statement writers and its reasons, which src/lib/db/migration-ddl/index.ts binds to Studio's own functions when it
- * composes each engine's migration DDL row. The segment holds no claim, and no migration DDL fact is shared between
+ * as its refusal line, a written form as its transaction wrapper, its CREATE TABLE form and the names of its statement
+ * writers, which src/lib/db/migration-ddl/index.ts binds to Studio's own functions when it composes each engine's
+ * migration DDL row. The segment holds no claim, and no migration DDL fact is shared between
  * engines, so nothing is refused across the set but a second declaration of one id.
  *
  * The claim requests answer, per engine, its whole `policy` and `mcp` segments and its five connection claims,
@@ -210,9 +210,8 @@ export interface SqlTextEntry {
 export type SqlWritingEntry = NonNullable<SqlWriting>;
 
 /**
- * One engine's migration DDL as its declaration authors it, the SDK's `MigrationDdl`: refused, with its refusal line
- * and reasons, or written, with its transaction wrapper, its CREATE TABLE form, each statement writer as its name and
- * its reasons.
+ * One engine's migration DDL as its declaration authors it, the SDK's `MigrationDdl`: refused, with its refusal line,
+ * or written, with its transaction wrapper, its CREATE TABLE form and each statement writer as its name.
  */
 export type MigrationDdlEntry = NonNullable<MigrationDdl>;
 

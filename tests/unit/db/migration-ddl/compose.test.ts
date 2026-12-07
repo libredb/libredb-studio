@@ -5,7 +5,7 @@
  * a composition at the slots a package may name one at.
  *
  * The golden files hold what the schema diff writes from the rows; this file holds the composition itself: a refused
- * form as its line, no wrapper and its reasons, naming no function; a written form with its wrapper, its CREATE TABLE
+ * form as its line and no wrapper, naming no function; a written form with its wrapper, its CREATE TABLE
  * form and its nine writers, each bound at its own slot or refused by name; and every row and record frozen. A package
  * engine's form, under an id generated at run time, binds Studio's shared functions by their vocabulary names and
  * writes each declined change's line (docs/providers/CONTRACT.md, clause S-19).
@@ -50,7 +50,6 @@ const REFUSED: { readonly id: string; readonly entry: RefusedEntry } = {
   entry: {
     tableDdl: "refused",
     refusal: "-- Acme: Cannot generate table DDL. The planted engine writes no DDL.",
-    reasons: ["The planted engine writes no DDL."],
   },
 };
 
@@ -93,7 +92,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "dropColumn",
       "modifyColumn",
       "dropTable",
-      "reasons",
     ]);
     expect(POSTGRES_ROW.tableDdl === "written" && POSTGRES_ROW.transactionWrapper).toEqual({
       begin: "BEGIN;",
@@ -101,15 +99,11 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     });
   });
 
-  test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
+  test("a refused declaration composes to its refusal line and no wrapper, naming no function", () => {
     const { id, entry } = REFUSED;
     const composed = composeMigrationDdl(id, entry, {});
-    expect(composed).toEqual({
-      tableDdl: "refused",
-      refusal: entry.refusal,
-      reasons: [...entry.reasons],
-    });
-    expect(Object.keys(composed)).toEqual(["tableDdl", "refusal", "reasons"]);
+    expect(composed).toEqual({ tableDdl: "refused", refusal: entry.refusal });
+    expect(Object.keys(composed)).toEqual(["tableDdl", "refusal"]);
   });
 
   test("a written declaration's CREATE TABLE is written with its key writers or refused with its line writer", () => {
@@ -137,10 +131,9 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   });
 
   test("the rows and their records are frozen", () => {
-    // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
+    // A composition answers a copy: the wrapper is its own, not the entry's.
     const entry = POSTGRES_ENTRY;
     const composed = composeMigrationDdl("postgres", entry, {});
-    expect(composed.reasons).not.toBe(entry.reasons);
     expect(composed.tableDdl === "written" && composed.transactionWrapper).not.toBe(entry.transactionWrapper);
     expect(frozenThrough(composed)).toBe(true);
   });
@@ -183,7 +176,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         primaryKey: "createTablePrimaryKeyStandard",
         foreignKey: "createTableForeignKey",
       },
-      reasons: REFUSED.entry.reasons,
     } as const;
     expect(() => composeMigrationDdl(REFUSED.id, ownForeignKey, {})).toThrow(
       `${REFUSED.id} names the function "createTableForeignKey", which Studio holds no function for.`,
@@ -229,7 +221,6 @@ function sharedEntry(): Extract<MigrationDdlEntry, { readonly tableDdl: "written
     dropColumn: "dropColumnStandard",
     modifyColumn: "modifyColumnStandard",
     dropTable: "dropTableStandard",
-    reasons: [],
   };
 }
 

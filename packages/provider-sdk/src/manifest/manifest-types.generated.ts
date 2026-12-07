@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "47ee8d0506850e8d102bcdc1407b4d9b9e247d40a48313783a7f904154459b4b";
+export const MANIFEST_SCHEMA_SHA256 = "c7332521f1002ba77f2da6acda438979d46cc5400e7ce5b23bfe72b43af5875c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2390,14 +2390,13 @@ export type CommentLines = string;
 /** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. At columnDef, dropIndex, dropForeignKey, addColumn, dropColumn and modifyColumn (the SDK's PACKAGE_MIGRATION_DDL_SLOTS) a package's engine may name a function of its own instead, which its function table exports and Studio calls on its server, so its migration is written there; such a name may not be a shared function of another slot. Every other slot of a package's engine names a shared function or states a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
 export type MigrationDdl = MigrationDdlRefused | MigrationDdlWritten | null;
 
-/** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement and the reasons the line gives. It states no transaction wrapper, since an engine that writes no table DDL has nothing to wrap. */
+/** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement. It states no transaction wrapper, since an engine that writes no table DDL has nothing to wrap. */
 export interface MigrationDdlRefused {
   readonly tableDdl: "refused";
   readonly refusal: MigrationRefusal;
-  readonly reasons: DdlReasons;
 }
 
-/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
+/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. */
 export interface MigrationDdlWritten {
   readonly tableDdl: "written";
   readonly transactionWrapper: TransactionWrapper;
@@ -2412,7 +2411,6 @@ export interface MigrationDdlWritten {
   readonly dropColumn: MigrationSlot;
   readonly modifyColumn: ModifyColumnSlot;
   readonly dropTable: MigrationSlot;
-  readonly reasons: DdlReasons;
 }
 
 /** The statements the migration writes on a line of their own before its first statement and after its last; null where the migration is not wrapped in a transaction. */
@@ -2490,12 +2488,6 @@ export interface MigrationDecline {
 
 /** A declined change's line: one SQL comment line, -- and a space, then text up to 1024 characters in all, a brace only in a fill {name}, a lower-case letter then up to 31 lower-case letters or digits, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
 export type MigrationDeclineLine = string;
-
-/** Every refusal sentence the engine's migration DDL can print, each once, in the row's order; an empty list where it prints none. */
-export type DdlReasons = readonly DdlReason[];
-
-/** One refusal sentence, 1 to 1024 characters with no line break, since every sentence a writer prints is printed inside a comment line. */
-export type DdlReason = string;
 
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;

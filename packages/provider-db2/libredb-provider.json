@@ -429,10 +429,7 @@
         "modifyColumn": {
           "decline": "-- Db2 LUW: Cannot alter column \"{name}\". Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "double",

@@ -228,8 +228,7 @@
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "modifyColumnStandard",
-        "dropTable": "dropTableStandard",
-        "reasons": []
+        "dropTable": "dropTableStandard"
       },
       "policy": {
         "writeReach": "open",

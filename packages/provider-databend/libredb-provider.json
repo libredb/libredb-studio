@@ -430,13 +430,7 @@
         "modifyColumn": {
           "decline": "-- Databend: Cannot alter column \"{name}\". Databend has ALTER TABLE ... MODIFY COLUMN, but the MySQL spelling this generator writes fails NOT NULL on an empty table and silently drops an existing default it does not restate; write the change by hand."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "Databend has ALTER TABLE ... MODIFY COLUMN, but the MySQL spelling this generator writes fails NOT NULL on an empty table and silently drops an existing default it does not restate; write the change by hand.",
-          "Databend: Cannot generate index DDL. Its indexes are inverted, ngram, vector and spatial search indexes, which the diff does not record; write the index change by hand.",
-          "The engine has no foreign-key constraint.",
-          "Databend's CREATE TABLE has no primary-key constraint."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "backtick-always",

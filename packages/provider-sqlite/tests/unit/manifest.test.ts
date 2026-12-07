@@ -52,10 +52,6 @@ describe("the manifest", () => {
       dropForeignKey: { decline: "-- SQLite: Cannot drop foreign key directly. Requires table recreation." },
       dropColumn: "dropColumnStandard",
       modifyColumn: { decline: '-- SQLite: Cannot alter column "{name}" type directly. Requires table recreation.' },
-      reasons: [
-        "A foreign key is declarable only as a CREATE TABLE constraint; recreate the table and copy the rows.",
-        "Requires table recreation.",
-      ],
     });
   });
 

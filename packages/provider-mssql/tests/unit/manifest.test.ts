@@ -76,7 +76,7 @@ describe("the manifest", () => {
     expect(ddl.addColumn).toBe("mssqlAddColumn");
     expect(ddl.dropIndex).toBe("mssqlDropIndex");
     expect(ddl.modifyColumn).toBe("mssqlModifyColumn");
-    expect(ddl.reasons).toEqual([]);
+    expect(JSON.stringify(ddl)).not.toContain('"decline"');
     // The slots the shared functions write as SQL Server takes them stay the declaration's.
     expect(ddl.transactionWrapper).toEqual({ begin: "BEGIN TRANSACTION;", commit: "COMMIT;" });
     expect(ddl.createIndex).toBe("createIndexStandard");

@@ -752,10 +752,7 @@
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- RabbitMQ: Cannot generate table DDL. A stream holds messages, not rows with declared columns, so there is no column definition to change.",
-        "reasons": [
-          "A stream holds messages, not rows with declared columns, so there is no column definition to change."
-        ]
+        "refusal": "-- RabbitMQ: Cannot generate table DDL. A stream holds messages, not rows with declared columns, so there is no column definition to change."
       },
       "policy": {
         "writeReach": "none",

@@ -32,5 +32,4 @@ export const NO_CONNECTION_MIGRATION_DDL: MigrationDdlSpec = {
   dropColumn: standardDropColumn,
   modifyColumn: standardModifyColumn,
   dropTable: standardDropTable,
-  reasons: [],
 };

@@ -521,8 +521,7 @@
             "removeDroppedDefault": null
           }
         },
-        "dropTable": "dropTableStandard",
-        "reasons": []
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "backtick",

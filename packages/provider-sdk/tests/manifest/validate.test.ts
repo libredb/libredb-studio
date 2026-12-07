@@ -299,7 +299,6 @@ const WRITTEN_MIGRATION_DDL_MEMBERS = [
   "dropColumn",
   "modifyColumn",
   "dropTable",
-  "reasons",
 ] as const;
 
 /**
@@ -324,7 +323,6 @@ function writtenMigrationDdl(): Json {
     dropColumn: "dropColumnStandard",
     modifyColumn: "modifyColumnStandard",
     dropTable: "dropTableStandard",
-    reasons: [],
   };
 }
 
@@ -350,12 +348,11 @@ function declined(line: string): Json {
   return { decline: line };
 }
 
-/** A migration DDL segment that refuses table DDL, with its one comment line and the reason the line gives. */
+/** A migration DDL segment that refuses table DDL, with its one comment line. */
 function refusedMigrationDdl(): Json {
   return {
     tableDdl: "refused",
     refusal: "-- ExampleDB: Cannot generate table DDL. A bucket holds documents, not rows with declared columns.",
-    reasons: ["A bucket holds documents, not rows with declared columns."],
   };
 }
 
@@ -3144,12 +3141,6 @@ describe("schema refusals", () => {
       Object.assign(migrationDdlOf(m), {
         transactionWrapper: null,
         createTable: { kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table here.") },
-        reasons: [
-          "Each table needs a primary key.",
-          "An index is written by its own statement.",
-          "A column type is changed by recreating the table.",
-          "A foreign key is not enforced.",
-        ],
       });
     });
     const refused = manifest((m) => (m.engines[0].migrationDdl = refusedMigrationDdl()));
@@ -3184,25 +3175,6 @@ describe("schema refusals", () => {
     }
     expect(refusalsFor(refusing("-- ExampleDB: Cannot generate table DDL. Rows have no columns."))).toEqual([]);
     expect(refusalsFor(refusing(`-- ${"a".repeat(1021)}`))).toEqual([]);
-  });
-
-  test("a migration DDL reason that is not one line, or is listed twice, is one no-variant refusal at the segment", () => {
-    const giving = (reasons: readonly string[]) => manifest((m) => (migrationDdlOf(m).reasons = reasons));
-    const distinct = (count: number) => Array.from({ length: count }, (_, index) => `Reason ${index}.`);
-    for (const reasons of [
-      ["A reason.\nDROP TABLE t;"],
-      ["A reason.\r"],
-      ["A reason. "],
-      [""],
-      ["A reason.", "A reason."],
-      distinct(65),
-      ["a".repeat(1025)],
-    ]) {
-      expect(refusalsFor(giving(reasons))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
-    }
-    expect(refusalsFor(giving(["A reason.", "Another reason."]))).toEqual([]);
-    expect(refusalsFor(giving(distinct(64)))).toEqual([]);
-    expect(refusalsFor(giving(["a".repeat(1024)]))).toEqual([]);
   });
 
   test("a transaction wrapper statement that is not words ending in one semicolon is one no-variant refusal at the segment", () => {
@@ -3253,7 +3225,7 @@ describe("schema refusals", () => {
       { ...written, tableDdl: "partial" },
       { ...written, bogus: "bogus" },
       ...WRITTEN_MIGRATION_DDL_MEMBERS.map((member) => without(written, member)),
-      ...["tableDdl", "refusal", "reasons"].map((member) => without(refused, member)),
+      ...["tableDdl", "refusal"].map((member) => without(refused, member)),
     ];
 
     for (const value of changed) {
@@ -3334,7 +3306,6 @@ describe("schema refusals", () => {
         addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {column}. Recreate the table."),
         dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key directly. Requires table recreation."),
         modifyColumn: declined('-- ExampleDB: Cannot alter column "{name}". Recreate the table.'),
-        reasons: ["Recreate the table.", "Requires table recreation."],
       }),
     );
     const longest = manifest((m) => (migrationDdlOf(m).dropTable = declined(`-- ${"a".repeat(1021)}`)));
@@ -12999,7 +12970,6 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
           tableDdl: "refused",
           refusal: "-- ExampleDB: Cannot generate table DDL. A topic holds no columns.",
           ...(wrapper ? { transactionWrapper: null } : {}),
-          reasons: ["A topic holds no columns."],
         };
       });
     expect(refusalsFor(refused(false))).toEqual([]);
@@ -13846,5 +13816,18 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
       refusal("no-variant", `${SQL_WRITING}/temporalLiteral`),
     ]);
     expect(validator.validateEngine(named.engines[0]).admitted).toBe(false);
+  });
+
+  test("a migration stating reasons, in either form, is refused as a key the form does not name", () => {
+    // No reader acts on the sentences, so the member is gone (#3252); each form is a branch of the migration's oneOf,
+    // so the key fails every branch and the refusal is the segment's no-variant, as any other unknown key is.
+    const MIGRATION = `${ENGINE}/migrationDdl`;
+    const giving = (form: Json) =>
+      manifest((m) => (m.engines[0].migrationDdl = { ...form, reasons: [`${randomUUID()}.`] }));
+    const refused = refusedMigrationDdl();
+
+    expect(refusalsFor(giving(migrationDdlOf(manifest())))).toEqual([refusal("no-variant", MIGRATION)]);
+    expect(refusalsFor(giving(refused))).toEqual([refusal("no-variant", MIGRATION)]);
+    expect(refusalsFor(manifest((m) => (m.engines[0].migrationDdl = refused)))).toEqual([]);
   });
 });

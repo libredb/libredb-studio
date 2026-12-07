@@ -1117,7 +1117,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
   test("a package engine's declared refusal, and one stating no migration DDL, are written under the header", () => {
     const refusal = `-- Acme: Cannot generate table DDL. ${randomUUID()}`;
     const { id, engine } = plantedMigrationEngine((_ddl, members) => {
-      members.migrationDdl = { tableDdl: "refused", refusal, reasons: [] };
+      members.migrationDdl = { tableDdl: "refused", refusal };
     });
     expect(frozenMigration(FULL_DIFF, engine)).toBe(
       `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${refusal}`,

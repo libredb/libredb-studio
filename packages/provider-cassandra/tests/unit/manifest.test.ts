@@ -128,13 +128,6 @@ describe("the manifest", () => {
     expect(ddl.addColumn).toBe("cassandraAddColumn");
     expect(ddl.columnDef).toBe("cassandraColumnDef");
     expect(ddl.dropColumn).toBe("cassandraDropColumn");
-    expect(legacyDeclaration.migrationDdl.reasons).toEqual([
-      NO_CREATE_TABLE,
-      NO_COLUMN_MODIFICATION,
-      NO_FOREIGN_KEY_CLAUSE,
-      NO_FOREIGN_KEY_TO_DROP,
-    ]);
-    expect(ddl.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
     // The slots the shared functions write as CQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toBeNull();
     expect(ddl.createIndex).toBe("createIndexStandard");

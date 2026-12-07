@@ -85,14 +85,16 @@ describe("the manifest", () => {
 
   test("the migration declines an index change in the legacy writers' words and modifies a column in Studio's standard form", () => {
     // The legacy writers printed the index decline as a whole line; the legacy modify writer's refusal of a default
-    // is no longer printed, since Studio's standard form writes SET DEFAULT, so its sentence leaves the reasons.
+    // is no longer printed, since Studio's standard form writes SET DEFAULT. The legacy reasons list has no member in
+    // a manifest, since nothing read it (#3252).
     expect(legacyDeclaration.migrationDdl.modifyColumn).toBe("modifyColumn");
+    const legacyMigrationDdl: Record<string, unknown> = { ...legacyDeclaration.migrationDdl };
+    delete legacyMigrationDdl.reasons;
     expect(engine?.migrationDdl).toEqual({
-      ...legacyDeclaration.migrationDdl,
+      ...legacyMigrationDdl,
       createIndex: { decline: INDEX_DECLINE },
       dropIndex: { decline: INDEX_DECLINE },
       modifyColumn: "modifyColumnStandard",
-      reasons: [legacyDeclaration.migrationDdl.reasons[0]],
     } as never);
     expect(INDEX_DECLINE).toBe(`-- ${legacyDeclaration.migrationDdl.reasons[0]}`);
   });

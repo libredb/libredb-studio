@@ -453,8 +453,7 @@
         "addColumn": "mssqlAddColumn",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": "mssqlModifyColumn",
-        "dropTable": "dropTableStandard",
-        "reasons": []
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": null,

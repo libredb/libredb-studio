@@ -306,10 +306,7 @@
       },
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Apache Druid: Cannot generate table DDL. Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task.",
-        "reasons": [
-          "Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task."
-        ]
+        "refusal": "-- Apache Druid: Cannot generate table DDL. Druid SQL has no ALTER TABLE; rewrite the datasource with REPLACE INTO through an MSQ task."
       },
       "sqlStatements": {
         "identifierQuoting": "double-always",

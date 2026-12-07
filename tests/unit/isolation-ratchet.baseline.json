@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 162,
-    "contract.unclassifiedStampedMembers": 1,
+    "contract.unclassifiedStampedMembers": 0,
     "contract.smallestEngineMembers": 60,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
@@ -409,9 +409,7 @@
       "runtime.native[].targets[].libraries",
       "runtime.stateDirectory"
     ],
-    "contract.unclassifiedStampedMemberNames": [
-      "engines[].migrationDdl.reasons"
-    ],
+    "contract.unclassifiedStampedMemberNames": [],
     "contract.smallestEngineMemberNames": [
       "engines[].connection",
       "engines[].connection.connectionString",

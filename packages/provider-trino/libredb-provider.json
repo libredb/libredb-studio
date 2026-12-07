@@ -411,13 +411,7 @@
         "modifyColumn": {
           "decline": "-- Trino: Cannot alter column \"{name}\". Whether a column can be retyped is the connector's answer, not Trino's; run the change in the system the catalog points at."
         },
-        "dropTable": "dropTableStandard",
-        "reasons": [
-          "Whether a column can be retyped is the connector's answer, not Trino's; run the change in the system the catalog points at.",
-          "Trino: Cannot generate index DDL. Indexes belong to the connector's underlying system, not Trino SQL.",
-          "The engine has no foreign-key constraint.",
-          "Trino SQL has no primary-key constraint."
-        ]
+        "dropTable": "dropTableStandard"
       },
       "sqlStatements": {
         "identifierQuoting": "double",

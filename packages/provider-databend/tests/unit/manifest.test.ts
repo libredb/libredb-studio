@@ -164,12 +164,11 @@ describe("the manifest", () => {
     expect([decline(migration.modifyColumn).replace("{name}", legacyMigration.column)]).toEqual(
       legacyMigration.modifyColumn,
     );
-    // The standard slots and the reasons stay as the declaration named them.
+    // The standard slots stay as the declaration named them.
     expect(migration.columnDef).toBe(legacyDeclaration.migrationDdl.columnDef);
     expect(migration.addColumn).toBe(legacyDeclaration.migrationDdl.addColumn);
     expect(migration.dropColumn).toBe(legacyDeclaration.migrationDdl.dropColumn);
     expect(migration.dropTable).toBe(legacyDeclaration.migrationDdl.dropTable);
-    expect(migration.reasons).toEqual(legacyDeclaration.migrationDdl.reasons);
   });
 
   test("a connection that names a Warehouse, or whose host is under a Databend Cloud domain, resumes billed compute", () => {

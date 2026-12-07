@@ -163,16 +163,8 @@ describe("the manifest", () => {
       legacyDdl.modifyColumn.columnName.replace(/[\r\n\u2028\u2029]/g, " "),
     );
     expect([filled]).toEqual(legacyDdl.modifyColumn.lines);
-    // The shared writers and the reasons stay as declared.
-    for (const slot of [
-      "tableDdl",
-      "transactionWrapper",
-      "columnDef",
-      "addColumn",
-      "dropColumn",
-      "dropTable",
-      "reasons",
-    ]) {
+    // The shared writers stay as declared.
+    for (const slot of ["tableDdl", "transactionWrapper", "columnDef", "addColumn", "dropColumn", "dropTable"]) {
       expect(ddl[slot]).toEqual((legacyDeclaration.migrationDdl as Record<string, unknown>)[slot]);
     }
   });
