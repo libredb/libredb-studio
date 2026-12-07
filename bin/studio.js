@@ -56,6 +56,7 @@ import {
   bundledProvidersEnv,
   extractArchive,
   DEFAULT_PORT,
+  launchDirectoryEnv,
   startupUrl,
   LauncherUsageError,
   LOOPBACK_PLAINTEXT_FLAG,
@@ -379,6 +380,9 @@ function startServer(payloadDir, port, host) {
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));
+  // The directory the command was run from, always: the server resolves a relative value of a variable a provider
+  // package's manifest declares as a path against it, as resolvePathVariables above does for Studio's own.
+  Object.assign(env, launchDirectoryEnv(process.cwd()));
   // Studio's shutdown handler ends the server on SIGTERM and SIGINT where it runs on Node.js, this launcher's
   // own runtime (docs/DISTRIBUTION.md, "Stopping the server"); presence is read from process.env, as above.
   Object.assign(env, manualSignalHandlingEnv(process.versions, process.env[MANUAL_SIGNAL_HANDLING_VARIABLE]));

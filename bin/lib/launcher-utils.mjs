@@ -54,8 +54,6 @@ export function mcpUrlFor(hostname, port) {
  *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
  * - WORKFLOW_LOCAL_DATA_DIR, AGENT_MODEL_TUNING_PATH: src/lib/agent/config.ts
- * - ORACLE_CLIENT_LIB_DIR: packages/provider-oracle/src/thick-mode.ts (Thick mode libDir), read through the open's
- *   declared environment
  * - NODE_EXTRA_CA_CERTS: read by Node itself when server.js starts, and by src/lib/db/trust-material.ts, which the boot
  *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for Db2 (docs/OIDC.md)
  * - GOOGLE_APPLICATION_CREDENTIALS: src/lib/db/auth/google/credentials.ts, read only on a provider's
@@ -67,9 +65,13 @@ export function mcpUrlFor(hostname, port) {
  * - OPENSHIFT_OAUTH_TOKEN_FILE, OPENSHIFT_API_CA_FILE: src/lib/openshift-auth/config.ts, read only in openshift sign-in
  * - LIBREDB_PROVIDERS_DIR: src/lib/provider-host/providers-dir.ts, read once at boot
  *
+ * A variable only a provider package reads is not listed: its manifest declares it as a path (`runtime.env[].path`),
+ * and the server resolves a relative value against the directory launchDirectoryEnv states. tests/unit/launcher-utils.test.ts
+ * holds every entry here to one a file under src names.
+ *
  * The guard in tests/unit/launcher-utils.test.ts fails when .env.example documents a *_PATH, *_DIR
- * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES, and is not of
- * SAMPLE_PATH_VARIABLE_FORM.
+ * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES, is not of
+ * SAMPLE_PATH_VARIABLE_FORM, and is declared as a path by no provider package's manifest.
  */
 export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
@@ -78,7 +80,6 @@ export const PATH_VARIABLES = Object.freeze([
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
-  "ORACLE_CLIENT_LIB_DIR",
   "NODE_EXTRA_CA_CERTS",
   "GOOGLE_APPLICATION_CREDENTIALS",
   "GOVERNANCE_PRIVATE_KEYS_FILE",
@@ -252,6 +253,26 @@ export const BUNDLED_PROVIDERS_REFUSAL =
  */
 export function bundledProvidersEnv(payloadDir) {
   return { [BUNDLED_PROVIDERS_VARIABLE]: path.resolve(payloadDir, "providers") };
+}
+
+/**
+ * The variable that names the directory the launcher was run from (src/lib/provider-host/launch-directory.ts reads
+ * it). It is a copy of `LAUNCH_DIRECTORY_VARIABLE` in that module, which tests/unit/launcher-utils.test.ts holds equal
+ * to this one.
+ */
+export const LAUNCH_DIRECTORY_VARIABLE = "LIBREDB_LAUNCH_DIRECTORY";
+
+/**
+ * The launch directory the launcher hands the server: the directory it was run from, always, over any value the
+ * caller set, since the server runs from the payload cache and no other directory is the one the operator typed a
+ * relative path in. The server resolves a relative value of a variable a provider package's manifest declares as a
+ * path against it. Pure.
+ *
+ * @param {string} cwd the launcher's working directory, absolute (process.cwd())
+ * @returns {Record<string, string>}
+ */
+export function launchDirectoryEnv(cwd) {
+  return { [LAUNCH_DIRECTORY_VARIABLE]: cwd };
 }
 
 /** The variable that, set to `true`, gives Studio's shutdown handler the exit (src/lib/shutdown-handler.ts reads it). */
