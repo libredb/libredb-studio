@@ -10280,6 +10280,25 @@ describe("proxy variables", () => {
   });
 });
 
+describe("a declared variable whose value is a path", () => {
+  const purpose = `purpose-${randomUUID()}`;
+  const declared = (stated?: unknown) =>
+    manifest(
+      (m) => (m.runtime.env = [{ name: "EXAMPLEDB_HOME", purpose, ...(stated === undefined ? {} : { path: stated }) }]),
+    );
+
+  test("a manifest whose environment declaration states path is admitted, and one stating path false is refused as default-stated", () => {
+    // Absence is the member's only spelling of a variable of any other kind (#3257).
+    expect(refusalsFor(declared(true))).toEqual([]);
+    expect(refusalsFor(declared())).toEqual([]);
+    expect(refusalsFor(declared(false))).toEqual([refusal("default-stated", "/runtime/env/0/path")]);
+    expect(refusalsFor(declared("yes"))).toEqual([
+      refusal("value-not-allowed", "/runtime/env/0/path"),
+      refusal("wrong-type", "/runtime/env/0/path"),
+    ]);
+  });
+});
+
 describe("the runtime state directory", () => {
   const purpose = `purpose-${randomUUID()}`;
   const stated = (name: string, environment = "ACME_STATE_ROOT", env: string[] | null = ["ACME_STATE_ROOT"]) =>
