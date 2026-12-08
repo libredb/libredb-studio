@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "dfbf45d0973fc3c4011938c4b15d43e2859d00ac3f95c9abfa361d42666fd565";
+export const MANIFEST_SCHEMA_SHA256 = "8f92d3c654a939d3086caa8bd89dfbb5e53f05271f28c205af12a8adc1338b9f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2466,15 +2466,18 @@ export interface TypeVocabulary {
   readonly numericWrapper?: TypePattern;
 }
 
-/** The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind, but boolean, which is left out where no name is a boolean. */
+/** The bare declared type names of each inferred kind, each name under one kind only: an empty list where no name is text or numeric, and each of integer, boolean, timestamp and binary left out where no name is of that kind. */
 export interface TypeFamilies {
   readonly text: DeclaredTypeNames;
-  readonly integer: DeclaredTypeNames;
+  /** The bare declared type names of the integer kind, each once; left out where no name is of the integer kind. */
+  readonly integer?: readonly DeclaredTypeName[];
   readonly numeric: DeclaredTypeNames;
   /** The bare declared type names of the boolean kind, each once; left out where no name is a boolean. */
   readonly boolean?: readonly DeclaredTypeName[];
-  readonly timestamp: DeclaredTypeNames;
-  readonly binary: DeclaredTypeNames;
+  /** The bare declared type names of the timestamp kind, each once; left out where no name is of the timestamp kind. */
+  readonly timestamp?: readonly DeclaredTypeName[];
+  /** The bare declared type names of the binary kind, each once; left out where no name is of the binary kind. */
+  readonly binary?: readonly DeclaredTypeName[];
 }
 
 /** Bare declared type names, each once. */

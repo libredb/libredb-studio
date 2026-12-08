@@ -583,6 +583,11 @@
       "file": "vscode-extension/package.json",
       "member": "keywords",
       "reason": "the VS Code extension's Marketplace keywords: store listing copy that names the served engines, written with the documents in M18b (Q6)"
+    },
+    {
+      "file": "distribution/showcase-order.json",
+      "member": "engines",
+      "reason": "the login showcase's order: a distribution fact naming each shipped engine once, pinned by tests/unit/login-showcase.test.ts, so a new engine adds its line here and nowhere in core"
     }
   ]
 }

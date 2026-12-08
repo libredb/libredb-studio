@@ -274,7 +274,7 @@ function inlineEditOf(edit: SqlWritingFacts["inlineEdit"], bind: Binder) {
 
 /**
  * The type vocabulary `vocabulary` declares: the bare type families as one record of each name to its kind, built kind
- * by kind in the declared kind order, the boolean family a declaration leaves out composed as no name (`absentReading`), and each pattern
+ * by kind in the declared kind order, the integer, boolean, timestamp and binary families a declaration leaves out composed as no name (`absentReading`), and each pattern
  * compiled once, here, from its source and flags, a numeric wrapper it leaves out (`absentReading`) from `NO_TYPE_WRAPPER`'s,
  * which matches no type, so every declared type is read as it stands. The record is frozen and the patterns are not, since a RegExp's
  * `lastIndex` is the engine's to write.
@@ -283,7 +283,11 @@ function vocabularyOf(vocabulary: SqlWritingFacts["export"]["typeVocabulary"]): 
   const declared = vocabulary.bareTypeFamily;
   const families: Readonly<Record<InferredKind, readonly string[]>> = {
     ...declared,
+    integer: declared.integer ?? absentReading("engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.integer"),
     boolean: declared.boolean ?? absentReading("engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean"),
+    timestamp:
+      declared.timestamp ?? absentReading("engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.timestamp"),
+    binary: declared.binary ?? absentReading("engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.binary"),
   };
   const bareTypeFamily: Record<string, InferredKind> = Object.fromEntries(
     (Object.entries(families) as [InferredKind, readonly string[]][]).flatMap(([kind, names]) =>

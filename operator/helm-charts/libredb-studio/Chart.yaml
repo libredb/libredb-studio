@@ -1,8 +1,8 @@
 apiVersion: v2
 name: libredb-studio
-description: Web-based SQL IDE for cloud-native teams supporting forty-two engines - PostgreSQL, MySQL, SQLite, DuckDB, Oracle, Db2 LUW, SQL Server, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark, Apache Cassandra, libSQL, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB, InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B
+description: Web-based SQL IDE for cloud-native teams supporting forty-three engines - PostgreSQL, MySQL, SQLite, DuckDB, Oracle, Db2 LUW, Firebird, SQL Server, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark, Apache Cassandra, libSQL, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB, InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B
 type: application
-version: 0.1.120
+version: 0.1.121
 appVersion: "1.3.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -52,6 +52,9 @@ keywords:
   # evaluator who searches by vendor types, since the product is IBM Db2.
   - db2
   - ibm-db2
+  # One keyword, like etcd above: `firebird` is the type-id and the word an evaluator looking for a
+  # Firebird client types, so there is no second spelling to catch.
+  - firebird
   # Two keywords, like the prometheus pair above: `neo4j` is the type-id and the product, and
   # `cypher` is what an evaluator looking for a Cypher client types.
   - neo4j
@@ -362,7 +365,10 @@ annotations:
   # the first default image the openshift-mode floor accepts, and the first that reads the
   # OpenShift, access review and Kubernetes discovery values 0.1.110 to 0.1.118 added. No
   # template or value moves; the default image tag is the change.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.121 changes no packaged template and no value - it names one more engine in the
+  # description and the keywords, Firebird, which is a new provider in the app rather than a chart
+  # change.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
       image: ghcr.io/libredb/libredb-studio:1.3.0
@@ -382,12 +388,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "MCP and the read-only agent read on many more engines, each MCP token lists only its own tools, and inspect_schema reports foreign keys under a deadline"
-    - "A seed connection can carry a separate agent credential, and the connection form shows a fixed Read-only label where Studio has no write path"
-    - "Action required: an OPC UA seed must declare agentReadRoots, or agents and MCP can no longer read it"
-    - "TOTP enrolment shows a QR code, and the OIDC callback keeps the configured base path"
-    - "Hardening of the AI prompt routes and of seed connection input, plus fixes on Redis, SQL Server, Kafka, MQTT, Db2 and data profiling"
-    - "Track app release 1.3.0 (appVersion bump; default image tag follows)"
+    - "Name Firebird in the description and the keywords"
 dependencies:
   - name: postgresql
     version: "16.x.x"

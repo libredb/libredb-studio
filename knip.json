@@ -43,6 +43,9 @@
     "packages/provider-etcd": {
       "entry": ["tests/live/etcd-agent-boundary.ts"]
     },
+    "packages/provider-firebird": {
+      "entry": ["native-absent.cjs", "tests/live/*.ts", "tests/live/*.mjs"]
+    },
     "packages/provider-firestore": {
       "entry": ["tests/live/*.ts"]
     },

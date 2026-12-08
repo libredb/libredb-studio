@@ -244,6 +244,25 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(named.export.typeVocabulary.bareTypeFamily.bit).toBe("boolean");
   });
 
+  test("a writing row without integer, timestamp or binary type names composes no name of that kind", () => {
+    // An engine whose result carries the parameters of each such type, or has none, leaves the family out; the
+    // composition writes its none, no name read as that kind, and still reads every family it states.
+    const exportFacts = structuredClone(LIBREDB_WRITING.export);
+    const { bareTypeFamily } = exportFacts.typeVocabulary;
+    for (const kind of ["integer", "timestamp", "binary"] as const) Reflect.deleteProperty(bareTypeFamily, kind);
+    const row = composeSqlWriting(
+      "libredb",
+      {
+        ...LIBREDB_WRITING,
+        export: { ...exportFacts, typeVocabulary: { ...exportFacts.typeVocabulary, bareTypeFamily } },
+      },
+      {},
+    );
+    const kinds = new Set(Object.values(row.export.typeVocabulary.bareTypeFamily));
+    for (const kind of ["integer", "timestamp", "binary"]) expect(kinds.has(kind as never)).toBe(false);
+    expect(kinds.has("text")).toBe(true);
+  });
+
   test("a type vocabulary that leaves its numeric wrapper out reads every declared type as it stands", () => {
     // An engine whose driver declares no type in a wrapper's spelling leaves the wrapper out (#3253); the composition
     // writes its none, the pattern that matches no type.

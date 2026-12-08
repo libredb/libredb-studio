@@ -20,10 +20,10 @@ import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 
 describe("the shipped engines", () => {
-  test("the shipped engines are the in-repo provider packages' engines, 43 in all, each id once", () => {
+  test("the shipped engines are the in-repo provider packages' engines, 44 in all, each id once", () => {
     const engines = shippedEngines();
-    expect(engines).toHaveLength(43);
-    expect(new Set(shippedEngineIds()).size).toBe(43);
+    expect(engines).toHaveLength(44);
+    expect(new Set(shippedEngineIds()).size).toBe(44);
     const manifestIds = providerPackageDirectories(ROOT).flatMap((directory: string) => {
       const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
         engines: { id: string }[];
@@ -48,8 +48,8 @@ describe("the shipped engines", () => {
     // The one place these numerals live. An engine added to or removed from the repository moves them here and
     // nowhere else.
     const external = shippedEngines().filter(({ declaration }) => declaration.location === "external");
-    expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([43, 42, 29]);
-    expect(publishedConnectableProductCount()).toBe(71);
+    expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([44, 43, 29]);
+    expect(publishedConnectableProductCount()).toBe(72);
   });
 });
 

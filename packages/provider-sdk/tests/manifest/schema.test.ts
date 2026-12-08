@@ -665,7 +665,9 @@ describe("the manifest schema", () => {
     // bare boolean type name leaves its family out (#3247); so does one that adds no query opener or set operator to
     // the shared ones (#3253).
     expect(optional("updateTargetWords")).toEqual(["extraQueryOpeners", "extraSetOperators", "selectListHeads"]);
-    expect(optional("typeFamilies")).toEqual(["boolean"]);
+    // An engine whose result carries the parameters of each integer, timestamp or binary type, or has none, leaves that
+    // family out too.
+    expect(optional("typeFamilies")).toEqual(["binary", "boolean", "integer", "timestamp"]);
     // An engine whose driver declares no type in a wrapper's spelling leaves the numeric wrapper out (#3253).
     expect(optional("typeVocabulary")).toEqual(["numericWrapper"]);
     // An engine no tag but its id names and one that offers no explain leave the member out (#3252).

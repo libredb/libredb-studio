@@ -175,6 +175,35 @@ services:
       timeout: 10s
       retries: 40
       start_period: 120s
+  firebird:
+    # Firebird 5, the engine the Firebird provider package was measured on, pinned by its image index's digest.
+    image: firebirdsql/firebird:5.0.4@sha256:f3544a24d9dfec32ae58ad29445bf772c8bbc33a6583f62c444bd7bb4b5793cf
+    container_name: libredb-firebird
+    restart: unless-stopped
+    environment:
+      # The image creates this user, then runs the fixture as it, so the user owns the fixture's
+      # tables: the package's agent boundary live check runs as their owner.
+      FIREBIRD_USER: libredb
+      # No password is committed: the image refuses to start with FIREBIRD_USER set and this
+      # empty ("FIREBIRD_PASSWORD variable is not set"). Start it as
+      #   FIREBIRD_PASSWORD=<a password of your choosing> docker compose -f database-compose.yml up -d firebird
+      FIREBIRD_PASSWORD: ${FIREBIRD_PASSWORD:-}
+      FIREBIRD_DATABASE: libredb.fdb
+      FIREBIRD_DATABASE_DEFAULT_CHARSET: UTF8
+    ports:
+      - "127.0.0.1:3050:3050"
+    mem_limit: 1g
+    volumes:
+      # The live fixture: the image runs it once, right after it created the database, so an
+      # edit takes effect on a fresh volume only. Connect as LIBREDB to
+      # /var/lib/firebird/data/libredb.fdb.
+      - ./packages/provider-firebird/tests/fixtures/docker/firebird-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3050"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
   couchbase:
     # The image ships an uninitialized node: the cluster, the credentials below,
     # the bucket and its primary index are all applied by the couchbase-init

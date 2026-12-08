@@ -453,6 +453,33 @@ describe("a grammar's confirm forms, stated or left out", () => {
   }
 });
 
+describe("Firebird's confirm forms", () => {
+  /** Firebird's entry as its provider package's catalog composes it (packages/provider-firebird). */
+  const firebird = committedPackageEngine("provider-firebird", "firebird").engine;
+
+  test("each statement that replaces, runs code or moves a generator asks, and a read and an INSERT do not", () => {
+    const texts = [
+      "RECREATE TABLE t (id INTEGER)",
+      "EXECUTE BLOCK AS BEGIN DELETE FROM t; END",
+      "EXECUTE PROCEDURE p(1)",
+      "SET GENERATOR g TO 0",
+      "SET STATISTICS INDEX i",
+      "COMMENT ON TABLE t IS 'x'",
+      "SELECT GEN_ID(g, 1) FROM RDB$DATABASE",
+      "SELECT NEXT VALUE FOR g FROM RDB$DATABASE",
+      "UPDATE OR INSERT INTO t (id) VALUES (1) MATCHING (id)",
+      "DELETE FROM MON$ATTACHMENTS",
+      "SELECT 1 FROM RDB$DATABASE",
+      "INSERT INTO t (id) VALUES (1)",
+    ];
+    expect(texts.map((text) => [text, gateAsks(text, firebird)])).toEqual([
+      ...texts.slice(0, -2).map((text) => [text, true]),
+      ["SELECT 1 FROM RDB$DATABASE", false],
+      ["INSERT INTO t (id) VALUES (1)", false],
+    ]);
+  });
+});
+
 describe("the browser's reading of an engine's catalog entry", () => {
   test("the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served", () => {
     const planted = plantedGateCatalog();
