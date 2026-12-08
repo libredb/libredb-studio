@@ -1,5 +1,5 @@
 /**
- * Boot admission (docs/providers/CONTRACT.md, clause C-105): the standalone server's `register()`
+ * Boot admission: the standalone server's `register()`
  * (src/instrumentation.ts) calls `admitProvidersAtBoot(moduleMcpTools)` once, after it installs the host core and before
  * governance, the banner and the samples, so the server's engine catalog is installed before any request is served.
  * The VS Code backend's entry (vscode-extension/src/backend/main.ts) calls `admitBundledProvidersAtBoot(moduleMcpTools)`
@@ -23,7 +23,7 @@
  * An error thrown by any step after the boot began, from admission or composition alike, ends the boot unfinished
  * (`endServerCatalogBootUnfinished`) and is thrown on unchanged, so a reader composed once per installed catalog names
  * the boot that did not finish rather than a pending one.
- * A package engine's grant comes from one place, decided by the directory the package was admitted from (clause M-84): a
+ * A package engine's grant comes from one place, decided by the directory the package was admitted from: a
  * package of Studio's bundled providers directory is granted by its manifest's `grants` members (./manifest-grants), an
  * operator package by its lock entry's `grants`. `bootAdmission` is handed Studio's grant register,
  * `STUDIO_GRANT_REGISTER` (src/lib/db/claim-grants.ts), and reads the catalog's set rules, which read each admitted
@@ -41,8 +41,8 @@
  * (`bundled-package`) is refused as `PROVIDER_ID_COLLISION` before any of its files is read, and no two admitted
  * packages share a name; a lock refused as a whole answers its refusal and which directory's lock it is, and the other lock
  * is not read after it. It logs each package a lock refused, and, when at least one package passed its lock, records
- * the directory of each such package of both directories for the uncaught-exception line (./package-directories, clause
- * C-108), compiles the manifest validator once from the SDK's schema text, whose digest the validator checks, then
+ * the directory of each such package of both directories for the uncaught-exception line (./package-directories),
+ * compiles the manifest validator once from the SDK's schema text, whose digest the validator checks, then
  * admits each verified package of the bundled directory, then of the operator's, each directory's in package-name
  * order, the order its lock's read answers, one at a time, each import under `deadlineMs` (`admitPackage`,
  * ./admission), each manifest's query languages, Monaco languages and formatter languages held to
@@ -54,7 +54,7 @@
  * so the boot ends unfinished, since the bundled directory is LibreDB's own build. An operator package's manifest
  * grants are never handed to the register. The catalog's set rules
  * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run once over every admitted package of
- * both directories and its rows of that register, every claimant refused, a bundled package included (C-43, C-106),
+ * both directories and its rows of that register, every claimant refused, a bundled package included,
  * each package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the
  * packages they keep are registered (`registerAdmission`), in that order, so the loader's registry and the server's
  * catalog name the same packages. Each admitted package it hands the composer states the directory it came from as
@@ -67,7 +67,7 @@
  * entry threw as the logged error for `import-threw`, so the thrown value is never in the sentence. An admitted package
  * is logged at info with its name, version, engine ids and the directory it came from, `bundled` or `operator`. An
  * import that settles after its deadline is logged at warn by its package and stays refused. A synchronous hang at
- * import blocks the boot (C-37). For each package of the operator's directory the set rules keep, each claim its lock
+ * import blocks the boot. For each package of the operator's directory the set rules keep, each claim its lock
  * grants loosen (`loosenedClaims` in src/lib/db/server-catalog-compose.ts) is logged once at warn, `An operator grant
  * loosens a claim of a provider package`, with the package, the engine and the claim's member name, never its value,
  * `hostPathFields` among them where the grant makes Studio admit the engine's host files; a bundled package's grants
@@ -229,7 +229,7 @@ export async function bootAdmission(
     for (const { directory, pkg } of verified) {
       // One at a time, the bundled directory's first, each directory's in package-name order, the order its lock's read
       // answers: each deadline is its own package's, and the log follows that order.
-      // oxlint-disable-next-line no-await-in-loop -- each import runs after the one before, on purpose (C-105).
+      // oxlint-disable-next-line no-await-in-loop -- each import runs after the one before, on purpose.
       const answer = await admission.admitPackage(pkg, {
         validator,
         heldNames: STUDIO_HELD_NAMES,

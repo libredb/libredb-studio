@@ -1,6 +1,6 @@
 /**
  * Admission: the step that decides whether a package that passed its lock (`./providers-lock`) is imported, and
- * registers Studio's record of a package boot keeps (docs/providers/CONTRACT.md, clauses C-97 to C-105). It runs in
+ * registers Studio's record of a package boot keeps. It runs in
  * Studio's code with Studio's copy of the SDK, never in the loader, and it is the only module of Studio that calls the
  * loader's `loadPackage` and `registerAdmitted`.
  *
@@ -13,15 +13,15 @@
  *    schema is applied, and the sentence names Studio's contract, never the manifest's;
  * 3. the SDK's validator, the schema then its code rules, the same rules Studio's generator admits its own
  *    declarations by, and the rules of a whole manifest, a migration DDL function name held to the SDK's vocabulary of
- *    Studio's shared migration DDL functions among them (clause S-19) (`PROVIDER_SCHEMA_INVALID`, the first refusal's
+ *    Studio's shared migration DDL functions among them (`PROVIDER_SCHEMA_INVALID`, the first refusal's
  *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's query language, Monaco
  *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
  *    (`./held-names`), each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
- *    functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
+ *    functions (`./sql-writing-names`): a name none holds is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
- *    name (clause M-50), held by nothing here: the catalog's set rules refuse a dialect or tab type another package
- *    states or Studio's held editor tables hold when boot composes the catalog (clause C-106); an explain format is the
+ *    name, held by nothing here: the catalog's set rules refuse a dialect or tab type another package
+ *    states or Studio's held editor tables hold when boot composes the catalog; an explain format is the
  *    package's own name too, admitted by its form;
  * 4. its engine ids and its name: the package name Studio itself is published under (`STUDIO_PACKAGE_NAME` in
  *    ./admission-record, `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
@@ -57,7 +57,7 @@
  * 11. the implementation and its four segments, and the function table and each engine's table in it, none a Proxy
  *    (`record-proxy`), since the SDK's check would run a nested Proxy's traps;
  * 12. the SDK's `checkProviderModule` (`PROVIDER_RECORD_INVALID`, the first refusal's rule and the count of the rest),
- *    which holds the function table to the names the manifest states both ways (clause M-32);
+ *    which holds the function table to the names the manifest states both ways;
  * 13. the implementation and its segments frozen in place, and Studio's own record of them answered:
  *    `{ contract, manifest, impl, functions }` with the manifest Studio validated and froze, and `functions` Studio's own
  *    copy of the function table, a frozen null-prototype record holding, for each engine the manifest declares, a frozen
@@ -72,9 +72,9 @@
  *
  * No step before the import runs any of the package's code. A package refused after its import has run its top level,
  * is never registered and serves no engine. The entry module is read by the runtime's loader, not by admission, so a
- * change to it after the lock's read is not seen; the providers directory must be writable only by the operator
- * (C-93). Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
- * grants it (C-97, M-84), whatever the manifest requests, and the server catalog's composer reads that row. It reads
+ * change to it after the lock's read is not seen; the providers directory must be writable only by the operator.
+ * Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
+ * grants it, whatever the manifest requests, and the server catalog's composer reads that row. It reads
  * no table keyed by engine id: a function name is read for its form by the schema, a name in `sqlWriting` or
  * `migrationDdl` also against the SDK's vocabulary of Studio's shared SQL writing or migration DDL functions, and a name
  * at a slot of the function table also against the slots Studio binds; the held names are tables keyed by name that

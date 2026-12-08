@@ -1,10 +1,10 @@
 /**
  * The names an engine declaration states that only Studio's own tables give meaning to: its query
  * language, its Monaco language, unless it states that language's console or tokenizer as data, and, where it states SQL
- * text, its formatter language (docs/providers/CONTRACT.md, S-4 and S-23). The SDK's schema admits each by its form alone,
+ * text, its formatter language. The SDK's schema admits each by its form alone,
  * so the schema names no engine; Studio holds the membership rule here, on its own side. A query dialect is no held
- * name: an engine names its own (M-50), and the catalog's set rules refuse one another package states or Studio's held
- * editor tables hold (`catalogConflicts`, C-106). Nor is an explain format: it is the package's own name for a plan
+ * name: an engine names its own, and the catalog's set rules refuse one another package states or Studio's held
+ * editor tables hold (`catalogConflicts`). Nor is an explain format: it is the package's own name for a plan
  * grammar its session may state, admitted by its form, and read by the engine's declaration whatever its name
  * (src/lib/plan/server-plan.ts).
  *

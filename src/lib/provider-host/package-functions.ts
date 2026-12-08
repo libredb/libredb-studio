@@ -1,5 +1,5 @@
 /**
- * Studio's one entry into a provider package's function table (docs/providers/CONTRACT.md, clause M-32).
+ * Studio's one entry into a provider package's function table.
  *
  * `callPackageFunction(engine, slot, args)` takes a slot Studio binds (`BOUND_FUNCTION_SLOTS` in ./bound-function-slots),
  * never a name: it reads the name the admitted manifest states at that slot for the engine, and the function Studio's
@@ -166,7 +166,7 @@
  *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
- * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
+ * process, as any in-process package code can: Studio runs no worker and sets no timeout around a call.
  */
 import { types } from "node:util";
 import {

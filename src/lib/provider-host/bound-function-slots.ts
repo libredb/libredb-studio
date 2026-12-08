@@ -1,5 +1,5 @@
 /**
- * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
+ * The function table slots Studio calls a package's function for:
  * every one of the forty-one slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an
  * engine's agent overlay, its statement language's request reader, the four request functions of its editor's dialect
  * row, the two of its SQL statement facts, its connection string's seed check, its SQL text's command redaction

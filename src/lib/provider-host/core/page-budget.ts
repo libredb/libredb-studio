@@ -1,5 +1,5 @@
 /**
- * The host's page budget (docs/providers/CONTRACT.md, clause C-53), part of the provider host core.
+ * The host's page budget, part of the provider host core.
  *
  * A page budget holds a count of large-page slots. Every page takes its first batch without waiting, at most
  * `BATCH_MAX_BYTES` or one row; a page that needs a second batch first takes a slot, `withLargePageSlot`, and runs every

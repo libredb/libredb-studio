@@ -1,5 +1,5 @@
 /**
- * The open context of an admitted provider package's engine (docs/providers/CONTRACT.md, clause C-109): what core hands
+ * The open context of an admitted provider package's engine: what core hands
  * a package's `open`, built here from a connection, the server catalog's record of its engine and the caller's
  * execution context, and from nothing else.
  *
@@ -24,7 +24,7 @@
  *   and `port` are the tunnel's local end, the values that copy holds, handed whatever fields the declaration names,
  *   so a tunnel core opened is always usable; for an engine whose host is an endpoint URL, that `host` is the same URL
  *   at the tunnel's local end, its scheme and path kept (`hostAtLocalEnd` in src/lib/db/host-endpoint.ts).
- * - `admittedFile`: where the record's grant opens a local file (`grants.opensLocalFile`, clause M-53, which reads its
+ * - `admittedFile`: where the record's grant opens a local file (`grants.opensLocalFile`, which reads its
  *   restrictive value, true, for an engine with no register row), the file the connection names as core admitted it,
  *   by `admittedFile` in src/lib/db/provider-files.ts: read from `database`,
  *   or from the connection string, a leading `file:` removed, where the declaration accepts one; `:memory:` as it is;
@@ -80,17 +80,17 @@
  *   `NODE_EXTRA_CA_CERTS` names is read only for such an engine.
  * - `policy`: a read-only statement session (both `readOnly` and `sendsStatements`) exactly where the caller's
  *   execution context asks for both, the provider factory's read-only statement session
- *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts), clause C-78; `readOnly` alone where the caller
+ *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); `readOnly` alone where the caller
  *   asks for `readOnly` without `sendsStatements`, the factory's read-only metadata session
- *   (`getOrCreateReadOnlyMetadataSession`), clause C-66; and neither otherwise: the editor's, the metadata session's
+ *   (`getOrCreateReadOnlyMetadataSession`); and neither otherwise: the editor's, the metadata session's
  *   and Test Connection's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
  *   exactly where the connection's own read-only switch is on (`readOnly: true`, a seed's or the dialog's), whatever
  *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (a package's
  *   read-only seed stage refuses a seed whose key resolved to nothing), while a read-only statement session's
- *   boundary is the package's, clause C-78; the operator's grant (`managed`) and the literal seed file marker.
+ *   boundary is the package's; the operator's grant (`managed`) and the literal seed file marker.
  * - `pool`: core's defaults for a session every caller shares, or the owner's share for an owned one
  *   (docs/GOVERNANCE.md#per-user-providers), or the smaller pool the open asks for, the metadata session's, shared or
- *   owned alike (`PackageOpenRequest.pool`; docs/providers/CONTRACT.md, clause C-66).
+ *   owned alike (`PackageOpenRequest.pool`).
  * - `deadline` and `signal`: the caller's, the deadline being the open's start plus the engine's connect budget
  *   (`packageConnectBudget`).
  * - `env`: the package's declared environment (`packageEnvironment`), a variable declared as a path resolved against the
@@ -150,7 +150,7 @@ export interface PackageOpenRequest {
   readonly signal: AbortSignal;
   /**
    * The pool core chose for this session, when it chose one: the metadata session's, which opens none until a read asks
-   * and holds at most `max`, shared or owned (clause C-66). Absent, the pool is core's defaults or the owner's share.
+   * and holds at most `max`, shared or owned. Absent, the pool is core's defaults or the owner's share.
    */
   readonly pool?: { readonly min: 0; readonly max: number };
   /**
@@ -174,7 +174,7 @@ export function packageConnectBudget(engine: EngineRecord): number {
 
 /**
  * The package's declared environment: a reader that answers a name its manifest declares in `runtime.env` with what
- * Studio's process reads for it, and refuses any other name by name without reading it (clause M-22). A name declared
+ * Studio's process reads for it, and refuses any other name by name without reading it. A name declared
  * as a path (`path`) is answered by `declaredPathValue` in ./launch-directory: a relative value resolved against the
  * directory Studio was started from where its launcher stated one, and the value as set otherwise.
  *
@@ -211,7 +211,7 @@ function recordingLookup(checked: LookupFunction): LookupFunction {
 }
 
 /**
- * The socket egress service a package's calls are handed (clause C-109): core's socket rule, `socketEgress` with
+ * The socket egress service a package's calls are handed: core's socket rule, `socketEgress` with
  * link-local and metadata addresses always refused, under `decision`, which the
  * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
  * rule refuses, before any socket exists, and otherwise answers the lookup the socket dials through, which checks every
