@@ -264,9 +264,9 @@ export type RequestReading =
  * The most UTF-8 bytes a dialect's request function may answer: a request a tree click runs or Generate Query writes.
  * A Generate Query request written from a vector column carries a probe vector of the column's dimension, so its size
  * grows with it: the largest such request Studio's legacy vector generators wrote, over every dimension their engines
- * admit, is 1,507,505 bytes (Weaviate at 65,531 dimensions; Qdrant's largest 1,507,384, Milvus's 458,975), measured
- * 2026-12-02. The bound is the next power of two above it, so every request those generators write is answered as it
- * is written.
+ * admit, is 1,507,505 bytes (one engine at 65,531 dimensions; the other two at most 1,507,384), measured 2026-12-02.
+ * The bound is the next power of two above it, so every request those generators write is answered as it is
+ * written.
  */
 export const DIALECT_REQUEST_MAX_BYTES = 2_097_152;
 

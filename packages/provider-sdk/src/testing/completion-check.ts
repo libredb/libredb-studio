@@ -1,6 +1,6 @@
 /**
  * The author-time check that an editor completion table stated as data (`editor.language.completionData`) answers
- * what the legacy completion function it replaces answers, item by item, over a corpus of cursor positions: the oracle
+ * what the legacy completion function it replaces answers, item by item, over a corpus of cursor positions: the check
  * a port runs before the legacy function is deleted, so a user sees the same items before and after.
  *
  * `completionCorpus` builds the corpus: every cursor offset of each seed text, its end included. The check compiles the

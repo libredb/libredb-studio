@@ -13,7 +13,9 @@
  * A name reaches the text only where it cannot leave its place: a collection name through `encodeURIComponent` in
  * the request line, which the console decodes back, and a vector name through `JSON.stringify` in a comment or a
  * string, so a line break in a name stays an escape. Every probe number is written by `toJsonText`, so a float
- * element is a double and an index an integer. Pure and browser-safe.
+ * element is a double and an index an integer. Pure and browser-safe. The largest request Studio's legacy generator
+ * wrote, over every dimension Qdrant admits, is 1,507,384 bytes, measured 2026-12-02, below the SDK's
+ * `DIALECT_REQUEST_MAX_BYTES`.
  */
 import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import { taggedNumber, toJsonText } from "@libredb/provider-sdk/console";

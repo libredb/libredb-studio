@@ -21,14 +21,14 @@ export function unionFields(rows: readonly object[]): string[] {
   return [...fields];
 }
 
-/** The name a column the driver declares with no name is shown and keyed under, as SQL Server's own tools word it. */
+/** The name a column the driver declares with no name is shown and keyed under, as one engine's own tools word it. */
 export const UNNAMED_FIELD = "(No column name)";
 
 /**
  * The names a result's columns are keyed under, one per declared column, in order: each non-empty and
  * different from every other, which is what `QueryResult.fields` promises.
  *
- * A driver may declare a column with no name (SQL Server leaves every unaliased expression unnamed) or two
+ * A driver may declare a column with no name (one engine leaves every unaliased expression unnamed) or two
  * columns with one name (a join that projects `id` from both tables). A row keyed by name then loses a value,
  * or carries an empty key no grid column can take. So a column with no name is named `UNNAMED_FIELD`, and a
  * repeat is numbered `name (2)`, `name (3)` (`numberedRepeatBase` reads that form back). A number never

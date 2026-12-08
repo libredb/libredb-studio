@@ -5,8 +5,11 @@
  * It is given the route table when it is built and sends through the SDK's text transport (`createTextTransport`), one
  * keep-alive Agent per session with the `api-key` header set once, so every rule of that transport holds for every
  * request: no proxy variable, no redirect followed, no global agent, no `fetch`, a byte cap on every answer and nothing
- * sent twice (QE2, QE3). Every socket dials through the lookup the call's egress service answers (`egress.ts`), and a
- * call without the service is refused before any transport is built.
+ * sent twice (QE2, QE3). The transport's idle bound (`IDLE_SOCKET_MS`, #1419) sits below this server's keep-alive:
+ * Qdrant 1.19.1 (actix-web) closes an idle keep-alive connection after 5 s (measured 4.8 s after its answer), and a
+ * request written on a pooled socket as it closed failed with ECONNRESET, measured on 2026-10-03/04. Every socket
+ * dials through the lookup the call's egress service answers (`egress.ts`), and a call without the service is refused
+ * before any transport is built.
  *
  * What it can send is closed three ways (QE10, QE16). The table must name exactly the 17 operations, so there is no
  * operation for a health, telemetry, metrics or snapshot-download path. A request may fill only the parameters its

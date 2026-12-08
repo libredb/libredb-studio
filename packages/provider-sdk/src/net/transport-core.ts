@@ -29,11 +29,11 @@ import { type TlsMaterial, tlsConnectOptions } from "./tls";
 
 /**
  * How long a pooled socket may sit idle before this side closes it (#1419): below the keep-alive of the servers this
- * transport talks to, so the client, never the server, ends an idle socket. Qdrant 1.19.1 (actix-web) closes an idle
- * keep-alive connection after 5 s (measured 4.8 s after its answer), and a request written on a pooled socket as the
- * server closed it failed with
- * ECONNRESET: measured on 2026-10-03/04, 1 of 16 requests separated by 4.93 s pauses, none with 1 s pauses. Node and Bun
- * both apply the Agent's `timeout` to a free socket only; a request in flight longer than this is not cut by it.
+ * transport talks to, so the client, never the server, ends an idle socket. One such server closes an idle keep-alive
+ * connection after 5 s, and a request written on a pooled socket as the server closed it failed with ECONNRESET:
+ * measured on 2026-10-03/04, 1 of 16 requests separated by 4.93 s pauses, none with 1 s pauses; that server's package
+ * states the reading. Node and Bun both apply the Agent's `timeout` to a free socket only; a request in flight longer
+ * than this is not cut by it.
  */
 export const IDLE_SOCKET_MS = 4000;
 

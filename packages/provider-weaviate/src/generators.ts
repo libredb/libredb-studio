@@ -13,7 +13,9 @@
  * and the near-vector search a comment, since a guessed length is a server error.
  *
  * A collection name reaches the text only through `encodeURIComponent` in the request line, which the console
- * decodes back, and a vector name through `JSON.stringify`. Pure and browser-safe.
+ * decodes back, and a vector name through `JSON.stringify`. Pure and browser-safe. The largest request Studio's legacy
+ * generator wrote, over every dimension Weaviate admits, is 1,507,505 bytes at 65,531 dimensions, measured 2026-12-02,
+ * below the SDK's `DIALECT_REQUEST_MAX_BYTES`.
  */
 import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import { toJsonText } from "@libredb/provider-sdk/console";

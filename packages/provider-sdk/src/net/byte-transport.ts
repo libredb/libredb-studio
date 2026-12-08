@@ -149,7 +149,7 @@ const TARGET_QUERY_CHARACTER = "(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})";
 const TARGET_QUERY = new RegExp(
   `^(?:${TARGET_QUERY_CHARACTER}+=${TARGET_QUERY_CHARACTER}*(?:&${TARGET_QUERY_CHARACTER}+=${TARGET_QUERY_CHARACTER}*)*)?$`,
 );
-/** A fully escaped 1,024-byte key or prefix plus a long continuation token fits; MinIO caps a path at 32 KiB. */
+/** A fully escaped 1,024-byte key or prefix plus a long continuation token fits, below the servers' own path caps. */
 const MAX_TARGET_LENGTH = 16384;
 const MAX_CONTENT_TYPE_LENGTH = 1024;
 const MAX_CONTENT_ENCODING_LENGTH = 64;
