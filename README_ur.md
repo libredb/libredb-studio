@@ -146,15 +146,7 @@ npx @libredb/studio
 
 ## <span dir="rtl">بنیادی صلاحیتیں</span>
 
-### <span dir="rtl">بیالیس engines، ایک interface</span>
-
-</div>
-
-PostgreSQL · MySQL · Oracle · Db2 LUW · SQL Server · SQLite · libSQL · DuckDB · MongoDB · Redis · Couchbase · Firestore · ClickHouse · Apache Druid · Elasticsearch · OpenSearch · Trino · BigQuery · Databend · Snowflake · Apache Spark · Apache Cassandra · Prometheus · Apache Kafka · etcd · Neo4j · Milvus · Qdrant · Weaviate · InfluxDB (InfluxQL) · InfluxDB 3 (SQL) · Oxia · S3-compatible object storage · Kubernetes · MQTT · RabbitMQ · OPC UA · MTConnect · Modbus · NETCONF · SNMP · Sparkplug B
-
-<div dir="rtl" align="right">
-
-<span dir="rtl">تمام SQL engines ایک ہی schema explorer، ER diagrams، schema comparison اور monitoring panels استعمال کرتے ہیں۔ MongoDB اور Redis SQL engines نہیں ہیں: ان میں ER diagram یا schema comparison نہیں ہوتا۔ Druid، Elasticsearch، OpenSearch اور Trino کے ساتھ دو الگ مسائل ہیں۔ ان کے SQL interfaces HTTP پر چلتے ہیں، مگر ان میں ایسا URI format نہیں جسے یہ build سمجھ سکے، اس لیے انہیں host اور port سے configure کیا جاتا ہے۔ مزید یہ کہ ان کے SQL میں column تبدیل کرنے کی statements موجود نہیں، لہٰذا پیدا ہونے والی migrations اس limitation کو بیان کرتی ہیں؛ کسی غیر موجود DDL کو گھڑنے کی کوشش نہیں کرتیں۔ Couchbase کی schema-less collections کے ساتھ بھی یہی صورت ہے۔ Search clusters کے ER diagram میں boxes تو ہوتے ہیں مگر lines نہیں: indexes foreign keys declare نہیں کرتے، اور engine model میں declare کرنے کے لیے کوئی موجود بھی نہیں۔</span>
+### <span dir="rtl">تمام engines، ایک interface</span>
 
 </div>
 
@@ -213,10 +205,6 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 
 <div dir="rtl" align="right">
 
-> <span dir="rtl">**Transport security cross-cutting ہے، engine پر منحصر نہیں۔** SSH tunnel provider کے connection کھولنے سے پہلے قائم ہوتا ہے، اور connection کو local endpoint کی طرف rewrite کر دیتا ہے: اسی لیے یہ engine پر منحصر نہیں اور host اور port کے ساتھ configured ہر connection پر لاگو ہوتا ہے، سوائے Kafka connection کے، جو tunnel رد کرتی ہے کیونکہ Kafka client ہر broker تک اس کے advertised address پر پہنچتا ہے، جسے ایک address forward کرنے والا tunnel نہیں لے جا سکتا۔ Connection string سے بھری جانے والی connections (MongoDB، Couchbase اور ClickHouse میں ممکن) میں host یا port نہیں ہوتا، اس لیے وہ tunnel سے نہیں گزرتیں؛ SQLite اور DuckDB میں بھی دونوں نہیں ہوتے۔ SSL/TLS panel فی الحال PostgreSQL، MySQL، SQL Server، Couchbase، ClickHouse، Druid، Elasticsearch، OpenSearch، Trino، Prometheus اور Apache Kafka پر اثر انداز ہوتا ہے؛ Trino میں یہ اختیاری نہیں کیونکہ coordinator plain HTTP پر passwords رد کرتا ہے۔ Oracle، MongoDB اور Redis اس option کو نظر انداز کرتے ہیں، اس لیے ان تینوں کا traffic encrypted ہو گا یا نہیں، اس کا انحصار connection string پر ہے، dialog کے انتخاب پر نہیں۔</span>
-
-> <span dir="rtl">SQL کے لیے بنے interface میں Redis کو لانے کی بنیاد ایک convention ہے۔ `getSchema()` `SCAN` سے key prefixes کو "tables" میں گروپ کرتا ہے، جو block نہیں کرتا (**کبھی بھی `KEYS *` نہیں**)؛ health اور metrics `INFO` سے، جبکہ slow queries اور sessions `SLOWLOG GET` اور `CLIENT LIST` سے آتی ہیں۔</span>
-
 ### <span dir="rtl">پیشہ ورانہ SQL editor</span>
 
 <ul dir="rtl" align="right">
@@ -225,7 +213,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 <li><span dir="rtl"><strong><span dir="ltr">Tabbed workspace</span></strong>: ہر tab کی اپنی execution state۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Visual EXPLAIN</span></strong>: bottlenecks ڈھونڈنے کے لیے graphical execution plans۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Interactive ER diagrams</span></strong>: اصلی foreign-key edges، cardinality labels، minimap، table search اور filtering، compact mode، اور PNG اور SVG export کے ساتھ schema graph۔ خودکار hierarchical layout ELK.js کرتا ہے۔</span></li>
-<li><span dir="rtl"><strong>Schema comparison اور migrations</strong>: ایک ہی یا مختلف connections کے schemas کے snapshots کو ساتھ ساتھ compare کریں۔ رنگوں کے ساتھ differences view (added، removed، modified) اور PostgreSQL، MySQL، SQLite، Oracle اور SQL Server کے لیے migration SQL کی خودکار generation، نیز ClickHouse column changes۔</span></li>
+<li><span dir="rtl"><strong>Schema comparison اور migrations</strong>: ایک ہی یا مختلف connections کے schemas کے snapshots کو ساتھ ساتھ compare کریں۔ رنگوں کے ساتھ differences view (added، removed، modified) اور migration SQL کی خودکار generation۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Snapshots timeline</span></strong>: schema snapshots کے ساتھ ایک افقی timeline۔ دو points منتخب کریں اور فوراً compare کریں، تاکہ schema کی تبدیلی کا ارتقا دیکھا جا سکے۔</span></li>
 </ul>
 
@@ -259,7 +247,6 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 <ul dir="rtl" align="right">
 <li><span dir="rtl"><strong><span dir="ltr">Data profiler</span></strong>: ایک click میں table profiling، column statistics (null percentage، cardinality، minimum اور maximum، sample values) اور model سے تیار ہونے والے narrative summaries کے ساتھ۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">ORM code generator</span></strong>: tables کے اصل schema سے TypeScript interfaces، Zod schemas، Prisma models، Go structs، Python dataclasses اور Java POJOs۔</span></li>
-<li><span dir="rtl"><strong><span dir="ltr">Test-data generator</span></strong>: schema-aware fake data اور 30 سے زائد semantic column inferences (email، phone، name، address اور مزید)۔ MongoDB کے <code dir="ltr">insertMany</code> کے لیے INSERT statements یا JSON پیدا کرتا ہے۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Database documentation</span></strong>: اصل schema سے تیار، searchable data dictionary، model-assisted documentation اور Markdown export کے ساتھ۔</span></li>
 </ul>
 
@@ -279,7 +266,6 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 <li><span dir="rtl"><strong><span dir="ltr">Live monitoring dashboard</span></strong>: سات tabs — overview، performance، queries، sessions، tables، storage اور connection pool۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Trend charts</span></strong>: real-time metrics (connections، cache hit rate، buffer pool، deadlocks) circular-buffer history کے ساتھ، اور 5 سے 60 seconds کے درمیان configurable automatic refresh۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Threshold alerts</span></strong>: cache hit rate، connection usage، deadlocks اور buffer-pool usage کے لیے رنگ دار health indicators (healthy، warning، critical)۔</span></li>
-<li><span dir="rtl"><strong><span dir="ltr">One-click maintenance</span></strong>: engine کے مطابق <code dir="ltr">VACUUM</code>، <code dir="ltr">ANALYZE</code>، <code dir="ltr">REINDEX</code>، <code dir="ltr">UPDATE STATISTICS</code>، <code dir="ltr">DBCC CHECKDB</code> اور <code dir="ltr">ALTER INDEX REBUILD</code>۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Audit log</span></strong>: admin Audit tab سرور کے حالیہ audit events دکھاتا ہے، جیسے sign-in، permission denial، maintenance action، object edit اور agent و MCP کی operation، ہر ایک کے ساتھ وہ user جو اس کے پیچھے ہے، اور signed-in admin کی اپنی query history۔ دونوں current filters کا لحاظ رکھتے ہوئے CSV یا JSON میں export ہوتے ہیں۔ [governance](docs/GOVERNANCE.md#query-events) کے تحت Studio ہر اس statement کا query event ریکارڈ کرتا ہے جسے کوئی شخص چلاتا ہے، اور control plane وہ organization-wide record رکھتا ہے۔</span></li>
 </ul>
 
@@ -323,7 +309,6 @@ npm i @libredb/studio
 
 <ul dir="rtl" align="right">
 <li><span dir="rtl">Tests کی سات layers: unit، API، integration، hooks، security، evals اور components، اس کے علاوہ end-to-end</span></li>
-<li><span dir="rtl"><strong>100% line coverage</strong>، اور CI میں یہ سخت شرط ہے۔ coverage کم ہوئی تو merge رک جاتا ہے</span></li>
 <li><span dir="rtl">SonarCloud quality gate</span></li>
 <li><span dir="rtl">ہر release میں Node 24 اور 26 پر smoke tests</span></li>
 </ul>

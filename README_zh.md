@@ -151,44 +151,17 @@ LibreDB Studio 走另一条路：**工具去找数据，而不是把数据搬来
 
 LibreDB Studio 走的是另一条路。它部署在数据旁边：一个容器、一个 Helm chart、一个 operator、一份 PaaS 一键模板，或者用 `npm i @libredb/studio` 嵌进你自己的产品。没有任何东西需要朝外暴露。
 
-四十二种引擎共用一个界面，PostgreSQL、MySQL、Oracle、Db2 LUW、SQL Server、SQLite、libSQL、DuckDB、MongoDB、Redis、Couchbase、Firestore、ClickHouse、Druid、Elasticsearch、OpenSearch、Trino、BigQuery、Databend、Snowflake、Apache Spark、Apache Cassandra、Prometheus、Apache Kafka、etcd、Neo4j、Milvus、Qdrant、Weaviate、InfluxDB (InfluxQL)、InfluxDB 3 (SQL)、Oxia、S3-compatible object storage、Kubernetes、MQTT、RabbitMQ 和 OPC UA、MTConnect、Modbus、NETCONF、SNMP 和 Sparkplug B，处处是同一套浏览器，凡是引擎有东西可报的地方都有 ER 图、schema 对比和监控。四十种里有三种是只读的，因为它们自己的 SQL 就是只读的：Druid、Elasticsearch 和 OpenSearch 的文法里根本没有 `UPDATE`，也没有 `CREATE TABLE`，所以那些控件被如实报告为不支持，而不是等到用的时候才失败。Cassandra 是其中刻意报告得最少的一个：它给出的任何行数和容量都不真实，所以对象浏览器索性两者都不显示，而不是显示一个错的数字；它确实会发布的分区估算来自已刷盘的文件，实测一张 500 行的表被读作 143。Trino 是另一个异类：它是查询引擎而不是数据库，所以不声明任何主键和索引，报告的字节数属于它背后那些连接器所在的系统。
-
-Sparkplug B 是最新的一个：通过 MQTT 读取一台 broker，metric 来自边缘节点出生证书的声明，值来自其后的数据消息；它从构造上就是只读的，因为 encoder 没有任何写 PUBLISH 的函数，CONNECT 也不带遗嘱（will）：5.4 把边缘节点的死亡证书注册为它的遗嘱，读取方若设置了遗嘱，自己断开时就会发布一条死亡消息。组和边缘节点是容器，每个 metric 是一行，它的值、时间戳和定义都来自声明它的出生证书，序号缺口从两条相邻的数据消息读出而不是猜出。
-
-SNMP 在 Sparkplug B 之前：通过 UDP 读取一台 agent，读取由带编号的名字所指向的 managed object；它从构造上就是只读的，因为出站阀门拒绝任何不是 Get、GetNext 或 GetBulk 的 PDU，所以 Set 永远到不了套接字。能到达 agent 的命令只有四个，`get`、`next`、`walk` 和 `table`，而一次 walk 何时结束只由一个文件决定：子树的末尾、预算、没有向前移动的 OID，或者沉默。对象组是一个容器，对子树的 walk 就是读取，表则由 GetBulk 的回答拼装而成。今天它只说 SNMPv2c，这是关于连接表单的事实而不是偏好：v3 的安全层已经写好，并按字节对照自己的抓包做过测量，但共用的连接记录里没有安全级别、隐私口令、context 名称和 engine id 固定值可填，运营者没有地方把它打开。
-
-NETCONF 在 SNMP 之前：通过 SSH 上的 NETCONF 读取一台网络设备；它从构造上就是只读的，因为 `requests.ts` 只构造五个请求体，其中四个是读取，`<get-config>`、`<get>`、`<get-data>` 和 `<get-schema>`，第五个是结束连接的 `<close-session>`：这个 provider 里没有任何函数能构造 `<edit-config>`、`<copy-config>`、`<delete-config>`、`<commit>` 或 `<lock>`。datastore 是第一层的容器，YANG 模块是第二层的容器，模块最上层的 container 或 list 是一个对象，list entry 的 key leaf 就是该对象的列。
-
-Modbus 在 NETCONF 之前：通过 raw socket 读取一台设备或网关，读取由你提供的 register map 命名的 register 和 bit，以及设备自己的 identification object；它从构造上就是只读的，因为 encoder 只能构造四个读取 function code 和 identification 请求，provider 里没有任何代码能构造写入，并且有一个阀门会重新检查每一个出站字节。Modbus 没有 discovery：没有任何请求能列出设备持有什么，register 也不带名称、类型或单位，所以树是由那份 map 而不是由设备构建的，没有 map 的连接会把这件事说出来，而不是显示一棵空树。一次读取就是一个 JSON 请求：map 命名的那些 point、按地址指定的一个范围，或者 identification object。
-MTConnect 在 Modbus 之前：通过 HTTP 读取一台 agent，设备模型来自它的 probe 文档，观测值来自 `current` 和 `sample`，每个 asset 自己的 XML 在 Source 标签页中打开；它从构造上就是只读的，因为请求表只有九条路由、每一条都是 GET，整个 provider 里没有 PUT、没有 POST、也没有流式读取。设备是一个容器，data item 和 condition 是以值、时间戳和序号为列的关系，而空值是第三种状态，不是缺失。agent 本身也是一台设备，这一点在 MCP 客户端读取之前值得知道：它带着自己适配器的地址。
-Apache Spark 在 MTConnect 之前：在编辑器中输入的 SQL 通过 Spark Connect 在自托管的 Spark 4.1 或更高版本服务器上运行，走 gRPC，结果以 Arrow 返回，每个请求都在自己的 Spark 会话中执行；树中显示目录及其命名空间，以及其中的表、视图和函数，`EXPLAIN FORMATTED` 不执行语句即可生成计划，令牌只经 TLS、回环地址或 SSH 隧道传输。
-OPC UA 在 Apache Spark 之前：一条 `opc.tcp` 会话把工厂的地址空间逐层读入 Keys 面板，节点的值、状态和属性在 Source 标签页中打开，原始历史在控制台中读取；它从构造上就是只读的，因为客户端接缝只列出八个读服务，其中没有一个会写：整个 provider 里没有 Write、没有 Call、也没有订阅。每个界限都取 Studio 自己的，而不取服务器发布的上限：实测的四个服务器里有两个会处理远超自己发布上限的请求，还有一个把其中八项发布为 0。Method 节点只被列出、从不调用；历史读取会说明自己为什么停下，而不是暗示历史已经结束。
-MQTT 在 OPC UA 之前：一次订阅就把 broker 的主题树读入 Keys 面板，每行旁边是服务器自己给出的剩余寿命，主题的有效载荷在 Source 标签页中打开；它从构造上就是只读的，因为发出的包只有 CONNECT、SUBSCRIBE、UNSUBSCRIBE、PINGREQ 和 DISCONNECT，没有任何函数能写出 PUBLISH，CONNECT 也不携带 Will。MQTT 没有列出主题的命令，所以任何一次读取都不声称自己是完整的：每次都报告它看到了什么、为什么停下来、以及它能证明自己丢了什么；`$share/`、`$queue/` 和 `$exclusive/` 过滤器在 SUBSCRIBE 之前就被拒绝，因为它们会把消息从旁边订阅的设备那里拿走。
-Kubernetes 在 MQTT 之前：在编辑器中输入的 kubectl 读取命令通过 API 服务器的 REST API 读取一个集群，不需要驱动；树中显示 `Cluster` 和各命名空间及其资源类型，每个对象都有 YAML 视图；kubeconfig 可以粘贴到连接对话框中；Studio 能发送的任何请求都不会写入数据、运行程序或显示 Secret 的值。
-S3-compatible object storage 在 Kubernetes 之前：在编辑器中输入的 AWS CLI 读取命令，例如 `aws s3api list-buckets`、`aws s3 ls`、`aws s3api head-object` 和 `aws s3api list-object-versions`，以及 Studio 自己的 `preview`，通过 S3 REST API 读取存储桶和对象，不需要 SDK，请求由 Studio 自己的代码签名，只使用连接中填写的密钥；树中显示存储桶，键面板一次展开一层文件夹，打开对象时显示其元数据以及文本、JSON、CSV 或 Parquet 的限量预览，并且按构造只读，因为 Studio 只发送 GET 和 HEAD 请求；它在 MinIO、Silo、Garage 和 RustFS 上验证过，没有在任何托管服务上验证过。
-Databend 在 S3-compatible object storage 之前：在编辑器中输入的 SQL 通过 Databend 自己的 HTTP 查询 API 读写自托管的 Databend 服务器或 Databend Cloud warehouse，不需要驱动，浏览器显示 catalog 和数据库及其中的表、视图、物化视图和动态表，每条语句都在自己的会话中运行，所以事务随打开它的那条语句一起结束。
-Oxia 在 Databend 之前：在编辑器中输入的 `oxia client` 读取命令通过 gRPC 客户端 API 读取 Oxia 0.16.10 或 0.17.1 服务器，树中显示分片，键浏览器列出每个键，并且按构造只读，因为客户端只能调用四个读取 RPC 和健康检查，而且只有当分片 leader 是连接所指定的地址或列出的数据服务器之一时，Studio 才会连接它。
-InfluxDB 在 Oxia 之前，分为两种连接类型，每种查询语言一种：InfluxDB (InfluxQL) 通过 InfluxDB 的 v1 HTTP API 向 InfluxDB 1.x、2.x 和 3 发送 InfluxQL，InfluxDB 3 (SQL) 通过 SQL API 向 InfluxDB 3 Core 和 Enterprise 发送 SQL；浏览器显示数据库及其 measurement（在 InfluxDB 3 上是表），两者无论连接如何设置都是只读的，因为任何不是读取的语句都在发出请求之前被拒绝，Studio 也不调用任何写入端点。
-Milvus 在 InfluxDB 之前：在编辑器中输入的 Milvus 自己的 REST v2 请求通过 gRPC API 读取 Milvus 3.0.2 服务器，浏览器显示数据库和集合及其字段、分区、索引和加载状态，向量以向量单元格进入结果表格，除管理员的 Load 与 Release 外均为只读，因为控制台只运行十五条读取路由，并拒绝任何会让服务器调用其他服务的请求。
-Qdrant 在 Milvus 之前：在编辑器中输入的 Qdrant 自己的 REST 请求读取 Qdrant 1.19.1 服务器，浏览器显示集合及其向量、payload 索引和 payload 键的采样视图，向量以向量单元格进入结果表格，并且按构造只读，因为控制台只运行十七条读取路由，并拒绝除本地 BM25 模型之外的所有推理输入。
-Neo4j 在 Qdrant 之前：在编辑器中输入的 Cypher 通过 Bolt 读取 Neo4j 5.26 数据库，浏览器显示节点标签、关系类型、索引和约束，节点、关系和路径以 JSON 单元格进入结果表格，并且按构造只读，因为每条语句在运行前都要经过读取策略、服务器自身的分类和 READ 会话。
-etcd 是在它之前的一个：通过 etcd 的 gRPC API 以 etcdctl 子集读写键，浏览器显示键前缀分组和键浏览器，键值在一个以修订号为条件的事务中编辑，管理员可以压缩、碎片整理和解除告警；任何写入 Kubernetes 前缀的操作都会被拒绝，Kubernetes Secret 从不显示。
-Apache Kafka 在 etcd 之前：JSON 读取请求通过 Kafka 协议按分区、偏移量或时间戳读取主题中的消息，浏览器显示主题、带延迟的消费者组和 broker，并且按构造只读，因为 Studio 从不生产消息、提交偏移量、加入消费者组或创建主题。
-Oxia、InfluxDB (InfluxQL)、Milvus、Qdrant、Weaviate、Neo4j、etcd、Apache Kafka、MQTT、RabbitMQ 和 Prometheus 都和 MongoDB、Redis 一样完全不是 SQL：InfluxQL 看起来像 SQL，却是另一种语言，这里每次运行一条 `SELECT`、`SHOW` 或 `EXPLAIN`，而 InfluxDB 3 (SQL) 是 SQL；Prometheus 通过 Prometheus HTTP API 使用 PromQL，浏览指标、规则和抓取目标，并且是只读的，因为 Studio 不调用服务器的任何写入或管理端点。
-
 而且没有任何东西被留在门后。单点登录、ER 图、AI 功能和全部 NoSQL 引擎都在 MIT 构建里。MIT 在这里不是慷慨，而是这套架构的要求：你没法把一个按席位授权、功能分级的工具，放进你拥有的每一个环境。
 
 ### 为什么选择 LibreDB Studio？
 
 - **部署在数据旁边**：容器、Helm chart、Rancher、OpenShift operator、PaaS 一键模板，或用 npm 嵌入。
-- **四十二种引擎，一个界面**：PostgreSQL、MySQL、Oracle、Db2 LUW、SQL Server、SQLite、libSQL、DuckDB、MongoDB、Redis、Couchbase、Firestore、ClickHouse、Druid、Elasticsearch、OpenSearch、Trino、BigQuery、Databend、Snowflake、Apache Spark、Cassandra、Prometheus、Apache Kafka、etcd、Neo4j、Milvus、Qdrant、Weaviate、InfluxDB (InfluxQL)、InfluxDB 3 (SQL)、Oxia、S3-compatible object storage、Kubernetes、MQTT、RabbitMQ、OPC UA、MTConnect、Modbus、NETCONF、SNMP、Sparkplug B。
 - **你人在哪它就在哪跑**：浏览器、手机、Windows、MacOS、Linux 桌面。
 - **一个只读的 Agent，配你自己的模型**：说一个问题，这次运行就会起草 SQL、读取结果，并写出一份每条结论都引用来源的报告。Gemini、OpenAI，或者跑开源模型的本地 Ollama。
 - **没有东西被锁在墙后**：RBAC、OIDC 单点登录、审计日志和 ER 图，全部以 MIT 发布。
 
 <p align="center">
   <img src="public/screenshots/connection-modal.png" alt="多数据库连接管理器" width="100%" />
-  <br/><em>连接 PostgreSQL、MySQL、Oracle、Db2 LUW、SQL Server、MongoDB、Couchbase、Firestore、ClickHouse、Druid、Elasticsearch、OpenSearch、Trino、BigQuery、Databend、Snowflake、Apache Spark、Cassandra、Redis、SQLite、DuckDB、libSQL、Prometheus、Apache Kafka、MQTT、RabbitMQ、etcd、Neo4j、Milvus、Qdrant、Weaviate、InfluxDB (InfluxQL)、InfluxDB 3 (SQL)、Oxia、S3-compatible object storage、Kubernetes、MTConnect、Modbus、NETCONF、Sparkplug B，支持 SSL/TLS 与 SSH 隧道（Kafka 支持 TLS，不支持隧道；OPC UA 自带传输层安全，不走共用面板；NETCONF 通过 SSH 连接，固定设备自身的主机密钥，两者都不走；SNMP 两者都没有：它走 UDP，共用隧道载不了，v3 的安全在报文内部）。</em>
 </p>
 
 [![Ask DeepWiki](.github/assets/deepwiki-badge.svg)](https://deepwiki.com/libredb/libredb-studio)
@@ -204,7 +177,7 @@ Oxia、InfluxDB (InfluxQL)、Milvus、Qdrant、Weaviate、Neo4j、etcd、Apache 
 - **复制连接**：在连接编辑器里为一个可编辑的已保存连接打开一份独立的 `(copy)`，调整设置后保存。取消不会改动已保存的连接；管理员管理的连接不能复制。
 - **可视化 EXPLAIN**：图形化执行计划，用于定位性能瓶颈。
 - **交互式 ER 图**：可视化 schema 图，带真实外键连线、基数标注、MiniMap 导航、表搜索/过滤、紧凑模式和 PNG/SVG 导出。由 ELK.js 提供自动分层布局。
-- **Schema 对比与迁移**：并排比较 schema 快照或跨连接的 schema。按颜色区分新增/删除/修改，并自动生成迁移 SQL，覆盖 PostgreSQL、MySQL、SQLite、Oracle 和 SQL Server，以及 ClickHouse 的列变更。
+- **Schema 对比与迁移**：并排比较 schema 快照或跨连接的 schema。按颜色区分新增/删除/修改，并自动生成迁移 SQL。
 - **快照时间线**：以横向时间轴展示 schema 快照。点任意两点即可立即对比，追踪 schema 随时间的演化。
 
 <p align="center">
@@ -216,8 +189,7 @@ Oxia、InfluxDB (InfluxQL)、Milvus、Qdrant、Weaviate、Neo4j、etcd、Apache 
 
 Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列出的模型辅助功能是其余部分。你说出一个目标：*“哪个部门人最多？”*、*“这条查询为什么慢？”*，然后按下 Start。这次运行会针对已连接的数据库起草 SQL、读取返回结果，最后写出一份报告，其中每一条结论都引用它所依据的那次读取。
 
-- **只读，由数据库本身来保证，而不是靠解析器。** Agent 执行的每条语句都走 Agent 自己的受审计管线，在碰到驱动之前先做策略判定、记录审计事件、核算预算（`executeAuditedOperation`，`src/lib/db/operations/execution.ts`），并使用只读执行配置：PostgreSQL 上是只读事务，SQLite 上每条语句都重新声明 `PRAGMA query_only`，DuckDB 上是 `READ_ONLY` 引擎句柄外加一层 SQL 守卫，因为仅靠该标志仍然放行 `COPY … TO`、`EXPORT DATABASE` 和读取本地文件的表函数；SQL Server 上没有任何形式的只读事务，因此改由四层保证：开启连接时先核验会话主体确实无法写入，再由优化器在不执行的前提下编译放行每条语句，并在服务端限定返回行数，最后把语句放进一个总是回滚的事务里。写入和 DDL 在到达数据库之前就被拒绝，`EXPLAIN ANALYZE` 因为会真正执行语句而默认禁止。这条管线只属于 Agent：你自己在编辑器里执行的语句是直接调用 provider 的（`runEditorQuery` in `src/lib/api/editor-query.ts`），不会经过这里的策略判定，也不会产生这类审计记录。
-- **Agent 模式只读取 PostgreSQL、SQLite、DuckDB、SQL Server、MySQL、Kubernetes、MongoDB、ClickHouse、libSQL、InfluxDB 3 (SQL)、Elasticsearch、OpenSearch、Oracle、Db2 LUW、Apache Cassandra、Couchbase、Apache Druid、LibreDB、InfluxDB (InfluxQL)、Weaviate、Qdrant、Neo4j、Milvus、Redis、etcd、Oxia、RabbitMQ、Apache Kafka、S3-compatible object storage、Firestore、SNMP、NETCONF、Modbus、Prometheus、OPC UA、MTConnect、MQTT、Sparkplug B 和 Trino。** 只读配置只在实现了它的 provider 上存在，也就是 `postgres.ts`、`sqlite.ts`、`duckdb/index.ts`、`mssql.ts`、`mysql.ts`、`kubernetes/index.ts`、`mongodb/index.ts`、`clickhouse/index.ts`、`libsql/index.ts`、`influxdb/sql-provider.ts`、`search/index.ts`、`oracle/index.ts`、`db2/index.ts`、`cassandra/index.ts`、`couchbase/index.ts`、`druid/index.ts`、`libredb.ts`、`influxdb/influxql-provider.ts`、`weaviate/index.ts`、`qdrant/index.ts`、`neo4j/index.ts`、`milvus/index.ts`、`redis.ts`、`etcd/index.ts`、`oxia/index.ts`、`rabbitmq/index.ts`、`kafka/index.ts`、`s3/index.ts`、`firestore/index.ts`、`snmp/index.ts`、`netconf/index.ts`、`modbus/index.ts`、`prometheus/index.ts`、`opcua/index.ts`、`mtconnect/index.ts`、`mqtt/index.ts`、`sparkplug/index.ts` 和 `trino/index.ts` 上的 `queryReadOnly`，别无其他；每种引擎的只读边界各不相同，记录在各自的文档中。在其他引擎上，只要某个 Agent 模式工作流会发送语句，它就会在启动时被拒绝，此时运行尚未开启；万一有请求走到 provider 工厂，也会以 `engine-unsupported` 结束。**Plan** 模式对所有连接都可用，那里的模型不使用任何工具，不执行你的任何语句，不做任何写入，只为你起草一条由你自己去执行的语句。它的 GROUNDING 覆盖全部引擎：PostgreSQL 和 SQLite 上由服务端自己组装目录查询，其他连接则请该连接自己的 provider 描述其 schema，也就是侧边栏本来就在做的那次读取，这不需要只读语句通道。所以两条限制是分开的：Agent 模式是上面这些引擎，GROUNDING 是全部引擎，而读取失败的运行会直接说明，不会凭空编造表名。
+- **只读，由数据库本身来保证，而不是靠解析器。** Agent 执行的每条语句都走 Agent 自己的受审计管线，在碰到驱动之前先做策略判定、记录审计事件、核算预算（`executeAuditedOperation`，`src/lib/db/operations/execution.ts`）。写入和 DDL 在到达数据库之前就被拒绝，`EXPLAIN ANALYZE` 因为会真正执行语句而默认禁止。这条管线只属于 Agent：你自己在编辑器里执行的语句是直接调用 provider 的（`runEditorQuery` in `src/lib/api/editor-query.ts`），不会经过这里的策略判定，也不会产生这类审计记录。
 - **三种工作流**：**Investigate**（回答问题）、**Optimize**（比较预估执行计划，提出索引或改写）、**Assess**（做表画像，只有计数，永远不含具体值）。
 - **不会自行执行。** Agent 不会替你开始运行，不会写入编辑器，也不会执行它建议的语句。是否采用由你点击决定。
 - **有证据才有结论。** 没有引用的结论无法被写出，运行结束时会给出自己的判定，*“Run answered”* 或 *“Run did not answer”*，并与结束方式并列显示。
@@ -261,7 +233,6 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 ### 分析师与开发者工具
 - **AI 数据画像**：一键为表做画像，给出列统计（空值率、基数、最大最小值、样本值）和 AI 驱动的叙述式总结。
 - **ORM 代码生成器**：从实时表 schema 生成 TypeScript interface、Zod schema、Prisma model、Go struct、Python dataclass 和 Java POJO。
-- **测试数据生成器**：感知 schema 的假数据生成，带 30+ 种语义列推断（邮箱、电话、姓名、地址等）。输出 INSERT 语句或 MongoDB insertMany JSON。
 - **数据库文档**：从实时 schema 自动生成可搜索的数据字典，带 AI 驱动的文档说明，并支持 Markdown 导出。
 
 <p align="center">
@@ -288,7 +259,6 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 - **可配置自动刷新**：轮询间隔从 5 秒到 60 秒，带播放/暂停控制。
 - **阈值告警**：缓存命中率、连接使用率、死锁和缓冲池利用率都带按颜色区分的健康指示（健康/警告/严重）。
 - **连接池统计**：实时的总数/活跃/空闲/等待连接池指标，带利用率进度条。
-- **一键维护**：按数据库引擎触发 `VACUUM`、`ANALYZE`、`REINDEX`、`UPDATE STATISTICS`、`DBCC CHECKDB` 和 `ALTER INDEX REBUILD`。
 - **审计日志**：管理员审计标签页显示服务器最近的审计事件，例如登录、权限拒绝、维护操作、对象编辑以及 Agent 和 MCP 操作，每一条都带有背后的用户，以及当前登录管理员自己的查询历史。两者均可导出为 CSV 或 JSON，并遵循当前过滤条件。在[治理](docs/GOVERNANCE.md#query-events)下，Studio 为一个人运行的每条语句记录一条查询事件，控制平面保存这份全组织的记录。
 
 ## 支持的数据库
@@ -346,10 +316,6 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
-> **传输层安全是横跨各引擎的能力，而不是逐引擎的。** SSH 隧道在 provider 建连之前就已建立，连接会被改写到本地端点，因此与具体引擎无关：只要连接配置了 host 和 port 就适用，Kafka 连接除外：Kafka 客户端按每个 broker 通告的地址访问它，只转发一个地址的隧道承载不了这些地址，因此 Kafka 连接拒绝隧道。改用连接串填写的连接（MongoDB、Couchbase、ClickHouse 和 libSQL 支持这种方式）没有 host/port，因此不会走隧道；SQLite 和 DuckDB 同样两者都没有。SSL/TLS 面板在每个会显示它的引擎上都生效，也就是除 SQLite、DuckDB 和嵌入式 LibreDB 这三个文件型引擎之外的全部引擎：它们没有需要保护的传输通道，因此不提供这个面板。在 Trino 上它不是可选项，而是关键一环，因为 coordinator 会拒绝明文 HTTP 上的密码。Oracle 是唯一一个映射需要提前说明的引擎：它的 Thin 驱动始终校验证书链，所以当服务器证书是自签名时，`require` 需要一并提供该服务器的 CA；而整段粘贴的连接串会保留它自己声明的协议。
-
-> 所有 SQL 数据库共有：schema 浏览器、ER 图、schema 对比与迁移、显示脱敏（预览）、监控面板和连接串导入。Druid、Elasticsearch、OpenSearch 和 Trino 每一个都是双重例外：它们的 HTTP SQL API 没有本构建能解析的 URI 约定，所以只能按 host 和 port 配置；而生成的迁移会说明该限制，而不是对一个 SQL 里根本没有列变更语句的引擎输出列变更 DDL，对 Couchbase 的无 schema 集合也是如此。搜索集群上的 ER 图只画方框不画连线：索引不声明外键，引擎的模型里也没有外键可声明，provider 会以 `declaresForeignKeys: false` 说明这一点，而不是留给空列表去猜。
-
 ## 技术栈
 
 | 组件 | 技术 | 目标平台 |
@@ -360,7 +326,6 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | **编辑器** | Monaco Editor（VS Code 内核） | Web |
 | **AI** | 多模型（Gemini、OpenAI、Ollama、自定义） | Web、移动端 |
 | **认证** | JWT（`jose`）+ OIDC（`openid-client`）、PKCE、角色映射 | Web、移动端 |
-| **数据库** | PostgreSQL、MySQL、Oracle、Db2 LUW、SQL Server、SQLite、libSQL、DuckDB、MongoDB、Couchbase、Firestore、ClickHouse、Apache Druid、Elasticsearch、OpenSearch、Trino、BigQuery、Databend、Snowflake、Apache Spark、Apache Cassandra、Redis、Prometheus、Apache Kafka、MQTT、RabbitMQ、etcd、Neo4j、Milvus、Qdrant、Weaviate、InfluxDB (InfluxQL)、InfluxDB 3 (SQL)、Oxia、S3-compatible object storage、Kubernetes、OPC UA、MTConnect、Modbus、NETCONF、SNMP、Sparkplug B | Web、移动端 |
 | **图表** | Recharts（柱状图、折线图、饼图、面积图、散点图、直方图、堆叠图） | Web、移动端 |
 | **ERD** | React Flow、ELK.js（自动布局） | Web |
 | **状态与表格** | TanStack Table 与 Virtual | Web、移动端 |
@@ -401,7 +366,7 @@ docker run \
 
 > **镜像仓库**：`ghcr.io/libredb/libredb-studio` 是主镜像（没有拉取速率限制，Kubernetes/CI 场景优先用它）。同一个镜像也同步到了 Docker Hub 的 [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest)，方便使用。
 
-> **镜像变体**：每个 tag 同时提供 Alpine 版本。`:latest-alpine` 是同一产品跑在 musl 基础镜像上，操作系统攻击面小得多；`:latest-alpine-slim` 更小，代价是去掉 DuckDB 驱动。默认 tag 仍是 Debian，也是唯一能叠加 Oracle Thick 模式的版本，表格见 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model)。
+> **镜像变体**：每个 tag 同时提供 Alpine 版本。`:latest-alpine` 是同一产品跑在 musl 基础镜像上，操作系统攻击面小得多；`:latest-alpine-slim` 更小，表格见 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model)。
 
 > **IPv6**：容器在启动时自己选择绑定地址，并优先用 `::`，一个 socket 同时服务 IPv4 和 IPv6，所以纯 IPv6 主机不需要任何额外参数。若命名空间里没有可用的 IPv6，它会退回 `0.0.0.0`，并把选择结果写进日志。加 `-e HOSTNAME=0.0.0.0` 可固定为 IPv4；细节以及 Kubernetes 下的对应做法见 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address)。
 
@@ -447,7 +412,6 @@ journalctl -u libredb-studio
 
 ### 前置条件
 - [Bun](https://bun.sh/)（推荐）或 Node.js 24+
-- 一个可查询的目标数据库（PostgreSQL、MySQL、Oracle、Db2 LUW、SQL Server、SQLite、libSQL、DuckDB、MongoDB、Couchbase、Firestore、ClickHouse、Apache Druid、Elasticsearch、OpenSearch、Trino、BigQuery、Databend、Snowflake、Apache Spark、Apache Cassandra、Redis、Prometheus、Apache Kafka、MQTT、RabbitMQ、etcd、Neo4j、Milvus、Qdrant、Weaviate、InfluxDB (InfluxQL)、InfluxDB 3 (SQL)、Oxia、S3-compatible object storage、Kubernetes、OPC UA、MTConnect、Modbus、NETCONF、SNMP 或 Sparkplug B）
 
 ### 快速开始（本地）
 1. **克隆并安装**
@@ -543,23 +507,14 @@ React 的*开发*构建需要它；`monacoVsPath` 在 Monaco 的 bundle 不是�
 
 ## 开发用数据库
 
-需要数据库来测试？我们为所有支持的引擎提供了开箱即用的容器：
+需要数据库来测试？[`database-compose.yml`](database-compose.yml) 为仓库测试所覆盖的每个引擎各运行一个容器：
 
 ```bash
-# 启动所有默认 profile 的数据库（PostgreSQL、MySQL、MongoDB、SQL Server、Oracle 等）
+# 启动所有默认 profile 的数据库
 docker compose -f database-compose.yml up -d
 
 # 或者只启动某一个数据库
 docker compose -f database-compose.yml up -d postgres
-docker compose -f database-compose.yml up -d mssql
-docker compose -f database-compose.yml up -d oracle
-
-# Apache Druid 由 profile 控制，所以裸跑 `up -d` 不会启动它。Druid 是分布式系统，
-# 没有单容器模式：五个 Druid 进程加 ZooKeeper 再加它自己的元数据库，是能回答
-# 一条 SQL 查询的最小组合，所以七个服务全都带 `profiles: [druid]`，而不是把默认
-# 栈的规模翻倍。连接 Router 的 8888 端口（或 Broker 的 8082，同一个入口，配置
-# 没有区别）。
-docker compose -f database-compose.yml --profile druid up -d
 
 # 启动带电商示例数据的 PostgreSQL
 docker compose -f docker/postgres.yml up -d
@@ -569,31 +524,7 @@ docker compose -f database-compose.yml down
 
 # 停止并删除所有数据
 docker compose -f database-compose.yml down -v
-
-# Druid 的容器在这里也需要 profile 参数：不加的话 `down` 会把它们留在运行中
-docker compose -f database-compose.yml --profile druid down -v
 ```
-
-### 连接信息
-
-| 数据库 | 主机 | 端口 | 用户 | 密码 | 数据库/服务 |
-|----------|------|------|------|----------|-----------------|
-| **PostgreSQL** | localhost | 5432 | postgres | postgres | postgres |
-| **MySQL** | localhost | 3306 | root | root | mysql |
-| **SQL Server** | localhost | 1433 | sa | Password123! | master |
-| **Oracle** | localhost | 1521 | system | Password123! | freepdb1 |
-| **Db2 LUW** | localhost | 50000 | db2inst1 | Password123 | TESTDB |
-| **MongoDB** | localhost | 27017 | admin | admin | 无 |
-| **Apache Druid** | localhost | 8888（Router）或 8082（Broker） | 无 | 无 | 无（只有一个 catalog，始终是 `druid`） |
-| **Trino** | localhost | 8080 | 无 | 无 | `tpch`（是一个 *catalog*；`tpcds`、`memory`、`system` 和 `jmx` 也已配置） |
-| **Databend** | localhost | 8000 | libredb | Probe123pass! | `libredb_demo`（写入操作用 `studio_demo`） |
-| **S3-compatible object storage**, MinIO (profile `s3-minio`) | localhost | 9000 | studio-browse | Browse123pass! | 无（列出该 key 能列出的每个存储桶），或填一个存储桶，例如 `studio-demo`；Region 留空即按 `us-east-1` 签名 |
-| **S3-compatible object storage**, MinIO with a site region (profile `s3-region`) | localhost | 9030 | studio-browse | Browse123pass! | 无；Region 填 `eu-central-1`，该服务器强制要求 |
-| **S3-compatible object storage**, Silo | localhost | 9010 | studio-browse | Browse123pass! | 无，或填一个存储桶，例如 `studio-demo`；Region 留空 |
-| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | 无；SSL 模式 `verify-full`，使用夹具的 CA，取出方法见该引擎的夹具 README |
-| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | `browse` key 的 secret，读取方法见该引擎的夹具 README | 无；Region 填 `garage`，Garage 强制要求 |
-| **S3-compatible object storage**, RustFS | localhost | 9020 | studio-browse | Browse123pass! | 无，或填一个存储桶，例如 `studio-demo`；Region 留空 |
-| **Kubernetes**, k3s 1.35.5（见该引擎的夹具 README） | 127.0.0.1 | 26443 | 无 | 夹具的 seed 脚本生成的 ServiceAccount token | `shop`（默认命名空间） |
 
 ### PostgreSQL 示例数据
 
@@ -613,8 +544,6 @@ docker compose -f database-compose.yml --profile druid down -v
 
 ## 测试
 
-LibreDB Studio 有一套完整的测试：549 个测试文件、17,692 个测试，覆盖七个层次，另有 93 个浏览器测试，并由 CI 强制要求 **100% 行覆盖率**（`bun run coverage:check`）。
-
 ### 常用命令
 
 ```bash
@@ -622,21 +551,21 @@ LibreDB Studio 有一套完整的测试：549 个测试文件、17,692 个测试
 bun run test
 
 # 按层次运行
-bun run test:unit          # 纯函数测试（328 个文件）
-bun run test:api           # API 路由处理函数测试（35 个文件）
-bun run test:integration   # 数据库 provider 测试（24 个文件）
-bun run test:hooks         # React hook 测试（21 个文件）
-bun run test:security      # 安全态势测试（21 个文件）
-bun run test:evals         # LLM 提示词评估测试（13 个文件）
-bun run test:components    # 组件测试（107 个文件：tests/components 与 tests/isolated）
+bun run test:unit          # 纯函数测试
+bun run test:api           # API 路由处理函数测试
+bun run test:integration   # 数据库 provider 测试
+bun run test:hooks         # React hook 测试
+bun run test:security      # 安全态势测试
+bun run test:evals         # LLM 提示词评估测试
+bun run test:components    # 组件测试（tests/components 与 tests/isolated）
 
 # 任意子集，以及查看 runner 会跑什么
-bun tests/run-tests.ts tests/integration/db/duckdb-provider.test.ts
+bun tests/run-tests.ts tests/unit/keyboard-shortcuts.test.ts
 bun tests/run-tests.ts --list
 bun tests/run-tests.ts --jobs=4          # 限制并发数
 
 # E2E 测试（需要先构建）
-bun run test:e2e           # Playwright 浏览器测试（93 个用例，覆盖 chromium 与 webkit）
+bun run test:e2e           # Playwright 浏览器测试（覆盖 chromium 与 webkit）
 
 # 覆盖率报告（lcov）
 bun run test:coverage
@@ -644,20 +573,15 @@ bun run test:coverage
 
 ### 测试架构
 
-| 层次 | 目录 | 文件数 | 测试数 | 覆盖内容 |
-|-------|-----------|-------|-------|----------------|
-| **Unit** | `tests/unit/` | 328 | 9,645 | 纯函数：SQL 解析器、连接串、数据脱敏、查询限流、schema 对比、错误类、数据库图标、showcase 查询，以及打包与 chart 清单 |
-| **API** | `tests/api/` | 35 | 602 | 路由处理函数：认证、查询、事务、维护、AI 端点、中间件 |
-| **Integration** | `tests/integration/` | 24 | 2,768 | 数据库 provider：PG、MySQL、SQLite、MongoDB、Couchbase、Redis、Oracle、MSSQL、ClickHouse、Druid、Elasticsearch、OpenSearch、Trino |
-| **Hooks** | `tests/hooks/` | 21 | 566 | React hook：认证、连接、标签页、查询执行、事务、行内编辑、监控 |
-| **Security** | `tests/security/` | 21 | 322 | `docs/SECURITY.md` 所声称的安全态势：路由暴露、响应头、审计通道、凭据处理 |
-| **Evals** | `tests/evals/` | 13 | 198 | LLM 提示词行为，对照录制好的模型 |
-| **Components** | `tests/components/`、`tests/isolated/` | 107 | 3,376 | 用 `happy-dom` 测试的 UI 组件：Studio、Sidebar、QueryEditor、ResultsGrid、Admin Dashboard、图表、ERD |
-| **E2E** | `e2e/` | 20 | 93 | 完整浏览器流程：登录、连接、查询执行、标签页、导出、管理后台 |
-
-「文件数」一列的前七行是 2026-09-15 用 `bun tests/run-tests.ts --list` 统计的结果；最后一行的两列是 2026-09-26 用 `playwright test --list` 统计的，它把一个测试按运行它的每个 project 各计一次。
-「测试数」一列的前七行来自 2026-09-15 更早的一次完整运行，覆盖的是当时仓库里的 542 个文件，所以逐层数字比上面的 17,692 略低：它们还没有算上这个分支以及从 main 合并进来的七个 `tests/unit/` 下的测试文件，也没有算上这个分支给 runner 自身测试文件新增的用例。
-`e2e/` 里的第二十一个 spec `base-path.spec.ts` 不在这 20 个之中：它需要自己的服务端配置，通过 `bun run test:e2e:base-path` 单独运行。
+| 层次 | 目录 | 覆盖内容 |
+|-------|-----------|----------------|
+| **Unit** | `tests/unit/` | 纯函数：SQL 解析器、连接串、数据脱敏、查询限流、schema 对比、错误类、数据库图标、showcase 查询，以及打包与 chart 清单 |
+| **API** | `tests/api/` | 路由处理函数：认证、查询、事务、维护、AI 端点、中间件 |
+| **Hooks** | `tests/hooks/` | React hook：认证、连接、标签页、查询执行、事务、行内编辑、监控 |
+| **Security** | `tests/security/` | `docs/SECURITY.md` 所声称的安全态势：路由暴露、响应头、审计通道、凭据处理 |
+| **Evals** | `tests/evals/` | LLM 提示词行为，对照录制好的模型 |
+| **Components** | `tests/components/`、`tests/isolated/` | 用 `happy-dom` 测试的 UI 组件：Studio、Sidebar、QueryEditor、ResultsGrid、Admin Dashboard、图表、ERD |
+| **E2E** | `e2e/` | 完整浏览器流程：登录、连接、查询执行、标签页、导出、管理后台 |
 
 ### 关键细节
 
@@ -945,10 +869,10 @@ extraEnvFrom:
 | `defaults` | 否 | 合并进所有连接的默认值 |
 | `connections[].id` | 是 | 唯一 slug（`[a-z0-9-]+`，最多 64 字符） |
 | `connections[].name` | 是 | UI 中显示的名称 |
-| `connections[].type` | 是 | `postgres`、`mysql`、`sqlite`、`libsql`、`duckdb`、`oracle`、`db2`、`mssql`、`clickhouse`、`druid`、`trino`、`bigquery`、`databend`、`snowflake`、`spark`、`cassandra`、`elasticsearch`、`opensearch`、`mongodb`、`couchbase`、`firestore`、`redis`、`prometheus`、`kafka`、`mqtt`、`rabbitmq`、`etcd`、`neo4j`、`milvus`、`qdrant`、`weaviate`、`influxdb`、`influxdb3`、`oxia`、`s3`、`kubernetes`、`opcua`、`mtconnect`、`modbus`、`netconf`、`snmp`、`sparkplug`、`libredb` |
+| `connections[].type` | 是 | 见 [provider 列表](docs/DATABASE_PROVIDERS.md) |
 | `connections[].roles` | 是 | `["*"]`（所有人）、`["admin"]`、`["user"]` 或 `["admin", "user"]` |
 | `connections[].managed` | 否 | `true` = 由管理员控制，界面中不可编辑（默认），`false` = 给用户一份可编辑的副本 |
-| `connections[].readOnly` | 否 | `true` 时拒绝该连接上的所有写入（仅在执行该模式的引擎上，即 etcd）；在非托管连接上会被拒绝 |
+| `connections[].readOnly` | 否 | `true` 时拒绝该连接上的所有写入（仅在执行该模式的引擎上）；在非托管连接上会被拒绝 |
 | `connections[].password` | 否 | 密钥请用 `${ENV_VAR}` 语法 |
 | `connections[].environment` | 否 | `production`、`staging`、`development`、`local`、`other` |
 | `connections[].group` | 否 | 侧边栏里的分组标签 |
@@ -1073,7 +997,7 @@ _成为第一个赞助 libredb-studio 的人！_
 4. 把分支推上去（`git push origin feature/AmazingFeature`）。
 5. 发起一个 Pull Request。
 
-这里的每一项改动都和它的测试在同一个 Pull Request 里落地，并受 100% 行覆盖率
+这里的每一项改动都和它的测试在同一个 Pull Request 里落地，并受行覆盖率
 硬门禁约束。达到这条线是有价值的，所以做到过的人都被列在
 [`CONTRIBUTORS.md`](CONTRIBUTORS.md) 里，并附上他们所做改动的链接。那个页面上
 什么都不计数（没有合并总数，没有行数），原因写在

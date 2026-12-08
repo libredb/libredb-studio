@@ -156,50 +156,11 @@ LibreDB Studio는 다른 방식으로 접근합니다. **데이터를 도구가 
 
 LibreDB Studio는 데이터가 있는 환경에 직접 배포하는 방식을 지향합니다. Container, Helm chart, Operator, PaaS One-click template을 이용해 배포하거나, `npm i @libredb/studio`를 사용해 자신의 제품에 직접 임베드할 수도 있습니다. 데이터베이스를 외부에 노출할 필요도 없습니다.
 
-42개의 엔진을 하나의 인터페이스에서 사용할 수 있습니다. PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Apache Cassandra, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, NETCONF, SNMP, Sparkplug B를 모두 동일한 브라우저 환경에서 다룰 수 있으며, 각 엔진이 제공하는 정보에 따라 ER 다이어그램, schema 비교, 모니터링 기능도 사용할 수 있습니다. 이 가운데 Druid, Elasticsearch, OpenSearch는 SQL 인터페이스에서 데이터 조회만 지원하므로 LibreDB Studio에서도 읽기 전용으로 제공됩니다. 이들 엔진에서는 `UPDATE`나 `CREATE TABLE` 같은 명령을 지원하지 않기 때문에, LibreDB Studio에서도 해당 기능을 사용할 수 없는 것으로 명확하게 표시합니다. Cassandra의 경우 제공하는 행 수와 용량 정보가 정확하지 않아 객체 브라우저에 해당 정보를 표시하지 않습니다. 부정확한 값을 보여주는 것보다 아예 표시하지 않는 방식을 택한 것입니다. Cassandra에서 제공하는 파티션 수 추정치는 디스크에 기록된 파일을 기반으로 하는데, 실제 테스트에서는 500개의 행이 있는 테이블이 143개로 추정되기도 했습니다. Trino는 데이터베이스가 아니라 쿼리 엔진이라는 점에서 또 다른 차이가 있습니다. 따라서 primary key나 index 정보를 제공하지 않으며, 표시되는 데이터 크기 역시 Trino 자체가 아닌 연결된 각 connector의 시스템을 기준으로 합니다.
-
-가장 최근에 추가된 엔진은 Sparkplug B입니다. MQTT로 broker 하나를 읽고, 에지 노드의 출생 인증서가 선언한 metric과 그 뒤의 데이터 메시지가 실어 오는 값을 읽습니다. 구조적으로 읽기 전용입니다. 인코더에는 PUBLISH를 쓰는 함수가 없고, CONNECT는 will을 싣지 않습니다. 5.4가 에지 노드의 사망 인증서를 그 will로 등록하므로, will을 설정한 읽기 측은 자기 소켓이 끊길 때 사망을 발행하게 됩니다. 그룹과 에지 노드는 컨테이너이고, metric은 한 행으로서 그 값과 타임스탬프와 정의는 그것을 선언한 인증서에서 오며, 시퀀스 간격은 추측하지 않고 연속된 두 데이터 메시지에서 읽습니다.
-
-Sparkplug B 이전에 추가된 엔진은 SNMP입니다. UDP로 agent 하나를 읽고, 번호가 붙은 이름이 가리키는 managed object를 읽습니다. 구조적으로 읽기 전용입니다. 송신 밸브가 Get, GetNext, GetBulk가 아닌 PDU를 모두 거부하므로 Set은 소켓에 닿지 않습니다. agent에 닿는 명령은 `get`, `next`, `walk`, `table` 네 개이고, walk가 언제 끝나는지는 한 파일만 결정합니다. 서브트리의 끝, 예산, 앞으로 나아가지 않은 OID, 또는 침묵입니다. 객체 그룹은 컨테이너이고, 서브트리를 walk하는 것이 읽기이며, 테이블은 GetBulk 응답으로 조립됩니다. 오늘은 SNMPv2c만 말하는데, 이는 취향이 아니라 연결 양식에 관한 사실입니다. v3 보안 계층은 자체 캡처에 대해 바이트 단위로 작성되고 측정되었지만, 공용 연결 레코드에는 보안 수준과 privacy 암호, context 이름, engine id 고정 값을 적을 자리가 없어 운영자가 켤 곳이 없습니다.
-
-SNMP 이전에 추가된 엔진은 NETCONF입니다. SSH 위의 NETCONF로 네트워크 장비 하나를 읽습니다. 구조적으로 읽기 전용입니다. `requests.ts`가 만드는 요청 본문은 다섯 개이고 그중 넷이 읽기인 `<get-config>`, `<get>`, `<get-data>`, `<get-schema>`이며, 다섯째는 연결을 끝내는 `<close-session>`입니다. `<edit-config>`나 `<copy-config>`, `<delete-config>`, `<commit>`, `<lock>`을 만드는 함수는 이 provider에 없습니다. datastore가 첫 번째 단계의 컨테이너이고 YANG module이 두 번째 단계의 컨테이너이며, module 최상위의 container나 list가 객체이고, list entry의 key leaf가 그 객체의 열입니다.
-
-NETCONF 이전에 추가된 엔진은 Modbus입니다. 장치나 게이트웨이 하나를 raw socket으로 읽습니다. 사용자가 제공한 register map이 이름을 붙인 register와 bit, 그리고 장치 자체의 identification object를 읽습니다. 구조적으로 읽기 전용입니다. encoder가 만들 수 있는 것은 네 개의 읽기 function code와 identification 요청뿐이고, 쓰기를 만들 수 있는 코드는 provider 어디에도 없으며, valve가 나가는 모든 바이트를 다시 검사합니다. Modbus에는 discovery가 없습니다. 장치가 무엇을 가지고 있는지 알려주는 요청이 없고 register에는 이름도, 타입도, 단위도 없습니다. 그래서 트리는 장치가 아니라 그 map에서 만들어지고, map이 없는 연결은 빈 트리를 보여주는 대신 그 사실을 말합니다. 읽기는 하나의 JSON 요청입니다. map이 이름 붙인 point들, 주소로 지정한 범위 하나, 또는 identification object입니다.
-
-Modbus 이전에 추가된 엔진은 MTConnect입니다. HTTP로 agent 하나를 읽습니다. 장비 모델은 probe 문서에서, 관측값은 `current`와 `sample`에서 가져오며, 각 asset의 XML은 Source 탭에서 열립니다. 구조적으로 읽기 전용입니다. 요청 테이블에 경로가 아홉 개뿐이고 모두 GET이므로 provider 안에 PUT도, POST도, 스트리밍도 없습니다. 장비는 컨테이너이고, data item과 condition은 값·타임스탬프·시퀀스를 열로 갖는 relation이며, 빈 값은 누락이 아니라 세 번째 상태입니다. agent 자체도 하나의 장비이므로 MCP 클라이언트가 읽기 전에 알아 둘 점이 있습니다. 자기 adapter의 주소를 함께 담고 있습니다.
-MTConnect 이전에 추가된 엔진은 Apache Spark입니다. 에디터에 입력한 SQL은 Spark Connect를 통해 자체 호스팅한 Spark 4.1 이상 서버에서 실행되며, gRPC로 통신하고 결과를 Arrow로 받고, 요청마다 별도의 Spark 세션을 사용합니다. 트리에는 카탈로그와 네임스페이스, 그 안의 테이블·뷰·함수가 표시되고, `EXPLAIN FORMATTED`는 문을 실행하지 않고 플랜을 보여 주며, 토큰은 TLS, loopback 주소 또는 SSH 터널로만 전송됩니다.
-Apache Spark 이전에 추가된 엔진은 OPC UA입니다. 하나의 `opc.tcp` 세션이 공장의 address space를 한 레벨씩 Keys 패널로 읽어 들이고, 노드의 값과 status, 속성은 Source 탭에서 열리며 원시 history는 콘솔에서 읽습니다. 클라이언트 seam이 읽기 전용 서비스 여덟 개만 선언하고 그중 쓰는 것은 하나도 없기 때문에 설정이 아니라 구조상 읽기 전용입니다. provider 안에는 Write도, Call도, subscription도 없습니다. 모든 한계값은 서버가 발표한 값이 아니라 Studio 자신의 것입니다. 측정한 네 서버 중 둘은 스스로 발표한 상한을 넘긴 요청도 처리했고 하나는 여덟 항목을 0으로 발표했습니다. Method 노드는 목록에만 나오고 호출되지 않으며, history 읽기는 왜 멈췄는지 밝힙니다.
-
-OPC UA 이전에 추가된 엔진은 MQTT입니다. 한 번의 구독으로 broker의 topic 트리를 Keys 패널에 읽어 들이며, 각 행 옆에는 서버가 직접 알려준 잔여 수명이 표시되고 topic의 payload는 Source 탭에서 열립니다. 내보내는 패킷이 CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ, DISCONNECT뿐이고 PUBLISH를 쓰는 함수가 아예 없으며 CONNECT에 Will도 담기지 않기 때문에, 설정이 아니라 구조상 읽기 전용입니다. MQTT에는 topic을 열거하는 명령이 없으므로 어떤 읽기도 스스로 완전하다고 말하지 않습니다. 대신 무엇을 보았는지, 왜 멈췄는지, 무엇을 놓쳤다고 증명할 수 있는지를 매번 보고합니다. `$share/`, `$queue/`, `$exclusive/` 필터는 SUBSCRIBE 전에 거부됩니다. 옵으로 구독 중인 기기가 받아야 할 메시지를 가져가기 때문입니다.
-MQTT 이전에 추가된 엔진은 Kubernetes입니다. 에디터에 입력한 kubectl 읽기 명령은 드라이버 없이 API 서버의 REST API로 하나의 클러스터를 읽습니다. 트리에는 `Cluster`와 네임스페이스, 그 안의 리소스 종류가 표시되고 모든 객체를 YAML로 볼 수 있으며, Connection 대화상자에 kubeconfig를 붙여 넣을 수 있습니다. Studio가 보낼 수 있는 요청은 어떤 것도 데이터를 쓰거나 프로그램을 실행하거나 Secret 값을 보여 주지 않습니다.
-
-S3-compatible object storage는 Kubernetes보다 먼저 추가된 엔진입니다. 에디터에 입력한 AWS CLI 읽기 명령(`aws s3api list-buckets`, `aws s3 ls`, `aws s3api head-object`, `aws s3api list-object-versions` 등)과 Studio 자체 `preview` 명령은 SDK 없이 S3 REST API로 bucket과 object를 읽으며, 요청은 Connection에 입력한 키만 사용해 Studio 자체 코드로 서명됩니다. 트리에는 bucket이 표시되고 Keys 패널에서는 폴더를 한 단계씩 탐색할 수 있으며, object를 열면 메타데이터와 함께 텍스트, JSON, CSV, Parquet의 미리보기를 크기 제한 안에서 확인할 수 있습니다. Studio는 GET과 HEAD 요청만 보내므로 구조적으로 읽기 전용으로 동작합니다. MinIO, Silo, Garage, RustFS에서 검증되었으며 호스팅 서비스에서는 검증되지 않았습니다.
-
-Databend는 S3-compatible object storage보다 먼저 추가된 엔진입니다. SQL 편집기에서 입력한 쿼리는 별도의 드라이버 없이 Databend 자체 HTTP Query API를 통해 자체 호스팅 Databend 서버 또는 Databend Cloud 웨어하우스에서 실행되며, 데이터 조회와 쓰기를 모두 지원합니다. 객체 브라우저에서는 카탈로그와 데이터베이스를 비롯해 테이블, 뷰, 구체화된 뷰(Materialized View), 동적 테이블(Dynamic Table)을 확인할 수 있습니다. 각 SQL 문은 독립적인 세션에서 실행되므로 트랜잭션은 해당 트랜잭션을 시작한 문장이 종료될 때 함께 종료됩니다.
-
-Oxia는 Databend보다 먼저 추가된 엔진입니다. 에디터에 입력한 `oxia client` 읽기 명령을 gRPC client API를 통해 Oxia 0.16.10 또는 0.17.1 서버에서 실행합니다. 트리에는 shard가 표시되고 key 브라우저에서는 각 key를 확인할 수 있습니다. client는 네 가지 읽기 RPC와 health check만 호출할 수 있어 읽기 전용으로 동작하며, shard leader가 Connection에 지정된 주소 또는 조회된 data server 중 하나일 때만 Studio가 연결합니다.
-
-InfluxDB는 두 가지 Connection type으로 지원되며 각각 서로 다른 query language를 사용합니다. InfluxDB (InfluxQL)는 InfluxDB v1 HTTP API를 통해 InfluxDB 1.x, 2.x, 3에 InfluxQL을 전송하고, InfluxDB 3 (SQL)은 SQL API를 통해 InfluxDB 3 Core와 Enterprise에 SQL을 전송합니다. 브라우저에는 database와 measurement가 표시되며 InfluxDB 3에서는 measurement가 table로 표시됩니다. 두 Connection 모두 설정과 관계없이 읽기 전용으로 동작하며, 읽기 이외의 statement는 요청을 보내기 전에 거부되고 Studio는 write endpoint를 호출하지 않습니다.
-
-Milvus는 에디터에 입력한 Milvus 자체 REST v2 요청을 gRPC API를 통해 Milvus 3.0.2 서버에서 실행합니다. 브라우저에는 database와 collection, field, partition, index, load 상태가 표시되며 vector는 결과 Table의 vector cell로 표시됩니다. 관리자의 Load와 Release를 제외하면 읽기 전용으로 동작하며, console에서는 15개의 읽기 route만 실행하고 서버가 다른 서비스를 호출하도록 만드는 요청은 거부합니다.
-
-Qdrant는 에디터에 입력한 Qdrant 자체 REST 요청을 통해 Qdrant 1.19.1 서버를 조회합니다. 브라우저에는 collection과 vector, payload index, payload key의 sample view가 표시되며 vector는 결과 Table의 vector cell로 표시됩니다. console에서는 17개의 읽기 route만 실행하며 local BM25 model을 제외한 inference input을 거부하므로 읽기 전용으로 동작합니다.
-
-Neo4j는 에디터에 입력한 Cypher를 Bolt를 통해 Neo4j 5.26 database에서 실행합니다. 브라우저에는 node label, relationship type, index, constraint가 표시되고 node, relationship, path는 결과 Table에서 JSON cell로 표시됩니다. 모든 statement가 실행 전에 읽기 정책, 서버 자체의 분류, READ session을 차례로 거치므로 읽기 전용으로 동작합니다.
-
-etcd는 etcd gRPC API를 통해 etcdctl의 일부 명령으로 key를 읽고 쓸 수 있습니다. 브라우저에는 key prefix group과 key browser가 표시되며, key 값은 revision을 조건으로 하는 transaction 안에서 수정됩니다. 관리자는 compact, defragment, alarm 해제를 실행할 수 있습니다. Kubernetes prefix에 대한 write는 거부되며 Kubernetes Secret은 표시하지 않습니다.
-
-Apache Kafka는 JSON 읽기 요청을 통해 Kafka protocol로 partition, offset 또는 timestamp를 기준으로 topic의 message를 조회할 수 있습니다. 브라우저에서는 topic, lag가 포함된 consumer group, broker를 확인할 수 있습니다. Kafka는 읽기 전용으로 지원되며 Studio에서는 message를 produce하거나 offset을 commit하지 않고, consumer group에 join하거나 topic을 생성하지도 않습니다.
-
-Oxia, InfluxDB (InfluxQL), Milvus, Qdrant, Weaviate, Neo4j, etcd, Apache Kafka, MQTT, RabbitMQ, Prometheus는 MongoDB나 Redis와 마찬가지로 SQL을 사용하지 않습니다. InfluxQL은 SQL과 비슷해 보이지만 별도의 query language이며 한 번에 하나의 `SELECT`, `SHOW`, `EXPLAIN`을 실행합니다. 반면 InfluxDB 3 (SQL)은 SQL을 사용합니다. Prometheus는 Prometheus HTTP API와 PromQL을 사용해 metric, rule, scrape target을 조회할 수 있으며, Studio에서 서버의 write 또는 관리 endpoint를 호출하지 않기 때문에 읽기 전용으로 지원됩니다.
-
 주요 기능을 별도의 유료 기능으로 제한하지도 않습니다. SSO, ER 다이어그램, AI 기능을 비롯한 모든 NoSQL 엔진이 MIT 라이선스로 제공되는 버전에 포함되어 있습니다. MIT 라이선스는 이러한 아키텍처를 가능하게 하기 위한 필수 조건입니다. 사용자 단위로 라이선스 비용을 부과하거나 요금제에 따라 기능을 제한한다면 필요한 모든 환경에 자유롭게 배포하기 어렵기 때문입니다.
 
 ### LibreDB Studio를 선택하는 이유
 
 * **데이터가 있는 환경에 직접 배포**: Container, Helm chart, Rancher, OpenShift Operator, PaaS One-click template을 사용하거나 npm으로 직접 임베드할 수 있습니다.
-
-* **42개의 엔진, 하나의 인터페이스**: PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Cassandra, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, NETCONF, SNMP, Sparkplug B.
 
 * **어디서든 사용 가능**: 브라우저와 모바일은 물론 Windows, macOS, Linux 데스크톱에서도 사용할 수 있습니다.
 
@@ -209,7 +170,7 @@ Oxia, InfluxDB (InfluxQL), Milvus, Qdrant, Weaviate, Neo4j, etcd, Apache Kafka, 
 
 
 <p align="center">
-<img src="public/screenshots/connection-modal.png" alt="다중 데이터베이스 Connection 관리" width="100%" /> <br/><em>PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, MongoDB, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Cassandra, Redis, SQLite, DuckDB, libSQL, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, MTConnect, Modbus, NETCONF, SNMP, Sparkplug B에 연결할 수 있으며, SSL/TLS와 SSH 터널을 지원합니다. 단, Kafka는 TLS만 지원하며 SSH 터널은 지원하지 않고, OPC UA는 공용 패널 대신 자체 전송 계층 보안을 사용하며, SNMP는 둘 다 없습니다. 전송이 UDP라 공용 터널로 실어 나를 수 없고, v3의 보안은 메시지 안에 있습니다.</em>
+<img src="public/screenshots/connection-modal.png" alt="다중 데이터베이스 Connection 관리" width="100%" />
 </p>
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/libredb/libredb-studio)
@@ -226,7 +187,7 @@ Oxia, InfluxDB (InfluxQL), Milvus, Qdrant, Weaviate, Neo4j, etcd, Apache Kafka, 
 * **Connection 복제**: Connection Editor에서 저장된 Connection의 독립적인 `(copy)`를 만들어 설정을 수정한 뒤 새로운 Connection으로 저장할 수 있습니다. 취소하더라도 기존 Connection은 변경되지 않으며, 관리자가 관리하는 Connection은 복제할 수 없습니다.
 * **시각화 EXPLAIN**: 실행 계획을 시각적으로 확인하여 성능 병목 지점을 파악할 수 있습니다.
 * **인터랙티브 ER 다이어그램**: 실제 foreign key 관계와 cardinality를 시각화하며, MiniMap 탐색, 테이블 검색 및 필터링, Compact Mode, PNG/SVG 내보내기를 지원합니다. ELK.js를 사용해 자동으로 계층형 레이아웃을 구성합니다.
-* **Schema 비교 및 마이그레이션**: schema snapshot 또는 서로 다른 Connection의 schema를 나란히 비교할 수 있습니다. 추가, 삭제, 변경된 항목을 색상으로 구분하고 migration SQL을 자동으로 생성합니다. PostgreSQL, MySQL, SQLite, Oracle, SQL Server를 지원하며 ClickHouse의 컬럼 변경도 지원합니다.
+* **Schema 비교 및 마이그레이션**: schema snapshot 또는 서로 다른 Connection의 schema를 나란히 비교할 수 있습니다. 추가, 삭제, 변경된 항목을 색상으로 구분하고 migration SQL을 자동으로 생성합니다.
 * **Snapshot Timeline**: schema snapshot을 가로형 Timeline으로 확인할 수 있습니다. 원하는 두 시점을 선택해 즉시 비교하고 시간에 따른 schema 변화를 추적할 수 있습니다.
 
 <p align="center">
@@ -239,9 +200,7 @@ Oxia, InfluxDB (InfluxQL), Milvus, Qdrant, Weaviate, Neo4j, etcd, Apache Kafka, 
 
 Studio의 주요 AI 인터페이스는 에디터 옆에 있는 **Agent 사이드바**이며, 아래에 설명된 모델 기반 기능들이 이를 보완합니다. “*어느 부서에 직원이 가장 많아?*”, “*이 쿼리는 왜 느리지?*”처럼 궁금한 내용을 입력하고 Start를 누르면 됩니다. Agent는 연결된 데이터베이스를 대상으로 SQL을 작성하고 결과를 조회한 뒤, 각 결론에 해당 결과의 출처가 명시된 보고서를 생성합니다.
 
-* **데이터를 변경할 수 없는 읽기 전용 Agent.** Agent가 실행하는 모든 쿼리는 별도의 실행 경로를 거칩니다. 데이터베이스 드라이버에 전달되기 전에 허용된 작업인지 확인하고, 실행 내역을 기록하고, 사용량 제한을 확인합니다(`executeAuditedOperation`, `src/lib/db/operations/execution.ts`). 또한 각 데이터베이스가 제공하는 읽기 전용 기능을 사용합니다. PostgreSQL에서는 읽기 전용 transaction을 사용하고, SQLite에서는 각 쿼리마다 `PRAGMA query_only`를 다시 설정합니다. DuckDB에서는 `READ_ONLY` 엔진 핸들과 SQL guard를 함께 사용합니다. `READ_ONLY` 설정만으로는 `COPY … TO`, `EXPORT DATABASE`, 로컬 파일을 읽는 table function까지 허용되기 때문입니다. SQL Server에는 읽기 전용 transaction이 없기 때문에 네 단계의 보호 장치를 사용합니다. Connection을 열 때 session principal에 쓰기 권한이 없는지 먼저 확인하고, optimizer를 통해 쿼리를 실제로 실행하지 않은 상태에서 각 쿼리의 허용 여부를 검증합니다. 서버에서 반환되는 행 수도 제한하며, 마지막으로 쿼리를 항상 rollback되는 transaction 안에서 실행합니다. 쓰기 작업과 DDL은 데이터베이스에 전달되기 전에 차단되며, 실제로 쿼리를 실행하는 `EXPLAIN ANALYZE`도 기본적으로 허용되지 않습니다. 이러한 실행 방식은 Agent에만 적용됩니다. 에디터에서 사용자가 직접 실행하는 쿼리는 provider를 바로 호출하며(`runEditorQuery` in `src/lib/api/editor-query.ts`), Agent에 적용되는 실행 확인이나 기록 과정은 거치지 않습니다.
-
-* **Agent 모드에서 읽기를 지원하는 엔진은 PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B, Trino입니다.** 읽기 전용 경로는 이를 구현한 provider에서만 사용할 수 있습니다. 현재 `queryReadOnly`가 구현된 provider는 `postgres.ts`, `sqlite.ts`, `duckdb/index.ts`, `mssql.ts`, `mysql.ts`, `kubernetes/index.ts`, `mongodb/index.ts`, `clickhouse/index.ts`, `libsql/index.ts`, `influxdb/sql-provider.ts`, `search/index.ts`, `oracle/index.ts`, `db2/index.ts`, `cassandra/index.ts`, `couchbase/index.ts`, `druid/index.ts`, `libredb.ts`, `influxdb/influxql-provider.ts`, `weaviate/index.ts`, `qdrant/index.ts`, `neo4j/index.ts`, `milvus/index.ts`, `redis.ts`, `etcd/index.ts`, `oxia/index.ts`, `rabbitmq/index.ts`, `kafka/index.ts`, `s3/index.ts`, `firestore/index.ts`, `snmp/index.ts`, `netconf/index.ts`, `modbus/index.ts`, `prometheus/index.ts`, `opcua/index.ts`, `mtconnect/index.ts`, `mqtt/index.ts`, `sparkplug/index.ts`, `trino/index.ts`뿐이며, 읽기 전용 경계는 엔진마다 다르고 각 엔진의 문서에 설명되어 있습니다. 다른 엔진에서 쿼리를 실행하는 Agent 모드 workflow를 시작하면 실제 실행이 시작되기 전에 차단됩니다. 요청이 provider factory까지 전달되더라도 `engine-unsupported`로 종료됩니다. **Plan** 모드는 모든 Connection에서 사용할 수 있습니다. Plan 모드에서는 모델이 tool을 사용하거나 쿼리를 실행하지 않으며, 데이터를 변경하지도 않습니다. 사용자가 직접 실행할 쿼리만 작성해 줍니다. GROUNDING은 모든 엔진을 지원합니다. PostgreSQL과 SQLite에서는 서버가 catalog query를 직접 구성하고, 다른 Connection에서는 해당 Connection의 provider를 통해 schema 정보를 가져옵니다. 이는 사이드바에서 이미 사용하는 조회 방식이므로 별도의 읽기 전용 쿼리 실행 기능이 필요하지 않습니다. 따라서 두 제한은 서로 별개입니다. Agent 모드는 위에 적은 엔진에서만 지원되지만 GROUNDING은 모든 엔진에서 사용할 수 있습니다. schema 정보를 가져오지 못한 경우에는 이를 명확하게 알리며 존재하지 않는 테이블명을 임의로 만들어내지 않습니다.
+* **데이터를 변경할 수 없는 읽기 전용 Agent.** Agent가 실행하는 모든 쿼리는 별도의 실행 경로를 거칩니다. 데이터베이스 드라이버에 전달되기 전에 허용된 작업인지 확인하고, 실행 내역을 기록하고, 사용량 제한을 확인합니다(`executeAuditedOperation`, `src/lib/db/operations/execution.ts`). 쓰기 작업과 DDL은 데이터베이스에 전달되기 전에 차단되며, 실제로 쿼리를 실행하는 `EXPLAIN ANALYZE`도 기본적으로 허용되지 않습니다. 이러한 실행 방식은 Agent에만 적용됩니다. 에디터에서 사용자가 직접 실행하는 쿼리는 provider를 바로 호출하며(`runEditorQuery` in `src/lib/api/editor-query.ts`), Agent에 적용되는 실행 확인이나 기록 과정은 거치지 않습니다.
 
 * **세 가지 workflow**: **Investigate**(질문에 답변), **Optimize**(예상 실행 계획을 비교하고 index 추가 또는 쿼리 개선 방법 제안), **Assess**(테이블을 분석하며 통계 수치만 사용하고 실제 데이터 값은 포함하지 않음).
 
@@ -300,8 +259,6 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 
 * **ORM 코드 생성기**: 실제 테이블 schema를 기반으로 TypeScript interface, Zod schema, Prisma model, Go struct, Python dataclass, Java POJO를 생성합니다.
 
-* **테스트 데이터 생성기**: schema를 기반으로 테스트용 데이터를 생성하며 이메일, 전화번호, 이름, 주소 등 30개 이상의 semantic column type을 자동으로 인식합니다. 결과를 INSERT 문 또는 MongoDB insertMany JSON으로 생성할 수 있습니다.
-
 * **데이터베이스 문서화**: 실제 schema를 기반으로 검색 가능한 Data Dictionary를 자동으로 생성합니다. AI 기반 설명을 추가할 수 있으며 Markdown 내보내기도 지원합니다.
 
 
@@ -332,7 +289,6 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 * **설정 가능한 자동 새로고침**: 5초에서 60초 사이의 polling interval을 설정할 수 있으며 재생/일시정지 기능을 제공합니다.
 * **임계값 알림**: cache hit rate, Connection 사용률, deadlock, buffer pool 사용률을 상태에 따라 색상으로 구분해 표시합니다(정상/경고/심각).
 * **Connection Pool 통계**: 전체/활성/유휴/대기 Connection 수를 실시간으로 확인할 수 있으며 사용률 progress bar를 제공합니다.
-* **원클릭 유지보수**: 데이터베이스 엔진에 따라 `VACUUM`, `ANALYZE`, `REINDEX`, `UPDATE STATISTICS`, `DBCC CHECKDB`, `ALTER INDEX REBUILD`를 실행할 수 있습니다.
 * **Query Audit Log**: 관리자 Audit 탭은 서버의 최근 감사 이벤트를 보여 줍니다. 로그인, 권한 거부, 유지보수 작업, 객체 편집, Agent 및 MCP 작업이 포함되며, 각 이벤트에는 그 뒤에 있는 사용자가 함께 표시되고, 로그인한 관리자 자신의 쿼리 기록도 함께 표시됩니다. 둘 다 현재 필터를 유지한 채 CSV 또는 JSON으로 내보낼 수 있습니다. [거버넌스](docs/GOVERNANCE.md#query-events) 아래에서는 Studio가 한 사람이 실행한 각 statement에 대해 query event를 기록하고, control plane이 그 조직 전체의 기록을 보관합니다.
 
 ## 지원 데이터베이스
@@ -391,10 +347,6 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 <!-- providers-end -->
 
 
-> **전송 계층 보안은 특정 엔진에 종속된 기능이 아니라 모든 엔진에 공통으로 적용되는 기능입니다.** SSH 터널은 provider가 Connection을 생성하기 전에 설정되며 Connection 주소가 로컬 endpoint로 변경되므로 특정 엔진에 종속되지 않습니다. 따라서 Connection에 host와 port가 설정되어 있다면 사용할 수 있습니다. 단, Kafka는 예외입니다. Kafka client는 각 broker가 advertise한 주소를 통해 접근하기 때문에 하나의 주소만 forwarding하는 SSH 터널로는 이를 처리할 수 없어 Kafka Connection에서는 터널을 지원하지 않습니다. Connection string을 사용하는 방식(MongoDB, Couchbase, ClickHouse, libSQL)은 host/port가 없으므로 SSH 터널을 사용하지 않습니다. SQLite와 DuckDB 역시 host와 port를 사용하지 않습니다. SSL/TLS Panel은 SQLite, DuckDB, 임베드된 LibreDB를 제외한 모든 엔진에서 사용할 수 있습니다. 이 세 엔진은 파일 기반이므로 보호해야 할 네트워크 전송 구간 자체가 없습니다. Trino에서는 TLS가 선택 사항이 아니라 중요한 요소입니다. coordinator가 일반 HTTP를 통한 비밀번호 전송을 거부하기 때문입니다. Oracle은 별도의 설명이 필요한 유일한 엔진입니다. Thin Driver에서는 항상 certificate chain을 검증하므로 서버에서 self-signed certificate를 사용하는 경우 `require`와 함께 해당 서버의 CA도 제공해야 합니다. 전체 Connection string을 붙여 넣는 경우에는 그 안에 지정된 protocol을 그대로 유지합니다.
-
-> 모든 SQL 데이터베이스에서 공통으로 제공하는 기능은 schema 브라우저, ER 다이어그램, schema 비교 및 migration, 화면 데이터 마스킹(Preview), 모니터링 Panel, Connection string 가져오기입니다. Druid, Elasticsearch, OpenSearch, Trino에는 두 가지 예외가 있습니다. 이들의 HTTP SQL API에는 현재 빌드에서 해석할 수 있는 URI 형식이 없으므로 host와 port를 사용해 설정해야 합니다. 또한 생성된 migration에서는 이러한 제한을 명확하게 안내하며, SQL 자체에 컬럼 변경 statement가 존재하지 않는 엔진에 컬럼 변경 DDL을 생성하지 않습니다. schema가 없는 Couchbase collection도 마찬가지입니다. 검색 cluster의 ER 다이어그램에는 테이블만 표시되고 관계선은 표시되지 않습니다. index에서 foreign key를 정의하지 않으며 엔진의 데이터 모델에도 foreign key 자체가 없기 때문입니다. provider에서는 빈 목록만 반환해 이를 추측하게 하는 대신 `declaresForeignKeys: false`로 명시합니다.
-
 ## 기술 스택
 
 | 구성 요소          | 기술                                                                                                                                                                                               | 대상 플랫폼   |
@@ -405,7 +357,6 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | **Editor**     | Monaco Editor(VS Code 엔진)                                                                                                                                                                        | Web      |
 | **AI**         | 멀티 모델(Gemini, OpenAI, Ollama, custom)                                                                                                                                                            | Web, 모바일 |
 | **인증**         | JWT(`jose`) + OIDC(`openid-client`), PKCE, 역할 매핑                                                                                                                                                 | Web, 모바일 |
-| **데이터베이스**     | PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Couchbase, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, Apache Cassandra, Redis, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, Databend, BigQuery, Snowflake, Apache Spark, Firestore, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP, Sparkplug B | Web, 모바일 |
 | **Chart**      | Recharts(Bar, Line, Pie, Area, Scatter, Histogram, Stacked Chart)                                                                                                                                | Web, 모바일 |
 | **ERD**        | React Flow, ELK.js(자동 layout)                                                                                                                                                                    | Web      |
 | **상태 및 Table** | TanStack Table 및 Virtual                                                                                                                                                                         | Web, 모바일 |
@@ -446,7 +397,7 @@ docker run \
 
 > **Image Registry**: `ghcr.io/libredb/libredb-studio`가 기본 image입니다(Kubernetes/CI 환경에서는 pull rate limit이 없으므로 이 image 사용을 권장합니다). 동일한 image는 편의를 위해 Docker Hub의 [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest)에도 동기화됩니다.
 
-> **Image Variant**: 각 tag에는 Alpine 버전도 함께 제공됩니다. `:latest-alpine`은 동일한 제품을 musl 기반 image에서 실행해 OS attack surface를 크게 줄인 버전입니다. `:latest-alpine-slim`은 DuckDB Driver를 제외해 크기를 더 줄였습니다. 기본 tag는 계속 Debian이며 Oracle Thick 모드를 추가할 수 있는 유일한 버전입니다. 자세한 내용은 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model)를 참고하세요.
+> **Image Variant**: 각 tag에는 Alpine 버전도 함께 제공됩니다. `:latest-alpine`은 동일한 제품을 musl 기반 image에서 실행해 OS attack surface를 크게 줄인 버전입니다. `:latest-alpine-slim`은 크기를 더 줄였습니다. 자세한 내용은 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model)를 참고하세요.
 
 > **IPv6**: Container는 시작할 때 bind address를 자동으로 선택하며 `::`를 우선 사용합니다. 하나의 socket에서 IPv4와 IPv6를 모두 처리하므로 IPv6-only host에서도 추가 설정이 필요하지 않습니다. namespace에서 IPv6를 사용할 수 없다면 `0.0.0.0`으로 fallback하며 선택된 주소가 log에 기록됩니다. `-e HOSTNAME=0.0.0.0`을 추가하면 IPv4로 고정할 수 있습니다. 자세한 내용과 Kubernetes에서의 설정 방법은 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address)를 참고하세요.
 
@@ -488,7 +439,6 @@ journalctl -u libredb-studio
 ### 사전 요구 사항
 
 * [Bun](https://bun.sh/)(권장) 또는 Node.js 24+
-* 쿼리를 실행할 수 있는 대상 데이터베이스(PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Couchbase, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, Apache Cassandra, Redis, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, Databend, BigQuery, Snowflake, Apache Spark, Firestore, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP 또는 Sparkplug B)
 
 ### 빠른 시작 (로컬)
 
@@ -571,23 +521,14 @@ source를 추가합니다. `extra`를 사용하면 directive별로 자체 source
 
 ## 개발용 데이터베이스
 
-테스트용 데이터베이스가 필요한 경우, 지원하는 모든 엔진을 바로 실행할 수 있는 Container를 제공합니다.
+테스트용 데이터베이스가 필요한 경우, [`database-compose.yml`](database-compose.yml)이 repository가 테스트하는 엔진마다 Container를 하나씩 실행합니다.
 
 ```bash
-# 기본 profile에 포함된 모든 데이터베이스 실행 (PostgreSQL, MySQL, MongoDB, SQL Server, Oracle 등)
+# 기본 profile에 포함된 모든 데이터베이스 실행
 docker compose -f database-compose.yml up -d
 
 # 또는 필요한 데이터베이스만 실행
 docker compose -f database-compose.yml up -d postgres
-docker compose -f database-compose.yml up -d mssql
-docker compose -f database-compose.yml up -d oracle
-
-# Apache Druid는 profile로 관리되므로 일반적인 `up -d` 명령으로는 실행되지 않습니다. Druid는 분산 시스템이며,
-# 단일 Container 모드가 없습니다. SQL 쿼리 하나를 처리하기 위해서도 5개의 Druid process와 ZooKeeper,
-# 자체 metadata database가 필요합니다. 따라서 기본 stack의 규모를 두 배로 늘리지 않도록 7개 service 모두
-# `profiles: [druid]`로 구성되어 있습니다. Router의 8888 포트(또는 동일한 endpoint 역할을 하는 Broker의
-# 8082 포트)에 연결하면 되며 설정 방식에는 차이가 없습니다.
-docker compose -f database-compose.yml --profile druid up -d
 
 # 전자상거래 sample data가 포함된 PostgreSQL 실행
 docker compose -f docker/postgres.yml up -d
@@ -597,22 +538,7 @@ docker compose -f database-compose.yml down
 
 # 중지 후 모든 데이터 삭제
 docker compose -f database-compose.yml down -v
-
-# Druid Container를 종료할 때도 profile을 지정해야 합니다. 지정하지 않으면 `down`을 실행해도 계속 실행됩니다.
-docker compose -f database-compose.yml --profile druid down -v
 ```
-
-### Connection 정보
-
-| 데이터베이스           | Host      | Port                           | User     | Password     | Database/Service                                                 |
-| ---------------- | --------- | ------------------------------ | -------- | ------------ | ---------------------------------------------------------------- |
-| **PostgreSQL**   | localhost | 5432                           | postgres | postgres     | postgres                                                         |
-| **MySQL**        | localhost | 3306                           | root     | root         | mysql                                                            |
-| **SQL Server**   | localhost | 1433                           | sa       | Password123! | master                                                           |
-| **Oracle**       | localhost | 1521                           | system   | Password123! | freepdb1                                                         |
-| **MongoDB**      | localhost | 27017                          | admin    | admin        | 없음                                                               |
-| **Apache Druid** | localhost | 8888 (Router) 또는 8082 (Broker) | 없음       | 없음           | 없음 (catalog는 하나뿐이며 항상 `druid`)                                   |
-| **Trino**        | localhost | 8080                           | 없음       | 없음           | `tpch` (*catalog*이며 `tpcds`, `memory`, `system`, `jmx`도 설정되어 있음) |
 
 ### PostgreSQL sample data
 
@@ -632,8 +558,6 @@ Sample table: `app.customers`, `app.products`, `app.orders`, `app.order_items`, 
 
 ## 테스트
 
-LibreDB Studio는 7개 계층에 걸쳐 549개의 테스트 파일과 17,692개의 테스트를 갖추고 있으며, 별도로 93개의 브라우저 테스트를 제공합니다. CI에서는 **100% line coverage**를 필수 조건으로 적용합니다(`bun run coverage:check`).
-
 ### 자주 사용하는 명령어
 
 ```bash
@@ -641,21 +565,21 @@ LibreDB Studio는 7개 계층에 걸쳐 549개의 테스트 파일과 17,692개�
 bun run test
 
 # 계층별 실행
-bun run test:unit          # 순수 함수 테스트 (328개 파일)
-bun run test:api           # API route handler 테스트 (35개 파일)
-bun run test:integration   # Database provider 테스트 (24개 파일)
-bun run test:hooks         # React hook 테스트 (21개 파일)
-bun run test:security      # 보안 관련 테스트 (21개 파일)
-bun run test:evals         # LLM prompt 평가 테스트 (13개 파일)
-bun run test:components    # Component 테스트 (107개 파일: tests/components 및 tests/isolated)
+bun run test:unit          # 순수 함수 테스트
+bun run test:api           # API route handler 테스트
+bun run test:integration   # Database provider 테스트
+bun run test:hooks         # React hook 테스트
+bun run test:security      # 보안 관련 테스트
+bun run test:evals         # LLM prompt 평가 테스트
+bun run test:components    # Component 테스트 (tests/components 및 tests/isolated)
 
 # 원하는 subset 실행 및 runner가 실행할 테스트 확인
-bun tests/run-tests.ts tests/integration/db/duckdb-provider.test.ts
+bun tests/run-tests.ts tests/unit/keyboard-shortcuts.test.ts
 bun tests/run-tests.ts --list
 bun tests/run-tests.ts --jobs=4          # 동시 실행 수 제한
 
 # E2E 테스트 (먼저 build 필요)
-bun run test:e2e           # Playwright 브라우저 테스트 (93개 case, Chromium 및 WebKit)
+bun run test:e2e           # Playwright 브라우저 테스트 (Chromium 및 WebKit)
 
 # Coverage report (lcov)
 bun run test:coverage
@@ -663,22 +587,15 @@ bun run test:coverage
 
 ### 테스트 아키텍처
 
-| 계층              | 디렉터리                                   | 파일 수 | 테스트 수 | 테스트 범위                                                                                                                                     |
-| --------------- | -------------------------------------- | ---- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Unit**        | `tests/unit/`                          | 328  | 9,645 | 순수 함수: SQL parser, Connection string, 데이터 마스킹, 쿼리 rate limiting, schema 비교, error class, 데이터베이스 icon, showcase query, packaging 및 chart 목록 |
-| **API**         | `tests/api/`                           | 35   | 602   | Route handler: 인증, 쿼리, transaction, 유지보수, AI endpoint, middleware                                                                          |
-| **Integration** | `tests/integration/`                   | 24   | 2,768 | Database provider: PG, MySQL, SQLite, MongoDB, Couchbase, Redis, Oracle, MSSQL, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino        |
-| **Hooks**       | `tests/hooks/`                         | 21   | 566   | React hook: 인증, Connection, tab, 쿼리 실행, transaction, 인라인 편집, 모니터링                                                                          |
-| **Security**    | `tests/security/`                      | 21   | 322   | `docs/SECURITY.md`에 명시된 보안 항목: route 노출, response header, 실행 기록 경로, 인증 정보 처리                                                               |
-| **Evals**       | `tests/evals/`                         | 13   | 198   | 미리 기록된 모델을 기준으로 LLM prompt 동작 평가                                                                                                           |
-| **Components**  | `tests/components/`, `tests/isolated/` | 107  | 3,376 | `happy-dom`을 이용한 UI component 테스트: Studio, Sidebar, QueryEditor, ResultsGrid, Admin Dashboard, Chart, ERD                                  |
-| **E2E**         | `e2e/`                                 | 20   | 93    | 전체 브라우저 흐름: 로그인, Connection, 쿼리 실행, tab, 내보내기, Admin Panel                                                                                 |
-
-'파일 수' 열의 앞 7개 항목은 2026-09-15에 `bun tests/run-tests.ts --list`로 집계한 결과입니다. 마지막 항목의 수치는 2026-09-26에 `playwright test --list`로 집계했으며, 하나의 테스트가 실행되는 각 project마다 하나의 테스트로 계산됩니다.
-
-'테스트 수' 열의 앞 7개 항목은 2026-09-15에 수행한 이전 전체 테스트 결과를 기준으로 합니다. 당시 repository에 있던 542개 파일을 대상으로 했기 때문에 계층별 테스트 수의 합계는 위의 17,692개보다 조금 적습니다. 현재 branch와 main에서 병합된 `tests/unit/`의 테스트 파일 7개, 그리고 이 branch에서 runner 자체 테스트 파일에 새로 추가된 case는 해당 집계에 포함되어 있지 않습니다.
-
-`e2e/`의 21번째 spec인 `base-path.spec.ts`는 위의 20개에 포함되지 않습니다. 별도의 서버 설정이 필요하며 `bun run test:e2e:base-path`로 따로 실행합니다.
+| 계층              | 디렉터리                                   | 테스트 범위                                                                                                                                     |
+| --------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Unit**        | `tests/unit/`                          | 순수 함수: SQL parser, Connection string, 데이터 마스킹, 쿼리 rate limiting, schema 비교, error class, 데이터베이스 icon, showcase query, packaging 및 chart 목록 |
+| **API**         | `tests/api/`                           | Route handler: 인증, 쿼리, transaction, 유지보수, AI endpoint, middleware                                                                          |
+| **Hooks**       | `tests/hooks/`                         | React hook: 인증, Connection, tab, 쿼리 실행, transaction, 인라인 편집, 모니터링                                                                          |
+| **Security**    | `tests/security/`                      | `docs/SECURITY.md`에 명시된 보안 항목: route 노출, response header, 실행 기록 경로, 인증 정보 처리                                                               |
+| **Evals**       | `tests/evals/`                         | 미리 기록된 모델을 기준으로 LLM prompt 동작 평가                                                                                                           |
+| **Components**  | `tests/components/`, `tests/isolated/` | `happy-dom`을 이용한 UI component 테스트: Studio, Sidebar, QueryEditor, ResultsGrid, Admin Dashboard, Chart, ERD                                  |
+| **E2E**         | `e2e/`                                 | 전체 브라우저 흐름: 로그인, Connection, 쿼리 실행, tab, 내보내기, Admin Panel                                                                                 |
 
 ### 주요 세부 사항
 
@@ -972,7 +889,7 @@ extraEnvFrom:
 | `defaults`                  | 아니요 | 모든 Connection에 공통으로 적용할 기본값                                                                                                                                 |
 | `connections[].id`          | 예   | 고유한 slug (`[a-z0-9-]+`, 최대 64자)                                                                                                                             |
 | `connections[].name`        | 예   | UI에 표시되는 이름                                                                                                                                                 |
-| `connections[].type`        | 예   | `postgres`, `mysql`, `sqlite`, `mongodb`, `redis`, `oracle`, `mssql`, `libredb`, `couchbase`, `clickhouse`, `druid`, `elasticsearch`, `opensearch`, `trino` |
+| `connections[].type`        | 예   | [provider 목록](docs/DATABASE_PROVIDERS.md) 참고 |
 | `connections[].roles`       | 예   | `["*"]`(모든 사용자), `["admin"]`, `["user"]` 또는 `["admin", "user"]`                                                                                             |
 | `connections[].managed`     | 아니요 | `true` = 읽기 전용(기본값), `false` = 사용자가 수정할 수 있는 복사본 제공                                                                                                         |
 | `connections[].password`    | 아니요 | secret에는 `${ENV_VAR}` 문법을 사용하세요.                                                                                                                            |
@@ -1093,7 +1010,7 @@ Issue와 PR을 환영합니다. 한국어로 작성해도 괜찮습니다. 먼�
 4. branch를 push합니다(`git push origin feature/AmazingFeature`).
 5. Pull Request를 생성합니다.
 
-모든 변경 사항은 해당 테스트와 함께 하나의 Pull Request에 포함되어야 하며, **100% line coverage** 기준을 반드시 충족해야 합니다. 이 기준을 달성하는 것은 의미 있는 기여이므로, 이를 충족한 contributor는 자신이 기여한 변경 사항의 링크와 함께 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)에 기록됩니다.
+모든 변경 사항은 해당 테스트와 함께 하나의 Pull Request에 포함되어야 하며, **line coverage** 기준을 반드시 충족해야 합니다. 이 기준을 달성하는 것은 의미 있는 기여이므로, 이를 충족한 contributor는 자신이 기여한 변경 사항의 링크와 함께 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)에 기록됩니다.
 
 이 페이지에서는 숫자로 기여도를 평가하지 않습니다. merge 횟수나 변경한 line 수를 집계하지 않으며, 그 이유는 [`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder)에 설명되어 있습니다.
 
