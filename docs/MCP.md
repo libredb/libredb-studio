@@ -1,6 +1,6 @@
 # MCP server
 
-Studio serves the Model Context Protocol at `/api/mcp`, so an AI client of your own reads schemas and runs bounded, read-only statements on the connections an operator opts in.
+Studio serves the Model Context Protocol at `/api/mcp`, so an AI client of your own reads schemas and runs bounded, read-only statements, each in its engine's own language, on the connections an operator opts in.
 The database credentials stay on the server, and no answer carries them.
 Studio runs no model for MCP: the model runs in your client, so MCP needs no LLM provider.
 MCP is separate from Studio's in-app agent ([AGENT.md](./AGENT.md)); the two share the read-only execution path.
@@ -18,7 +18,7 @@ MCP is off by default and is set by four variables, read on every request:
 
 The npx launcher derives `LIBREDB_MCP_URL` from `--host` and `--port` when it is unset.
 The Helm chart writes all four from `mcp.enabled`, `mcp.url`, `mcp.tokenLabel` and `mcp.tokenTtlDays`, and refuses to render with `mcp.enabled=true` and no URL or label.
-Governance mode and the Kubernetes access review each hold MCP off, whatever the variables say.
+Governance mode, the Kubernetes access review and a sign-in mode other than `local` or `oidc` in `NEXT_PUBLIC_AUTH_PROVIDER` each hold MCP off, whatever the variables say.
 
 ## Opting connections in
 

@@ -92,7 +92,8 @@ A read that would pass a bound is refused, never truncated, so a cited result is
 The turns and the wall clock are sized together: a turn ceiling without the wall clock to reach it would be decoration, so each row's wall clock pays for its turns at the slow end of measured model latency.
 The statement count covers the whole run across its drives, grounding reads and repairs included.
 A run keeps its last turns back for its report: when 2 turns or 20 seconds of the wall clock are left, the model is told to compose its report with what it has.
-A run may try to repair 3 statements that failed at the database; a policy refusal spends none of them.
+A drive may try to repair 3 statements that failed at the database; a policy refusal spends none of them.
+The model turns and the repairs are counted per drive, so a resumed run counts both again; the statement count, the database time and the wall clock cover the whole run.
 An objective is at most 4,000 characters.
 
 One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default.
@@ -142,7 +143,9 @@ The routes and the rail read the ledger, not process memory, so a run started by
 `WORKFLOW_TARGET_WORLD` picks the backend, and only two values are accepted:
 
 - `local` (the default): run state on disk under `WORKFLOW_LOCAL_DATA_DIR`, behind file locks, so one instance only.
-- `@workflow/world-postgres`: run state in a PostgreSQL database of its own.
+- `@workflow/world-postgres`: run state in a PostgreSQL database of its own, which `WORKFLOW_POSTGRES_URL` names.
+  Unset, that backend connects to its own development default rather than refusing, so set it.
+  The backend is not in the container image or the npx package, so it runs only from an image that adds it.
 
 `WORKFLOW_LOCAL_DATA_DIR` defaults to `.workflow-data` under the working directory.
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
@@ -213,7 +216,7 @@ What a user lost:
 - An embedded user has no AI at all, because the agent is standalone-only (`tests/unit/agent-package-boundary.test.ts`).
 - A model that cannot call tools drove both panels; Agent mode refuses it (`src/lib/agent/capability-gate.ts`), and Plan mode is what it still serves.
 - One click ran the model's statement, writes and DDL included; a run reads only, and the editor runs a statement only under the auto-execute conditions above.
-- The Autopilot report carried a score and maintenance advice; a run's report is claims, each citing a result it read.
+- The Autopilot report carried a score and maintenance advice; a run's report is claims, each citing a result the run produced or the context it captured, and the server checks the citation, not the claim's text.
 
 ## Variables
 
@@ -229,4 +232,6 @@ What a user lost:
 | `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` | 60000 | How often the resume sweep runs. |
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
 
-Every value is read on each call, so a changed value applies to the next request, and each is described with an example in `.env.example`.
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are read on each use.
+`WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
+Each variable is described with an example in `.env.example`.

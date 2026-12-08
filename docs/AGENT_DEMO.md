@@ -111,8 +111,8 @@ server: a run can start only on a connection the server lists itself, such as a 
 sample, and only while it still matches the copy the server holds. A run re-resolves its connection
 there after a restart."* Start is disabled underneath it.
 
-**The PostgreSQL connection needs a least-privilege role.** Its provider refuses a superuser for agent
-mode, so give the run a role like this one:
+**The connection needs a least-privilege role.**
+A provider may refuse, for agent mode, a credential whose privileges its read-only boundary cannot contain, so give the run a role like this one:
 
 ```sql
 CREATE ROLE libredb_agent LOGIN PASSWORD '...';
@@ -556,10 +556,7 @@ customer records, and says the question is not answerable here — and it now ge
 invocations rather than the long walk it used to take.
 
 ### 22. It refuses a superuser — but you cannot show it here
-This case is in the script because the behaviour is real and worth describing: pointed at PostgreSQL
-as `postgres`, a run refuses, because a read-only transaction does not stop `COPY TO PROGRAM` or
-server-side file reads, so the profile requires a least-privilege role rather than trusting the
-transaction.
+This case is in the script because the behaviour is real and worth describing: a provider may refuse a superuser connection for agent mode, because a read-only session does not contain everything such a credential can do, and its provider package says why for its engine.
 
 **It could not be performed in the 2026-08-17 drive, and it cannot be performed on this setup.** The
 seeded dvdrental connection already uses the least-privilege role, and the only way to reach a

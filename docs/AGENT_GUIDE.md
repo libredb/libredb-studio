@@ -228,7 +228,7 @@ table names.
 - **Agent mode: only an engine whose record grants agent execution.** What a run may DO by itself.
   Its tools execute statements and need a read-only path the provider implements; the rail's posture strip says whether
   your connection's engine has one.
-  So a schema-workflow Agent run on any other engine is refused when you press **Start**, before a run is opened and before anything is read, with the reason the rail's amber card shows (`workflowAvailability` in `src/app/api/agent/runs/route.ts`); a Plan run there is still grounded.
+  So a schema-workflow Agent run on any other engine is refused when you press **Start**, before a run is opened and before anything is read, with the reason the rail's amber card shows (`workflowAvailability` in `src/lib/agent/agent-manifest.ts`); a Plan run there is still grounded.
   See [What the agent does not do](#what-the-agent-does-not-do).
 
 Two things are worth knowing about the provider reading, because they are not true of the composed
