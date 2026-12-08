@@ -72,8 +72,8 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  * no kind to read); the query language of its editor facts; `supportsExplain`, `explainFormat` and
  * `declaresForeignKeys` as `recordCapabilities` composes them from the record, its declared session and that model, so
  * the format is stated exactly where the record offers an explain and the foreign key claim exactly where the model
- * states one (clause M-97); as the inventory's words, the entity name its presentation's labels state
- * (docs/providers/CONTRACT.md, clause C-119), else the noun of its first relation kind, and "Object" where its model
+ * states one; as the inventory's words, the entity name its presentation's labels state,
+ * else the noun of its first relation kind, and "Object" where its model
  * states no relation kind; as its address spelling, the name list of its language's completion table its model names
  * as its address name list, absent where it names none; as its statement language, the written-in words its SQL
  * statement facts state (`EngineRecord.sqlStatements`), only where its register row grants the engine's statement

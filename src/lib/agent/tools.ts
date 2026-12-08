@@ -361,7 +361,7 @@ export interface AgentToolDefinition {
  * policy that does not send the model's statements, as a tree target, which the grounding walk of a run that sends no
  * statement reads a provider package's engine on, as a monitoring target, which the curated readings read it on, and as
  * a composed statements target, which the statistics read's composed statements are sent on
- * (`readStatisticsForGrounding`, clause M-69), all of one entry; and the package's read-only statement session
+ * (`readStatisticsForGrounding`), all of one entry; and the package's read-only statement session
  * (`readOnlyStatementSession`), its statements target and its tree target on one entry, which the grounding walk of a
  * statement-sending run and its statements open, and its agent reading target, which a declared curated reading is
  * read on (`declaredReadingTool` in languages/declared-execution.ts). The drive builds all four for every record; only
@@ -470,7 +470,7 @@ export function runEngine(context: Pick<AgentToolContext, "connection">): Engine
  * Core's scrub of the run's connection, the twin of MCP's (`mcpTextScrub` in src/lib/mcp/context.ts): a provider
  * package's scrub covers every secret of the connection (`"any"`), the connection's own password beside the agent's: a
  * package's read-only sessions receive the seed's agent credential where the seed states one and the connection's own
- * otherwise (docs/providers/CONTRACT.md, clause C-109), and `"any"` is a superset of what either receives.
+ * otherwise, and `"any"` is a superset of what either receives.
  */
 export function runTextScrub(context: Pick<AgentToolContext, "connection">): ProviderTextScrub {
   return connectionTextScrub(context.connection, undefined, "any");
@@ -1556,11 +1556,11 @@ const ENVIRONMENT_FAILURES = [
   PoolExhaustedError,
   DatabaseConfigError,
   // The engine's provider package was refused when the server started (a `DatabaseConfigError` too, named for the
-  // record), or this Studio opens no session on a package's engine yet (docs/providers/CONTRACT.md, clause C-107).
+  // record), or this Studio opens no session on a package's engine yet.
   ProviderUnavailableError,
   PackageEngineUnsupportedError,
-  // Studio refused a tree request naming a level or a kind the connection's object model does not state
-  // (docs/providers/CONTRACT.md, clause M-89); no statement rewrite changes the model.
+  // Studio refused a tree request naming a level or a kind the connection's object model does not state;
+  // no statement rewrite changes the model.
   StudioObjectModelRefusal,
 ] as const;
 
@@ -1661,7 +1661,7 @@ const AGENT_STATEMENT_ROUTE = "agent/statement";
 /**
  * The statements target of `engine`'s read-only statement session, a provider package's, which the run's statements
  * are sent on. A failed open sent nothing: Studio's refusal is answered as Studio's own, and the package's own failure
- * as a not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent
+ * as a not-sent error of the kind it raised or else a not-sent
  * `ConnectionError`, logged once (`packageFailureAnswer`).
  */
 async function packageStatements(context: AgentToolContext, engine: EngineRecord): Promise<ReadOnlyStatementTarget> {
@@ -2961,12 +2961,12 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
 /**
  * The tree target the grounding walk reads `engine`, a provider package's engine, on: its read-only sessions open as the seed's agent credential where the
  * connection states one, and refuse by name, before the package opens, one the record's grant does not take
- * (`agentSessionConnection` in src/lib/db/factory.ts; docs/providers/CONTRACT.md, clause C-109). A statement-sending
+ * (`agentSessionConnection` in src/lib/db/factory.ts). A statement-sending
  * run grounds on the read-only statement session its statements are sent through, its own boundary
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
  * or operations run on its read-only metadata session (`context.sessions.metadataTree()`), the session MCP's
  * `inspect_schema` reads, opened under the read-only policy that does not send the model's statements, never the tree
- * routes' (clause C-66). A failed open is answered by the record (`answers`): Studio's
+ * routes'. A failed open is answered by the record (`answers`): Studio's
  * refusal as raised, so the drive ends a statement-sending run before its first model turn, and the package's own
  * failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture
  * is unavailable and the plan run goes on. The target holds the run's read allowance (`TreeTarget.readAllowance`), so
@@ -3381,7 +3381,7 @@ export type AgentStatisticsStatement = "availability" | "estimates";
  * the caller names only which of the two it wants, and no text from a caller or a model reaches the engine. After the
  * statement guard admits it as `sql.query.read`'s input contract admits the same statement on the execution profile (a
  * refusal is the pipeline's audited input denial, and nothing is acquired, opened or sent), it is sent exactly as
- * composed, as a plain execute on the engine's read-only metadata session (`sendPackageStatistics`, clause M-69), the
+ * composed, as a plain execute on the engine's read-only metadata session (`sendPackageStatistics`), the
  * session its grounding walk reads, opened under the same context to the member. It is bounded the way the curated reads
  * are: a result over the run's row budget, or over its byte budget by each row's UTF-8 JSON bytes summed, is refused
  * rather than cut, and a read that outlasts the time the call was granted, at whatever wait of the host's, is refused as a
@@ -3454,7 +3454,7 @@ interface SentStatistics {
 }
 
 /**
- * The package arm of the statistics read (docs/providers/CONTRACT.md, clauses M-69 and C-118): `sql` exactly as
+ * The package arm of the statistics read: `sql` exactly as
  * composed, a plain execute on the console target of the engine's read-only metadata session
  * (`AgentEngineSessions.composedStatements`, `runComposedSessionStatement`), within the call's budget. An engine whose
  * execute serves no editor statement (`offers.editorStatements` false) takes no plain execute, so its composed statement
@@ -4084,7 +4084,7 @@ async function runCuratedRead(
  * The session a curated reading reads `engine` on, as the monitoring target the reading builds once its call is sent:
  * its read-only metadata session, opened through the record under the
  * read-only policy that sends no statement (`context.sessions.monitoring()`), never the session the monitoring and
- * health routes read (clause C-66), after the host core's boot order is read, so no package open precedes it. The
+ * health routes read, after the host core's boot order is read, so no package open precedes it. The
  * session opens as the seed's agent credential where the connection states one, and its opener refuses by name one
  * the record's grant does not take (`agentSessionConnection` in src/lib/db/factory.ts). A failed open is answered by
  * the record (`answers`), so the reading is refused before its call is sent.
