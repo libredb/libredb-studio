@@ -19,7 +19,7 @@
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 0,
     "parity.openGaps": 0,
-    "coreSource.filesWithEngineInPath": 13,
+    "coreSource.filesWithEngineInPath": 12,
     "contract.singleConsumerMembers": 175,
     "contract.unclassifiedStampedMembers": 0,
     "contract.smallestEngineMembers": 44,
@@ -221,7 +221,6 @@
     ],
     "coreSource.filesWithEngineInPathList": [
       "src/lib/explain/bigquery-dryrun.ts",
-      "src/lib/explain/spark-text.ts",
       "src/lib/kubernetes-access/config.ts",
       "src/lib/kubernetes-access/decisions.ts",
       "src/lib/kubernetes-access/gate.ts",

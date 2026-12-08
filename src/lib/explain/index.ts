@@ -2,7 +2,6 @@ import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { ExplainFormat } from "@/lib/db/types";
 import type { ExplainStrategy } from "./types";
 import { bigqueryDryRunStrategy } from "./bigquery-dryrun";
-import { sparkTextStrategy } from "./spark-text";
 import { planRowsStrategy } from "./plan-rows";
 
 export type { ExplainMode, ExplainStrategy } from "./types";
@@ -11,7 +10,6 @@ export type { ExplainMode, ExplainStrategy } from "./types";
 // registry entry is a compile error.
 const registry: Record<ExplainFormat, ExplainStrategy> = {
   "bigquery-dryrun": bigqueryDryRunStrategy,
-  "spark-text": sparkTextStrategy,
   "plan-rows": planRowsStrategy,
 };
 
