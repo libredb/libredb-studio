@@ -6,7 +6,7 @@ Guidance for Claude Code in this repo — conventions, rules, and gotchas only. 
 
 ## Project Overview
 
-Web-based SQL IDE for cloud-native teams: forty-two external engines, plus the embedded LibreDB store (the type-ids the provider packages' manifests declare, `engines[].id` in `packages/provider-*/libredb-provider.json`, are the engine list, never a prose enumeration), plus AI query assistance.
+Web-based SQL IDE for cloud-native teams: forty-three external engines, plus the embedded LibreDB store (the type-ids the provider packages' manifests declare, `engines[].id` in `packages/provider-*/libredb-provider.json`, are the engine list, never a prose enumeration), plus AI query assistance.
 It runs **two ways**, as a standalone Next.js app and as a published npm package, and the two render different chrome, so a UI change verified in one is not verified in the other.
 
 ## Branching & PRs
