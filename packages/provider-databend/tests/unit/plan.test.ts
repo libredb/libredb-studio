@@ -310,7 +310,7 @@ describe("the decline sentences", () => {
 });
 
 /**
- * A plan of a filter over a scan of `columns` columns, each name 22 characters, in the shape Databend prints: one row
+ * A plan of a filter over a scan of `columns` columns, each name 21 characters, in the shape Databend prints: one row
  * per line in its `explain` column, each node's `output columns:` property listing every column. The names are
  * generated here.
  */
