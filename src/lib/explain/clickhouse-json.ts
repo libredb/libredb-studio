@@ -1,5 +1,6 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 /**
  * `FORMAT <Name>` where nothing but a `SETTINGS` clause or a semicolon follows it.
@@ -167,7 +168,8 @@ export const clickhouseJsonStrategy: ExplainStrategy = {
   // (`useQueryExecution` in use-query-execution.ts), and the server declines it when the strategy returns null -
   // so both modes return the estimate, as the SQLite and Couchbase strategies do.
   buildSql(sql, _mode, grammar) {
-    // ClickHouse's `EXPLAIN` describes without running, so a CTE is safe to explain.
+    // ClickHouse's `EXPLAIN` describes without running, so a CTE is safe to explain. A CTE and a SELECT behind a
+    // comment were both live-verified as accepted on ClickHouse 26.7 through this prefix.
     // The statement is read under the engine's own grammar, the one handed, all the same
     // (#300): block comments nest in ClickHouse, so a flat reading reports a keyword written inside one, and
     // an Explain built for a statement whose real keyword is a write is a dishonest

@@ -1,7 +1,7 @@
 /**
  * Which keyword a SQL statement leads with, ignoring whitespace and comments.
  *
- * Extracted from Studio's `lib/explain/select-prefix.ts`, which asked it to decide whether
+ * Extracted from the query prefix reader (`./select-prefix.ts`, then Studio's), which asked it to decide whether
  * a statement can be wrapped in an EXPLAIN. Studio's `lib/db` needs the same tolerance to
  * classify a statement before injecting a LIMIT, where getting it wrong is worse:
  * a comment-led SELECT reaches the server unbounded (#275). Neither layer can own
@@ -136,7 +136,7 @@ function leadingTriviaGrammar(grammar: SqlGrammar): SqlGrammar {
  * load-bearing: each of its three alternatives sat inside a `*` quantifier, so any
  * way of matching the same text twice was a way for a NON-matching input to
  * backtrack. All three were measured on its predecessors in
- * `lib/explain/select-prefix.ts`, with a tail that never reaches a keyword:
+ * the query prefix reader (`./select-prefix.ts`), with a tail that never reaches a keyword:
  *
  * - No leading `\s*` beside a `\s` alternative - two ways to match one run of
  *   spaces. Quadratic: 958ms on 20k leading spaces.

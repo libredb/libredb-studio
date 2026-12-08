@@ -1,6 +1,15 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import {
+  buildPlanTree as buildTree,
+  isPlanRecord as isRecord,
+  PLAN_INDENT as INDENT,
+  type Plan,
+  type PlanLine,
+  type PlanNodeDraft,
+  planCellText as cellText,
+  withPlanRoot as withRoot,
+} from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 /**
  * Plain `EXPLAIN <sql>` for the MySQL-wire relatives whose grammar refuses
@@ -12,7 +21,8 @@ import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
  * answering its own shape:
  *
  * - TiDB: five columns (`id, estRows, task, access object, operator info`), the tree
- *   carried in `id` as box glyphs plus two-space indents.
+ *   carried in `id` as box glyphs plus two-space indents. TiDB v8.5.1 draws a branch
+ *   two glyphs wide (`└─`, `├─`, `│`), a width the SDK's `PLAN_INDENT` covers.
  * - StarRocks: one column `Explain String`, 13 rows for `SELECT 1`.
  * - Doris: one column `Explain String(Nereids Planner)`, 17 rows for `SELECT 1`. The
  *   parenthesised suffix is why nothing here keys on a column NAME: the first column
@@ -20,7 +30,9 @@ import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
  * - MariaDB: ten tabular columns (`id, select_type, table, type, ...`).
  *
  * So the renderer is shape-driven, not engine-driven: first column is the node text,
- * the rest are detail, indentation is the nesting.
+ * the rest are detail, indentation is the nesting. StarRocks and Doris print several
+ * plan fragments at indent 0, none the parent of the others, which is why the plan
+ * hangs them under the synthetic root `withPlanRoot` answers.
  */
 
 /** The one column carrying a number worth showing. TiDB spells it `estRows`. */

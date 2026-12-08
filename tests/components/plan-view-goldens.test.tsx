@@ -14,7 +14,7 @@ import React from "react";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { VisualExplain } from "@/components/VisualExplain";
-import type { Plan } from "@/lib/explain/types";
+import type { Plan } from "@libredb/provider-sdk/plan";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
 import {
   type DrawnCase,

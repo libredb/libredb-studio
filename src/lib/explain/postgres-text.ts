@@ -1,7 +1,15 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isExplainableUnderGrammar } from "./postgres-json";
-import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import { type ExplainMode, type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import {
+  buildPlanTree as buildTree,
+  isPlanRecord as isRecord,
+  PLAN_INDENT as INDENT,
+  type Plan,
+  type PlanLine,
+  type PlanNodeDraft,
+  withPlanRoot as withRoot,
+} from "@libredb/provider-sdk/plan";
+import type { ExplainMode, ExplainStrategy } from "./types";
 
 /**
  * Plain `EXPLAIN <sql>` for the PostgreSQL-wire relatives whose grammar refuses
@@ -21,6 +29,13 @@ import { type ExplainMode, type Plan, type ExplainStrategy, type PlanNodeDraft }
  * - PostgreSQL 18, TimescaleDB (PG 17.11), YugabyteDB 2.25.2, Apache Cloudberry 2.1.0
  *   and AlloyDB Omni (PG 17.9) all accept the parenthesised JSON form and never reach
  *   this strategy.
+ *
+ * CockroachDB v26.2.5 draws a branch three glyphs wide (`└──`, `├──`, `│`), a width the
+ * SDK's `PLAN_INDENT` covers, so `└──•scan` reads as `•scan` at indent 4. Both engines
+ * print more than one fragment at indent 0, none the parent of the others: CockroachDB
+ * prints `distribution: local` above the plan, and Materialize its `Source` and
+ * `Target cluster` sections below it, which is why the plan hangs them under the
+ * synthetic root `withPlanRoot` answers.
  *
  * Both engines that do reach it were showing the Explain panel's "no execution plan"
  * empty state, so the failure read as "this query has no plan" rather than as an

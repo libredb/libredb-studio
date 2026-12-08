@@ -1,5 +1,6 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 /**
  * The prefix, and the decision behind it.

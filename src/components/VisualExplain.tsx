@@ -26,8 +26,14 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { explainRequestEngine } from "@/lib/db/execution-ui/explain-request";
-import type { Plan, PlanCosting, PlanNode, PlanNodeRole } from "@/lib/explain/types";
-import { formatPlanNumber as formatNumber, formatPlanTime as formatTime } from "@/lib/explain/format";
+import {
+  formatPlanNumber as formatNumber,
+  formatPlanTime as formatTime,
+  type Plan,
+  type PlanCosting,
+  type PlanNode,
+  type PlanNodeRole,
+} from "@libredb/provider-sdk/plan";
 
 interface VisualExplainProps {
   /** The plan to draw: its costing, when it has one, selects the costed view; null or undefined draws the empty state. */

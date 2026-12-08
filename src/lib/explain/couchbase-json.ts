@@ -1,5 +1,6 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 /** How many wrapper layers ({ plan }, row arrays) toPlanRoot peels before giving up. */
 const MAX_UNWRAP_DEPTH = 4;
@@ -121,7 +122,8 @@ export const couchbaseJsonStrategy: ExplainStrategy = {
   // mode "analyze" (`useQueryExecution` in use-query-execution.ts), and the server declines it when the
   // strategy returns null.
   buildSql(sql) {
-    // Couchbase's `EXPLAIN` describes without running, so a `WITH` binding is safe to explain.
+    // Couchbase's `EXPLAIN` describes without running, so a `WITH` binding is safe to explain. A CTE and a SELECT
+    // behind a comment were both live-verified as accepted on Couchbase 8.0.2 through this prefix.
     if (classifySelectPrefix(sql) === null) return null;
     return `EXPLAIN ${sql}`;
   },

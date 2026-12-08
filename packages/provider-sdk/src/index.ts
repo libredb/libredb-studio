@@ -11,7 +11,9 @@
  * (`@libredb/provider-sdk/net`), what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`),
  * the bounded XML reader (`@libredb/provider-sdk/xml`), the tokenizer an engine states as data for its editor language
  * with its interpreter (`@libredb/provider-sdk/tokenizer`) and the completions an engine states as data for its editor
- * language with their interpreter (`@libredb/provider-sdk/completion`), each also published under its own name.
+ * language with their interpreter (`@libredb/provider-sdk/completion`) and the plan tree a package's plan reader
+ * answers with the text plan reader's pieces and the formatters of a plan's amounts (`@libredb/provider-sdk/plan`),
+ * each also published under its own name.
  * `ValueTag` reaches this entry through the manifest and the values entries, as the one binding the manifest types
  * declare.
  * Studio's core imports a subpath, never this entry, since this entry also carries the manifest validator.
@@ -33,3 +35,4 @@ export * from "./agent";
 export * from "./xml";
 export * from "./tokenizer";
 export * from "./completion";
+export * from "./plan";

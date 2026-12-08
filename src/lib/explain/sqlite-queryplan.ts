@@ -1,6 +1,11 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { type AccessTally, type AgentPlanSummary, accessOf } from "./plan-access";
-import { type ExplainAgentReading, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import {
+  type AgentPlanSummary,
+  type PlanAccessTally as AccessTally,
+  planAccessOf as accessOf,
+} from "@libredb/provider-sdk/agent";
+import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import type { ExplainAgentReading, ExplainStrategy } from "./types";
 
 interface QueryPlanRow {
   id: number;
@@ -80,7 +85,8 @@ export const sqliteQueryplanStrategy: ExplainStrategy = {
   // never executes the statement, so estimate and analyze are identical.
   buildSql(sql, _mode, grammar) {
     // `EXPLAIN QUERY PLAN` describes without running, so a CTE is safe to explain. The
-    // statement is read under the grammar handed, the engine's own.
+    // statement is read under the grammar handed, the engine's own. A CTE and a SELECT behind a comment were both
+    // live-verified as accepted on SQLite through this prefix.
     if (classifySelectPrefix(sql, grammar) === null) return null;
     return `EXPLAIN QUERY PLAN ${sql}`;
   },

@@ -20,7 +20,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { logger } from "@/lib/logger";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
-import { classifySelectPrefix } from "@/lib/explain/select-prefix";
+import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";

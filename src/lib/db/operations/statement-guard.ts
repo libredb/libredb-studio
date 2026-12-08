@@ -107,7 +107,7 @@ const READ_STATEMENTS: ReadonlySet<string> = new Set(["SELECT", "VALUES", "TABLE
  * - `INSERT` / `UPDATE` / `DELETE` / `MERGE` can ride inside a CTE body, where
  *   the operative keyword is still the `SELECT` that reads the CTE. Those four
  *   and no others carry a data-modifying CTE - verified on one shipped engine and
- *   recorded in `lib/explain/select-prefix.ts`.
+ *   recorded in the plan reader that calls the write screen `hasDataModifyingStatement`.
  * - the statement commands can ride behind an allowed `EXPLAIN`, which prefixes
  *   any statement in both engines this milestone serves.
  *

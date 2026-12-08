@@ -1,4 +1,5 @@
-import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import type { Plan, PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 /**
  * How deep a plan row is drawn: a record or list nested deeper is drawn as its JSON text in its node's detail, so a

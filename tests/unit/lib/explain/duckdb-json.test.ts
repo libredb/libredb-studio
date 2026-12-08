@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { duckdbJsonStrategy } from "@/lib/explain/duckdb-json";
-import type { PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,

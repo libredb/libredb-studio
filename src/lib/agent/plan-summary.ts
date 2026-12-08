@@ -31,9 +31,9 @@
  */
 
 import { getExplainStrategy } from "@/lib/explain";
-import type { AgentPlanSummary } from "@/lib/explain/plan-access";
+import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
 
-export type { AgentPlanAccess, AgentPlanSummary } from "@/lib/explain/plan-access";
+export type { AgentPlanAccess, AgentPlanSummary } from "@libredb/provider-sdk/agent";
 
 /**
  * Reads an estimating plan into the small structural summary a before/after

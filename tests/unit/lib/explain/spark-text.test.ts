@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getExplainStrategy } from "@/lib/explain";
 import { sparkTextStrategy } from "@/lib/explain/spark-text";
-import type { ExplainMode, PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
+import type { ExplainMode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,

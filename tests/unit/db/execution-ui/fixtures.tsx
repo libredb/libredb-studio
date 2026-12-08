@@ -13,7 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { ConsentCard } from "@/components/agent/ConsentCard";
 import { VisualExplain } from "@/components/VisualExplain";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { Plan } from "@/lib/explain/types";
+import type { Plan } from "@libredb/provider-sdk/plan";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 

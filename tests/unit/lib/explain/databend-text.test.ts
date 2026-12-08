@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { DATABEND_EXPLAIN_DECLINES, DATABEND_NESTED_DECLINE, databendTextStrategy } from "@/lib/explain/databend-text";
-import type { ExplainMode, PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
+import type { ExplainMode } from "@/lib/explain/types";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,

@@ -141,6 +141,25 @@ describe("the sql entry", () => {
     expect(namesHoldingAnId(names, engineIds())).toEqual([]);
   });
 
+  test("the sql entry exports the query prefix reader and its write screen, each re-exported by the root", () => {
+    const readers = ["classifySelectPrefix", "hasDataModifyingStatement"];
+    expect(readers.map((name) => [name, typeof (sql as Record<string, unknown>)[name]])).toEqual(
+      readers.map((name) => [name, "function"]),
+    );
+    expect(sql.classifySelectPrefix("-- note\nWITH t AS (SELECT 1) SELECT * FROM t")).toBe("with");
+    expect({
+      classifySelectPrefix: packageRoot.classifySelectPrefix === sql.classifySelectPrefix,
+      hasDataModifyingStatement: packageRoot.hasDataModifyingStatement === sql.hasDataModifyingStatement,
+    }).toEqual({ classifySelectPrefix: true, hasDataModifyingStatement: true });
+
+    const { names, everyDeclarationNamed } = entryExports();
+    expect(everyDeclarationNamed).toBe(true);
+    for (const name of [...readers, "SelectPrefix"])
+      expect({ name, listed: names.includes(name) }).toEqual({ name, listed: true });
+    expect(Object.keys(sql).filter((name) => !names.includes(name))).toEqual([]);
+    expect(namesHoldingAnId(names, engineIds())).toEqual([]);
+  });
+
   test("a name that holds an engine id is reported in any case, and one that holds none is not", () => {
     const ids = engineIds();
     const id = [...ids].sort()[0] as string;

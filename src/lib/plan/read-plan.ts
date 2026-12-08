@@ -3,7 +3,7 @@
  * answered, stored on a tab as it arrived, or the plan an agent artifact carries. The browser reads no row of a plan: the
  * server drew it (src/lib/plan/server-plan.ts), so this module only tells a plan from any other value.
  */
-import type { Plan } from "@/lib/explain/types";
+import type { Plan } from "@libredb/provider-sdk/plan";
 
 /** Whether `value` is a non-null object that is not an array. */
 function isObject(value: unknown): value is Record<string, unknown> {

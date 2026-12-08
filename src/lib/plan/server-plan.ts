@@ -10,7 +10,7 @@ import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { type ExplainMode, type ExplainStrategy, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
-import type { Plan } from "@/lib/explain/types";
+import type { Plan } from "@libredb/provider-sdk/plan";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 

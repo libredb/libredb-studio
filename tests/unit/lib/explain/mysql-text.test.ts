@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { mysqlTextStrategy } from "@/lib/explain/mysql-text";
-import type { PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 
 /** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */

@@ -1,78 +1,10 @@
+import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
+import type { Plan, PlanMode } from "@libredb/provider-sdk/plan";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { ExplainFormat } from "@/lib/db/types";
-import type { AgentPlanSummary } from "./plan-access";
 
-export type ExplainMode = "estimate" | "analyze";
-
-/** How the costed view draws a step: its icon and its tint. */
-export type PlanNodeRole = "full-scan" | "index-scan" | "scan" | "join" | "sort" | "limit" | "aggregate" | "hash";
-
-interface PlanNodeMetrics {
-  readonly estRows?: number;
-  readonly estCost?: number;
-  readonly actualRows?: number;
-  readonly actualTimeMs?: number;
-}
-
-/** One step of a plan: a step with none of the optional members is drawn as the tree view draws it. */
-export interface PlanNode {
-  readonly label: string;
-  /** What the step reads, drawn beside its label. */
-  readonly target?: string;
-  readonly detail?: string;
-  readonly role?: PlanNodeRole;
-  readonly metrics?: PlanNodeMetrics;
-  readonly filter?: string;
-  readonly index?: string;
-  readonly cacheHits?: number;
-  readonly diskReads?: number;
-  readonly children: readonly PlanNode[];
-}
-
-/**
- * A step of a plan while a reader builds it, before the plan is answered: the members of {@link PlanNode} a tree reader
- * sets, each still open to setting, and its children still open to appending to. A finished draft is a `PlanNode`.
- */
-export interface PlanNodeDraft {
-  label: string;
-  detail?: string;
-  metrics?: { estRows?: number; estCost?: number; actualRows?: number; actualTimeMs?: number };
-  children: PlanNodeDraft[];
-}
-
-interface PlanFinding {
-  readonly severity: "critical" | "warning" | "info";
-  readonly title: string;
-  readonly description: string;
-}
-
-interface PlanInsight {
-  readonly label: string;
-  readonly value: string;
-  readonly status: "good" | "warning" | "critical";
-}
-
-/** What a plan that reports costs or measurements adds: its presence selects the costed view. */
-export interface PlanCosting {
-  readonly executed: boolean;
-  readonly plannedRows: number;
-  readonly executionTimeMs: number;
-  readonly totalRows: number;
-  readonly totalCost: number;
-  readonly findings: readonly PlanFinding[];
-  readonly insights: readonly PlanInsight[];
-}
-
-/** One plan as every format answers it, whatever engine produced it: the one shape the plan view draws. */
-export interface Plan {
-  /** The plan's root step; null only beside `costing`, for a plan whose steps the renderer could not read. */
-  readonly root: PlanNode | null;
-  /** What the raw tab shows and the AI tab reads: a text as written, any other value as JSON. */
-  readonly raw: unknown;
-  readonly costing?: PlanCosting;
-  /** What the statement would process when run, as the engine words the amount. */
-  readonly processed?: string;
-}
+/** The mode a plan is asked in, as the SDK's plan entry names it (`PlanMode`). */
+export type ExplainMode = PlanMode;
 
 /**
  * How the agent reads this format's estimating plan: the structural summary it compares and the auto-execute gate

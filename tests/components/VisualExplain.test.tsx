@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { VisualExplain } from "@/components/VisualExplain";
 import { getExplainStrategy } from "@/lib/explain";
-import type { Plan } from "@/lib/explain/types";
+import type { Plan } from "@libredb/provider-sdk/plan";
 import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 

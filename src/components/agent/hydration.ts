@@ -1,4 +1,4 @@
-import type { Plan } from "@/lib/explain/types";
+import type { Plan } from "@libredb/provider-sdk/plan";
 import { readPlan } from "@/lib/plan/read-plan";
 import type { AgentChartSpec, QueryResult } from "@/lib/types";
 

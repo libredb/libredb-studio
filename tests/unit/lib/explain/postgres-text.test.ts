@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { postgresTextStrategy, postgresTextAnalyzeStrategy } from "@/lib/explain/postgres-text";
-import type { PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,

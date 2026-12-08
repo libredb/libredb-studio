@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { sqliteQueryplanStrategy } from "@/lib/explain/sqlite-queryplan";
-import type { PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
