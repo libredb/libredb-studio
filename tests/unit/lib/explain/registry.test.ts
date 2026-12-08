@@ -114,12 +114,8 @@ describe("a strategy builds a plan only for a read, or plans the caller's statem
 });
 
 describe("getExplainStrategy", () => {
-  test("resolves snowflake-json", () => {
-    expect(getExplainStrategy("snowflake-json")?.format).toBe("snowflake-json");
-  });
-
-  test("resolves spark-text", () => {
-    expect(getExplainStrategy("spark-text")?.format).toBe("spark-text");
+  test("resolves each format it holds to that format's strategy", () => {
+    expect(EXPLAIN_FORMATS.map((format) => getExplainStrategy(format)?.format)).toEqual([...EXPLAIN_FORMATS]);
   });
 
   test("returns null for undefined (provider without explain support)", () => {

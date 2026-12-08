@@ -42,12 +42,14 @@ describe("the reading a run weighs", () => {
 
   test("a format the registry holds is read by the engine's overlay reading, as any declared format is", async () => {
     // The registry holds a format's statement and drawing until its package serves them, never the agent's reading:
-    // that is the engine's overlay's alone.
+    // that is the engine's overlay's alone. The execute honours `plan` beside `readOnly`, so the record is offered the
+    // held format whether the registry asks its plan by statement or by request.
     const [held] = EXPLAIN_FORMATS;
     if (held === undefined) throw new Error("the registry holds no format");
     const planted = plantedSqlOverlay({
       planReading: { summarise: () => answer, costed: true },
       edit: withExplainFormat(held),
+      honours: ["readOnly", "plan"],
     });
     expect(recordExplainSupport(planted.record).explainFormat).toBe(held);
     await withCatalog(planted.catalog, () => {

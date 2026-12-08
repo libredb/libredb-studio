@@ -71,10 +71,13 @@ afterEach(() => {
 });
 
 describe("planOfferOf", () => {
-  test("an engine whose plan is a built statement is asked by statement, beside every run and not while typing", () => {
+  test("an engine whose plan is a built statement is asked by statement, with its format's background and live estimate", () => {
     const strategy = strategyOf(HELD_BUILT);
-    expect([strategy.backgroundPlan, strategy.liveEstimate]).toEqual([undefined, undefined]);
-    expect(planOfferOf(BUILT)).toEqual({ asked: "statement", background: true, liveEstimate: false });
+    expect(planOfferOf(BUILT)).toEqual({
+      asked: "statement",
+      background: strategy.backgroundPlan !== false,
+      liveEstimate: strategy.liveEstimate === true,
+    });
   });
 
   test("an engine whose plan is asked by request is asked by request, with its format's background and live estimate", () => {
@@ -102,7 +105,25 @@ describe("planStatementOf", () => {
     }
   });
 
-  test("a statement the builder declines is declined with its format's sentence, or none where the format has none", () => {
+  test("a statement a declared function declines is declined with its sentence, or none where it has none", () => {
+    const sentence = `declined ${randomUUID()}`;
+    const calls: Calls = {};
+    const worded: PlanStatementFunction = (_format, planned) =>
+      planned === "SELECT 1" ? { declined: sentence } : { declined: null };
+    const { record } = plantedSqlEngine({
+      edit: withPlan(),
+      functions: recording({ ...PLANTED_PLAN_FUNCTIONS, plantedPlanStatement: worded }, calls),
+    });
+    const format = record.client.editor.explainFormat as string;
+    expect(planStatementOf(record, format, "SELECT 1", "estimate")).toEqual({ declined: sentence });
+    expect(planStatementOf(record, format, "SELECT 2", "analyze")).toEqual({ declined: null });
+    expect(calls.plantedPlanStatement).toEqual([
+      [format, "SELECT 1", "estimate", grammarOf(record)],
+      [format, "SELECT 2", "analyze", grammarOf(record)],
+    ]);
+  });
+
+  test("a statement a held builder declines is declined with no sentence where its strategy words none", () => {
     const unworded = EXPLAIN_FORMATS.find((name) => {
       const held = getExplainStrategy(name);
       return held !== null && held.planByRequest !== true && held.declineReason === undefined;
@@ -112,19 +133,6 @@ describe("planStatementOf", () => {
     const build = spyOn(plain, "buildSql").mockReturnValue(null);
     restores.push(() => build.mockRestore());
     expect(planStatementOf(BUILT, unworded, "SELECT 1", "analyze")).toEqual({ declined: null });
-
-    const worded = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.declineReason !== undefined);
-    if (worded === undefined) throw new Error("Studio holds no format that words a decline");
-    const strategy = strategyOf(worded);
-    const sentence = `declined ${randomUUID()}`;
-    const wordedBuild = spyOn(strategy, "buildSql").mockReturnValue(null);
-    const reason = spyOn(strategy as Required<typeof strategy>, "declineReason").mockReturnValue(sentence);
-    restores.push(
-      () => wordedBuild.mockRestore(),
-      () => reason.mockRestore(),
-    );
-    expect(planStatementOf(BUILT, worded, "SELECT 1", "estimate")).toEqual({ declined: sentence });
-    expect(reason).toHaveBeenCalledWith("SELECT 1", "estimate", grammarOf(BUILT));
   });
 
   test("a format planned by request builds no statement", () => {

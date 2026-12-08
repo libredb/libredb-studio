@@ -53,7 +53,7 @@ import {
 } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { logger } from "@/lib/logger";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection } from "@/lib/types";
@@ -3317,13 +3317,16 @@ describe("a package engine's register row", () => {
     ]);
     const unhonoured = planPackage("acme-plan-request-un", "acmeplanrequestun", [byRequest]);
     const unreviewed = planPackage("acme-plan-request-ur", "acmeplanrequestur", [byRequest], undefined, ["plan"]);
+    // A format the registry holds and asks by request, found at run time.
+    const heldByRequest = EXPLAIN_FORMATS.find((format) => getExplainStrategy(format)?.planByRequest === true);
+    if (heldByRequest === undefined) throw new Error("the registry holds no format it asks by request");
     const mixed = planPackage(
       "acme-plan-request-mx",
       "acmeplanrequestmx",
       [
-        withPlanByRequest(),
-        // A format the registry holds and builds a statement for, named at run time.
-        (engine) => ((engine.editor as Record<string, unknown>).explainFormatAlternatives = [EXPLAIN_FORMATS[0]]),
+        // A declared statement function, with the held by-request format as its alternative.
+        withPlan(),
+        (engine) => ((engine.editor as Record<string, unknown>).explainFormatAlternatives = [heldByRequest]),
       ],
       undefined,
       ["plan"],

@@ -343,7 +343,7 @@ describe("client engine facts", () => {
     // Each format Studio holds is asked as its strategy asks it, and when: a statement of the engine's own language or
     // the editor's statement sent with plan, beside every run or only on demand, while the person types or not.
     const declaration = admittedManifest("acmeclientplan").engines[0] as ClientDeclaration;
-    const offers = EXPLAIN_FORMATS.map((format) => {
+    for (const format of EXPLAIN_FORMATS) {
       const strategy = getExplainStrategy(format);
       if (strategy === null) throw new Error(`Studio holds no strategy for ${format}`);
       const stated = { ...declaration, editor: { ...declaration.editor, explainFormat: format } };
@@ -357,12 +357,8 @@ describe("client engine facts", () => {
         },
       ]);
       expect([format, Object.isFrozen(offer)]).toEqual([format, true]);
-      return offer;
-    });
-    // Vacuity: each of the three facts takes both its values across the formats Studio holds.
-    expect(new Set(offers.map((offer) => offer?.asked))).toEqual(new Set(["statement", "request"]));
-    expect(new Set(offers.map((offer) => offer?.background))).toEqual(new Set([true, false]));
-    expect(new Set(offers.map((offer) => offer?.liveEstimate))).toEqual(new Set([true, false]));
+    }
+    // Each fact both ways is held on declared plans, by the test below.
     // A format the registry holds no strategy for is no format the registry reads, refused by name.
     expect(() => heldPlanOffer("acme-unheld-plan")).toThrow(
       'LibreDB Studio holds no explain strategy for the explain format "acme-unheld-plan": a host defect, since a format it holds none for is read by its engine\'s declaration.',
