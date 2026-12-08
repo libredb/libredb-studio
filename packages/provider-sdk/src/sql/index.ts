@@ -20,11 +20,22 @@
  * The query prefix reader, `classifySelectPrefix` with its answer type `SelectPrefix`, which of SELECT and WITH a
  * statement leads with before a plan reader wraps it, and `hasDataModifyingStatement`, the write screen of a plan
  * statement that executes what it plans.
+ * The confirmation forms reader: `compileConfirmForms`, which compiles a grammar's confirmation forms into one record,
+ * `ConfirmForms`, with the readers over it, `formOperates`, `formInCode` and `hasConfirmCodeForm`, and the tree type
+ * `FormTree`; Studio's confirmation gate and a package's plan statement function read one grammar's forms with them.
  * Studio's SQL readers, every engine's grammar row and Studio's SQL writing import them from
  * `@libredb/provider-sdk/sql` by name, and a provider package writes the literals its declaration names with them.
  */
 export { canonicalJsonText } from "./canonical-json";
 export { type DeclaredColumnTypes, declaredColumnTypes } from "./column-types";
+export {
+  type ConfirmForms,
+  compileConfirmForms,
+  type FormTree,
+  formInCode,
+  formOperates,
+  hasConfirmCodeForm,
+} from "./confirm-forms";
 export {
   type BlockCommentGrammar,
   type BracketGrammar,

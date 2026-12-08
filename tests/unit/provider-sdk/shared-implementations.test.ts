@@ -1,7 +1,7 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
  * statement primitives and catalog rows module of agent mode, Studio's SQL span and word readers with the grammar compiler, its statement splitter with the
- * leading and operative keyword readers and the parenthesised run reader, the console's tagged JSON values and its
+ * leading and operative keyword readers and the parenthesised run reader, the confirmation forms reader (its per-grammar memo core's own), the console's tagged JSON values and its
  * lexer, and the vector family's sparse and type modules are the SDK's own, by identity,
  * so Studio and a provider package built on the same SDK version compute one answer.
  */
@@ -11,11 +11,12 @@ import * as sdkConsole from "@libredb/provider-sdk/console";
 import * as sdkRows from "@libredb/provider-sdk/rows";
 import * as sdkSql from "@libredb/provider-sdk/sql";
 import * as sdkVector from "@libredb/provider-sdk/vector";
-import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
+import { DEFAULT_SQL_GRAMMAR, SHARED_SQL_WRITING_FUNCTIONS, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
 import * as canonicalJson from "@/lib/db/canonical-json";
 import * as consoleLexer from "@/lib/db/console/lexer";
 import * as taggedJson from "@/lib/db/console/tagged-json";
+import * as confirmForms from "@/lib/sql/confirm-forms";
 import * as leadingKeyword from "@/lib/sql/leading-keyword";
 import * as operativeKeyword from "@/lib/sql/operative-keyword";
 import * as parenthesised from "@/lib/sql/parenthesised";
@@ -154,6 +155,52 @@ describe("core's shared helpers are the SDK's", () => {
           same: true,
         });
       }
+    }
+  });
+
+  test("core's confirmation forms are the SDK's: its two readers by identity, and its compiled forms the SDK's compile of the grammar, one record per grammar", () => {
+    expect(Object.keys(confirmForms).sort()).toEqual([
+      "confirmFormQuery",
+      "exemptForms",
+      "formInCode",
+      "formOperates",
+      "hasConfirmCodeForm",
+      "operatingForms",
+    ]);
+    expect(typeof sdkSql.formOperates).toBe("function");
+    expect(confirmForms.formOperates).toBe(sdkSql.formOperates);
+    expect(typeof sdkSql.formInCode).toBe("function");
+    expect(confirmForms.formInCode).toBe(sdkSql.formInCode);
+
+    // A grammar record that states a form of each list; the forms are planted, no engine's.
+    const grammar: SqlGrammar = {
+      ...DEFAULT_SQL_GRAMMAR,
+      confirmForms: [["DROP", "STAGE"]],
+      confirmFormsWhen: [{ form: ["CREATE", "STAGE"], when: "URL" }],
+      confirmExemptForms: [["ALTER", "SESSION"]],
+      confirmCodeForms: [["EXECUTE", "IMMEDIATE"], { prefix: "SYSTEM$" }],
+    };
+    const compiled = sdkSql.compileConfirmForms(grammar);
+    expect(confirmForms.operatingForms(grammar)).toEqual(compiled.operating);
+    expect(confirmForms.exemptForms(grammar)).toEqual(compiled.exempt);
+    expect(confirmForms.confirmFormQuery(grammar)).toEqual(compiled.query);
+    // One record per grammar: asked again, core answers what it answered, and another grammar record its own.
+    expect(confirmForms.operatingForms(grammar)).toBe(confirmForms.operatingForms(grammar));
+    expect(confirmForms.confirmFormQuery(grammar)).toBe(confirmForms.confirmFormQuery(grammar));
+    const other: SqlGrammar = { ...grammar };
+    expect(confirmForms.operatingForms(other)).not.toBe(confirmForms.operatingForms(grammar));
+    expect(confirmForms.operatingForms(other)).toEqual(confirmForms.operatingForms(grammar));
+
+    for (const text of [
+      "SELECT SYSTEM$WAIT(1)",
+      "SELECT 'SYSTEM$WAIT(1)'",
+      "BEGIN EXECUTE IMMEDIATE 'x'; END",
+      "SELECT 1",
+    ]) {
+      expect({ text, core: confirmForms.hasConfirmCodeForm(text, grammar) }).toEqual({
+        text,
+        core: sdkSql.hasConfirmCodeForm(text, grammar),
+      });
     }
   });
 
