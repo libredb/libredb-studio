@@ -91,15 +91,15 @@ import {
  * statement session (`statementTargetWithinCall`), which takes no database and refuses one named before it opens
  * (`packageDatabaseChoice`); then the page, the
  * statement through the host core's read-only execute with that page (`runReadOnlyPage`) under the provider budgets,
- * which refuses an answer past either budget again in core, the cut to max_rows and the result cap, the outcome record
- * (docs/providers/CONTRACT.md, clauses C-81 and C-85). An arm that pages asks for one row past max_rows from the
+ * which refuses an answer past either budget again in core, the cut to max_rows and the result cap, the outcome record.
+ * An arm that pages asks for one row past max_rows from the
  * offset, and the read-only statement session applies it through the provider's own paging; no module of MCP calls a
  * provider's `prepareQuery`. The host core
  * is read before anything else, so a call made before its install throws `HostCoreBootOrderError` by name, with no
  * record written and nothing opened.
  *
  * The boundary is the read-only statement session the factory opens through the package under the read-only statement policy (`statementTarget` in
- * ../context), which takes read-only executes only (clause C-78); this module never calls query(), and that is what
+ * ../context), which takes read-only executes only; this module never calls query(), and that is what
  * makes every statement tool's readOnlyHint true. A profile refusal, from the acquisition or from a provider that proves its principal before every
  * statement, is answered in the tool's own sentence: Studio's own refusal in Studio's words, and a provider's behind a
  * notice naming the provider that wrote it, since it may quote database names. Every provider text an answer or a log
@@ -130,7 +130,7 @@ import {
  * package's engine's display name with its package. A provider
  * package's failure, already answered and logged once by its record (`packageFailureAnswer` for its open,
  * `packageStatementFailure` for its execute, in src/lib/api/package-errors.ts), reaches the client by its register
- * row's grant of its own words (`packageWordsAnswer`, clause C-112), read by identity from the read-only execute's
+ * row's grant of its own words (`packageWordsAnswer`), read by identity from the read-only execute's
  * `packageAnswered`; its execution profile refusal at the open reads in the tool's sentence, its words behind the notice only where that grant gives them (`sessionOpenFailure`). Studio's own failures on
  * a package's record, a defect of Studio's among them, are answered in Studio's words through the scrub, with no
  * notice naming the package (`studioFailure`). A failure that settled at or after the call's deadline is the timeout,
@@ -341,7 +341,7 @@ function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer,
 }
 
 /**
- * The page the statement asks the host core's read-only execute for (clause C-85): every row where the arm does not
+ * The page the statement asks the host core's read-only execute for: every row where the arm does not
  * page, and otherwise one row past max_rows from the offset, which the read-only statement session applies through the
  * provider's own paging. An offset on an engine whose SQL has none is refused before anything is acquired for the
  * statement, in the words that say how to page there instead.
@@ -495,8 +495,8 @@ async function executeOpened(
 }
 
 /**
- * The statement through the host core's read-only execute with its page (`runReadOnlyPage`, docs/providers/CONTRACT.md,
- * clauses C-79, C-81 and C-85) on `target`, a provider package's read-only statement session. It applies a bounded page through the provider's own paging or refuses an offset it did not apply, and
+ * The statement through the host core's read-only execute with its page (`runReadOnlyPage`)
+ * on `target`, a provider package's read-only statement session. It applies a bounded page through the provider's own paging or refuses an offset it did not apply, and
  * holds the answer to the read budget before it is cut to max_rows and the answer cap. Its
  * deadline is the call's, as the time left, and its caller is the request's signal, so the host core ends the wait and
  * no race of this module's runs beside it. A call whose request left, or whose deadline passed while the connection

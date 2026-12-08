@@ -29,10 +29,9 @@ import type { McpToolCall } from "../context";
  * yet (backlog D128).
  * An acquisition, and the open of a provider package's read-only metadata session or read-only statement session, waits
  * within the call too (`metadataTargetWithinCall`, `statementTargetWithinCall`): the factory's
- * open is handed the call's wait, so the host's open releases the call at the same moment the race stops waiting
- * (docs/providers/CONTRACT.md, clause C-81).
+ * open is handed the call's wait, so the host's open releases the call at the same moment the race stops waiting.
  * The schema reads, inspect_schema's and the database choice's, are host core tree calls within the call too
- * (`mcpTargetTree`, clause C-82), each under the call's one deadline and the request's signal, and `treeReadWithinCall`
+ * (`mcpTargetTree`), each under the call's one deadline and the request's signal, and `treeReadWithinCall`
  * answers each read's end as a raced step's.
  *
  * The statements an engine takes and its own paging clause differ by engine, so every text that names either reads the
@@ -343,7 +342,7 @@ class McpCallDeadline extends Error {
 }
 
 /**
- * The object tree of `target`'s session within one MCP call (clause C-82): every read one host core tree call under the
+ * The object tree of `target`'s session within one MCP call: every read one host core tree call under the
  * call's one `deadline` and the request's `signal`, a read's failure after the call stopped waiting logged under
  * `/api/mcp`.
  *

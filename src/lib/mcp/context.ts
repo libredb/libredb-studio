@@ -28,12 +28,12 @@ export const MCP_CONNECTIONS_UNREADABLE_TEXT =
  * depend on it, and within one request it is read once.
  *
  * Acquisition goes through the provider factory alone: a provider package's record's read-only sessions open through its package as the seed's agent credential where
- * the connection states one and handed the seed's read roots where its engine's grant requires them (clause C-109), its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
+ * the connection states one and handed the seed's read roots where its engine's grant requires them, its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts) and its read-only statement session for its own language's statements
  * (`statementTarget`, `readOnlyStatementSession` there). The factory joins concurrent first opens of one connection and
- * session into one open, on its own key, and a failed one is retried by the next caller
- * (docs/providers/CONTRACT.md, clause C-44), so this context keeps no table of its own. Every acquisition hands the
- * factory the caller's wait, so the open releases a call that stopped waiting (clause C-81, `metadataTargetWithinCall`
+ * session into one open, on its own key, and a failed one is retried by the next caller,
+ * so this context keeps no table of its own. Every acquisition hands the
+ * factory the caller's wait, so the open releases a call that stopped waiting (`metadataTargetWithinCall`
  * and `statementTargetWithinCall`).
  *
  * A seed file that cannot be loaded answers MCP_CONNECTIONS_UNREADABLE, which every tool turns
@@ -106,8 +106,8 @@ async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedCo
  * `agentCredentialRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch; the sentence names no
  * engine. A type the server's engine catalog serves no record of is refused through it (`servedEngineRecord`) before
  * any grant is read; `acquire` and `metadataTarget` call this check first, so such a connection is refused before any
- * secret is read or any provider built. A provider package's read-only sessions open as the seed's agent credential
- * (clause C-109), held to the engine's form by the factory
+ * secret is read or any provider built. A provider package's read-only sessions open as the seed's agent credential,
+ * held to the engine's form by the factory
  * (`agentSessionConnection` in src/lib/db/factory.ts).
  *
  * @throws {ProviderUnavailableError} For an engine only refused provider packages name.
@@ -159,7 +159,7 @@ export function assertReadRootsWhereRequired(
 /**
  * The scrub of the sessions MCP opens for `connection` (src/lib/db/operations/provider-text.ts): every secret of the
  * connection, its own password beside the agent's: its read-only sessions receive the agent credential where the seed
- * states one and the connection's own otherwise (clause C-109), and `"any"` is a superset of what either receives.
+ * states one and the connection's own otherwise, and `"any"` is a superset of what either receives.
  */
 export function mcpTextScrub(connection: ManagedConnection): ProviderTextScrub {
   return connectionTextScrub(connection, undefined, "any");
@@ -216,8 +216,8 @@ export class McpConnectionContext {
 
   /**
    * The tree target of the listed connection's read-only metadata session, for a provider package's record, opened
-   * with the caller's `wait` (`readOnlyMetadataSession` in
-   * src/lib/api/editor-provider.ts, clause C-66): under the caller's editor posture, through the package's own `open`
+   * with the caller's `wait` (`readOnlyMetadataSession` in src/lib/api/editor-provider.ts):
+   * under the caller's editor posture, through the package's own `open`
    * under the read-only policy that sends no statement, shared with agent mode's grounding walk and curated readings
    * of the same connection, owner and posture, never with the editor's tree reads, opened as the seed's agent
    * credential where the connection states one and refused by name by the opener for one the engine's grant does not
@@ -234,7 +234,7 @@ export class McpConnectionContext {
   /**
    * The read-only execute's target of the listed connection's read-only statement session, for a provider package's
    * record, opened with the caller's `wait` as `metadataTarget` opens its read-only metadata session
-   * (`readOnlyStatementSession` in src/lib/api/editor-provider.ts, clauses C-78 and C-109): through the package's own
+   * (`readOnlyStatementSession` in src/lib/api/editor-provider.ts): through the package's own
    * `open` under the read-only statement policy and the caller's editor posture, shared with agent mode's session of
    * the same connection, owner and posture, and refused by name by the opener for every engine it opens none for.
    *

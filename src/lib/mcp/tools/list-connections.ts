@@ -41,7 +41,7 @@ import {
  * A connection whose type names no provider this Studio has (FND-1), such as a seed entry of a newer Studio, lists its
  * type as written in `engine`, null in `read_tool` and the refusal's sentence in `unavailable`, and no per-engine fact
  * is read for it, so it lists no database. So does a connection of an engine only refused provider packages name, with
- * the server's engine catalog's refusal (`servedEngineRefusal`), which names the refusal codes (C-107). Every other
+ * the server's engine catalog's refusal (`servedEngineRefusal`), which names the refusal codes. Every other
  * connection is listed from its engine's record, an admitted package's engine's: its database is
  * cut to a file name where the record grants `opensLocalFile`, since the file admission then reads that setting as a
  * file on Studio's host, and availability answers by the record's grants, so an engine no register row offers to MCP
