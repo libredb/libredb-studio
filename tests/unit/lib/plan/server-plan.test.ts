@@ -103,11 +103,15 @@ describe("planStatementOf", () => {
   });
 
   test("a statement the builder declines is declined with its format's sentence, or none where the format has none", () => {
-    const plain = strategyOf(HELD_BUILT);
-    expect(plain.declineReason).toBeUndefined();
+    const unworded = EXPLAIN_FORMATS.find((name) => {
+      const held = getExplainStrategy(name);
+      return held !== null && held.planByRequest !== true && held.declineReason === undefined;
+    });
+    if (unworded === undefined) throw new Error("Studio holds no built format that words no decline");
+    const plain = strategyOf(unworded);
     const build = spyOn(plain, "buildSql").mockReturnValue(null);
     restores.push(() => build.mockRestore());
-    expect(planStatementOf(BUILT, HELD_BUILT, "SELECT 1", "analyze")).toEqual({ declined: null });
+    expect(planStatementOf(BUILT, unworded, "SELECT 1", "analyze")).toEqual({ declined: null });
 
     const worded = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.declineReason !== undefined);
     if (worded === undefined) throw new Error("Studio holds no format that words a decline");
