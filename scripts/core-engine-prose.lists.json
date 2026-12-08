@@ -773,6 +773,22 @@
         "postgresql"
       ],
       "reason": "sql-formatter's language name, the formatter default the schema keeps as a language name (N1 Q4), not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/manifest/manifest.schema.json",
+      "line": "\"kubernetesSecret\",",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the Studio-held connection field that names a Secret of the platform Studio is deployed on, not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/manifest/manifest.schema.json",
+      "line": "\"enum\": [\"sql\", \"cql\"]",
+      "words": [
+        "cql"
+      ],
+      "reason": "the generic fence tags of a query language several engines speak, which no engine declares as an alias (N1 Q4), not the engine"
     }
   ],
   "jsonMembers": [

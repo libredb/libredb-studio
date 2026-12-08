@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "8f92d3c654a939d3086caa8bd89dfbb5e53f05271f28c205af12a8adc1338b9f";
+export const MANIFEST_SCHEMA_SHA256 = "4533a1cd024ea500de9b622af979341e23c7f805643ffc02a0d3e76f624f0f52";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1662,7 +1662,7 @@ export interface EditorPlan {
   readonly liveEstimate?: true;
 }
 
-/** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
+/** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither Studio's own JSON query language nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
 /** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. withholdsSqlExport: true where the result export menu withholds SQL INSERT statements and CREATE TABLE DDL, because the engine's rows cannot become a table of a SQL database; left out where it offers them. historyMask: the flags whose values query history never keeps, left out where it keeps a statement as typed. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
@@ -1713,7 +1713,7 @@ export interface RequestTemplateMember {
 /** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
 export type RequestMemberName = string;
 
-/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. consoleData: the console dialect and its route table, stated as data where the language is a console dialect, which registers under its Monaco id, also its dialect id, so no second id is stated, and left out where it is none; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where consoleData is left out; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
+/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under the tab type Studio holds for that language, an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. consoleData: the console dialect and its route table, stated as data where the language is a console dialect, which registers under its Monaco id, also its dialect id, so no second id is stated, and left out where it is none; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where consoleData is left out; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
 export interface EditorLanguageFacts {
   readonly queryLanguage: QueryLanguage;
   readonly monacoId: MonacoLanguageId;
@@ -1985,7 +1985,7 @@ export type ConsoleWord = string;
 /** A query language Studio's editor reads: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a query language it holds a tab type for. */
 export type QueryLanguage = string;
 
-/** A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console or tokenizer the engine states as data in consoleData or tokenizerData, never under an id Monaco's own bundle registers unless Studio holds that language and the tokenizer is stated with completionData beside it, read for completion only. graph-cypher and not cypher, which Monaco's own bundle registers. */
+/** A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console or tokenizer the engine states as data in consoleData or tokenizerData, never under an id Monaco's own bundle registers unless Studio holds that language and the tokenizer is stated with completionData beside it, read for completion only. */
 export type MonacoLanguageId = string;
 
 /** The border class an agent answer's statement block takes in the language, up to 32 characters: border-hue-, one hue of Studio's palette in lower-case letters that is none of the three status hues (amber, rose, emerald), optionally -alt, then /40. */
@@ -2016,7 +2016,7 @@ export interface GrammarFacts {
   readonly hash: HashRule;
   readonly bracket: BracketRule;
   readonly blockComment: BlockCommentRule;
-  /** Whether q'...' opens a string literal, Oracle's alternate quoting. */
+  /** Whether q'...' opens a string literal, the alternate quoting form with a delimiter the writer chooses. */
   readonly alternateQuoting: boolean;
   /** Whether // opens a line comment. */
   readonly doubleSlashComment: boolean;
@@ -2061,7 +2061,7 @@ export interface GrammarFacts {
   readonly explainExecutesWithAnalyze: boolean;
 }
 
-/** What a # opens. comment: a line comment, always. code: never a comment. comment-unless-operator: the compatibility default, a comment unless the next character makes a PostgreSQL jsonb or geometric operator. */
+/** What a # opens. comment: a line comment, always. code: never a comment. comment-unless-operator: the compatibility default, a comment unless the next character is >, - or #, which makes an operator. */
 export type HashRule = "comment" | "code" | "comment-unless-operator";
 
 /** What a [...] run is. quoted-identifier: a name that does not nest. subscript: an array literal or a subscript, which nests. */
@@ -2078,7 +2078,7 @@ export interface ScriptFacts {
   readonly terminatedStatements: readonly SqlKeyword[];
 }
 
-/** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. A record: the statements its openers name, each body read as procedureBodyOpeners says. */
+/** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored unit with a procedural body. A record: the statements its openers name, each body read as procedureBodyOpeners says. */
 export type ProcedureBodies = "none" | "trigger-body" | "pl-sql" | ProcedureBodyOpeners;
 
 /** The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose BEGIN and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
@@ -2186,7 +2186,7 @@ export interface ConditionalForm {
   readonly when: SqlKeyword;
 }
 
-/** The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. postgresql where the engine declares none, the language every engine formatted with before an engine declared one. */
+/** The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. Studio's default formatter language where the engine declares none, the language every engine formatted with before an engine declared one. */
 export type FormatterLanguage = string;
 
 /** The keywords and functions the editor's completion offers on the engine beside the shared lists, a function inserted as a call; each list left out where the engine adds none of its kind, and the record left out where it adds neither. A keyword is upper-case words separated by one space. */

@@ -4488,7 +4488,7 @@
       "additionalProperties": false
     },
     "queryDialect": {
-      "description": "A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name.",
+      "description": "A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither Studio's own JSON query language nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
@@ -4647,7 +4647,7 @@
       "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
     },
     "editorLanguageFacts": {
-      "description": "The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. consoleData: the console dialect and its route table, stated as data where the language is a console dialect, which registers under its Monaco id, also its dialect id, so no second id is stated, and left out where it is none; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where consoleData is left out; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language.",
+      "description": "The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under the tab type Studio holds for that language, an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. consoleData: the console dialect and its route table, stated as data where the language is a console dialect, which registers under its Monaco id, also its dialect id, so no second id is stated, and left out where it is none; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where consoleData is left out; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language.",
       "type": "object",
       "properties": {
         "queryLanguage": {
@@ -5514,7 +5514,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "monacoLanguageId": {
-      "description": "A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console or tokenizer the engine states as data in consoleData or tokenizerData, never under an id Monaco's own bundle registers unless Studio holds that language and the tokenizer is stated with completionData beside it, read for completion only. graph-cypher and not cypher, which Monaco's own bundle registers.",
+      "description": "A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console or tokenizer the engine states as data in consoleData or tokenizerData, never under an id Monaco's own bundle registers unless Studio holds that language and the tokenizer is stated with completionData beside it, read for completion only.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
       "maxLength": 32
@@ -5591,7 +5591,7 @@
           "$ref": "#/$defs/blockCommentRule"
         },
         "alternateQuoting": {
-          "description": "Whether q'...' opens a string literal, Oracle's alternate quoting.",
+          "description": "Whether q'...' opens a string literal, the alternate quoting form with a delimiter the writer chooses.",
           "type": "boolean"
         },
         "doubleSlashComment": {
@@ -5747,7 +5747,7 @@
       "additionalProperties": false
     },
     "hashRule": {
-      "description": "What a # opens. comment: a line comment, always. code: never a comment. comment-unless-operator: the compatibility default, a comment unless the next character makes a PostgreSQL jsonb or geometric operator.",
+      "description": "What a # opens. comment: a line comment, always. code: never a comment. comment-unless-operator: the compatibility default, a comment unless the next character is >, - or #, which makes an operator.",
       "type": "string",
       "enum": ["comment", "code", "comment-unless-operator"]
     },
@@ -5788,7 +5788,7 @@
       "additionalProperties": false
     },
     "procedureBodies": {
-      "description": "Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. A record: the statements its openers name, each body read as procedureBodyOpeners says.",
+      "description": "Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored unit with a procedural body. A record: the statements its openers name, each body read as procedureBodyOpeners says.",
       "oneOf": [
         {
           "type": "string",
@@ -6068,7 +6068,7 @@
       "additionalProperties": false
     },
     "formatterLanguage": {
-      "description": "The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. postgresql where the engine declares none, the language every engine formatted with before an engine declared one.",
+      "description": "The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. Studio's default formatter language where the engine declares none, the language every engine formatted with before an engine declared one.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
