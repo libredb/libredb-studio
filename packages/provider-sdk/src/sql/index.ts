@@ -34,6 +34,7 @@ export {
   type HashGrammar,
   hashRunIsAmbiguous,
   type ProceduralBlockGrammar,
+  type ProceduralBodyOpeners,
   type ScriptGrammar,
   type SqlGrammar,
 } from "./grammar";

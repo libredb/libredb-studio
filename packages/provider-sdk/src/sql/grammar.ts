@@ -78,8 +78,32 @@ export type BlockCommentGrammar = "flat" | "nesting";
  *   `CREATE [OR REPLACE] PROCEDURE | FUNCTION | PACKAGE [BODY] | TRIGGER | TYPE BODY`
  *   is one PL/SQL unit, and the `;` after its closing `END` belongs to the unit:
  *   Oracle refuses the unit without it (`PLS-00103`, "end-of-file"). Oracle.
+ * - a record (`ProceduralBodyOpeners`) - the statements whose leading code words open
+ *   with one of its `openers` carry a body of plain `BEGIN … END` blocks, as a dialect
+ *   with no paired closer (`END IF`, `END LOOP`) writes them.
  */
-export type ProceduralBlockGrammar = "none" | "trigger-body" | "pl-sql";
+export type ProceduralBlockGrammar = "none" | "trigger-body" | "pl-sql" | ProceduralBodyOpeners;
+
+/**
+ * The body statements of a dialect whose bodies are `BEGIN … END` blocks with no paired
+ * closer, stated as data.
+ *
+ * - `openers` - the keyword sequences a body statement's leading code words open with
+ *   (`EXECUTE BLOCK`, `CREATE OR ALTER PROCEDURE`); any other statement reads exactly as
+ *   under `none`.
+ * - `declarationsAfter` - the word that opens a body's declarations
+ *   (`AS DECLARE VARIABLE x INTEGER; BEGIN … END`), read only outside parentheses and
+ *   before the first `BEGIN`; left out where declarations hold no `;`.
+ *
+ * Inside a body statement a `BEGIN` and a `CASE` each open one level and an `END` closes
+ * one: `END IF` is an `END` that closes a level and an `IF` that starts the body's next
+ * statement. Every `;` is held from the first `BEGIN`, or from `declarationsAfter`, until
+ * the level returns to zero. The statement drops its terminating `;` like any other.
+ */
+export interface ProceduralBodyOpeners {
+  readonly openers: readonly (readonly string[])[];
+  readonly declarationsAfter?: string;
+}
 
 /**
  * How a SCRIPT is cut into what the engine receives, beyond the `;` the span rules

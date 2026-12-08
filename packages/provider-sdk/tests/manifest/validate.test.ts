@@ -2948,13 +2948,31 @@ describe("schema refusals", () => {
       [(m) => (grammarOf(m).hash = "slash"), "/grammar/hash"],
       [(m) => (grammarOf(m).bracket = "array"), "/grammar/bracket"],
       [(m) => (grammarOf(m).blockComment = "nested"), "/grammar/blockComment"],
-      [(m) => (grammarOf(m).script.blocks = "plpgsql"), "/grammar/script/blocks"],
       [(m) => (grammarOf(m).script.separatorLine = "go"), "/grammar/script/separatorLine"],
       [(m) => (grammarOf(m).script.unit = "script"), "/grammar/script/unit"],
     ];
     for (const [change, pointer] of cases) {
       expect(refusalsFor(manifest(change))).toEqual([refusal("value-not-allowed", `${SQL_TEXT}${pointer}`)]);
     }
+  });
+
+  test("a body form stating no opener, a keyword that is not one upper-case word or a member of its own is refused", () => {
+    for (const blocks of [
+      "plpgsql",
+      { openers: [] },
+      {},
+      { openers: [["execute", "BLOCK"]] },
+      { openers: [[]] },
+      { openers: [["EXECUTE", "BLOCK"]], declarationsAfter: "as" },
+      { openers: [["EXECUTE", "BLOCK"]], closers: ["END"] },
+    ]) {
+      const changed = manifest((m) => (grammarOf(m).script.blocks = blocks));
+
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", `${SQL_TEXT}/grammar/script/blocks`)]);
+    }
+    const stated = manifest((m) => (grammarOf(m).script.blocks = { openers: [["EXECUTE", "BLOCK"]] }));
+
+    expect(refusalsFor(stated)).toEqual([]);
   });
 
   test("a row bound value holding whitespace is refused as pattern-mismatch, and a word listed twice in a set as duplicate at the later", () => {

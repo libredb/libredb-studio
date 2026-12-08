@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "8873166c9ceab540782ebef66c465340ccec1e8af5cad9177fad8f7f7058882a";
+export const MANIFEST_SCHEMA_SHA256 = "28a30efc34fbe2409eb2a8cde3877b9f0e70f7b2c84cd888fbcb8a44b7da6063";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2078,8 +2078,14 @@ export interface ScriptFacts {
   readonly terminatedStatements: readonly SqlKeyword[];
 }
 
-/** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. */
-export type ProcedureBodies = "none" | "trigger-body" | "pl-sql";
+/** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. A record: the statements its openers name, each body read as procedureBodyOpeners says. */
+export type ProcedureBodies = "none" | "trigger-body" | "pl-sql" | ProcedureBodyOpeners;
+
+/** The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
+export interface ProcedureBodyOpeners {
+  readonly openers: readonly KeywordSequence[];
+  readonly declarationsAfter?: SqlKeyword;
+}
 
 /** What one request to the engine carries. statement: one statement. batch: everything between two separator lines, sent whole. */
 export type ScriptUnit = "statement" | "batch";

@@ -873,6 +873,89 @@ describe("splitStatements: trigger bodies", () => {
   });
 });
 
+describe("splitStatements: bodies a BEGIN opens and an END closes", () => {
+  /** The routine kinds a body statement creates, each after the four verbs that open one. */
+  const ROUTINES = ["PROCEDURE", "FUNCTION", "TRIGGER", "PACKAGE"];
+  const VERBS = [["CREATE"], ["CREATE", "OR", "ALTER"], ["ALTER"], ["RECREATE"]];
+  /** A grammar whose body statements are an anonymous block and each stored routine, declarations read after AS. */
+  const BODIES = plantedGrammar((facts) => {
+    facts.dollarTags = false;
+    facts.script = {
+      blocks: {
+        openers: [["EXECUTE", "BLOCK"], ...VERBS.flatMap((verb) => ROUTINES.map((kind) => [...verb, kind]))],
+        declarationsAfter: "AS",
+      },
+      separatorLine: null,
+      unit: "statement",
+      terminatedStatements: [],
+    };
+  });
+  const NEXT = "SELECT 1 FROM RDB$DATABASE";
+
+  test("a body statement holds every ; to the END that closes its first BEGIN", () => {
+    const block = "EXECUTE BLOCK AS BEGIN INSERT INTO t VALUES (1); DELETE FROM t; END";
+    const altered = "ALTER PROCEDURE p AS BEGIN UPDATE t SET a = 1; DELETE FROM u; END";
+
+    // Its terminating ; is dropped like any statement's: the server reads the body without it.
+    expect(sqlsOf(splitStatements(`${block}; ${NEXT};`, BODIES))).toEqual([block, NEXT]);
+    expect(sqlsOf(splitStatements(`${altered};\n${NEXT}`, BODIES))).toEqual([altered, NEXT]);
+  });
+
+  test("declarations after AS are held", () => {
+    const procedure = [
+      "CREATE OR ALTER PROCEDURE p (a VARCHAR(10)) RETURNS (b INTEGER) AS",
+      "DECLARE VARIABLE x INTEGER;",
+      "DECLARE VARIABLE y INTEGER;",
+      "BEGIN",
+      "  x = 1;",
+      "  b = x;",
+      "  SUSPEND;",
+      "END",
+    ].join("\n");
+
+    expect(sqlsOf(splitStatements(`${procedure};\n${NEXT};`, BODIES))).toEqual([procedure, NEXT]);
+  });
+
+  test("an AS inside parentheses opens nothing", () => {
+    const external = "ALTER PROCEDURE p (a INTEGER = CAST(1 AS INTEGER)) EXTERNAL NAME 'm!p' ENGINE udr";
+
+    expect(sqlsOf(splitStatements(`${external}; ${NEXT}`, BODIES))).toEqual([external, NEXT]);
+  });
+
+  test("END followed by IF closes a level, and a CASE opens one", () => {
+    const trigger = [
+      "RECREATE TRIGGER t_bi FOR t ACTIVE BEFORE INSERT AS",
+      "BEGIN",
+      "  IF (NEW.a = 1) THEN BEGIN NEW.b = 1; END",
+      "  IF (NEW.a = 2) THEN BEGIN NEW.b = CASE WHEN NEW.c = 1 THEN 2 ELSE 3 END; END",
+      "  NEW.d = 4;",
+      "END",
+    ].join("\n");
+
+    expect(sqlsOf(splitStatements(`${trigger};\n${NEXT}`, BODIES))).toEqual([trigger, NEXT]);
+  });
+
+  test("a statement that opens with no opener is cut as before", () => {
+    expect(
+      sqlsOf(
+        splitStatements("ALTER TABLE t ADD c INTEGER; CREATE VIEW v AS SELECT 1 FROM t; BEGIN; DROP TABLE u", BODIES),
+      ),
+    ).toEqual(["ALTER TABLE t ADD c INTEGER", "CREATE VIEW v AS SELECT 1 FROM t", "BEGIN", "DROP TABLE u"]);
+    // A routine statement with no body ends at its ;.
+    expect(sqlsOf(splitStatements(`ALTER TRIGGER t_bi INACTIVE; ${NEXT}`, BODIES))).toEqual([
+      "ALTER TRIGGER t_bi INACTIVE",
+      NEXT,
+    ]);
+  });
+
+  test("a body that never closes holds to the end of the input", () => {
+    const open = `EXECUTE BLOCK AS BEGIN INSERT INTO t VALUES (1); ${NEXT}; DELETE FROM t;`;
+
+    expect(sqlsOf(splitStatements(open, BODIES))).toEqual([open]);
+    expect(isMultiStatement(open, BODIES)).toBe(false);
+  });
+});
+
 describe("splitStatements and splitExecutionUnits: T-SQL batches", () => {
   const MSSQL = PLANTED_ROWS.mssql;
 

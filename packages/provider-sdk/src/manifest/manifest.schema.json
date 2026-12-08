@@ -5788,9 +5788,36 @@
       "additionalProperties": false
     },
     "procedureBodies": {
-      "description": "Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit.",
-      "type": "string",
-      "enum": ["none", "trigger-body", "pl-sql"]
+      "description": "Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. A record: the statements its openers name, each body read as procedureBodyOpeners says.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["none", "trigger-body", "pl-sql"]
+        },
+        {
+          "$ref": "#/$defs/procedureBodyOpeners"
+        }
+      ]
+    },
+    "procedureBodyOpeners": {
+      "description": "The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line.",
+      "type": "object",
+      "properties": {
+        "openers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keywordSequence"
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "declarationsAfter": {
+          "$ref": "#/$defs/sqlKeyword"
+        }
+      },
+      "required": ["openers"],
+      "additionalProperties": false
     },
     "scriptUnit": {
       "description": "What one request to the engine carries. statement: one statement. batch: everything between two separator lines, sent whole.",
