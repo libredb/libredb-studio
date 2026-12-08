@@ -122,7 +122,7 @@ read it.
 So the submitted text now lives in `app-readme.md` beside this file and is scoped by `tests/unit/marketplace-copy.test.ts`, the gate the copy above answers to.
 
 Review of that submission found two claims those gates did not cover.
-The overlay had written "manage data across sixteen engines", which the rule above forbids by name.
+The overlay had stated an engine count, which the rule above forbids by name.
 It had also called SQLite the default storage, where `charts/libredb-studio/values.yaml` sets `config.storageProvider` to `local`; a storage default named in the overlay is now read back from the chart by `tests/unit/marketplace-copy.test.ts`.
 
 Chart versions need no submission of their own: partner-charts runs
