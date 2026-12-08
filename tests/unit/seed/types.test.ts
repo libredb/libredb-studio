@@ -1576,6 +1576,18 @@ describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () =
     expect(JSON.stringify(result.data.unavailable)).not.toContain("acme.example");
   });
 
+  // Elasticsearch's API key pair (#3309), on an entry whose engine no installed package serves: neither half is
+  // validated, resolved or kept, whichever classifies the pair once its package is served.
+  it("strips an API key pair from an entry whose engine no installed package serves, unread", () => {
+    const pair = { apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() };
+    const logs = { id: "logs", name: "Logs", type: "elasticsearch", host: "logs.internal", ...pair, roles: ["*"] };
+    const result = parse([logs, pg]);
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.data.connections.map((conn) => conn.id)).toEqual(["pg"]);
+    expect(result.data.unavailable).toEqual([{ id: "logs", name: "Logs", type: "elasticsearch", roles: ["*"] }]);
+    for (const value of Object.values(pair)) expect(JSON.stringify(result.data)).not.toContain(value);
+  });
+
   it("carries the envelope's optional fields when the entry sets them", () => {
     const result = parse([{ ...acme, environment: "production", group: "Shop", color: "#112233" }]);
     if (!result.success) throw new Error(result.error.message);

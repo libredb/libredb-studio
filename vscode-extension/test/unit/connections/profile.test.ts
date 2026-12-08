@@ -373,3 +373,50 @@ describe("a connection of an engine that declares fields of its own", () => {
     assert.equal(DECLARED_FIELD_NAME.source, schema.$defs.declaredFieldName.pattern);
   });
 });
+
+/**
+ * The eleven connection field names one engine states (#3309): a profile the extension saved before the names left
+ * Studio's closed field vocabulary, MongoDB's authentication database readable in the setting and Elasticsearch's API
+ * key pair in SecretStorage, listed in secretFields, each engine served by its committed package.
+ */
+describe("a profile saved by an earlier version, of an engine that states a field alone", () => {
+  /** The form engines/list lists for `type`, served by its committed package. */
+  const formOf = (type: string): EngineForm =>
+    engineForm(committedPackageCatalog(`provider-${type}`).engines.get(type) as EngineRecord);
+
+  it("opens MongoDB's readable authentication database with the value saved", () => {
+    const authSource = `auth-${randomUUID()}`;
+    const entry = { ...MONGO, authSource } as ProfileEntry;
+    const form = formOf("mongodb");
+    assert.deepEqual(readProfiles([entry]), [valid(entry)]);
+    assert.equal(openRefusal(entry, form), undefined);
+    const wire = toWireConnection(entry, { connectionString: SRV }, classesOf(form)) as unknown as Record<
+      string,
+      unknown
+    >;
+    assert.equal(wire.authSource, authSource);
+    assert.deepEqual(toEntry(wire as unknown as WireConnection, classesOf(form)), {
+      entry,
+      secrets: { connectionString: SRV },
+    });
+  });
+
+  it("opens Elasticsearch's API key pair from secret storage with the values saved", () => {
+    const secrets = { apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() };
+    const entry = {
+      id: "es1",
+      name: "logs",
+      type: "elasticsearch",
+      host: "logs.internal",
+      port: 9200,
+      createdAt: "2026-12-02T09:00:00.000Z",
+      secretFields: ["apiKeyId", "apiKeySecret"],
+    } as ProfileEntry;
+    const form = formOf("elasticsearch");
+    assert.deepEqual(readProfiles([entry]), [valid(entry)]);
+    assert.equal(openRefusal(entry, form), undefined);
+    const wire = toWireConnection(entry, secrets, classesOf(form)) as unknown as Record<string, unknown>;
+    assert.deepEqual([wire.apiKeyId, wire.apiKeySecret], [secrets.apiKeyId, secrets.apiKeySecret]);
+    assert.deepEqual(toEntry(wire as unknown as WireConnection, classesOf(form)), { entry, secrets });
+  });
+});

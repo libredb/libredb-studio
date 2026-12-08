@@ -14,7 +14,15 @@
  * in-process JavaScript object.
  */
 
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
+import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
+import { STUDIO_GRANT_REGISTER } from "../../../src/lib/db/claim-grants";
+import { installServerCatalog } from "../../../src/lib/db/server-catalog";
+import { type AdmittedForCatalog, composeServerCatalog } from "../../../src/lib/db/server-catalog-compose";
+import { hostManifestValidator } from "../../../src/lib/provider-host/admission";
+import { withManifestGrants } from "../../../src/lib/provider-host/manifest-grants";
 import { withCredentialEncryption } from "../../../src/lib/storage/encrypting-provider";
 import { resetStorageEncryptionKey } from "../../../src/lib/storage/encryption";
 import { SQLiteStorageProvider } from "../../../src/lib/storage/providers/sqlite";
@@ -34,10 +42,77 @@ function connection(): DatabaseConnection {
   };
 }
 
+/**
+ * The eleven connection field names one engine states (#3309), by the nine engines that state them: each engine's
+ * committed package is admitted as boot admits it, its manifest's grants as its package row. The test helpers that do
+ * this read the repository root from Bun's `import.meta.dir`, which this Node bundle has no value for, so the root is
+ * the harness's third argument.
+ */
+const SINGLE_ENGINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  snowflake: ["authMethod"],
+  bigquery: ["location"],
+  s3: ["region"],
+  kubernetes: ["namespaces", "tlsServerName"],
+  mongodb: ["authSource"],
+  cassandra: ["localDataCenter"],
+  oracle: ["serviceName"],
+  mssql: ["instanceName"],
+  elasticsearch: ["apiKeyId", "apiKeySecret"],
+};
+
+/** Installs the catalog serving the nine engines' committed packages under `root`, with no package code. */
+function installSingleEnginePackages(root: string): void {
+  const validator = hostManifestValidator(
+    fs.readFileSync(path.join(root, "packages/provider-sdk/src/manifest/manifest.schema.json")),
+  );
+  const admitted: AdmittedForCatalog[] = Object.keys(SINGLE_ENGINE_FIELDS).map((type) => {
+    const verdict = validator.validate(
+      JSON.parse(fs.readFileSync(path.join(root, `packages/provider-${type}/libredb-provider.json`), "utf8")),
+    );
+    if (!verdict.admitted) throw new Error(`the committed manifest of ${type} is refused`);
+    const { manifest } = verdict;
+    const functions: ProviderFunctions = Object.fromEntries(manifest.engines.map((engine) => [engine.id, {}]));
+    return {
+      name: `@libredb/provider-${type}`,
+      version: "1.0.0",
+      digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`,
+      directory: path.join(root, "packages", `provider-${type}`),
+      bundled: true,
+      manifest,
+      record: { contract: "0.1", manifest, impl: {} as ProviderImpl<unknown>, functions },
+    };
+  });
+  const register = admitted.reduce(
+    (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
+    STUDIO_GRANT_REGISTER,
+  );
+  installServerCatalog(composeServerCatalog(admitted, [], register));
+}
+
+/** A connection of `type` holding each field its engine states alone, every value a generated text. */
+function singleEngineConnection(type: string): DatabaseConnection {
+  const fields = Object.fromEntries(
+    (SINGLE_ENGINE_FIELDS[type] ?? []).map((field) => [
+      field,
+      field === "authMethod" ? "keypair" : `${field}-${randomUUID()}`,
+    ]),
+  );
+  return {
+    id: `moved-${type}`,
+    name: `Moved ${type}`,
+    type,
+    host: `${type}.internal`,
+    password: randomUUID(),
+    createdAt: "2026-12-01T00:00:00.000Z",
+    ...fields,
+  } as unknown as DatabaseConnection;
+}
+
 async function main(): Promise<void> {
   const dbPath = process.argv[2];
-  if (!dbPath) {
-    throw new Error("usage: node sqlite-credential-encryption-node-harness.mjs <db-path>");
+  const root = process.argv[3];
+  if (!dbPath || !root) {
+    throw new Error("usage: node sqlite-credential-encryption-node-harness.mjs <db-path> <repository-root>");
   }
 
   const report: Record<string, unknown> = { runtime: typeof Bun === "undefined" ? "node" : "bun" };
@@ -81,6 +156,36 @@ async function main(): Promise<void> {
   const first = afterRotation?.[0] as (DatabaseConnection & Record<string, unknown>) | undefined;
   report.passwordOmittedAfterRotation = first ? !("password" in first) : null;
   report.hostStillReadableAfterRotation = first?.host ?? null;
+
+  // Phase 3: under the rotated key, the nine engines' connections written through the same decorator to a second file,
+  // their packages served. Neither half of Elasticsearch's API key pair, nor any password, is in the file's bytes, both
+  // halves are sealed in the row, and each connection reads back as written.
+  installSingleEnginePackages(root);
+  const keysPath = `${dbPath}.single-engine.db`;
+  const connections = Object.keys(SINGLE_ENGINE_FIELDS).map(singleEngineConnection);
+  const keyWriter = withCredentialEncryption(new SQLiteStorageProvider(keysPath));
+  await keyWriter.initialize();
+  await keyWriter.setCollection(USER_ID, "connections", connections);
+  await keyWriter.close();
+  const keysRaw = new Database(keysPath);
+  keysRaw.pragma("wal_checkpoint(TRUNCATE)");
+  const keysRow = keysRaw
+    .prepare("SELECT data FROM user_storage WHERE user_id = ? AND collection = ?")
+    .get(USER_ID, "connections") as { data: string };
+  keysRaw.close();
+  const keys = connections.find((connection) => connection.type === "elasticsearch") as unknown as Record<
+    string,
+    string
+  >;
+  const plaintexts = [keys.apiKeyId, keys.apiKeySecret, ...connections.map((connection) => connection.password)];
+  const keysBytes = fs.readFileSync(keysPath).toString("latin1");
+  report.singleEnginePlaintextInFile = plaintexts.some((value) => keysBytes.includes(value as string));
+  report.singleEngineKeyPairSealed = /"apiKeyId":"v2:/.test(keysRow.data) && /"apiKeySecret":"v2:/.test(keysRow.data);
+  const keyReader = withCredentialEncryption(new SQLiteStorageProvider(keysPath));
+  await keyReader.initialize();
+  const readBack = await keyReader.getCollection(USER_ID, "connections");
+  await keyReader.close();
+  report.singleEngineReadsBackAsWritten = JSON.stringify(readBack) === JSON.stringify(connections);
 
   console.log(JSON.stringify(report));
 }

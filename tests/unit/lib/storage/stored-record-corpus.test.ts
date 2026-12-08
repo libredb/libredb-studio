@@ -4,8 +4,8 @@
  * back by today's store. Each record must keep the digest of its identity projection, its sealed values must open to
  * the plaintexts the capture hashed, and its readable values must read as stored: an engine's declared fields may change
  * no record a base server wrote. The storage key the capture sealed under is derived from the fixture's `sealingSeed`,
- * a word that is not a secret, by `sealingKeyOf`, the call the capture made, so no key is committed; every plaintext was
- * a generated UUID, kept only as its SHA-256, written `sha256:<hex>`.
+ * a word that is not a secret, by `sealingKeyOf`, the call the capture made, so no key is committed; every plaintext of
+ * the records before the eleven names below was a generated UUID, kept only as its SHA-256, written `sha256:<hex>`.
  *
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
@@ -56,6 +56,20 @@
  * roots, with roots and `mcp`, with `mcp` and no roots, and with the empty list, PostgreSQL seeds carrying roots alone
  * and beside an Elasticsearch API key id, a Kafka seed carrying roots, and an OPC UA seed whose file sets roots in its
  * `defaults`, which the capture kept beside the entry.
+ *
+ * The eleven connection field names one engine states (#3309): for each of the nine engines that state one, Snowflake's
+ * sign-in method, BigQuery's location, S3's region, Kubernetes's namespaces and TLS server name, MongoDB's
+ * authentication database, Cassandra's local data center, Oracle's service name, Microsoft SQL Server's instance name and
+ * Elasticsearch's API key pair, a record with every field it takes, one without the fields it states alone, one with
+ * each the empty text and an editable seed copy, each with the base's frames; a PostgreSQL record holding each of the
+ * eleven names, and one holding the empty text for each of the four the base classified identity, with the base's
+ * frames; and seed copies of each engine with its fields written literally, with none of them and, where the base
+ * resolved the field, written as a reference, and of a Kafka seed carrying each name as text and as a number. Each of
+ * their values of a secret-classed field is a marker of sixteen x and a decimal index, distinct per record and field,
+ * and the API key pair's variables are sixteen v and 1 or 2, each under 3.0 bits per character so that a secret
+ * scanner's entropy rule never reports the fixture; a sealed one is kept as its SHA-256 as the others are. The same
+ * eleven names on a PostgreSQL record whose values are version 1 envelopes are sealed in the test, since the base
+ * sealed version 2.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -77,6 +91,8 @@ import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
 import { decryptConnections } from "@/lib/storage/connection-secrets";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { identityFields, secretFieldValues, withoutSecretFields } from "@/lib/storage/secret-fields";
+import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
+import { SINGLE_ENGINE_FIELDS, SINGLE_ENGINE_NAMES } from "../../../helpers/single-engine-fields";
 import type { DatabaseConnection } from "@/lib/types";
 import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
 import { publishedFunctionTables } from "../../../helpers/planted-client-catalog";
@@ -194,6 +210,53 @@ const OPCUA_DECLARED_FIELDS = [
   "clientPrivateKeyPath",
 ] as const;
 
+/** The four of the eleven the base classified identity: a record holding one was captured with the empty text too. */
+const IDENTITY_SINGLE_ENGINE_NAMES = ["tlsServerName", "authSource", "serviceName", "instanceName"] as const;
+
+/** The records of the nine engines that state one of the eleven names, each with the frames the capture kept. */
+const SINGLE_ENGINE_RECORD_IDS = Object.keys(SINGLE_ENGINE_FIELDS).flatMap((type) => [
+  `${type}-every`,
+  `${type}-none`,
+  `${type}-empty`,
+  `seed:${type}`,
+]);
+
+/** The PostgreSQL records holding one of the eleven names, as text or as the empty text, in the capture's order. */
+const SINGLE_ENGINE_STRAY_IDS = SINGLE_ENGINE_NAMES.flatMap((field) =>
+  (IDENTITY_SINGLE_ENGINE_NAMES as readonly string[]).includes(field)
+    ? [`postgres-${field}`, `postgres-${field}-empty`]
+    : [`postgres-${field}`],
+);
+
+/** The variables the capture set beside the nine engines' seed references, each with the public text it held. */
+const SINGLE_ENGINE_VARIABLES: Readonly<Record<string, string>> = {
+  CORPUS_REGION: "eu-central-1",
+  CORPUS_TLS_SERVER_NAME: "kubernetes.corpus.internal",
+  CORPUS_AUTH_METHOD: "keypair",
+};
+
+/**
+ * The variables the capture set beside Elasticsearch's API key pair references, each a low-entropy marker that is not a
+ * secret, sixteen v and a digit, built here by the call the capture made.
+ */
+const KEY_PAIR_VARIABLES: Readonly<Record<string, string>> = {
+  CORPUS_API_KEY_ID: "v".repeat(16).concat("1"),
+  CORPUS_API_KEY_HALF: "v".repeat(16).concat("2"),
+};
+
+/** The seed entries of the nine engines, in the capture's order: a listed copy, or the issues the base refused it with. */
+const SINGLE_ENGINE_SEED_IDS = Object.keys(SINGLE_ENGINE_FIELDS).flatMap((type) =>
+  ["snowflake", "s3", "kubernetes", "elasticsearch"].includes(type)
+    ? [`${type}-literal`, `${type}-without`, `${type}-reference`]
+    : [`${type}-literal`, `${type}-without`],
+);
+
+/** The Kafka seeds carrying one of the eleven names as text or as a number, in the capture's order. */
+const SINGLE_ENGINE_KAFKA_SEED_IDS = SINGLE_ENGINE_NAMES.flatMap((field) => [
+  `kafka-${field.toLowerCase()}`,
+  `kafka-${field.toLowerCase()}-number`,
+]);
+
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
 
@@ -208,13 +271,14 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
 let functionTables: Record<string, ProviderFunctions> = {};
 
 /**
- * OPC UA's function table, whose seed check of its read roots a seed load calls; every other package is admitted
- * without its own, as before.
+ * The function table of OPC UA, whose seed check of its read roots a seed load calls, and of each of the nine engines
+ * that state one of the eleven single-engine field names (#3309), whose seeds the corpus loads; every other package is
+ * admitted without its own, as before.
  */
-function opcuaFunctions(id: string): { readonly functions?: ProviderFunctions } {
-  if (id !== "opcua") return {};
-  const functions = functionTables["packages/provider-opcua"];
-  if (functions === undefined) throw new Error("the bundled list names no packages/provider-opcua");
+function functionsOf(id: string): { readonly functions?: ProviderFunctions } {
+  if (id !== "opcua" && !Object.hasOwn(SINGLE_ENGINE_FIELDS, id)) return {};
+  const functions = functionTables[`packages/provider-${id}`];
+  if (functions === undefined) throw new Error(`the bundled list names no packages/provider-${id}`);
   return { functions };
 }
 
@@ -226,19 +290,27 @@ function opcuaFunctions(id: string): { readonly functions?: ProviderFunctions } 
  */
 function installBundledPackages(): void {
   const admitted = [
+    "bigquery",
+    "cassandra",
     "clickhouse",
     "elasticsearch",
     "kafka",
+    "kubernetes",
     "libsql",
     "modbus",
+    "mongodb",
     "mqtt",
+    "mssql",
     "mysql",
     "netconf",
     "opcua",
+    "oracle",
     "oxia",
     "postgres",
     "rabbitmq",
+    "s3",
     "snmp",
+    "snowflake",
     "sparkplug",
     "sqlite",
   ].map((id) => {
@@ -247,7 +319,7 @@ function installBundledPackages(): void {
     );
     const verdict = VALIDATOR.validate(json);
     if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
-    return admittedFor(`@libredb/provider-${id}`, verdict.manifest, opcuaFunctions(id));
+    return admittedFor(`@libredb/provider-${id}`, verdict.manifest, functionsOf(id));
   });
   const register = admitted.reduce(
     (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
@@ -416,6 +488,7 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   process.env[THUMBPRINT_VARIABLE] = THUMBPRINT_VALUE;
   process.env[MODE_VARIABLE] = MODE_VALUE;
   process.env[SERVERS_VARIABLE] = SERVERS_VALUE;
+  Object.assign(process.env, SINGLE_ENGINE_VARIABLES, KEY_PAIR_VARIABLES);
   try {
     const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
@@ -459,6 +532,9 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
     delete process.env[THUMBPRINT_VARIABLE];
     delete process.env[MODE_VARIABLE];
     delete process.env[SERVERS_VARIABLE];
+    for (const name of [...Object.keys(SINGLE_ENGINE_VARIABLES), ...Object.keys(KEY_PAIR_VARIABLES)]) {
+      delete process.env[name];
+    }
   }
 }
 
@@ -1225,5 +1301,136 @@ describe("the stored-record corpus of the base", () => {
         issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
       }).toEqual({ id, issues: [{ path: "connections.0.securityMode", message: OPCUA_RESENTENCED_SEEDS[id]?.(id) }] });
     }
+  });
+});
+
+describe("the stored records of the eleven connection field names one engine states, held to the base before the names move (#3309)", () => {
+  test("the corpus holds each engine's records and the records of another engine holding each name, in the capture's order", () => {
+    const ids = CORPUS.records.map((record) => record.stored.id as string);
+    expect(ids.filter((id) => SINGLE_ENGINE_RECORD_IDS.includes(id))).toEqual(SINGLE_ENGINE_RECORD_IDS);
+    expect(ids.filter((id) => SINGLE_ENGINE_STRAY_IDS.includes(id))).toEqual(SINGLE_ENGINE_STRAY_IDS);
+    for (const [type, fields] of Object.entries(SINGLE_ENGINE_FIELDS)) {
+      const every = corpusRecord(`${type}-every`).stored;
+      const none = corpusRecord(`${type}-none`).stored;
+      const empty = corpusRecord(`${type}-empty`).stored;
+      for (const field of fields) {
+        expect({
+          type,
+          field,
+          every: typeof every[field],
+          none: Object.hasOwn(none, field),
+          empty: empty[field],
+        }).toEqual({ type, field, every: "string", none: false, empty: "" });
+      }
+    }
+  });
+
+  test("each record of the nine engines keeps its digest, opens its sealed values and reads its readable values as on the base, with nothing installed and with the bundled packages admitted", () => {
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      for (const id of SINGLE_ENGINE_RECORD_IDS) {
+        const record = corpusRecord(id);
+        const answer = readBack(record);
+        expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+          id,
+          digest: record.digest,
+          omitted: [],
+          opened: record.plaintextSha256,
+        });
+        const fields: readonly string[] = SINGLE_ENGINE_FIELDS[record.stored.type as keyof typeof SINGLE_ENGINE_FIELDS];
+        for (const field of fields.filter((name) => Object.hasOwn(record.stored, name))) {
+          // A readable field reads as stored; a sealed one opens to the plaintext the capture hashed.
+          const value = (answer.opened as unknown as Record<string, unknown>)[field];
+          if (Object.hasOwn(record.plaintextSha256, field)) {
+            expect({ id, field, value: sha256Tagged(value as string) }).toEqual({
+              id,
+              field,
+              value: record.plaintextSha256[field],
+            });
+          } else {
+            expect({ id, field, value }).toEqual({ id, field, value: record.stored[field] });
+          }
+        }
+      }
+      forgetServerCatalog();
+    }
+  });
+
+  test("each record of the nine engines has the base's fingerprint, agent identity and provider cache key, byte for byte", async () => {
+    installBundledPackages();
+    for (const id of SINGLE_ENGINE_RECORD_IDS) {
+      const record = corpusRecord(id);
+      const { opened } = readBack(record);
+      const frames = { ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) };
+      expect({ id, ...frames }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+      });
+    }
+  });
+
+  test("a record of another engine holding one of the eleven names keeps its digest, opens its sealed values, reads the name as stored and has the base's frames", async () => {
+    installBundledPackages();
+    for (const id of SINGLE_ENGINE_STRAY_IDS) {
+      const record = corpusRecord(id);
+      const field = id.replace(/^postgres-/, "").replace(/-empty$/, "");
+      const answer = readBack(record);
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+      // The base classified each of the eleven names for every engine: the identity four are in the digest, the two API
+      // key halves sealed, and the rest readable.
+      const value = (answer.opened as unknown as Record<string, unknown>)[field];
+      if (Object.hasOwn(record.plaintextSha256, field)) {
+        expect({ id, value: sha256Tagged(value as string) }).toEqual({ id, value: record.plaintextSha256[field] });
+      } else {
+        expect({ id, value }).toEqual({ id, value: record.stored[field] });
+      }
+      expect({ id, inIdentity: Object.hasOwn(JSON.parse(answer.identity), field) }).toEqual({
+        id,
+        inIdentity: (IDENTITY_SINGLE_ENGINE_NAMES as readonly string[]).includes(field),
+      });
+      const frames = { ...(await frameRolesOf(answer.opened)), providerKey: await providerCacheKey(answer.opened) };
+      expect({ id, ...frames }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+      });
+    }
+  });
+
+  test("a record of another engine whose values are version 1 envelopes, holding each of the eleven names, opens its sealed values and reads each name with its value", () => {
+    installBundledPackages();
+    const password = randomUUID();
+    const values = Object.fromEntries(SINGLE_ENGINE_NAMES.map((field) => [field, `${field}-${randomUUID()}`]));
+    // The release before envelope version 2 sealed the two API key halves as it sealed a password.
+    const stored = {
+      id: "postgres-version-one",
+      name: "Version one",
+      type: "postgres",
+      host: "db.internal",
+      port: 5432,
+      user: "app",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      ...values,
+      password: sealVersionOne(password),
+      apiKeyId: sealVersionOne(values.apiKeyId as string),
+      apiKeySecret: sealVersionOne(values.apiKeySecret as string),
+    } as unknown as DatabaseConnection;
+    const read = decryptConnections(CORPUS.owner, [stored], "v1-accepted", storedFieldClasses);
+    expect(read.omitted).toEqual([]);
+    const opened = read.connections[0] as unknown as Record<string, unknown>;
+    expect(opened.password).toBe(password);
+    for (const field of SINGLE_ENGINE_NAMES)
+      expect({ field, value: opened[field] }).toEqual({ field, value: values[field] });
+  });
+
+  test("each seed copy of a seed of the nine engines is the base's, and each refusal of a Kafka seed carrying one of the eleven names keeps its path and sentence", () => {
+    // A seed file is read once boot admission has installed the catalog, so each engine's package is served here.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(SINGLE_ENGINE_SEED_IDS);
+    expectSeedCopiesOfTheBase(SINGLE_ENGINE_KAFKA_SEED_IDS);
   });
 });

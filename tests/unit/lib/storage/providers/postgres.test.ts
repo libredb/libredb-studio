@@ -55,6 +55,14 @@ import { VERSION_TWO_NOT_RECORDED } from "@/lib/storage/envelope-settings";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import { PostgresStorageProvider } from "@/lib/storage/providers/postgres";
 import { resealStoreAtBoot } from "@/lib/storage/reseal-at-boot";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { withCredentialEncryption } from "@/lib/storage/encrypting-provider";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import {
+  SINGLE_ENGINE_TYPES,
+  servingSingleEnginePackages,
+  singleEngineConnection,
+} from "../../../../helpers/single-engine-fields";
 import {
   AccountWriteConflict,
   LastAdminError,
@@ -232,6 +240,48 @@ describe("PostgresStorageProvider", () => {
 
     const [, params] = mockQuery.mock.calls[mockQuery.mock.calls.length - 1];
     expect(params).toEqual(["u@example.org", "connections", JSON.stringify(data)]);
+  });
+
+  // The eleven connection field names one engine states (#3309): a connection of each of the nine engines that state
+  // one, served by its package as boot admits it, written through the credential decorator boot puts over this store.
+  test("stores a connection of each engine that states a field alone with its credentials sealed, and reads each back as written", async () => {
+    const saved = process.env.STORAGE_ENCRYPTION_KEY;
+    process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+    resetStorageEncryptionKey();
+    installServerCatalog(servingSingleEnginePackages());
+    let stored: string | undefined;
+    mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("INSERT INTO") && params?.[1] === "connections") stored = params[2] as string;
+      if (sql.includes("SELECT data FROM") && stored !== undefined) return { rows: [{ data: stored }] };
+      return { rows: [] };
+    });
+    try {
+      const encrypted = withCredentialEncryption(provider as PostgresStorageProvider);
+      await encrypted.initialize();
+      const connections = SINGLE_ENGINE_TYPES.map((type) => singleEngineConnection(type));
+      await encrypted.setCollection("u@example.org", "connections", connections);
+
+      const keys = connections.find((connection) => connection.type === "elasticsearch") as unknown as Record<
+        string,
+        string
+      >;
+      for (const value of [keys.apiKeyId, keys.apiKeySecret, ...connections.map((c) => c.password as string)]) {
+        expect(stored?.includes(value as string)).toBe(false);
+      }
+      const row = JSON.parse(stored as string) as Record<string, string>[];
+      const sealedKeys = row.find((connection) => connection.type === "elasticsearch");
+      expect([sealedKeys?.apiKeyId, sealedKeys?.apiKeySecret].map((value) => value?.slice(0, 3))).toEqual([
+        "v2:",
+        "v2:",
+      ]);
+      expect(await encrypted.getCollection("u@example.org", "connections")).toEqual(connections);
+    } finally {
+      mockQuery.mockImplementation(async () => ({ rows: [] }));
+      forgetServerCatalog();
+      if (saved === undefined) delete process.env.STORAGE_ENCRYPTION_KEY;
+      else process.env.STORAGE_ENCRYPTION_KEY = saved;
+      resetStorageEncryptionKey();
+    }
   });
 
   test("isHealthy returns true on success", async () => {

@@ -19,7 +19,8 @@ import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../../../helpers/memory-storage-provider";
 import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
+import { servingSingleEnginePackages } from "../../../helpers/single-engine-fields";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
@@ -434,5 +435,56 @@ describe("resealStore", () => {
   test("the backup label is pre-reseal- and the UTC time to the second", () => {
     expect(resealBackupLabel(NOW)).toBe("pre-reseal-20261122T053000Z");
     expect(resealBackupLabel(new Date("2027-01-02T03:04:05.999+02:00"))).toBe("pre-reseal-20270102T010405Z");
+  });
+});
+
+// The eleven connection field names one engine states (#3309): Elasticsearch's API key pair, sealed as version 1 by the
+// release before envelope version 2, and Oracle's service name, an identity field the version 2 binding hashes.
+describe("resealStore over the connections of engines that state a field alone", () => {
+  test("re-seals a version 1 API key pair as version 2, and binds an Oracle record's sealed password beside its service name", async () => {
+    const fileCatalog = () => servingCommittedPackages("provider-postgres");
+    await withCatalogInPlaceOf(fileCatalog, servingSingleEnginePackages("provider-postgres"), async () => {
+      const store = new MemoryStorageProvider();
+      const [keyId, keyHalf, password] = [randomUUID(), randomUUID(), randomUUID()];
+      const serviceName = `service-${randomUUID()}`;
+      const keys = {
+        id: "es1",
+        name: "Logs",
+        type: "elasticsearch",
+        host: "logs.internal",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        apiKeyId: sealVersionOne(keyId),
+        apiKeySecret: sealVersionOne(keyHalf),
+      };
+      const oracle = {
+        id: "ora1",
+        name: "Ledger",
+        type: "oracle",
+        host: "ledger.internal",
+        user: "app",
+        serviceName,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        password: sealVersionOne(password),
+      };
+      store.putRow("alice", "connections", JSON.stringify([keys, oracle]));
+
+      const report = await resealStore(store, NOW);
+
+      expect(report).toMatchObject({ kind: "rewritten", resealed: 3, kept: 0, unopened: [], unread: [] });
+      const [sealedKeys, sealedOracle] = rowOf(store, "alice") as unknown as Record<string, string>[];
+      expect(
+        [sealedKeys?.apiKeyId, sealedKeys?.apiKeySecret, sealedOracle?.password].map((v) => v?.slice(0, 3)),
+      ).toEqual(["v2:", "v2:", "v2:"]);
+      expect(sealedOracle?.serviceName).toBe(serviceName);
+      const read = decryptConnections("alice", rowOf(store, "alice"), "v1-retired", storedFieldClasses);
+      expect(read.omitted).toEqual([]);
+      const [openedKeys, openedOracle] = read.connections as unknown as Record<string, string>[];
+      expect([openedKeys?.apiKeyId, openedKeys?.apiKeySecret, openedOracle?.password]).toEqual([
+        keyId,
+        keyHalf,
+        password,
+      ]);
+      expect(openedOracle?.serviceName).toBe(serviceName);
+    });
   });
 });
