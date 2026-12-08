@@ -1,21 +1,40 @@
 /**
  * One Firebird session: a pool of attachments to one database, every attachment dialled at the address the call's
- * egress service checked (./connection), and the statements run on them.
+ * egress service checked (./connection), the statements run on them, and the one transaction `console.transaction`
+ * holds.
  *
- * THE STATEMENT. A statement runs in a transaction of its own on an attachment the pool lends, and is never rewritten:
- * the session prepares it, binds its parameters positionally, and executes it. A statement whose prepare describes a
- * cursor (a SELECT, a SELECT taken for update, an EXECUTE BLOCK that suspends) answers its rows through a result source
- * that fetches them as the host's pump asks (`cursorSource`); any other statement answers the rows of its singleton
- * output (EXECUTE PROCEDURE) or none, and its transaction is committed at once.
+ * THE STATEMENT. A statement is never rewritten: the session prepares it, refuses it where the prepare describes what
+ * the driver cannot carry or what would end its transaction (./guards), binds its parameters positionally, and executes
+ * it. A statement sent outside the held transaction runs in a transaction of its own on an attachment the pool lends;
+ * one sent with `transaction` runs in the held transaction, on its attachment. A statement whose prepare describes a
+ * cursor (a SELECT, a SELECT taken for update) answers its rows through a source that fetches them as the host's pump
+ * asks; a procedure's singleton output (EXECUTE PROCEDURE) through a source over the rows the execute answered; any
+ * other statement answers no row and ends at once.
  *
  * THE PAGE. The page is applied to the cursor, not to the statement: the source skips `page.offset` rows, fetching
  * them in batches it discards, then answers at most `page.limit` rows, asking the driver for no more rows than the
  * pull it answers asks for. A page of every row (`unlimited`) reads the cursor to its end. The page is applied exactly
- * where the statement opened a cursor, which the answer's `pageApplied` says.
+ * where the statement opened a cursor, which the answer's `pageApplied` says. Each row's BLOB cells are read in the
+ * statement's transaction as the row is fetched, held to the pull's byte limit (./driver), and every value is read
+ * exact (./values).
  *
- * THE END. The source drops the statement, commits the transaction and hands the attachment back on its close, which
- * the host calls once on every path; a statement that fails rolls its transaction back before its error is raised.
- * Every driver failure is read into this package's failure by its `gdscode` where the driver raised it (./errors).
+ * THE END. A run ends once, on every path: its statement dropped, and where the run owns its transaction, that
+ * transaction committed after a source's close or a statement that answered no row, rolled back after a failure, and
+ * its attachment handed back. A run in the held transaction ends by dropping its statement only, so a failed
+ * statement leaves the transaction open, as Firebird leaves it. A source that fails ends its run before its failure
+ * is raised. Every driver failure is read into this package's failure by its `gdscode` (./errors).
+ *
+ * THE STOP. A run stops on `cancel` by its run id or when its call's signal aborts, a deadline that passed or a
+ * caller gone (`RunControl`): a driver call of the run that is running is cancelled on the run's attachment, which the
+ * server fails with its code for a cancel, and the run then raises kind `cancelled`, or `timeout` for the deadline,
+ * at its running call or at its next one. The driver cancels whatever runs on the attachment, so the session cancels
+ * only while one of the run's own calls runs. A call whose signal had aborted, or whose deadline had passed, before
+ * the statement was sent is refused before anything is dialled.
+ *
+ * THE TRANSACTION. `begin` lends an attachment and starts a transaction on it, held until `commit` or `rollback`
+ * ends it and hands the attachment back; the server answered the start with the transaction's handle, so the begin
+ * answers the state as reported. A call with no open transaction is refused with Studio's sentence, and a begin while
+ * one is open is refused. `close` rolls an open transaction back before it closes the pool.
  */
 import {
   type BatchLimit,
@@ -28,14 +47,24 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { driverOptions } from "./connection";
 import {
+  type FetchedBatch,
   type FirebirdAttachment,
+  type FirebirdColumn,
   type FirebirdPool,
   type FirebirdStatement,
   type FirebirdTransaction,
   openPool,
   STATEMENT_TYPES,
 } from "./driver";
-import { FirebirdError, isEgressRefusal, mapDriverError } from "./errors";
+import {
+  FirebirdError,
+  isEgressRefusal,
+  mapDriverError,
+  NO_ACTIVE_TRANSACTION,
+  QueryError,
+  TRANSACTION_ALREADY_OPEN,
+} from "./errors";
+import { refuseDecfloatColumns, refuseTransactionControl, refuseZonedParameters } from "./guards";
 import { cellsOf, columnsOf } from "./values";
 
 /** The most attachments one session's pool holds where the open states no pool. */
@@ -80,10 +109,172 @@ async function raiseAfter(failure: unknown, step: string, end: () => Promise<voi
   throw failure;
 }
 
+/** Runs each of `steps`, each whatever the one before it did, then raises the first failure with the later ones. */
+async function everyStep(steps: readonly (() => Promise<void>)[]): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- in order: each step ends what the one before it left.
+      await driverCall(step);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    throw failures
+      .slice(1)
+      .reduce((raised, later) => withEndFailure(raised, later, "a later step of its end"), failures[0]);
+  }
+}
+
 /** A statement's answer: its result source, and whether the source applies the page it was asked for. */
 export interface StatementAnswer {
   readonly source: ResultSource;
   readonly pageApplied: boolean;
+}
+
+/** What a run is sent with beside its statement: its run id, its call's signal and deadline, and its transaction. */
+interface RunCall {
+  readonly runId?: string;
+  readonly signal?: AbortSignal;
+  readonly deadline?: number;
+  /** The statement runs in the transaction `begin` holds. */
+  readonly transaction?: boolean;
+}
+
+/** Why a run stopped: a cancel by its run id or a caller gone, or the call's deadline. */
+type StopReason = "cancelled" | "timeout";
+
+/** The reason a call's signal aborted with: a `TimeoutError` is the deadline, any other a caller gone. */
+function stopReasonOf(signal: AbortSignal): StopReason {
+  const reason: unknown = signal.reason;
+  return reason instanceof DOMException && reason.name === "TimeoutError" ? "timeout" : "cancelled";
+}
+
+/**
+ * The stop of one run: whether one of its driver calls is running, the cancel of it on the run's attachment, and the
+ * failure a stopped run raises. It listens to the call's signal from the run's start until the run ends.
+ */
+class RunControl {
+  private running = 0;
+  private stopped: StopReason | undefined;
+  private cancelFailure: unknown;
+  private readonly onAbort: () => void;
+
+  constructor(
+    private readonly attachment: FirebirdAttachment,
+    private readonly signal: AbortSignal | undefined,
+  ) {
+    this.onAbort = () => {
+      if (this.signal === undefined) return;
+      this.stop(stopReasonOf(this.signal)).catch((failure: unknown) => {
+        // Kept, and raised beside the run's stop error: the statement may run on, so the stop still ends the run.
+        this.cancelFailure = failure;
+      });
+    };
+    signal?.addEventListener("abort", this.onAbort, { once: true });
+    if (signal?.aborted) this.onAbort();
+  }
+
+  /**
+   * Stops the run for `reason`, the first stop winning: the driver call that is running is cancelled on the run's
+   * attachment, and the run's next call raises the stop.
+   *
+   * @throws {FirebirdError} For a cancel the driver failed, by its code.
+   */
+  async stop(reason: StopReason): Promise<void> {
+    if (this.stopped !== undefined) return;
+    this.stopped = reason;
+    if (this.running > 0) await driverCall(() => this.attachment.cancel());
+  }
+
+  /** Stops listening to the call's signal. */
+  finish(): void {
+    this.signal?.removeEventListener("abort", this.onAbort);
+  }
+
+  /**
+   * `work`, a driver call of the run, its failure read by its code; once the run stopped, before, during or after the
+   * call, the stop's failure instead.
+   */
+  async step<T>(work: () => Promise<T>): Promise<T> {
+    if (this.stopped !== undefined) throw this.stopFailure(undefined);
+    this.running += 1;
+    let value: T;
+    try {
+      value = await driverCall(work);
+    } catch (error) {
+      if (this.stopped !== undefined) throw this.stopFailure(error);
+      throw error;
+    } finally {
+      this.running -= 1;
+    }
+    if (this.stopped !== undefined) throw this.stopFailure(undefined);
+    return value;
+  }
+
+  /** The failure a stopped run raises, from the driver's failure of its cancelled call where there was one. */
+  private stopFailure(cause: unknown): unknown {
+    const words = cause instanceof Error ? cause.message : undefined;
+    const code = cause instanceof FirebirdError ? cause.engineCode : undefined;
+    let failure: FirebirdError;
+    if (this.stopped === "timeout") {
+      failure = new FirebirdError(
+        words === undefined
+          ? "The call's deadline passed while Firebird ran the statement, so the statement was stopped."
+          : `Firebird cancelled the statement when the call's deadline passed: ${words}`,
+        "timeout",
+        code,
+      );
+    } else if (cause instanceof FirebirdError && cause.kind === "cancelled") {
+      failure = cause;
+    } else {
+      failure = new FirebirdError(
+        words === undefined ? "The statement was cancelled." : `The statement was cancelled: ${words}`,
+        "cancelled",
+        code,
+      );
+    }
+    return this.cancelFailure === undefined
+      ? failure
+      : withEndFailure(failure, this.cancelFailure, "cancelling it on the server");
+  }
+}
+
+/**
+ * Where a run's statement runs: an attachment and a transaction, and whether the run owns them, so its end commits or
+ * rolls the transaction back and hands the attachment back, or leaves both to the held transaction's own calls.
+ */
+interface RunScope {
+  readonly attachment: FirebirdAttachment;
+  readonly transaction: FirebirdTransaction;
+  readonly owned: boolean;
+}
+
+/** What a run holds until it ends. */
+interface Run {
+  readonly scope: RunScope;
+  readonly statement?: FirebirdStatement;
+  readonly control: RunControl;
+  /** Forgets the run's id, once it ends. */
+  readonly forget: () => void;
+}
+
+/**
+ * Ends `run`: it stops listening and is forgotten, its statement is dropped, and where it owns its transaction, the
+ * transaction is committed where `commit` is true and rolled back otherwise and the attachment handed back, each step
+ * attempted whatever the one before it did. The first failure is raised after every step ran.
+ */
+async function endRun(run: Run, commit: boolean): Promise<void> {
+  run.control.finish();
+  run.forget();
+  const { scope, statement } = run;
+  await everyStep([
+    ...(statement === undefined ? [] : [() => statement.drop()]),
+    ...(scope.owned
+      ? [() => (commit ? scope.transaction.commit() : scope.transaction.rollback()), () => scope.attachment.release()]
+      : []),
+  ]);
 }
 
 /** Whether a prepared statement opens a cursor its rows are fetched from. */
@@ -94,58 +285,46 @@ function opensCursor(statement: FirebirdStatement): boolean {
   );
 }
 
-/** What a run holds until its source closes: the attachment, its transaction and the statement. */
-interface Run {
-  readonly attachment: FirebirdAttachment;
-  readonly transaction: FirebirdTransaction;
-  readonly statement: FirebirdStatement;
-}
+/** The rows a source reads: the cursor's fetch, or the rows a procedure's execute answered, as one batch. */
+type RowSupply = (count: number) => Promise<FetchedBatch>;
 
-/**
- * Ends `run`: the statement dropped, the transaction committed where `commit` is true and rolled back otherwise, and
- * the attachment handed back, each step attempted whatever the one before it did. The first failure is raised after
- * every step ran.
- */
-async function endRun(run: Omit<Run, "statement"> & { readonly statement?: FirebirdStatement }, commit: boolean) {
-  const failures: unknown[] = [];
-  const attempt = async (step: () => Promise<void>) => {
-    try {
-      await driverCall(step);
-    } catch (error) {
-      failures.push(error);
-    }
+/** The supply over `rows`, already answered: at most `count` of them on each call, done at the last. */
+function heldSupply(rows: readonly (readonly unknown[])[]): RowSupply {
+  let position = 0;
+  return async (count) => {
+    const batch = rows.slice(position, position + count);
+    position += batch.length;
+    return { rows: batch, done: position >= rows.length };
   };
-  if (run.statement !== undefined) {
-    const statement = run.statement;
-    await attempt(() => statement.drop());
-  }
-  await attempt(() => (commit ? run.transaction.commit() : run.transaction.rollback()));
-  await attempt(() => run.attachment.release());
-  if (failures.length > 0) {
-    throw failures
-      .slice(1)
-      .reduce((raised, later) => withEndFailure(raised, later, "a later step of its end"), failures[0]);
-  }
 }
 
 /**
- * The source over `run`'s open cursor: it skips `page.offset` rows on its first pull, then answers each pull with the
- * rows it fetched for it, at most the pull's rows and the page's remaining rows, held to the pull's bytes by the
- * pull's own measure, a row left over kept for the next pull. Its close ends the run, committing it.
+ * The source over `run`'s rows from `supply`: it skips `page.offset` rows on its first pull, then answers each pull
+ * with the rows it fetched for it, their BLOBs read under the pull's byte limit and their values exact, at most the
+ * pull's rows and the page's remaining rows, held to the pull's bytes by the pull's own measure, a row left over kept
+ * for the next pull. A failed pull ends the run, rolled back where the run owns its transaction, before its failure is
+ * raised; its close ends the run, committing it.
  */
-function cursorSource(run: Run, columns: readonly Column[], page: PageBound): ResultSource {
+function runSource(
+  run: Run,
+  supply: RowSupply,
+  output: readonly FirebirdColumn[],
+  columns: readonly Column[],
+  page: PageBound,
+): ResultSource {
+  const statement = run.statement as FirebirdStatement;
   const limit = "unlimited" in page ? Number.POSITIVE_INFINITY : page.limit;
   let toSkip = "unlimited" in page ? 0 : page.offset;
   let answered = 0;
   let done = false;
-  let closed = false;
+  let ended = false;
   const held: unknown[][] = [];
 
   async function skip(): Promise<void> {
     while (toSkip > 0 && !done) {
       const count = Math.min(toSkip, SKIP_BATCH_ROWS);
       // oxlint-disable-next-line no-await-in-loop -- one batch at a time: each fetch continues the one cursor.
-      const batch = await driverCall(() => run.statement.fetch(count));
+      const batch = await run.control.step(() => supply(count));
       toSkip -= batch.rows.length;
       done = batch.done;
       if (batch.rows.length > count) throw new Error("The driver answered more rows than the fetch asked for.");
@@ -153,13 +332,16 @@ function cursorSource(run: Run, columns: readonly Column[], page: PageBound): Re
     toSkip = 0;
   }
 
-  async function next(pull: BatchLimit): Promise<RowBatch> {
-    if (closed) throw new Error("The result source was pulled after its close.");
+  async function pulled(pull: BatchLimit): Promise<RowBatch> {
     await skip();
     const wanted = Math.min(pull.maxRows, limit - answered);
     if (held.length < wanted && !done) {
-      const batch = await driverCall(() => run.statement.fetch(wanted - held.length));
-      for (const row of batch.rows) held.push(cellsOf(row, columns));
+      const batch = await run.control.step(() => supply(wanted - held.length));
+      for (const row of batch.rows) {
+        // oxlint-disable-next-line no-await-in-loop -- one row at a time: each BLOB read is a call on the one attachment.
+        const cells = await run.control.step(() => statement.readCells(row, pull.maxBytes));
+        held.push(cellsOf(cells, output));
+      }
       done = batch.done;
     }
     const rows: unknown[][] = [];
@@ -176,17 +358,37 @@ function cursorSource(run: Run, columns: readonly Column[], page: PageBound): Re
 
   return {
     columns,
-    next,
+    async next(pull) {
+      if (ended) throw new Error("The result source was pulled after its run ended.");
+      try {
+        return await pulled(pull);
+      } catch (error) {
+        ended = true;
+        return raiseAfter(error, "ending its run", () => endRun(run, false));
+      }
+    },
     async close() {
-      if (closed) return;
-      closed = true;
+      if (ended) return;
+      ended = true;
       await endRun(run, true);
     },
   };
 }
 
+/** The transaction `begin` holds: the attachment it was started on, and the transaction. */
+interface HeldTransaction {
+  readonly attachment: FirebirdAttachment;
+  readonly transaction: FirebirdTransaction;
+}
+
 /** One session over a pool of attachments to the database the open's connection names. */
 export class FirebirdSession {
+  private held: HeldTransaction | undefined;
+  /** True while `begin` starts a transaction, so a second begin is refused before it lends another attachment. */
+  private opening = false;
+  /** The stop of each run sent with a run id, by that id, until the run ends. */
+  private readonly runs = new Map<string, RunControl>();
+
   private constructor(private readonly attachments: FirebirdPool) {}
 
   /**
@@ -212,7 +414,7 @@ export class FirebirdSession {
 
   /** The server's version, read on an attachment of the pool, which also proves the server reachable. */
   async serverVersion(): Promise<string> {
-    const answer = await this.run(VERSION_STATEMENT, [], { unlimited: true });
+    const answer = await this.run(VERSION_STATEMENT, [], { unlimited: true }, {});
     try {
       const rows: unknown[][] = [];
       for (;;) {
@@ -229,44 +431,176 @@ export class FirebirdSession {
     }
   }
 
+  /** Whether the session holds a transaction `begin` started. */
+  inTransaction(): boolean {
+    return this.held !== undefined;
+  }
+
   /**
-   * Runs `statement` with `params` in a transaction of its own and answers its result under `page`.
+   * Starts the transaction the session holds, on an attachment of its own.
    *
-   * @throws {FirebirdError} For the server's refusal of the prepare or the execute, by its code, after the transaction
-   *   was rolled back and the attachment handed back.
+   * @throws {QueryError} While the session already holds one.
+   * @throws {FirebirdError} For the server's refusal of the start, by its code, after the attachment was handed back.
    */
-  async run(statement: string, params: readonly unknown[], page: PageBound): Promise<StatementAnswer> {
-    const attachment = await driverCall(() => this.attachments.acquire());
-    let transaction: FirebirdTransaction;
+  async begin(): Promise<void> {
+    if (this.held !== undefined || this.opening) throw new QueryError(TRANSACTION_ALREADY_OPEN);
+    this.opening = true;
     try {
-      transaction = await driverCall(() => attachment.startTransaction({ readOnly: false }));
-    } catch (error) {
-      return raiseAfter(error, "handing the attachment back", () => driverCall(() => attachment.release()));
-    }
-    let prepared: FirebirdStatement | undefined;
-    try {
-      prepared = await driverCall(() => transaction.prepare(statement));
-      const statementRun: Run = { attachment, transaction, statement: prepared };
-      const columns = columnsOf(prepared.output);
-      const rows = await driverCall(() => (prepared as FirebirdStatement).execute(params));
-      if (opensCursor(prepared)) return { source: cursorSource(statementRun, columns, page), pageApplied: true };
-      await endRun(statementRun, true);
-      return {
-        source: rowsSource(
-          columns,
-          rows.map((row) => cellsOf(row, columns)),
-        ),
-        pageApplied: false,
-      };
-    } catch (error) {
-      return raiseAfter(error, "rolling its transaction back", () =>
-        endRun({ attachment, transaction, statement: prepared }, false),
-      );
+      const attachment = await driverCall(() => this.attachments.acquire());
+      let transaction: FirebirdTransaction;
+      try {
+        transaction = await driverCall(() => attachment.startTransaction({ readOnly: false }));
+      } catch (error) {
+        return await raiseAfter(error, "handing the attachment back", () => driverCall(() => attachment.release()));
+      }
+      this.held = { attachment, transaction };
+    } finally {
+      this.opening = false;
     }
   }
 
-  /** Closes every attachment of the pool. */
+  /**
+   * Commits the held transaction and hands its attachment back. The transaction is forgotten first, so a statement
+   * sent meanwhile is refused rather than run in a transaction that is ending.
+   *
+   * @throws {QueryError} With no transaction held: Studio's sentence.
+   * @throws {FirebirdError} For the server's refusal, by its code, after the attachment was handed back.
+   */
+  async commit(): Promise<void> {
+    const held = this.release();
+    await everyStep([() => held.transaction.commit(), () => held.attachment.release()]);
+  }
+
+  /**
+   * Rolls the held transaction back and hands its attachment back, forgetting it first as `commit` does.
+   *
+   * @throws {QueryError} With no transaction held: Studio's sentence.
+   * @throws {FirebirdError} For the server's refusal, by its code, after the attachment was handed back.
+   */
+  async rollback(): Promise<void> {
+    const held = this.release();
+    await everyStep([() => held.transaction.rollback(), () => held.attachment.release()]);
+  }
+
+  /**
+   * The held transaction, forgotten.
+   *
+   * @throws {QueryError} With none held: Studio's sentence.
+   */
+  private release(): HeldTransaction {
+    const held = this.heldTransaction();
+    this.held = undefined;
+    return held;
+  }
+
+  /**
+   * The held transaction.
+   *
+   * @throws {QueryError} With none held: Studio's sentence.
+   */
+  private heldTransaction(): HeldTransaction {
+    if (this.held === undefined) throw new QueryError(NO_ACTIVE_TRANSACTION);
+    return this.held;
+  }
+
+  /**
+   * Stops the run sent under `runId`, where one runs: answers whether there was one.
+   *
+   * @throws {FirebirdError} For a cancel the driver failed, by its code.
+   */
+  async cancel(runId: string): Promise<boolean> {
+    const control = this.runs.get(runId);
+    if (control === undefined) return false;
+    await control.stop("cancelled");
+    return true;
+  }
+
+  /**
+   * Runs `statement` with `params` under `call`, in a transaction of its own or in the held one, and answers its
+   * result under `page`.
+   *
+   * @throws {FirebirdError} Of kind `timeout` or `cancelled` for a call whose deadline had passed or whose signal had
+   *   aborted before the statement was sent, before anything is dialled.
+   * @throws {QueryError} For a statement sent with `transaction` while no transaction is held, and for a statement
+   *   ./guards refuses, after the prepare and before the execute.
+   * @throws {FirebirdError} For the server's refusal of the prepare or the execute, by its code, or for the run's stop,
+   *   after the run ended.
+   */
+  async run(statement: string, params: readonly unknown[], page: PageBound, call: RunCall): Promise<StatementAnswer> {
+    refuseStoppedCall(call);
+    const scope = call.transaction === true ? { ...this.heldTransaction(), owned: false } : await this.ownScope();
+    const control = new RunControl(scope.attachment, call.signal);
+    const runId = call.runId;
+    if (runId !== undefined) this.runs.set(runId, control);
+    const forget = () => {
+      if (runId !== undefined && this.runs.get(runId) === control) this.runs.delete(runId);
+    };
+    let prepared: FirebirdStatement | undefined;
+    let answered: { readonly run: Run; readonly columns: readonly Column[] };
+    try {
+      prepared = await control.step(() => scope.transaction.prepare(statement));
+      refuseTransactionControl(prepared.type);
+      refuseDecfloatColumns(prepared.output);
+      refuseZonedParameters(prepared.input, params);
+      const run: Run = { scope, statement: prepared, control, forget };
+      const columns = columnsOf(prepared.output);
+      const cursor = prepared;
+      const rows = await control.step(() => cursor.execute(params));
+      if (opensCursor(cursor)) {
+        const supply: RowSupply = (count) => cursor.fetch(count);
+        return { source: runSource(run, supply, cursor.output, columns, page), pageApplied: true };
+      }
+      if (cursor.output.length > 0) {
+        const source = runSource(run, heldSupply(rows), cursor.output, columns, { unlimited: true });
+        return { source, pageApplied: false };
+      }
+      answered = { run, columns };
+    } catch (error) {
+      return raiseAfter(error, "ending its run", () => endRun({ scope, statement: prepared, control, forget }, false));
+    }
+    // A statement that answers no row ends at once, outside the catch above, so its end runs once.
+    await endRun(answered.run, true);
+    return { source: rowsSource(answered.columns, []), pageApplied: false };
+  }
+
+  /**
+   * An attachment the pool lends, with a transaction of its own started on it.
+   *
+   * @throws {FirebirdError} For the server's refusal, by its code, after the attachment was handed back.
+   */
+  private async ownScope(): Promise<RunScope> {
+    const attachment = await driverCall(() => this.attachments.acquire());
+    try {
+      const transaction = await driverCall(() => attachment.startTransaction({ readOnly: false }));
+      return { attachment, transaction, owned: true };
+    } catch (error) {
+      return raiseAfter(error, "handing the attachment back", () => driverCall(() => attachment.release()));
+    }
+  }
+
+  /** Rolls a held transaction back, hands its attachment back, then closes every attachment of the pool. */
   async close(): Promise<void> {
-    await driverCall(() => this.attachments.destroy());
+    const held = this.held;
+    this.held = undefined;
+    await everyStep([
+      ...(held === undefined ? [] : [() => held.transaction.rollback(), () => held.attachment.release()]),
+      () => this.attachments.destroy(),
+    ]);
+  }
+}
+
+/**
+ * Refuses a call whose signal had aborted, or whose deadline had passed, before its statement was sent.
+ *
+ * @throws {FirebirdError} Of kind `timeout` for the deadline, and `cancelled` for a caller gone.
+ */
+function refuseStoppedCall(call: RunCall): void {
+  const passed = call.deadline !== undefined && Date.now() >= call.deadline;
+  const reason = call.signal?.aborted ? stopReasonOf(call.signal) : passed ? "timeout" : undefined;
+  if (reason === "timeout") {
+    throw new FirebirdError("The call's deadline passed before Firebird was sent the statement.", "timeout");
+  }
+  if (reason === "cancelled") {
+    throw new FirebirdError("The call was cancelled before Firebird was sent the statement.", "cancelled");
   }
 }

@@ -11,9 +11,9 @@
           "offset"
         ]
       },
-      "cancel": "not-offered",
+      "cancel": "offered",
       "endScope": "not-offered",
-      "transaction": "not-offered"
+      "transaction": "offered"
     },
     "objects": {
       "tree": "not-offered",

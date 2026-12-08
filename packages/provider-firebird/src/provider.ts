@@ -16,19 +16,33 @@
  *
  * THE PAGE. The session never rewrites a statement: it pages the statement's cursor, skipping the page's offset and
  * answering at most its limit, so `pageApplied` is true exactly where the statement opened a cursor, and the manifest
- * states the session's own paging (`sqlText.readQueryForms.sessionPaging`) and no host paging.
+ * states the session's own paging (`sqlText.readQueryForms.sessionPaging`) and no host paging. Each result source is
+ * answered through `edgeSource`, so a failure of a pull or a close is thrown as the SDK's provider error too.
  *
- * `close` closes every attachment of the session's pool. `health` reaches the engine by reading its version, and
+ * THE RUN'S STOP AND THE TRANSACTION. `execute` hands the session the request's run id and transaction flag and the
+ * call's signal and deadline; `console.cancel` stops the run sent under a run id, answering whether one ran; and
+ * `console.transaction` drives the session's one held transaction. Every answer to a statement sent with
+ * `transaction`, and every transaction answer, carries the session state the session holds; a begin answers it as
+ * reported, since the server answered the start with the transaction's handle.
+ *
+ * `close` rolls a held transaction back and closes every attachment of the session's pool. `health` reaches the engine by reading its version, and
  * answers no measure of its own: Firebird's monitoring tables are read by no panel of this package.
  */
 import {
+  type CallContext,
+  type CancelAnswer,
+  type CancelRequest,
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
   type OpenAnswer,
   type OpenContext,
   type ProviderImpl,
+  type ResultSource,
+  type TransactionAnswer,
+  type TransactionRequest,
 } from "@libredb/provider-sdk/calls";
+import type { SessionState } from "@libredb/provider-sdk/errors";
 import { toThrown } from "./errors";
 import type { FirebirdSession } from "./session";
 
@@ -50,16 +64,77 @@ async function open(ctx: OpenContext): Promise<OpenAnswer<FirebirdSession>> {
   }
 }
 
-async function execute(session: FirebirdSession, request: ExecuteRequest): Promise<ExecuteAnswer> {
+/** `source`, each failure of its pull or its close thrown as the record throws a failure (`toThrown`). */
+function edgeSource(source: ResultSource): ResultSource {
+  return {
+    columns: source.columns,
+    async next(limit) {
+      try {
+        return await source.next(limit);
+      } catch (error) {
+        throw toThrown(error);
+      }
+    },
+    async close() {
+      try {
+        await source.close();
+      } catch (error) {
+        throw toThrown(error);
+      }
+    },
+  };
+}
+
+/** The session state the session holds now. */
+function sessionStateOf(session: FirebirdSession): SessionState {
+  return session.inTransaction() ? "in-transaction" : "not-in-transaction";
+}
+
+async function execute(session: FirebirdSession, request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> {
   const started = performance.now();
   try {
-    const { source, pageApplied } = await session.run(request.statement, request.params ?? [], request.page);
+    const { source, pageApplied } = await session.run(request.statement, request.params ?? [], request.page, {
+      ...(request.runId === undefined ? {} : { runId: request.runId }),
+      signal: ctx.signal,
+      deadline: ctx.deadline,
+      transaction: request.transaction === true,
+    });
     return {
-      results: [source],
+      results: [edgeSource(source)],
       warnings: [],
       executionTimeMs: Math.round(performance.now() - started),
       pageApplied,
+      ...(request.transaction === true ? { sessionState: sessionStateOf(session) } : {}),
     };
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
+async function cancel(session: FirebirdSession, request: CancelRequest): Promise<CancelAnswer> {
+  try {
+    return { cancelled: await session.cancel(request.runId) };
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
+async function transaction(session: FirebirdSession, request: TransactionRequest): Promise<TransactionAnswer> {
+  try {
+    switch (request.action) {
+      case "begin":
+        await session.begin();
+        return { sessionState: sessionStateOf(session), stateReported: true };
+      case "commit":
+        await session.commit();
+        break;
+      case "rollback":
+        await session.rollback();
+        break;
+      case "state":
+        break;
+    }
+    return { sessionState: sessionStateOf(session) };
   } catch (error) {
     throw toThrown(error);
   }
@@ -87,5 +162,5 @@ export const firebirdProviderImpl: ProviderImpl<FirebirdSession> = {
   open,
   close,
   health,
-  console: { execute },
+  console: { execute, cancel, transaction },
 };

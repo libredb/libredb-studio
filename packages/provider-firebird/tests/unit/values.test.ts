@@ -1,6 +1,11 @@
 /**
  * How a result of the driver reads as the contract's columns and cells (src/values.ts): each column named by its alias
- * and typed by Firebird's own spelling of the type the server described, rows read positionally.
+ * and typed by Firebird's own spelling of the type the server described, rows read positionally, and every value
+ * exact: an exact numeric as its decimal text, a zoneless DATE, TIME or TIMESTAMP as its wall time in text whatever
+ * zone the process runs in, a TIMESTAMP WITH TIME ZONE as its instant and a TIME WITH TIME ZONE as its UTC time.
+ *
+ * The zone tests set `process.env.TZ`, which Bun reads again at each change on every platform; this file runs in a
+ * process of its own (tests/run-tests.ts), so no other file sees the change.
  */
 import { describe, expect, test } from "bun:test";
 import { SQL_TYPES } from "node-firebird";
@@ -70,11 +75,115 @@ describe("the columns", () => {
       { name: "ID", type: "INTEGER" },
       { name: "ID", type: "VARCHAR" },
     ]);
-    expect(cellsOf([1, "one"], columns)).toEqual([1, "one"]);
+    expect(cellsOf([1, "one"], [column(C.SQL_LONG), column(C.SQL_VARYING)])).toEqual([1, "one"]);
+  });
+});
+
+/**
+ * The Date node-firebird 2.21.0 decodes a zoneless value of wall time `wall` into, by its own steps
+ * (`SQLVarTimeStamp.decode` in its wire/xsqlvar.ts): the wall time's milliseconds set on `new Date(0)` through the local
+ * setter, with the zone's offset at 1970 added.
+ */
+function decodedAsTheDriverDoes(wall: string): Date {
+  const decoded = new Date(0);
+  decoded.setMilliseconds(Date.parse(`${wall}Z`) + decoded.getTimezoneOffset() * 60_000);
+  return decoded;
+}
+
+/** Runs `work` with the process's zone set to `zone`, then sets the zone back. */
+function inZone(zone: string, work: () => void): void {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    work();
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+}
+
+describe("the cells", () => {
+  test("a scaled SMALLINT or INTEGER, which the driver answers as a number, is its exact decimal text", () => {
+    expect(
+      cellsOf(
+        [123.45, -0.05, 7, 3],
+        [
+          column(C.SQL_LONG, { subType: 1, scale: -2 }),
+          column(C.SQL_SHORT, { subType: 2, scale: -2 }),
+          column(C.SQL_LONG, { scale: -3 }),
+          column(C.SQL_LONG),
+        ],
+      ),
+    ).toEqual(["123.45", "-0.05", "7.000", 3]);
   });
 
-  test("a BLOB cell, which the driver answers as a reader, is refused naming its column", () => {
-    const columns = columnsOf([column(C.SQL_BLOB, { alias: "DATA" })]);
-    expect(() => cellsOf([() => undefined], columns)).toThrow("The column DATA holds a BLOB");
+  test("a BIGINT, an INT128 and their exact numerics stay the driver's exact text", () => {
+    expect(
+      cellsOf(
+        ["9007199254740993", "170141183460469231731687303715884105727", "12.30"],
+        [column(C.SQL_INT64), column(C.SQL_INT128), column(C.SQL_INT64, { subType: 1, scale: -2 })],
+      ),
+    ).toEqual(["9007199254740993", "170141183460469231731687303715884105727", "12.30"]);
+  });
+
+  test("a DATE, a TIME and a TIMESTAMP are their wall time as zoneless text, under any zone the process runs in", () => {
+    for (const zone of ["UTC", "Europe/Istanbul", "America/New_York", "Asia/Kolkata"]) {
+      inZone(zone, () => {
+        expect(
+          cellsOf(
+            [
+              decodedAsTheDriverDoes("2024-07-15T00:00:00.000"),
+              decodedAsTheDriverDoes("1970-01-01T23:59:58.125"),
+              decodedAsTheDriverDoes("2024-07-15T12:34:56.789"),
+              decodedAsTheDriverDoes("2024-01-15T08:00:00.000"),
+              decodedAsTheDriverDoes("0050-06-01T10:00:00.000"),
+            ],
+            [
+              column(C.SQL_TYPE_DATE),
+              column(C.SQL_TYPE_TIME),
+              column(C.SQL_TIMESTAMP),
+              column(C.SQL_TIMESTAMP),
+              column(C.SQL_TIMESTAMP),
+            ],
+          ),
+        ).toEqual([
+          "2024-07-15",
+          "23:59:58.125",
+          "2024-07-15 12:34:56.789",
+          "2024-01-15 08:00:00.000",
+          "0050-06-01 10:00:00.000",
+        ]);
+      });
+    }
+  });
+
+  test("a TIMESTAMP WITH TIME ZONE is its instant, and a TIME WITH TIME ZONE its UTC time with the zone written", () => {
+    const instant = new Date(Date.UTC(2024, 6, 15, 9, 34, 56, 789));
+    inZone("Europe/Istanbul", () => {
+      expect(
+        cellsOf(
+          [instant, new Date(Date.UTC(1970, 0, 1, 21, 5, 0, 40))],
+          [column(C.SQL_TIMESTAMP_TZ), column(C.SQL_TIME_TZ_EX)],
+        ),
+      ).toEqual([instant, "21:05:00.040 +00:00"]);
+    });
+  });
+
+  test("a null of any type is null, and the other types are the driver's own value", () => {
+    const bytes = Buffer.from([0, 1, 255]);
+    expect(
+      cellsOf(
+        [null, null, true, 1.5, "text", bytes, "a text BLOB"],
+        [
+          column(C.SQL_TIMESTAMP),
+          column(C.SQL_LONG, { scale: -2 }),
+          column(C.SQL_BOOLEAN),
+          column(C.SQL_DOUBLE),
+          column(C.SQL_VARYING),
+          column(C.SQL_BLOB),
+          column(C.SQL_BLOB, { subType: 1 }),
+        ],
+      ),
+    ).toEqual([null, null, true, 1.5, "text", bytes, "a text BLOB"]);
   });
 });

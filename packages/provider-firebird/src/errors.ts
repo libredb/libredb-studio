@@ -34,6 +34,13 @@ export const GDS_CODES = Object.freeze({
   WIRECRYPT_INCOMPATIBLE: 335545064,
 });
 
+/** What a transaction call answers when no transaction is open: Studio's sentence, byte for byte. */
+export const NO_ACTIVE_TRANSACTION = "No active transaction";
+
+/** What a begin answers while the session already holds a transaction. */
+export const TRANSACTION_ALREADY_OPEN =
+  "A transaction is already open on this session; commit it or roll it back first.";
+
 /** The kind each classified code is raised as; a code not listed is `query`. */
 const KIND_OF_CODE: ReadonlyMap<number, ProviderErrorKind> = new Map([
   [GDS_CODES.LOGIN, "authentication"],

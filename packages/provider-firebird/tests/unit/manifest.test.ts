@@ -3,8 +3,9 @@
  * the record over it, which `defineProvider` builds only where every function the manifest names is an own function
  * of the table and the table holds no other.
  *
- * The package's first form serves the console alone: an execute that binds parameters and pages the cursor itself, and
- * no cancel, transaction, tree, source, maintenance or panel, each `not-offered` until its module exists.
+ * The package serves the console alone so far: an execute that binds parameters and pages the cursor itself, its
+ * cancel and the held transaction, and no tree, source, maintenance or panel, each `not-offered` until its module
+ * exists.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -39,13 +40,13 @@ describe("the manifest", () => {
     expect(engine.connection.hostPathFields).toEqual([]);
   });
 
-  test("the calls offer execute with params and offset, and nothing else yet", () => {
+  test("the calls offer execute with params and offset, its cancel and the transaction, and nothing else yet", () => {
     expect(manifestJson.calls).toEqual({
       console: {
         execute: { honours: ["params", "offset"] },
-        cancel: "not-offered",
+        cancel: "offered",
         endScope: "not-offered",
-        transaction: "not-offered",
+        transaction: "offered",
       },
       objects: { tree: "not-offered", source: "not-offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
