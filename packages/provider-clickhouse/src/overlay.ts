@@ -18,7 +18,10 @@
  * 2026-10-03 or 04 a `Map` cell replayed as `'{"k":1}'` answered `Cannot parse quoted string`; a declared type can
  * carry a single-quoted argument (`DateTime64(3, 'Europe/Istanbul')`, `Enum8('a' = 1)`); a missing monitoring table
  * answers "Unknown table expression identifier 'system.parts'"; a column default is the bare expression for kind
- * `DEFAULT`; and on 25.8 a table really named `.inner_id.fake` broke a preview that read its dots as qualifiers.
+ * `DEFAULT`; and on 25.8 a table really named `.inner_id.fake` broke a preview that read its dots as qualifiers. On
+ * 2026-08-25 ClickHouse 26.7.1 read `//` as a line comment, so `SELECT ... // note; DROP ...` is one statement here,
+ * which is why the manifest states `doubleSlashComment`; a `#` opens a comment, block comments nest, and `[...]` is an
+ * array that nests, so `m['a]b']` is a subscript whose key carries a close bracket.
  *
  * A bound written where the grammar does not take it answers an "Expected one of: ... LIMIT, OFFSET" list or `Syntax
  * error: failed at position 38 (501): 501.`; an instant is spelled `DateTime64(6, 'UTC')` or `Date32`.

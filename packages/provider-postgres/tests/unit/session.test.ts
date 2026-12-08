@@ -15,7 +15,12 @@
  * integer, hex, octal, binary, numeric and real forms, with an identifier glued on read as trailing junk, so `0x1` is 1
  * and `0`, `0x0`, `0b0`, `0o0` and `0_0` are 0. `#` is an operator, a `'a\'` literal is closed, a `--` comment ends at
  * a bare carriage return, `(TABLE t)` is a complete query, `FROM ONLY products` reads `products`, and `TOP` is not
- * reserved, so `SELECT top(x) id FROM t` is a function's value under the alias `id`. Block comments nest, so a `;`
+ * reserved, so `SELECT top(x) id FROM t` is a function's value under the alias `id`. `//` is an operator name, so
+ * `SELECT 1 // 2` answers "operator does not exist: integer // integer" rather than reading a comment. CockroachDB,
+ * reached through this connection type, does not end a `--` comment at a bare carriage return, so no grammar row of
+ * the type settles where such a comment ends. Materialize, reached through it too, refuses a bound appended after
+ * its `AS OF` clause with `Expected end of statement, found LIMIT`, which is why the manifest's trailing limit
+ * clauses hold that clause. Block comments nest, so a `;`
  * inside a nested comment ends no statement. On PostgreSQL 16 a select-list subquery supplied another table's value
  * under a name of this table's, so an edit overwrote `products.note` with a value typed for `orders`; two edited cells
  * wrote two rows, neither of them the ones on screen; and node-postgres keeps the LAST of two same-named result fields.

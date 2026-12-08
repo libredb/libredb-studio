@@ -749,6 +749,14 @@
         "kubernetes"
       ],
       "reason": "the connection field that names a Secret of the platform Studio is deployed on, not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/sql/grammar.ts",
+      "line": "* The sql-formatter language the editor's Format uses for this dialect. Absent means `postgresql`, the language",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sql-formatter's language name, the formatter default the schema keeps as a language name (N1 Q4), not the engine"
     }
   ],
   "jsonMembers": [

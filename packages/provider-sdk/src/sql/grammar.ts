@@ -12,12 +12,12 @@ import type { FormatterLanguage } from "../manifest/manifest-types.generated";
 /**
  * What a `#` opens.
  *
- * - `comment` - it opens a line comment, always. MySQL, MariaDB, ClickHouse.
+ * - `comment` - it opens a line comment, always.
  * - `code` - it never opens one; it is an operator character, part of an
- *   identifier, or a variable prefix. PostgreSQL, Oracle, SQL Server, SQLite.
+ *   identifier, or a variable prefix.
  * - `comment-unless-operator` - the compatibility default, and neither of the
- *   honest readings: a comment unless the next character makes a PostgreSQL
- *   jsonb/geometric operator. It is what Studio's SQL readers in `src/lib/sql/` did before the dialect
+ *   honest readings: a comment unless the next character makes a jsonb or
+ *   geometric operator. It is what Studio's SQL readers in `src/lib/sql/` did before the dialect
  *   reached them, and it is kept exactly so that a call naming no dialect answers
  *   what it always answered.
  */
@@ -27,17 +27,17 @@ export type HashGrammar = "comment" | "code" | "comment-unless-operator";
  * What a `[…]` run is.
  *
  * - `quoted-identifier` - everything between the brackets is a NAME and the run
- *   does not nest. SQL Server, SQLite. The doubled `]` this reading honours is SQL
- *   SERVER's escape; SQLite's own tokenizer stops at the first `]` and has no
- *   escape at all, so this reads `[a]]b]` as one name where SQLite reads `[a]`
- *   followed by junk. SQLite rejects that text either way, so the longer reading
- *   can only cost a bound on a statement the server refuses - the fail-safe
- *   direction, pinned by a test in the SQLite provider suite rather than left to
- *   be discovered. Since #297 it can cost that statement a confirmation prompt as
+ *   does not nest. The doubled `]` this reading honours is one dialect's escape; a
+ *   dialect whose tokenizer stops at the first `]` and has no escape at all reads
+ *   `[a]]b]` as `[a]` followed by junk where this reads one name. Such a dialect
+ *   rejects that text either way, so the longer reading can only cost a bound on a
+ *   statement the server refuses - the fail-safe direction, pinned by a test in
+ *   that engine's package rather than left to be discovered. Since #297 it can cost
+ *   that statement a confirmation prompt as
  *   well, where the doubled bracket swallows the real closer and the run therefore
  *   never terminates (`SELECT [a]] FROM t`).
  * - `subscript` - an array literal or a subscript. It NESTS, nothing inside it is
- *   escaped, and a literal inside it is a literal. ClickHouse, PostgreSQL.
+ *   escaped, and a literal inside it is a literal.
  *
  * The two are mutually exclusive rather than two spellings of one rule, which is
  * why this is a dialect fact and not something the text could settle: `['a]b']` is
@@ -50,10 +50,9 @@ export type BracketGrammar = "quoted-identifier" | "subscript";
 /**
  * Where a block comment ENDS when a second `/*` is written inside it.
  *
- * - `flat` - the first `*\/` closes the run, whatever is inside it. MySQL,
- *   MariaDB, SQLite, Oracle.
+ * - `flat` - the first `*\/` closes the run, whatever is inside it.
  * - `nesting` - a `/*` inside a comment opens another one, so the run continues
- *   until the depth returns to zero. PostgreSQL, SQL Server, ClickHouse. A run
+ *   until the depth returns to zero. A run
  *   short of a closer is then undeterminable rather than closed early, which costs
  *   a bound and asks for a confirmation instead of hiding a write.
  *
@@ -70,14 +69,14 @@ export type BlockCommentGrammar = "flat" | "nesting";
  * rather than the statement the engine receives.
  *
  * - `none` - no statement does, or every body is a literal the span reader already
- *   holds whole (PostgreSQL's `$$ … $$`). Every `;` that is code ends a statement.
+ *   holds whole (a dollar-quoted `$$ … $$`). Every `;` that is code ends a statement.
  * - `trigger-body` - `CREATE [TEMP|TEMPORARY] TRIGGER … BEGIN … END` is the one
- *   statement with a body. SQLite and libSQL. `BEGIN` alone stays the statement that
+ *   statement with a body. `BEGIN` alone stays the statement that
  *   opens a transaction there, which is why this is not `pl-sql`.
  * - `pl-sql` - an anonymous block (`DECLARE` or `BEGIN` first) and every
  *   `CREATE [OR REPLACE] PROCEDURE | FUNCTION | PACKAGE [BODY] | TRIGGER | TYPE BODY`
- *   is one PL/SQL unit, and the `;` after its closing `END` belongs to the unit:
- *   Oracle refuses the unit without it (`PLS-00103`, "end-of-file"). Oracle.
+ *   is one procedural unit, and the `;` after its closing `END` belongs to the unit:
+ *   the engine refuses the unit without it.
  * - a record (`ProceduralBodyOpeners`) - the statements whose leading code words open
  *   with one of its `openers` carry a body of plain `BEGIN … END` blocks, as a dialect
  *   with no paired closer (`END IF`, `END LOOP`) writes them.
@@ -117,9 +116,9 @@ export interface ScriptGrammar {
   readonly blocks: ProceduralBlockGrammar;
   /**
    * A line holding only this token (case-insensitive, then optional blanks and a `--`
-   * comment) ends the statement in progress and is never sent: `GO` is sqlcmd's and
-   * SSMS's batch separator, `/` is SQL*Plus's "run the buffer". Inside a literal or a
-   * comment it is text like any other. `GO 5`, sqlcmd's repeat count, is not read as a
+   * comment) ends the statement in progress and is never sent: `GO` is a client tool's
+   * batch separator, `/` another client tool's "run the buffer". Inside a literal or a
+   * comment it is text like any other. `GO 5`, a client tool's repeat count, is not read as a
    * separator: it reaches the server, which refuses it, rather than running once where
    * five runs were asked for.
    */
@@ -129,18 +128,17 @@ export interface ScriptGrammar {
    *
    * - `statement` - one statement per request, which is how every engine but one here is
    *   driven.
-   * - `batch` - everything between two separator lines, sent whole. T-SQL scopes a
+   * - `batch` - everything between two separator lines, sent whole. A batch dialect scopes a
    *   variable to its batch and a `#temp` table to its session, and the provider borrows
    *   a pooled connection per request, so a `DECLARE @x` sent apart from the `SELECT @x`
-   *   after it is gone by then (`Must declare the scalar variable "@x"`, measured on SQL
-   *   Server 2025). A `CREATE PROCEDURE` body likewise runs to the end of its batch.
+   *   after it is gone by then (measured, and the engine's package states the refusal).
+   *   A `CREATE PROCEDURE` body likewise runs to the end of its batch.
    */
   readonly unit: "statement" | "batch";
   /**
    * The operative keywords whose statement the engine refuses without its own terminating `;`, so the splitter keeps
-   * that `;` on the statement instead of dropping it. T-SQL's `MERGE` (Msg 10713, "A MERGE statement must be
-   * terminated by a semi-colon (;)", measured on SQL Server 2025 and through sqlcmd, SF-046). Absent means none: every
-   * statement drops its `;`.
+   * that `;` on the statement instead of dropping it, such as a batch dialect's `MERGE` (measured, SF-046, and the
+   * engine's package states the refusal). Absent means none: every statement drops its `;`.
    */
   readonly terminatedStatements?: readonly string[];
 }
@@ -151,10 +149,10 @@ export interface SqlGrammar {
   readonly bracket: BracketGrammar;
   readonly blockComment: BlockCommentGrammar;
   /**
-   * Whether `q'…'` opens a string literal - Oracle's alternate quoting.
+   * Whether `q'…'` opens a string literal - the alternate quoting form.
    *
    * Not a disagreement about a character like `hash` is, but a form ONE dialect
-   * has: `q'{it's}'` is how Oracle writes a literal carrying apostrophes without
+   * has: `q'{it's}'` is how that dialect writes a literal carrying apostrophes without
    * doubling them, and everywhere else those characters really are a name
    * followed by an ordinary string. So the fact is whether the reader has the
    * form at all, and reading it where the dialect does not have it would take a
@@ -167,7 +165,7 @@ export interface SqlGrammar {
    * A form some dialects simply HAVE rather than a disagreement about a character,
    * the same shape of question as `alternateQuoting` - except that engines with
    * unrelated lexers have this one: where it holds, `//` runs to the end of the line,
-   * and elsewhere those two characters are refused outright or - in PostgreSQL,
+   * and elsewhere those two characters are refused outright or - in a dialect
    * where `//` is a real operator NAME - are code the server tries to resolve.
    *
    * It is the fact this record said it could not carry, and the splitter is where
@@ -184,17 +182,17 @@ export interface SqlGrammar {
    *
    * Where it does, `\x` is one escaped pair and `'it\'s'` is a terminated literal, except
    * that a backslash before a line feed is no pair and leaves the literal unterminated:
-   * Databend's string token (`token.rs`) escapes with `\\.`, whose `.` excludes a line
-   * feed but matches a carriage return. Where
+   * one shipped engine's string token escapes with `\\.`, whose `.` excludes a line feed
+   * but matches a carriage return (its package states the token). Where
    * this is false the span reader keeps its dialect-independent answer: a closing quote
    * behind an odd backslash run is undeterminable, because some dialects escape there and
    * others close the literal, and guessing moves the end of every construct after it.
    * Backtick and bracket runs never take the escape.
    *
    * True only on a row whose lexer escapes with a backslash in both quotes under every
-   * session setting. MySQL is the dialect that escapes by default, and it is still
-   * false there: `NO_BACKSLASH_ESCAPES` in `sql_mode` turns the escape off per session, so
-   * no row can state it for every connection (backlog S2).
+   * session setting. A dialect that escapes by default is still false where a session
+   * setting can turn the escape off, since no row can state it for every connection
+   * (backlog S2).
    */
   readonly backslashAlwaysEscapes: boolean;
   /**
@@ -286,9 +284,9 @@ export interface SqlGrammar {
   /**
    * How a script is cut into the units the engine receives (E2E pass of 2026-10-03/04,
    * #1312). Before this fact existed every code `;` was a boundary in every dialect, so a
-   * PL/SQL procedure, a SQLite trigger and a T-SQL batch were each cut at their inner `;`
-   * and the multi-statement route RAN the fragments: Oracle stored the procedure INVALID
-   * while the route reported its first fragment `success`.
+   * procedure, a trigger and a batch were each cut at their inner `;` and the
+   * multi-statement route RAN the fragments: one shipped engine stored the procedure
+   * invalid while the route reported its first fragment `success`.
    */
   readonly script: ScriptGrammar;
   /**
@@ -300,15 +298,15 @@ export interface SqlGrammar {
    * run it matches, re-attaching the matched text verbatim, and it reads an
    * existing bound followed by such a run as the bound it is. Without the
    * declaration the limiter appends, so on the dialects that have one of these
-   * clauses every bounded read was refused outright: Materialize
-   * `Expected end of statement, found LIMIT`, ScyllaDB `line 1:38 : Syntax error`.
+   * clauses every bounded read was refused outright (measured on two wire-compatible
+   * servers, whose packages state the refusals).
    *
    * Every pattern opens with `\s+`: the limiter anchors it behind a non-space, so
    * a match starts only where a whitespace run starts and a long run is read once
    * instead of once per character. A run longer than 64 clauses is refused.
    *
    * The patterns accept word-runs alone, and where the clause carries an argument
-   * (Materialize's timestamp, ScyllaDB's duration) it is a number, a single-quoted
+   * (a timestamp, a duration) it is a number, a single-quoted
    * literal or one bracket-free token - never a free expression - so a closing
    * quote or a `)` after it always ends the match. That is what keeps a
    * clause-shaped run inside a literal (`… WHERE note = 'BYPASS CACHE'`), an alias
@@ -351,14 +349,14 @@ export interface SqlGrammar {
   /**
    * Keyword sequences that ask only when the code word `when` also appears in the statement's code after them, read
    * where `confirmForms` is read. For a form harmless in one variant and not in the other, which a word of the
-   * statement tells apart: Snowflake's `CREATE STAGE` keeps files in the account unless it names a `URL`. Absent means
+   * statement tells apart: a `CREATE STAGE` that keeps files in the account unless it names a `URL`. Absent means
    * none.
    */
   readonly confirmFormsWhen?: readonly ConfirmFormWhen[];
   /**
    * Keyword sequences led by a shared dangerous keyword that do NOT ask on this dialect, read where that keyword is
    * read: at the operative keyword and inside a control-flow block. For a form whose effect cannot outlive the
-   * statement on this engine: Snowflake runs each statement in its own session, so `ALTER SESSION SET` changes nothing
+   * statement on this engine: where each statement runs in its own session, `ALTER SESSION SET` changes nothing
    * a later statement sees. Absent means none, and every shared keyword asks. Each form is a claim that loosens the
    * confirmation gate, so the gate counts a form only where Studio grants it, from the engine's register row for the
    * grammar the row reviewed, and reads any other form as if it were not declared.
@@ -377,13 +375,13 @@ export interface SqlGrammar {
   /**
    * Session configuration keys whose SET or RESET asks for a confirmation, compared without case; an entry ending in
    * `.` matches every key under it. Read where the operative keyword is SET or RESET, past white space and comments,
-   * which Spark's lexer hides; white space is every character JavaScript's `\s` matches and every character at or
-   * below U+0020. A key in backticks, or in double quotes where Spark reads double quotes as identifier quotes
-   * (`spark.sql.ansi.enabled` and `spark.sql.ansi.doubleQuotedIdentifiers` both on), is one token, as Spark's
-   * `configKey` rule reads it: its inner text, a doubled quote collapsed to one, and nothing after the closing quote.
-   * Studio reads double quotes that way under every setting, so such a key asks whether or not the session reads it
-   * as a key. Any other key is the code text up to `=`, white space, `;` or the end, as Spark's `String.trim` of that
-   * text reads it. A SET asks only when `=` follows the key, past white space and comments, since a SET without `=`
+   * which the engine's lexer hides; white space is every character JavaScript's `\s` matches and every character at
+   * or below U+0020. A key in backticks, or in double quotes where the session reads double quotes as identifier
+   * quotes, is one token, as the engine's key rule reads it: its inner text, a doubled quote collapsed to one, and
+   * nothing after the closing quote. Studio reads double quotes that way under every setting, so such a key asks
+   * whether or not the session reads it as a key. Any other key is the code text up to `=`, white space, `;` or the
+   * end, as the engine's trim of that text reads it (the package that declares the keys states its rules).
+   * A SET asks only when `=` follows the key, past white space and comments, since a SET without `=`
    * only shows the key's value; a RESET of a listed key asks, and so does a RESET with no key, which restores every
    * key. Absent means none.
    */
@@ -391,8 +389,9 @@ export interface SqlGrammar {
   /**
    * Whether `EXPLAIN ANALYZE` executes the explained statement.
    *
-   * True on PostgreSQL: `EXPLAIN` only plans unless `ANALYZE` (or the British `ANALYSE`) is enabled, and then it runs
-   * the statement. CockroachDB connections share that grammar. Absent means false, and a plain `EXPLAIN` describes
+   * True on an engine whose `EXPLAIN` only plans unless `ANALYZE` (or the British `ANALYSE`) is enabled, and then runs
+   * the statement; a wire-compatible server reached through the same connection type shares that grammar (the
+   * engine's package states both). Absent means false, and a plain `EXPLAIN` describes
    * without running, so the confirmation gate must not treat the word `EXPLAIN` itself as a write and must not ask
    * about a statement that is only planned.
    *
