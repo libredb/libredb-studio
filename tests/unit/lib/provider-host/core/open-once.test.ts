@@ -1,8 +1,8 @@
 /**
- * One open in flight per key (src/lib/provider-host/core/open-once.ts; docs/providers/CONTRACT.md, clause C-44):
- * concurrent callers of one key share one open, a caller's wait ends only by its own signal, an open with no caller
- * left is admitted by its own start, a failure no caller waits for reaches the table's `unclaimed` hook and is never a
- * detached rejection, and a discard aborts the matching flights' signals.
+ * One open in flight per key (src/lib/provider-host/core/open-once.ts): concurrent callers of one key share one open, a
+ * caller's wait ends only by its own signal, an open with no caller left is admitted by its own start, a failure no
+ * caller waits for reaches the table's `unclaimed` hook and is never a detached rejection, and a discard aborts the
+ * matching flights' signals.
  *
  * Every promise here is settled by the test or by a caller-driven abort, never by a timer, so a hang fails by the
  * file's per-test timeout; `open-once-bounds.test.ts` holds the per-caller wait against an open that never settles in a

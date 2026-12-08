@@ -1,9 +1,8 @@
 /**
- * The host core's console calls (src/lib/provider-host/core/console.ts; docs/providers/CONTRACT.md, clauses C-48 and
- * C-28): each call is checked before it is made, an execute held to its session's read-only policy too (clause C-78),
- * and refused as a record, runs on a context and request frozen in place,
- * is waited for until the call's signal, has its first result pumped and every other result closed, and a stop sends
- * the run's cancel under a cleanup context of its own while the abandoned run keeps its handler.
+ * The host core's console calls (src/lib/provider-host/core/console.ts): each call is checked before it is made, an
+ * execute held to its session's read-only policy too, and refused as a record, runs on a context and request frozen in
+ * place, is waited for until the call's signal, has its first result pumped and every other result closed, and a stop
+ * sends the run's cancel under a cleanup context of its own while the abandoned run keeps its handler.
  *
  * Every session here is a fake whose `execute`, `cancel` and sources the test drives through promises it settles
  * itself; no assertion follows a timer. A late handler resolves a promise the test awaits, so an abandoned rejection
@@ -862,7 +861,7 @@ function rowPerPull(names: readonly string[], rows: readonly (readonly unknown[]
   return { source, seen };
 }
 
-describe("a package's metadata-only answer (clause M-62)", () => {
+describe("a package's metadata-only answer", () => {
   test("a package's read-only answer is held to its declared metadata-only columns and kinds, and refused whole otherwise", async () => {
     const budget = createPageBudget(1);
     const { executeCall: run } = consoleCalls(budget);

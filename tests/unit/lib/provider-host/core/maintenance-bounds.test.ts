@@ -1,9 +1,9 @@
 /**
  * A maintenance run and a maintenance preview that never settle, with a real deadline, in a bounded Node child
- * (src/lib/provider-host/core/maintenance.ts; docs/providers/CONTRACT.md, clause C-69): each call's wait ends at the
- * deadline's signal and answers a stop, so the child answers within its spawn timeout. Without the wait the child
- * waits until the spawn timeout kills it, and the case fails within seconds; the child holds a referenced interval, so
- * Node cannot exit early on the unsettled call (tests/helpers/bounded-node-child.ts).
+ * (src/lib/provider-host/core/maintenance.ts): each call's wait ends at the deadline's signal and answers a stop, so
+ * the child answers within its spawn timeout. Without the wait the child waits until the spawn timeout kills it, and
+ * the case fails within seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled call
+ * (tests/helpers/bounded-node-child.ts).
  *
  * `maintenance.test.ts` holds the same rule with caller-driven aborts in the test process.
  */

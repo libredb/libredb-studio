@@ -190,7 +190,7 @@ const CHECK_ONLY = "acmesbcheckonly";
 /** Studio's caution in place of a package's cautions it refused (src/lib/api/test-connection.ts). */
 const CHECKS_DID_NOT_FINISH =
   "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
-/** A package whose engine states that Studio writes its pages (clause S-25), its grammar reviewed by its register row. */
+/** A package whose engine states that Studio writes its pages, its grammar reviewed by its register row. */
 const PAGED_PACKAGE: SessionPackage = {
   name: "@acme/provider-sb-paged",
   engine: "acmesbpaged",

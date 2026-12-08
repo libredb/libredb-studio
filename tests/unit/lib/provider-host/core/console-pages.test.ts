@@ -1,8 +1,8 @@
 /**
- * The console execute under the host's page budget (src/lib/provider-host/core/console.ts and page-budget.ts;
- * docs/providers/CONTRACT.md, clause C-53): every page takes its first batch without waiting, a page that needs a
- * second batch takes the one large-page slot first and holds it until its record is released, and every path that ends
- * without a page gives the slot back before the call answers.
+ * The console execute under the host's page budget (src/lib/provider-host/core/console.ts and page-budget.ts):
+ * every page takes its first batch without waiting, a page that needs a second batch takes the one large-page slot
+ * first and holds it until its record is released, and every path that ends without a page gives the slot back before
+ * the call answers.
  *
  * Each call runs on `consoleCalls` over a budget of one slot this file creates per test, with fake sessions whose
  * sources answer one row per pull and record the budget at each pull. The test waits on what its fixtures signal, a

@@ -1,13 +1,13 @@
 /**
- * The open context core builds for an admitted provider package's engine (src/lib/provider-host/open-context.ts;
- * docs/providers/CONTRACT.md, clause C-109): only the fields the declaration admits, core's own decisions, the
- * deadline the caller derived from the engine's connect budget, and the package's declared environment.
+ * The open context core builds for an admitted provider package's engine (src/lib/provider-host/open-context.ts):
+ * only the fields the declaration admits, core's own decisions, the deadline the caller derived from the engine's
+ * connect budget, and the package's declared environment.
  *
  * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts), except in the
  * connection string census, which composes each shipped package's own manifest; every secret is generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
  * that does not read it first.
  *
- * An engine with no register row reads the local file claim at its restrictive value (clause M-53), so the `database`
+ * An engine with no register row reads the local file claim at its restrictive value, so the `database`
  * of its connections is read as a file name and checked against Studio's reserved paths: the whole file runs against a
  * storage location and providers directories under a scratch directory named by its real path
  * (tests/helpers/reserved-file-paths.ts), so the reserved storage case reaches the same step on every platform and
@@ -260,7 +260,7 @@ describe("the open context of a provider package's engine", () => {
       expect(errorOutcome(error)).toBe("not-sent");
     }
     // A list of texts is handed on, on a field that names no file: an engine with no register row has its `database`
-    // read as the file it opens (clause M-53), which must be text.
+    // read as the file it opens, which must be text.
     const listed = packageOpenContext({
       connection: connectionOf(plain, { host: "h", port: 7001, user: ["a", "b"], password: null }),
       engine: plain,

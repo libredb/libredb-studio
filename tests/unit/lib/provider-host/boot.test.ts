@@ -1,9 +1,8 @@
 /**
- * Boot admission (src/lib/provider-host/boot.ts; docs/providers/CONTRACT.md, clause C-105): the providers lock is read
- * once per process, each package it verified is admitted in package-name order, the order the lock's read answers, one
- * at a time, under the import deadline, the catalog's set rules run over every admitted package, only the packages they
- * keep are registered, and the server's engine catalog is installed; a refused package is logged once by its sentence
- * and its engines answer as unavailable.
+ * Boot admission (src/lib/provider-host/boot.ts): the providers lock is read once per process, each package it verified
+ * is admitted in package-name order, the order the lock's read answers, one at a time, under the import deadline, the
+ * catalog's set rules run over every admitted package, only the packages they keep are registered, and the server's
+ * engine catalog is installed; a refused package is logged once by its sentence and its engines answer as unavailable.
  * A lock that cannot be read stops the boot with exit 1 and a named line; an unset directory reads nothing.
  *
  * Every package is written by the test into a scratch directory under the system's temporary directory, each case with
@@ -499,7 +498,7 @@ describe("boot admission of the bundled and the operator's providers directories
     // A bundled package whose manifest states no grant reads every claim at its restrictive value.
     expect(grantsOf(answer.register, plain.id)).toEqual(grantsOf(STUDIO_GRANT_REGISTER, plain.id));
 
-    // A grant of its language under another language data's digest grants no language (M-87).
+    // A grant of its language under another language data's digest grants no language.
     const restated = freshProviders();
     const [stale] = writePackages(restated, [{ engine: stating(2), manifestGrants: granting(0) }]) as [Written];
     const reviewed = freshProviders();

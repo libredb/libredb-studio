@@ -1,7 +1,7 @@
 /**
- * The accessor (src/lib/provider-host/access.ts; docs/providers/CONTRACT.md, clause C-51, and clause E-5): the records
- * the host core answers become this bundle's error classes, with Studio's sentence and the outcome the record proves,
- * `not-sent` for a call refused before it was made and `unknown` once the provider was called.
+ * The accessor (src/lib/provider-host/access.ts): the records the host core answers become this bundle's error classes,
+ * with Studio's sentence and the outcome the record proves, `not-sent` for a call refused before it was made and
+ * `unknown` once the provider was called.
  *
  * Every reason and marker is generated at run time; no timer runs.
  */
