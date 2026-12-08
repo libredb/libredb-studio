@@ -4,8 +4,8 @@
  * Provider logic never talks to the coordinator directly. It goes through this
  * interface, so a second client - PrestoDB, which is the same protocol under a
  * different header prefix, or a future JDBC/Arrow route - is an additive change
- * rather than a rewrite of the provider, the introspection and the explain
- * strategy. It was written as the sibling of Studio's Druid and two-product search
+ * rather than a rewrite of the provider, the introspection and the plan
+ * functions. It was written as the sibling of Studio's Druid and two-product search
  * seams, and moved into this package with the client it fronts.
  *
  * WHY A DIALECT DESCRIPTOR AND NOT A CONSTANT. Every one of Trino's ~18 request
