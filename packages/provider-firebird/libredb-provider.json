@@ -16,8 +16,8 @@
       "transaction": "offered"
     },
     "objects": {
-      "tree": "not-offered",
-      "source": "not-offered"
+      "tree": "offered",
+      "source": "offered"
     },
     "maintenance": {
       "run": "not-offered",
@@ -484,6 +484,74 @@
           ]
         },
         "color": "hue-red-alt"
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "table",
+            "role": "relation",
+            "label": "Table",
+            "labelPlural": "Tables",
+            "hasColumns": true,
+            "acceptsRowWrites": true,
+            "enumeratedBy": null,
+            "machineNames": null
+          },
+          {
+            "id": "view",
+            "role": "relation",
+            "label": "View",
+            "labelPlural": "Views",
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "enumeratedBy": null,
+            "machineNames": null
+          },
+          {
+            "id": "procedure",
+            "role": "routine",
+            "label": "Procedure",
+            "labelPlural": "Procedures",
+            "sourceLanguage": "sql",
+            "enumeratedBy": null,
+            "machineNames": null
+          },
+          {
+            "id": "function",
+            "role": "routine",
+            "label": "Function",
+            "labelPlural": "Functions",
+            "sourceLanguage": "sql",
+            "enumeratedBy": null,
+            "machineNames": null
+          },
+          {
+            "id": "trigger",
+            "role": "attached",
+            "label": "Trigger",
+            "labelPlural": "Triggers",
+            "sourceLanguage": "sql",
+            "attachedTo": "table",
+            "enumeratedBy": null,
+            "machineNames": null
+          },
+          {
+            "id": "sequence",
+            "role": "config",
+            "label": "Sequence",
+            "labelPlural": "Sequences",
+            "enumeratedBy": null,
+            "machineNames": null
+          }
+        ],
+        "containersNameKinds": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "declaresForeignKeys": true
       }
     }
   ],

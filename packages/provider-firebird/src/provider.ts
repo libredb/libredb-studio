@@ -25,6 +25,10 @@
  * `transaction`, and every transaction answer, carries the session state the session holds; a begin answers it as
  * reported, since the server answered the start with the transaction's handle.
  *
+ * THE OBJECT TREE AND THE SOURCE. `objects.tree` and `objects.source` read the `RDB$` system tables through ./objects,
+ * each statement read whole by the session's `records`, in a transaction of its own, under the call's signal and
+ * deadline. Firebird has no container level, so a containers request answers none.
+ *
  * `close` rolls a held transaction back and closes every attachment of the session's pool. `health` reaches the engine by reading its version, and
  * answers no measure of its own: Firebird's monitoring tables are read by no panel of this package.
  */
@@ -35,15 +39,27 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type ObjectSourceDocument,
   type OpenAnswer,
   type OpenContext,
   type ProviderImpl,
   type ResultSource,
+  type SourceRequest,
   type TransactionAnswer,
   type TransactionRequest,
+  type TreeAnswer,
+  type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import { toThrown } from "./errors";
+import {
+  type CatalogReader,
+  countObjects,
+  describeObject,
+  describeObjects,
+  listObjects,
+  readObjectSource,
+} from "./objects";
 import type { FirebirdSession } from "./session";
 
 /** What the health answer says where a measure is not read. */
@@ -140,6 +156,45 @@ async function transaction(session: FirebirdSession, request: TransactionRequest
   }
 }
 
+/** The catalog reader over `session`, each read under the call's signal and deadline. */
+function catalogReader(session: FirebirdSession, ctx: CallContext): CatalogReader {
+  return (statement, params, byteLimit) =>
+    session.records(statement, params, { signal: ctx.signal, deadline: ctx.deadline }, byteLimit);
+}
+
+async function tree(session: FirebirdSession, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer> {
+  const read = catalogReader(session, ctx);
+  try {
+    switch (request.action) {
+      // No container level: a database is one namespace, and every object in it is addressed by its name.
+      case "containers":
+        return { containers: [] };
+      case "count":
+        return { counts: await countObjects(read) };
+      case "list":
+        return { objects: await listObjects(read, request.container, request.kind) };
+      case "describe":
+        return { detail: await describeObject(read, request.path, request.kind) };
+      case "describeMany":
+        return await describeObjects(read, request.container, request.kind, request.limit);
+    }
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
+async function source(
+  session: FirebirdSession,
+  request: SourceRequest,
+  ctx: CallContext,
+): Promise<ObjectSourceDocument> {
+  try {
+    return await readObjectSource(catalogReader(session, ctx), request.path, request.kind);
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
 async function health(session: FirebirdSession): Promise<HealthInfo> {
   try {
     await session.serverVersion();
@@ -163,4 +218,5 @@ export const firebirdProviderImpl: ProviderImpl<FirebirdSession> = {
   close,
   health,
   console: { execute, cancel, transaction },
+  objects: { tree, source },
 };

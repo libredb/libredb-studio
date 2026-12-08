@@ -3,9 +3,9 @@
  * the record over it, which `defineProvider` builds only where every function the manifest names is an own function
  * of the table and the table holds no other.
  *
- * The package serves the console alone so far: an execute that binds parameters and pages the cursor itself, its
- * cancel and the held transaction, and no tree, source, maintenance or panel, each `not-offered` until its module
- * exists.
+ * The package serves the console and the object tree so far: an execute that binds parameters and pages the cursor
+ * itself, its cancel and the held transaction, the tree and the stored source, and no maintenance or panel, each
+ * `not-offered` until its module exists.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -40,7 +40,7 @@ describe("the manifest", () => {
     expect(engine.connection.hostPathFields).toEqual([]);
   });
 
-  test("the calls offer execute with params and offset, its cancel and the transaction, and nothing else yet", () => {
+  test("the calls offer execute with params and offset, its cancel, the transaction, the tree and the source", () => {
     expect(manifestJson.calls).toEqual({
       console: {
         execute: { honours: ["params", "offset"] },
@@ -48,10 +48,25 @@ describe("the manifest", () => {
         endScope: "not-offered",
         transaction: "offered",
       },
-      objects: { tree: "not-offered", source: "not-offered" },
+      objects: { tree: "offered", source: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "not-offered", poolStats: "not-offered" },
     });
+  });
+
+  test("the object model has no container level and the six kinds the RDB$ tables list, a trigger under its table", () => {
+    expect(engine.objects.containerLevels).toEqual([]);
+    expect(
+      engine.objects.objectKinds.map((kind) => [kind.id, kind.role, "sourceLanguage" in kind, kind.attachedTo ?? null]),
+    ).toEqual([
+      ["table", "relation", false, null],
+      ["view", "relation", true, null],
+      ["procedure", "routine", true, null],
+      ["function", "routine", true, null],
+      ["trigger", "attached", true, "table"],
+      ["sequence", "config", false, null],
+    ]);
+    expect(engine.objects.declaresForeignKeys).toBe(true);
   });
 
   test("the session pages the cursor itself: the read query forms state its paging and no host paging", () => {

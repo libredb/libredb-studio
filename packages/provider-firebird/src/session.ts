@@ -73,6 +73,12 @@ const DEFAULT_POOL_MAX = 4;
 /** The most rows one fetch of skipped rows asks the driver for. */
 const SKIP_BATCH_ROWS = 500;
 
+/** The most rows one pull of `records` takes. */
+const RECORD_PULL_ROWS = 1000;
+
+/** The most bytes a BLOB of the version read holds: it reads none. */
+const VERSION_BYTE_LIMIT = 4096;
+
 /** The statement that reads the server's version, from the one-row system table every database holds. */
 export const VERSION_STATEMENT = "SELECT rdb$get_context('SYSTEM', 'ENGINE_VERSION') FROM rdb$database";
 
@@ -414,21 +420,43 @@ export class FirebirdSession {
 
   /** The server's version, read on an attachment of the pool, which also proves the server reachable. */
   async serverVersion(): Promise<string> {
-    const answer = await this.run(VERSION_STATEMENT, [], { unlimited: true }, {});
+    const [row] = await this.records(VERSION_STATEMENT, [], {}, VERSION_BYTE_LIMIT);
+    const version = row === undefined ? undefined : Object.values(row)[0];
+    if (typeof version !== "string") throw new Error("Firebird answered no engine version for its system context.");
+    return version;
+  }
+
+  /**
+   * Every row `statement` answers with `params` under `call`, read in a transaction of its own as `run` reads one, each
+   * keyed by its column's name and each BLOB in it read within `byteLimit` bytes. It is how the package reads its own
+   * statements, whose columns it names, never a statement a user sent.
+   *
+   * @throws {QueryError} For a result two of whose columns share a name, after its run ended.
+   * @throws {FirebirdError} As `run` raises one.
+   */
+  async records(
+    statement: string,
+    params: readonly unknown[],
+    call: RunCall,
+    byteLimit: number,
+  ): Promise<Record<string, unknown>[]> {
+    const { source } = await this.run(statement, params, { unlimited: true }, { ...call, transaction: false });
+    const names = source.columns.map((column) => column.name);
+    const records: Record<string, unknown>[] = [];
     try {
-      const rows: unknown[][] = [];
+      if (new Set(names).size !== names.length) {
+        throw new QueryError(`Two columns of this result share a name: ${names.join(", ")}.`);
+      }
       for (;;) {
         // oxlint-disable-next-line no-await-in-loop -- one pull at a time: the source holds one cursor.
-        const batch = await answer.source.next({ maxRows: 1, maxBytes: 4096, measure: () => 1 });
-        rows.push(...(batch.rows as unknown[][]));
+        const batch = await source.next({ maxRows: RECORD_PULL_ROWS, maxBytes: byteLimit, measure: () => 0 });
+        for (const row of batch.rows) records.push(Object.fromEntries(names.map((name, index) => [name, row[index]])));
         if (batch.done) break;
       }
-      const version = rows[0]?.[0];
-      if (typeof version !== "string") throw new Error("Firebird answered no engine version for its system context.");
-      return version;
     } finally {
-      await answer.source.close();
+      await source.close();
     }
+    return records;
   }
 
   /** Whether the session holds a transaction `begin` started. */
