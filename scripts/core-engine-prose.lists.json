@@ -759,46 +759,6 @@
       "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
     },
     {
-      "file": "scripts/readme-check.mjs",
-      "line": "* Tables are located structurally (the table holding the PostgreSQL row, the",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "/** The engine table is the one carrying the PostgreSQL row. */",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "return tables.find((t) => t.rows.some((r) => r[0] === \"**PostgreSQL**\")) ?? null;",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "return [`${CANONICAL}: no engine table found (expected a table with a **PostgreSQL** row)`];",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "violations.push(`${name}: no engine table found (expected a table with a **PostgreSQL** row)`);",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
       "file": "vscode-extension/src/host/connections/secret-keys.ts",
       "line": "kubernetesSecret: true,",
       "words": [

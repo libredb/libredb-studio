@@ -2,23 +2,21 @@
 /**
  * Localized README drift guard.
  *
- * README_zh.md and README_ja.md (#317) restate two things README.md already
- * says: which engines exist, and what the install commands are. Both are
- * hardcoded in every one of these files, and the repo has no other check that notices
- * when they diverge - `distribution:check` covers channels.yaml, `chart:check`
- * covers the chart, nothing covered this. Review of #317 found a Homebrew row
- * missing its mandatory `brew trust`, a Snap row missing `sudo`, and a Helm row
- * that added a repo without installing anything; the next provider to land will
- * leave every translation claiming the old engine count.
+ * The localized READMEs (#317) restate the install commands README.md gives,
+ * hardcoded in every one of these files, and the repo has no other check that
+ * notices when they diverge - `distribution:check` covers channels.yaml,
+ * `chart:check` covers the chart, nothing covered this. Review of #317 found a
+ * Homebrew row missing its mandatory `brew trust`, a Snap row missing `sudo`,
+ * and a Helm row that added a repo without installing anything. The engine
+ * list is not restated by hand: it is a generated block, the same in every
+ * README, which `bun run providers:docs:check` holds (scripts/providers-doc.ts).
  *
- * Four invariants, chosen so that abridgement stays legal and errors do not:
+ * Three invariants, chosen so that abridgement stays legal and errors do not:
  *
- *   1. The engine name set is identical in every one of these files. A translation that
- *      omits an engine is wrong, and so is one that invents an engine.
- *   2. Every command in a localized install table appears verbatim in
+ *   1. Every command in a localized install table appears verbatim in
  *      README.md's. Localized files may list fewer channels - they deliberately
  *      drop Chocolatey and the portable zip - but may not paraphrase a command.
- *   3. Every README carries the plain-HTTP login warning as a blockquote. This
+ *   2. Every README carries the plain-HTTP login warning as a blockquote. This
  *      one drifted the other way: all five translations warned that a browser
  *      reaching Studio over plain http on a non-loopback host needs
  *      AUTH_COOKIE_SECURE=false, and README.md carried the variable only as a
@@ -26,18 +24,17 @@
  *      A reader who follows the quickstart hits a silent login loop while the
  *      health check passes - the same failure four deployment channels have
  *      now shipped (#232, Unraid, #307, #901).
- *   4. Every localized README carries a translation-lag banner: a blockquote
+ *   3. Every localized README carries a translation-lag banner: a blockquote
  *      above its first heading that links back to README.md. This one is about
- *      what the guard cannot check. Invariants 1 to 3 cover the engine set, the
- *      install commands and one warning; feature lists, counts, dates and
+ *      what the guard cannot check. Invariants 1 and 2 cover the install
+ *      commands and one warning; feature lists, counts, dates and
  *      measured numbers are outside its universe, so a localized file can be
  *      stale in ways nothing here will catch (#1055). The banner tells the
  *      reader that, and names the file that wins when the two disagree.
  *      README.md is exempt: it is the one the banner points at.
  *
- * Tables are located structurally (the table holding the PostgreSQL row, the
- * table holding `docker run`) rather than by heading text, because the headings
- * are in Chinese and Japanese.
+ * The install table is located structurally (the table holding `docker run`)
+ * rather than by heading text, because the headings are translated.
  *
  * Pure functions below are unit tested in tests/unit/readme-check.test.ts.
  */
@@ -105,19 +102,9 @@ export function parseTables(markdown) {
   return tables;
 }
 
-/** The engine table is the one carrying the PostgreSQL row. */
-export function findEngineTable(tables) {
-  return tables.find((t) => t.rows.some((r) => r[0] === "**PostgreSQL**")) ?? null;
-}
-
 /** The install table is the one carrying the Docker run command. */
 export function findInstallTable(tables) {
   return tables.find((t) => t.rows.some((r) => r.some((c) => c.includes("docker run")))) ?? null;
-}
-
-/** Engine names in document order, from the bolded first cell of each row. */
-export function engineNames(table) {
-  return table.rows.map((r) => /^\*\*(.+?)\*\*$/.exec(r[0] ?? "")?.[1]).filter((name) => name !== undefined);
 }
 
 /**
@@ -179,29 +166,17 @@ export function hasTranslationBanner(text) {
  */
 export function checkReadmes({ canonical, localized }) {
   const violations = [];
-  const canonicalTables = parseTables(canonical);
-  const canonicalEngineTable = findEngineTable(canonicalTables);
-  const canonicalInstallTable = findInstallTable(canonicalTables);
-  if (!canonicalEngineTable) {
-    return [`${CANONICAL}: no engine table found (expected a table with a **PostgreSQL** row)`];
-  }
+  const canonicalInstallTable = findInstallTable(parseTables(canonical));
   if (!canonicalInstallTable) {
     return [`${CANONICAL}: no install table found (expected a table containing 'docker run')`];
   }
-  const canonicalEngines = engineNames(canonicalEngineTable);
   const canonicalCommands = new Set(commandSpans(canonicalInstallTable));
   if (!hasPlainHttpWarning(canonical)) {
     violations.push(`${CANONICAL}: ${MISSING_WARNING}`);
   }
 
   for (const { name, text } of localized) {
-    const tables = parseTables(text);
-    const engineTable = findEngineTable(tables);
-    const installTable = findInstallTable(tables);
-    if (!engineTable) {
-      violations.push(`${name}: no engine table found (expected a table with a **PostgreSQL** row)`);
-      continue;
-    }
+    const installTable = findInstallTable(parseTables(text));
     if (!installTable) {
       violations.push(`${name}: no install table found (expected a table containing 'docker run')`);
       continue;
@@ -211,15 +186,6 @@ export function checkReadmes({ canonical, localized }) {
     }
     if (!hasTranslationBanner(text)) {
       violations.push(`${name}: ${MISSING_BANNER}`);
-    }
-    const engines = engineNames(engineTable);
-    const missing = canonicalEngines.filter((e) => !engines.includes(e));
-    const extra = engines.filter((e) => !canonicalEngines.includes(e));
-    if (missing.length > 0 || extra.length > 0) {
-      const parts = [];
-      if (missing.length > 0) parts.push(`missing ${missing.join(", ")}`);
-      if (extra.length > 0) parts.push(`not in ${CANONICAL}: ${extra.join(", ")}`);
-      violations.push(`${name}: engine table out of sync with ${CANONICAL} (${parts.join("; ")})`);
     }
     for (const command of commandSpans(installTable)) {
       if (!canonicalCommands.has(command)) {
@@ -248,10 +214,9 @@ function main(argv) {
     console.error(`\nFix: bring the localized READMEs back in line with ${CANONICAL} in this PR.`);
     process.exit(1);
   }
-  const engineCount = engineNames(findEngineTable(parseTables(fs.readFileSync(canonicalPath, "utf8")))).length;
   const names = localized.map((l) => l.name).join(", ") || "none";
   console.log(
-    `OK: ${engineCount} engines and the install commands match ${CANONICAL} in ${names}; every README carries the plain-HTTP login warning and every localized one its translation-lag banner`,
+    `OK: the install commands match ${CANONICAL} in ${names}; every README carries the plain-HTTP login warning and every localized one its translation-lag banner`,
   );
 }
 
