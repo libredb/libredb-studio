@@ -1,5 +1,5 @@
 // The declaration of the provider loader, written by hand beside index.cjs, which has no build step
-// (docs/providers/CONTRACT.md, clauses C-87 to C-90; docs/TOOLCHAIN.md, "The provider loader").
+// (docs/TOOLCHAIN.md, "The provider loader").
 
 /** Why the loader refused a package: a closed set. */
 export type LoadRefusalReason =
