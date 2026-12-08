@@ -21,7 +21,7 @@ const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // The one ordered open check is core and runs before every session of every engine opens:
 // `src/lib/db/open-check.ts` takes the egress decision among its checks, so an invalid setting is refused before
 // anything is opened, and `src/lib/provider-host/open-context.ts` hands the decision to the package's `open` in its open
-// context, with the socket egress service built from it (docs/providers/CONTRACT.md, clause C-109).
+// context, with the socket egress service built from it.
 const OPEN_CHECK = "src/lib/db/open-check.ts";
 const PACKAGE_OPEN_CONTEXT = "src/lib/provider-host/open-context.ts";
 const PACKAGES = "packages/";
@@ -161,9 +161,8 @@ const CA_VARIABLE = "NODE_EXTRA_CA_CERTS";
 const TRUST_READER = "src/lib/db/trust-material.ts";
 const TOKEN_TRUST_READER = "src/lib/openshift-auth/http.ts";
 const CA_PREFLIGHT = "src/lib/config/ca-bundle-preflight.ts";
-// The package open context hands the material to a package's `open` when the engine's declaration reads it
-// (docs/providers/CONTRACT.md, clause C-109), as the legacy adapter's open hands it to a bundled engine, so it imports
-// the reader.
+// The package open context hands the material to a package's `open` when the engine's declaration reads it,
+// as the legacy adapter's open hands it to a bundled engine, so it imports the reader.
 
 describe("the operator's CA bundle is read by core alone, and no provider reaches a module that reads it (FND-2 slice 4)", () => {
   test("the read detector finds NODE_EXTRA_CA_CERTS in a property, an element, a destructuring and the name as a string literal, and ignores a sentence that names it", () => {

@@ -1,6 +1,6 @@
 /**
- * A governed row of a provider package's engine whose package declares a seed check (docs/providers/CONTRACT.md, clause
- * M-11): admission validates the merged record by the engine's seed schema, so the package's check runs on Studio's
+ * A governed row of a provider package's engine whose package declares a seed check:
+ * admission validates the merged record by the engine's seed schema, so the package's check runs on Studio's
  * server at every load, as it runs for an operator's seed file read in literal mode. The check is package code handed
  * a governed credential's record, so this file holds what it is handed and what its answer may carry out: it reads the
  * non-secret fields and only the names of the secrets that are set, and a refusal or a failure skips the row with a

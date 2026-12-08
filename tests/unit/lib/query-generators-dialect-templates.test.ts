@@ -1,8 +1,7 @@
 /**
- * A query dialect's tree click and Generate Query requests stated as data (docs/providers/CONTRACT.md, clause M-50):
- * a row's `generators` is a pair of request templates, and Studio writes each as one JSON object holding the object's
- * name where the template names an object member, then the members it fills from the path's segments, then the
- * template's constants, in their order.
+ * A query dialect's tree click and Generate Query requests stated as data: a row's `generators` is a pair of request
+ * templates, and Studio writes each as one JSON object holding the object's name where the template names an object
+ * member, then the members it fills from the path's segments, then the template's constants, in their order.
  *
  * The committed templates replaced generator functions a provider directory held. Their answers for every path the
  * generator tests used were captured from those functions before they were deleted, into

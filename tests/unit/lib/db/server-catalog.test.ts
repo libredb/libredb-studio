@@ -2302,7 +2302,7 @@ describe("a package engine's register row", () => {
     );
     expect(capped).toEqual({ ...granted, writeReach: "guarded", exposable: false });
 
-    // A request at the restrictive value of a claim against the loosest row: the request's (M-54).
+    // A request at the restrictive value of a claim against the loosest row: the request's.
     expect(grantsOf([tight], registerOf(packageRow(tight, "acmetight", LOOSEST_ROW)), "acmetight")).toMatchObject({
       writeReach: "open",
       readOnlyEnforced: false,

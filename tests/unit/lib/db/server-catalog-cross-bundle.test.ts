@@ -1,6 +1,5 @@
 /**
- * One server engine catalog across two bundles of one process (docs/providers/CONTRACT.md, clause C-106), in the test
- * process.
+ * One server engine catalog across two bundles of one process, in the test process.
  *
  * Next.js loads instrumentation, which composes and installs the catalog at boot, and each route handler, which reads
  * it, as separate module instances, each with its own copy of Studio's error classes. This file reproduces that with

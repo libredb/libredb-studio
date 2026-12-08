@@ -1,12 +1,11 @@
 /**
  * The query generators name no engine. `src/lib/query-generators.ts` is the engine-agnostic dispatcher: every text one
  * engine writes reaches it through the registry in `src/lib/db/query-generators/index.ts`, a dialect's request
- * templates its row states (docs/providers/CONTRACT.md, clause M-50), a dialect's or a language's row declared beside
- * its provider and keyed by what the declaration says, its query dialect or its query language, or an SQL engine's own
- * forms read from the engine's catalog entry, composed from the forms its declaration states with Studio's SQL
- * generator function table (clause M-81). The dispatcher imports no provider module, no
- * string or identifier in it names an engine, a dialect or a language other than SQL, and it reads no declaration's
- * port. MongoDB's JSON documents are the `json` language's row.
+ * templates its row states, a dialect's or a language's row declared beside its provider and keyed by what the
+ * declaration says, its query dialect or its query language, or an SQL engine's own forms read from the engine's
+ * catalog entry, composed from the forms its declaration states with Studio's SQL generator function table. The
+ * dispatcher imports no provider module, no string or identifier in it names an engine, a dialect or a language other
+ * than SQL, and it reads no declaration's port. MongoDB's JSON documents are the `json` language's row.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

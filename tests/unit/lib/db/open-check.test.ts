@@ -606,7 +606,7 @@ describe("a connection that sets a field its engine refuses is refused, to conne
   });
 });
 
-describe("a package's host and port (clause C-109)", () => {
+describe("a package's host and port", () => {
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
   const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";
 
