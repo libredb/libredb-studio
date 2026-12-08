@@ -1,9 +1,8 @@
 /**
- * The editor's script facade (src/lib/api/editor-script.ts; docs/providers/CONTRACT.md, clause C-83): every unit of a
- * script of `POST /api/db/multi-query` runs through one host core console execute on the unit form its console target
- * states, a provider package's session itself, under its own
- * deadline and the request's signal, its answer built from the unit's result before its page record is released, and
- * the script's scope ended once after the last unit it ran.
+ * The editor's script facade (src/lib/api/editor-script.ts): every unit of a script of `POST /api/db/multi-query` runs
+ * through one host core console execute on the unit form its console target states, a provider package's session
+ * itself, under its own deadline and the request's signal, its answer built from the unit's result before its page
+ * record is released, and the script's scope ended once after the last unit it ran.
  *
  * The real host core is installed for the file; a case that needs to see the call installs a core of its own around
  * the real one and restores it. A deadline case hands the facade a unit start that puts the deadline a few tens of

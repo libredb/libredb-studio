@@ -1,8 +1,8 @@
 /**
- * The transaction facade (src/lib/api/editor-transaction.ts; docs/providers/CONTRACT.md, clauses C-58 and C-59): each
- * transaction call of `POST /api/db/transaction` runs on a console target's session, a provider
- * package's own, through the host core under a deadline the host owns and the caller's signal, answers an outcome the
- * route acts on, and reads the session state at once after a provider's failure, never a state the facade kept.
+ * The transaction facade (src/lib/api/editor-transaction.ts): each transaction call of `POST /api/db/transaction` runs
+ * on a console target's session, a provider package's own, through the host core under a deadline the host owns and the
+ * caller's signal, answers an outcome the route acts on, and reads the session state at once after a provider's
+ * failure, never a state the facade kept.
  *
  * The real host core is installed for the file; a case that needs a deadline reached in process installs a core of its
  * own around the real one and restores it. Every double signals when the call reaches it, and no assertion follows a

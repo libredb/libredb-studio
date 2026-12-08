@@ -1,10 +1,9 @@
 /**
- * The maintenance caller facade (src/lib/api/provider-maintenance.ts; docs/providers/CONTRACT.md, clause C-70): each
- * maintenance run and preview of the two maintenance routes is one host core maintenance call on the session of the
- * target its caller hands it, a provider package's session (`packageMaintenanceOpening` in
- * src/lib/api/session-target.ts), its maintenance read when the call is made, under a deadline of its own, the
- * statement timeout plus ten seconds from that call's start, and the caller's signal, and answers the provider's own
- * answer by reference.
+ * The maintenance caller facade (src/lib/api/provider-maintenance.ts): each maintenance run and preview of the two
+ * maintenance routes is one host core maintenance call on the session of the target its caller hands it, a provider
+ * package's session (`packageMaintenanceOpening` in src/lib/api/session-target.ts), its maintenance read when the call
+ * is made, under a deadline of its own, the statement timeout plus ten seconds from that call's start, and the caller's
+ * signal, and answers the provider's own answer by reference.
  *
  * The real host core is installed for the file; a case that needs a record the real core would answer only at a real
  * deadline installs a core of its own around the real one and restores it. Every double signals when the call reaches
@@ -402,7 +401,7 @@ describe("providerMaintenance", () => {
         }),
         maintenancePreviewCall: async (): Promise<MaintenancePreviewRecord> => ({
           ...refusal,
-          // A rule none of the accessor's rows for a refusing package session reads (clause C-111).
+          // A rule none of the accessor's rows for a refusing package session reads.
           refusals: [{ rule: "request-field-empty", pointer: "/maintenance/preview", name: "maintenance.preview" }],
         }),
       }),
