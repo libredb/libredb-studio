@@ -380,7 +380,7 @@ A built-in sample is declared by a bundled provider package, and its file is par
 So a channel that carries the bundled providers directory carries the samples, and no launcher sets anything else for them.
 A sample whose file is not where its package declares it is listed unavailable with its reason, and boot continues ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-that-could-not-be-created)).
 
-In a source checkout, `bun dev` and `bun start` run Next.js through `scripts/next-with-seed-assets.mjs`, which writes the bundled providers directory for the run and, under `bun start`, sets `NEXT_MANUAL_SIG_HANDLE` ([Stopping the server](#stopping-the-server)).
+In a source checkout, `bun dev` and `bun start` run Next.js through `scripts/next-with-seed-assets.mjs`, which writes the bundled providers directory for the run and, under `bun start` when the launcher runs on Node.js and its caller set no value, sets `NEXT_MANUAL_SIG_HANDLE=true` ([Stopping the server](#stopping-the-server)).
 It learns whether a `.env` file sets one of the variables it reads from Next.js's own loader, `@next/env`, run on the working directory for that command, so a file Next.js does not load for it, or cannot read, sets nothing, and Next.js still reports a file it cannot read.
 The launcher reads each of those files once before Next.js does, so a `.env` that is a named pipe has to serve every read.
 An inspector set in `NODE_OPTIONS`, such as `--inspect` or `--inspect-brk`, is taken by the launcher, which starts first.

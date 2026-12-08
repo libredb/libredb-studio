@@ -94,7 +94,7 @@ Nothing in the governance source can switch it on or off.
 | `GOVERNANCE_POSTGRES_SCHEMA` | `bridge` | The schema of the contract, a lowercase identifier of at most 63 characters. |
 | `GOVERNANCE_REFRESH_MS` | `30000` | How often Studio reloads when no notification arrives, from 1000 to 600000 milliseconds. |
 | `GOVERNANCE_MAX_STALENESS_MS` | `120000` | How old the snapshot may grow while reloads fail, from `GOVERNANCE_REFRESH_MS` to 3600000 milliseconds. A refresh interval above 120000 needs this raised with it. |
-| `GOVERNANCE_ALLOWED_ENGINES` | none, so every row is skipped as `ENGINE_NOT_ALLOWED` | The connection type ids Studio admits, separated by commas. |
+| `GOVERNANCE_ALLOWED_ENGINES` | none, so no row is admitted: a row that passes the checks before it is skipped as `ENGINE_NOT_ALLOWED` | The connection type ids Studio admits, separated by commas. |
 | `GOVERNANCE_INSTANCE_ID` | none, required | This instance's id, as the next section describes. |
 | `GOVERNANCE_PRIVATE_KEYS_FILE` | none, required | The path of the keyring file that holds Studio's private keys, as [keyring](#keyring) describes. |
 
