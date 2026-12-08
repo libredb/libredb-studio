@@ -83,9 +83,16 @@ jobs:
 
       - name: Localized README drift guard (#317)
         # Same reasoning as the chart guard above: inside the required check so
-        # it actually gates. README_zh.md and README_ja.md restate README.md's
-        # engine table and install commands, and nothing else notices drift.
+        # it actually gates. The translations restate README.md's install
+        # commands, and nothing else notices drift.
         run: bun run readme:check
+
+      - name: Provider list drift guard
+        # Same reasoning as the chart guard above: inside the required check so
+        # it actually gates. docs/DATABASE_PROVIDERS.md and the engine block of
+        # every README are generated from the bundled packages' manifests;
+        # this fails when a manifest or the bundled list moved on without them.
+        run: bun run providers:docs:check
 
       - name: Security posture drift guard (control 3.3)
         # Same reasoning as the two guards above: inside the required check so it actually gates.
