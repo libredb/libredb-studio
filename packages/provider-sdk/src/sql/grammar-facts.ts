@@ -14,8 +14,8 @@ import type { SqlGrammar } from "./grammar";
  * The reading each grammar fact a declaration must state has where `SqlGrammar` may leave it out: a declaration
  * states the fact at this reading, and the compiler leaves it out, as the readers default it. The three facts whose
  * absence is a reading no value of their type gives are null here. The script's `terminatedStatements` is left out
- * where it is empty, beside these. The four confirmation form lists and the completion words, which a declaration
- * leaves out where it adds none, compile left out as stated at these readings; the module imports nothing outside its
+ * where it is empty, beside these. The four confirmation form lists, the executing keywords and the completion
+ * words, which a declaration leaves out where it adds none, compile left out as stated at these readings; the module imports nothing outside its
  * directory, so it keeps its own readings, and a test holds each equal to the manifest's table of absent readings.
  */
 /** The completion words of a grammar that adds none: both lists empty. */
@@ -39,6 +39,7 @@ const ABSENT_READINGS: Readonly<Record<string, unknown>> = Object.freeze({
   confirmCodeForms: Object.freeze([]),
   confirmFormsWhen: Object.freeze([]),
   confirmExemptForms: Object.freeze([]),
+  executingKeywords: Object.freeze([]),
   formatterLanguage: "postgresql",
   completionWords: NO_COMPLETION_WORDS,
   confirmConfigKeys: null,

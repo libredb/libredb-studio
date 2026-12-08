@@ -215,6 +215,7 @@ function everyGrammarFact(m: Json): void {
     ],
     confirmFormsWhen: [{ form: ["CREATE", "STAGE"], when: "URL" }],
     confirmExemptForms: [["ALTER", "SESSION", "SET"]],
+    executingKeywords: ["ANALYZE"],
     formatterLanguage: "snowflake",
     completionWords: { keywords: ["ASOF JOIN", "QUALIFY"], functions: ["IFF", "TRY_CAST"] },
     confirmConfigKeys: ["spark.sql.defaultCatalog", "spark.sql.catalog."],
@@ -2907,10 +2908,12 @@ describe("schema refusals", () => {
     const many = manifest((m) => (grammarOf(m).confirmExemptForms = [Array.from({ length: 17 }, () => "SET")]));
     const opener = manifest((m) => (sqlTextOf(m).updateTarget.extraQueryOpeners = ["pivot"]));
     const terminated = manifest((m) => (grammarOf(m).script.terminatedStatements = ["Merge"]));
+    const executing = manifest((m) => (grammarOf(m).executingKeywords = ["analyze"]));
 
     expect(refusalsFor(empty)).toEqual([refusal("too-few", `${SQL_TEXT}/grammar/confirmForms/0`)]);
     expect(refusalsFor(many)).toEqual([refusal("too-many", `${SQL_TEXT}/grammar/confirmExemptForms/0`)]);
     expect(refusalsFor(opener)).toEqual([refusal("pattern-mismatch", `${SQL_TEXT}/updateTarget/extraQueryOpeners/0`)]);
+    expect(refusalsFor(executing)).toEqual([refusal("pattern-mismatch", `${SQL_TEXT}/grammar/executingKeywords/0`)]);
     expect(refusalsFor(terminated)).toEqual([
       refusal("pattern-mismatch", `${SQL_TEXT}/grammar/script/terminatedStatements/0`),
     ]);
@@ -13965,7 +13968,10 @@ describe("the optional facts of the digest-pinned segments", () => {
     m.engines[0].statementLanguageData.confirmation.safetyAnalysis = true;
     return m;
   };
-  /** The minimal fixture whose grammar states one form of each confirmation list and both completion word lists. */
+  /**
+   * The minimal fixture whose grammar states one form of each confirmation list, one executing keyword and both
+   * completion word lists.
+   */
   const grammarStating = (): Json =>
     manifest((m) =>
       Object.assign(grammarOf(m), {
@@ -13973,6 +13979,7 @@ describe("the optional facts of the digest-pinned segments", () => {
         confirmCodeForms: [["WIDGET_PURGE"]],
         confirmFormsWhen: [{ form: ["ALTER", "WIDGET"], when: "PURGE" }],
         confirmExemptForms: [["DROP", "SNAPSHOT"]],
+        executingKeywords: ["ANALYZE"],
         completionWords: { keywords: ["WIDGET"], functions: ["NOW"] },
       }),
     );
@@ -14127,7 +14134,9 @@ describe("the optional facts of the digest-pinned segments", () => {
       (engine) => delete consoleOf(engine).routes[0].query,
       (engine) => (consoleOf(engine).routes[0].query = []),
     ],
-    ...(["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms"] as const).map(
+    ...(
+      ["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms", "executingKeywords"] as const
+    ).map(
       (member) =>
         [
           `sqlText/grammar/${member}`,

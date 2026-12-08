@@ -34,7 +34,7 @@
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "./grammar";
 import { readLeadingKeyword, type LeadingKeyword } from "./leading-keyword";
 import { ParenthesisedRuns } from "./parenthesised";
-import { readSqlSpan } from "./spans";
+import { IDENTIFIER_PART, readSqlSpan, type SqlSpanKind } from "./spans";
 import { readSqlWord } from "./words";
 
 /**
@@ -510,4 +510,66 @@ export function readCteBodyWrite(sql: string, grammar: SqlGrammar = DEFAULT_SQL_
 
   const list = readCteList(sql, leading.end, grammar);
   return list === null ? null : readListWrite(sql, list, grammar);
+}
+
+/** The span kinds a setting's value may be, beside a word or a number: a string or a quoted span, read whole. */
+const SETTING_VALUE_SPANS: readonly SqlSpanKind[] = Object.freeze(["string", "quoted-identifier", "dollar-string"]);
+
+/**
+ * The index past the value of a setting that starts at `index`, or `-1` when no value starts there: one string or
+ * quoted span, closed, or one word or number, a run of `IDENTIFIER_PART` characters.
+ */
+function settingValueEnd(sql: string, index: number, grammar: SqlGrammar): number {
+  const span = readSqlSpan(sql, index, grammar);
+  if (span !== null) return SETTING_VALUE_SPANS.includes(span.kind) && span.terminated ? span.end : -1;
+
+  let end = index;
+  while (end < sql.length && IDENTIFIER_PART.test(sql[end])) end++;
+  return end === index ? -1 : end;
+}
+
+/**
+ * The keyword that operates the statement a grammar's executing keyword runs (`SqlGrammar.executingKeywords`), with
+ * its offsets in `sql`, or `null` where there is none to read.
+ *
+ * `operative` is the statement's own operative keyword, `readOperativeKeyword(sql, grammar)`, which a caller that has
+ * read it passes. The answer is `null` where the grammar states no executing keyword, where `operative` is `null`, or
+ * where its keyword is none of the stated ones, compared upper-cased. Otherwise the text after the keyword is read:
+ * whitespace and comments, then a run of settings, each `NAME = value` with whitespace and comments allowed around
+ * the `=`, its value one word or number or one string or quoted span (`settingValueEnd`). A name with no `=` after it,
+ * or no value after its `=`, ends the run before that name. What follows is read by `readOperativeKeyword`, so a CTE
+ * list there is a preamble as anywhere, and its answer is the one given, its offsets moved into `sql`; nothing to read
+ * after the keyword or its settings is `null`.
+ *
+ * Every keyword is answered as it is read: `ANALYZE TABLE t` answers `TABLE` and `ANALYZE SELECT 1` answers
+ * `SELECT`, and the caller decides which of them asks. One level is read and no more, and the settings loop passes at
+ * least one word each turn, so a run of any length is read in one pass with no recursion.
+ */
+export function readExecutedStatement(
+  sql: string,
+  grammar: SqlGrammar,
+  operative: LeadingKeyword | null = readOperativeKeyword(sql, grammar),
+): LeadingKeyword | null {
+  const keywords = grammar.executingKeywords;
+  if (keywords === undefined || operative === null) return null;
+  if (!keywords.some((keyword) => keyword.toUpperCase() === operative.keyword)) return null;
+
+  let at = skipTrivia(sql, operative.end, grammar);
+  if (at < 0) return null;
+
+  for (;;) {
+    const name = readSqlWord(sql, at);
+    if (name === null) break;
+    const equals = skipTrivia(sql, name.end, grammar);
+    if (equals < 0 || sql[equals] !== "=") break;
+    const value = skipTrivia(sql, equals + 1, grammar);
+    if (value < 0) break;
+    const valueEnd = settingValueEnd(sql, value, grammar);
+    if (valueEnd < 0) break;
+    at = skipTrivia(sql, valueEnd, grammar);
+    if (at < 0) return null;
+  }
+
+  const executed = readOperativeKeyword(sql.slice(at), grammar);
+  return executed === null ? null : { keyword: executed.keyword, start: at + executed.start, end: at + executed.end };
 }

@@ -196,6 +196,13 @@ describe("the manifest", () => {
     expect(grammar.confirmForms).toContainEqual(["CREATE", "OR", "REPLACE", "TEMPORARY", "TABLE"]);
   });
 
+  test("the grammar states ANALYZE as a keyword that executes the statement after it", () => {
+    // MariaDB's ANALYZE of a statement runs it and reports its plan (MariaDB reference, "ANALYZE Statement"), so the
+    // gate reads the statement it runs; MariaDB connects through this type id.
+    const grammar = grammarFromFacts(engine?.sqlText?.grammar as Parameters<typeof grammarFromFacts>[0]);
+    expect(grammar.executingKeywords).toEqual(["ANALYZE"]);
+  });
+
   test("the object model is the one the session's tree reads: one Database level and the six MySQL kinds", () => {
     // The model as a session reads it, each member it leaves out at its absent reading (#3252).
     const objects = engine?.objects && composeObjectModel(engine.objects);

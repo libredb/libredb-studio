@@ -328,9 +328,10 @@ export interface SqlGrammar {
   readonly nonNumericRowBounds?: readonly string[];
   /**
    * Keyword sequences that ask for a confirmation when they OPERATE a statement, read where the shared
-   * dangerous-keyword set is read: at the operative keyword, after leading comments, labels and a `WITH` clause, and
-   * anywhere in the code of a control-flow block. Words are compared case-insensitively and may be separated by
-   * comments. For a dialect whose own destructive or billed forms are not in the shared set; absent means none.
+   * dangerous-keyword set is read: at the operative keyword, after leading comments, labels and a `WITH` clause, at the
+   * statement an executing keyword runs (`executingKeywords`), and anywhere in the code of a control-flow block. Words
+   * are compared case-insensitively and may be separated by comments. For a dialect whose own destructive or billed
+   * forms are not in the shared set; absent means none.
    */
   readonly confirmForms?: readonly (readonly string[])[];
   /**
@@ -355,13 +356,24 @@ export interface SqlGrammar {
   readonly confirmFormsWhen?: readonly ConfirmFormWhen[];
   /**
    * Keyword sequences led by a shared dangerous keyword that do NOT ask on this dialect, read where that keyword is
-   * read: at the operative keyword and inside a control-flow block. For a form whose effect cannot outlive the
-   * statement on this engine: where each statement runs in its own session, `ALTER SESSION SET` changes nothing
-   * a later statement sees. Absent means none, and every shared keyword asks. Each form is a claim that loosens the
+   * read: at the operative keyword, at the statement an executing keyword runs and inside a control-flow block. For a
+   * form whose effect cannot outlive the statement on this engine: where each statement runs in its own session,
+   * `ALTER SESSION SET` changes nothing a later statement sees. Absent means none, and every shared keyword asks. Each form is a claim that loosens the
    * confirmation gate, so the gate counts a form only where Studio grants it, from the engine's register row for the
    * grammar the row reviewed, and reads any other form as if it were not declared.
    */
   readonly confirmExemptForms?: readonly (readonly string[])[];
+  /**
+   * Keywords that execute the statement written after them, compared without case: a dialect whose `ANALYZE` takes a
+   * statement runs that statement and reports on it, so `ANALYZE DELETE FROM t` deletes the rows. Between the keyword
+   * and its statement may stand a run of settings, each `NAME = value` (`FORMAT=JSON`), read by
+   * `readExecutedStatement` (`./operative-keyword.ts`), which answers the statement the keyword runs.
+   *
+   * It is a fact the text cannot settle: on a dialect whose `ANALYZE` takes no statement, `ANALYZE TABLE t` only reads
+   * statistics and the server refuses `ANALYZE DELETE FROM t`, so reading the word there as one that runs a write
+   * would be a guess. Absent means none, and a statement led by any keyword is read as that keyword's.
+   */
+  readonly executingKeywords?: readonly string[];
   /**
    * The sql-formatter language the editor's Format uses for this dialect. Absent means `postgresql`, the language
    * every dialect formatted with before a dialect declared one (SF-041).

@@ -111,6 +111,7 @@ describe("the sql entry", () => {
       "cteListRuns",
       "isMultiStatement",
       "readCteBodyWrite",
+      "readExecutedStatement",
       "readLeadingKeyword",
       "readOperativeKeyword",
       "readOperativeKeywordAt",

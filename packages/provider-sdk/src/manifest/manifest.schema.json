@@ -5530,7 +5530,7 @@
       "additionalProperties": false
     },
     "grammarFacts": {
-      "description": "The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists and the completion words, each left out where the engine adds none.",
+      "description": "The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists, the executing keywords and the completion words, each left out where the engine adds none.",
       "type": "object",
       "properties": {
         "hash": {
@@ -5650,6 +5650,16 @@
           },
           "minItems": 1,
           "maxItems": 256,
+          "uniqueItems": true
+        },
+        "executingKeywords": {
+          "description": "Keywords that execute the statement written after them, past a run of NAME = value settings, so the confirmation gate reads the statement they run; left out where the engine has none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sqlKeyword"
+          },
+          "minItems": 1,
+          "maxItems": 16,
           "uniqueItems": true
         },
         "formatterLanguage": {
