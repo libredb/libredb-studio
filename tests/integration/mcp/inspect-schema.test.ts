@@ -13,7 +13,7 @@
  * provider package (#3182).
  *
  * Every container listing, relation listing and description, and the database choice's listing, is a host core tree
- * call (docs/providers/CONTRACT.md, clause C-82), so the real host core is installed for the file.
+ * call, so the real host core is installed for the file.
  */
 import {
   afterAll,

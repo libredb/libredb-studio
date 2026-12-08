@@ -706,10 +706,10 @@ describe("the context's source", () => {
   });
 });
 
-// A connection of an engine only a provider package serves (docs/providers/CONTRACT.md, clause C-107): the open's two
-// checks read the server's engine catalog, so a refused package's engine is answered PROVIDER_UNAVAILABLE naming the
-// refusal code, as every route answers it, and an admitted package's engine is read by its record's grants: with no
-// register row each check's grant is at its restrictive value, which no package's open can meet.
+// A connection of an engine only a provider package serves: the open's two checks read the server's engine catalog, so
+// a refused package's engine is answered PROVIDER_UNAVAILABLE naming the refusal code, as every route answers it, and
+// an admitted package's engine is read by its record's grants: with no register row each check's grant is at its
+// restrictive value, which no package's open can meet.
 describe("a connection of an engine a provider package serves or a refused package names", () => {
   const listed = (type: string): ManagedConnection =>
     ({

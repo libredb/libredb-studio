@@ -249,9 +249,9 @@ describe("the SASL mechanism of a seeded connection whose engine declares the fi
  * A seed entry of an engine an admitted provider package serves, end to end: listed with the fields its declaration
  * names, resolved with the package engine's record, opened through the package's own `open` with exactly those fields
  * and the seed's id; and, with the package refused at boot, listed unavailable and refused as `PROVIDER_UNAVAILABLE`
- * naming the code (docs/providers/CONTRACT.md, clauses C-107 and C-109). The package is written into a scratch
- * providers directory and admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts); the catalog and
- * the host core are forgotten after, so the cases above run as before. The password is generated at run time.
+ * naming the code. The package is written into a scratch providers directory and admitted by Studio's boot admission
+ * (tests/helpers/package-session-fixture.ts); the catalog and the host core are forgotten after, so the cases above run
+ * as before. The password is generated at run time.
  */
 describe("a provider package engine's seed", () => {
   const ENGINE = "acmeseedpipe";

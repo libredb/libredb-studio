@@ -450,11 +450,11 @@ describe("the registration", () => {
   });
 });
 
-// An admitted package's engine is listed by its record (docs/providers/CONTRACT.md, clause C-107): with no register row
-// offering it to MCP it carries the exposure refusal; with one granting no statement language it is listed with no read
-// tool, since no statement tool serves it, and no database, since no reviewed language says what that setting is; with
-// one granting its own declared language it is listed with that language's tool; and its database is then listed whole,
-// since a package's record opens no host file.
+// An admitted package's engine is listed by its record: with no register row offering it to MCP it carries the exposure
+// refusal; with one granting no statement language it is listed with no read tool, since no statement tool serves it,
+// and no database, since no reviewed language says what that setting is; with one granting its own declared language it
+// is listed with that language's tool; and its database is then listed whole, since a package's record opens no host
+// file.
 describe("a connection of an engine an admitted provider package serves", () => {
   // Each case installs a catalog of its own, so the planted one is forgotten first.
   beforeAll(() => {
