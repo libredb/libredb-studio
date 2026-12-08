@@ -66,8 +66,8 @@ export type TestConnectionAnswer =
   | { success: true; degraded: true; message: string; warnings?: QueryWarning[] };
 
 /**
- * The cautions a provider package's open answered on `opened`, the session this test opened (docs/providers/CONTRACT.md,
- * clause C-120): none where it answered none; each named caution's declared sentence with its counts (`cautionText`),
+ * The cautions a provider package's open answered on `opened`, the session this test opened:
+ * none where it answered none; each named caution's declared sentence with its counts (`cautionText`),
  * in the order the open named them; and, for a list the host core refused at open, the package's defect logged once
  * naming each rule (`logPackageDefect`) and Studio's caution that a check did not finish in its place. The caller passes them through core's scrub as every caution. The
  * published library's session-backed provider answers its `testConnectionWarnings` with them too, before the cautions of
@@ -227,21 +227,21 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
 
 /**
  * Connects to `connection`, of the engine `engine` records, once, reads its health and closes it, never caching what
- * it opened: one test for every engine the server serves (docs/providers/CONTRACT.md, clauses C-56, C-107 and C-112).
+ * it opened: one test for every engine the server serves.
  *
  * First, before the budget starts, a tunnel opens or anything is opened, `connection` is read by its engine's field
  * rules (`connectionFieldRefusal` over `engine.fieldRules`, src/lib/db/connection-field-rules.ts), the module the
  * connection dialog refuses with before Test Connection and Save post here: a refusal rejects with a
  * `DatabaseConfigError` carrying the rule's sentence, marked `not-sent`, so this path refuses exactly the connections
- * the dialog refuses, with the same sentence, and answers as a provider's own refusal does (clause M-33).
+ * the dialog refuses, with the same sentence, and answers as a provider's own refusal does.
  *
  * `execution` is the editor file-access posture the caller derived (a non-admin role's file
  * access): it opens the session opened here with the right posture. `route` is the label every log line carries. `failure.logged` is set true when
  * a failure of the open this rejects with was logged here already, as a provider package's (`isPackageFailure`), so a
  * caller that logs the failures it answers writes no second line (the route passes it to `createErrorResponse`).
  *
- * The whole test, the tunnel, the open, the test-only checks, the health read and the close of the session, answers within its engine's connect budget from `now` (`packageConnectBudget`,
- * src/lib/provider-host/open-context.ts; clause C-56). Every step that differs between engines reads the record:
+ * The whole test, the tunnel, the open, the test-only checks, the health read and the close of the session, answers within its engine's connect budget from `now` (`packageConnectBudget`, src/lib/provider-host/open-context.ts).
+ * Every step that differs between engines reads the record:
  * - the SSH tunnel, where the record offers one (`offers.sshTunnel`), a granted package engine's: the test runs inside a one-shot tunnel scope (`withEngineOneShotTunnel` in src/lib/db/factory.ts), else
  *   on the connection itself;
  * - the open under the file-access posture of the provider package's session that already holds the connection's
@@ -253,12 +253,12 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  *   its context's `statementTimeoutMs`, which bounds the package's connect's waits in its own words
  *   while the test still waits the budget;
  * - the cautions, where the record offers them (`offers.testCautions`), read only from what this test opened: the
- *   declared cautions a package's open named (`packageCautions`; docs/providers/CONTRACT.md, clause C-120) followed by the cautions of its
+ *   declared cautions a package's open named (`packageCautions`) followed by the cautions of its
  *   package's Test Connection check (`packageCheckCautions`), called once on the session this test opened, before the
  *   health read, under the earlier of `checkBudgetMs` and the test's deadline, Studio's caution that a check did not
  *   finish shown once whichever of them failed;
  * - a failure of the open: answered by `packageFailureAnswer` (./package-errors), a package's as a not-sent error of
- *   the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent connection error, in its own words
+ *   the kind it raised or else a not-sent connection error, in its own words
  *   through core's scrub where its record grants them (`grants.ownWords` `"scrubbed"`) and in Studio's sentence
  *   naming its code where it does not, a refusal of what its open answered as the package's defect naming its rules, logged once as the package's on both grants, while Studio's own failure,
  *   a `DatabaseError` or a host defect of Studio's, is raised as itself;
@@ -267,8 +267,8 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  *   `"code-only"`, a package's is answered with Studio's sentence naming its code, or, for a health answer the host
  *   core refused (`checkHealthAnswer`), naming the rules it broke as the package's defect, while Studio's own failure
  *   is raised as itself.
- * The health read is one host core health call (`readSessionHealthWithin`, src/lib/api/provider-monitoring.ts; clause
- * C-75) on the session the test holds, on the test's own deadline and its deadline signal; a health
+ * The health read is one host core health call (`readSessionHealthWithin`, src/lib/api/provider-monitoring.ts)
+ * on the session the test holds, on the test's own deadline and its deadline signal; a health
  * failure after that deadline is logged by kind and code. At that deadline it rejects with a `ConnectionError` naming
  * the budget, never a caution or a degraded success: a one-shot tunnel closes at once, and a package's session the
  * package answers after the stop is closed by the host core. The session is closed under a cleanup context, waited for at most the teardown's close deadline (`teardownContractSession` in

@@ -83,8 +83,8 @@ import type { UserPayload } from "@/lib/auth";
  *
  * - `{ reads: "tree" }`, which the six tree routes pass: `run` is handed the tree target of the
  *   record's metadata session (`metadataTreeTarget` in ./editor-provider), beside the editor's, so a tree read never
- *   waits for the editor's statements except on a connection that serves one session (docs/providers/CONTRACT.md,
- *   clause C-66). A package's session that does not offer `objects.tree` is opened and then refused by the session's
+ *   waits for the editor's statements except on a connection that serves one session.
+ *   A package's session that does not offer `objects.tree` is opened and then refused by the session's
  *   offer when the route builds its tree (`objectTree` in ./object-tree), never as the route-level 501. A failure of
  *   the open, and of the run where the package's call raised it, is answered by the record through the request's one
  *   record of the engine's answers (`packageAnswers` in ./package-errors): a package's open failure as a not-sent error
@@ -349,8 +349,8 @@ async function editRun(
 
 /**
  * Refuses the source read for `engine` when its record is a provider package's whose declared calls do not offer
- * `objects.source`, before any open: `FacetNotOfferedError` of the object facet naming it, outcome not-sent
- * (docs/providers/CONTRACT.md, clause C-107). A package session's whose open withdrew the facet is read after the open
+ * `objects.source`, before any open: `FacetNotOfferedError` of the object facet naming it, outcome not-sent.
+ * A package session's whose open withdrew the facet is read after the open
  * by the route (`requireSourceReader`).
  *
  * @throws {FacetNotOfferedError} Not-sent, when the package does not offer `objects.source`.
@@ -389,7 +389,7 @@ const PROVIDER_REQUESTS: Readonly<Record<ProviderRequest, { offer: "objectEdit" 
 
 /**
  * Refuses `request` for `engine` when its record does not offer it, before any open: `FacetNotOfferedError` of the
- * object facet naming the request, outcome not-sent (docs/providers/CONTRACT.md, clause C-107).
+ * object facet naming the request, outcome not-sent.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the record does not offer the request.
  */
@@ -647,7 +647,7 @@ export class ObjectRouteError extends Error {
     public readonly code?: ApiErrorCode,
     /**
      * Machine-readable facts a refusal carries beside `error` and `code`, such as a bound and a count, or the outcome
-     * `not-sent` of a refusal of a level or a kind the engine's object model does not state (clause M-89).
+     * `not-sent` of a refusal of a level or a kind the engine's object model does not state.
      */
     public readonly fields?: Readonly<Record<string, number | string>>,
   ) {
@@ -758,7 +758,7 @@ export function dedupePaths(paths: readonly (readonly string[])[]): readonly (re
 
 /**
  * The fields of a refusal of a level or a kind the engine's object model does not state: it is refused before any call,
- * so nothing reached the engine (docs/providers/CONTRACT.md, clause M-89). No `code`, like every other caller mistake
+ * so nothing reached the engine. No `code`, like every other caller mistake
  * this layer decides for itself.
  */
 const NOT_SENT = Object.freeze({ outcome: "not-sent" });
@@ -850,8 +850,8 @@ export function assertContainerAddress(
  * who names it.
  *
  * `model` is the object model of the session the reads are made on, and `engine` the engine's id the sentences name.
- * Both refusals answer outcome `not-sent`, since each is made before any read: a kind the model does not state (clause
- * M-89), and a kind only the Keys panel enumerates.
+ * Both refusals answer outcome `not-sent`, since each is made before any read: a kind the model does not state,
+ * and a kind only the Keys panel enumerates.
  */
 export function resolveKinds<K extends ObjectKindView>(
   model: ObjectModelView<K>,
@@ -895,8 +895,8 @@ export function resolveKinds<K extends ObjectKindView>(
  *
  * 400 and not 404 or 501, following `resolveKinds`: answering nothing reads as a claim about the
  * DATA when the truth is a claim about the ENGINE. The refusal answers outcome `not-sent`: nothing
- * was asked of the engine (clause M-89). The host core's source call refuses the same two cases
- * before any call (clause C-115); this sentence, naming the engine and the kind, is the one the
+ * was asked of the engine. The host core's source call refuses the same two cases
+ * before any call; this sentence, naming the engine and the kind, is the one the
  * source route has always answered for them.
  */
 export function requireSourceReader(session: ObjectsSession, engine: string, kind: string): void {
@@ -913,7 +913,7 @@ export function requireSourceReader(session: ObjectsSession, engine: string, kin
  * `checkSourceAnswer`, which refuses a document of no part or more parts than `SOURCE_PART_LIMIT`,
  * a part carrying both a refusal and a text, and a sentence past `SOURCE_CHARACTER_LIMIT`, and cuts
  * each readable text past that bound with `boundSourceAnswer`, so this function checks and cuts
- * nothing of its own (clause C-115).
+ * nothing of its own.
  *
  * `model` is the object model of the session that answered, and it is what makes the edit
  * affordance a route-enforced fact rather than a provider-reported one: a declaration merely READ
@@ -1037,7 +1037,7 @@ export function offeredSourceEdits(
  * and the provider's own is not mutated. Each member is read by its VALUE, as the tree's readers
  * read theirs: the host core rebuilt each part to the form its check read it (`boundSourceAnswer`
  * drops every member holding no value), so a part reaching here holds `edit` and `truncated` only
- * with a value (clauses C-62 and C-115).
+ * with a value.
  */
 function stripEdit(part: ObjectSourcePart, kindEditable: boolean): ObjectSourcePart {
   if (

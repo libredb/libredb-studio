@@ -34,7 +34,7 @@ import type { HealthSession } from "@/lib/provider-host/core/monitoring";
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * MONITORING AND HEALTH ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-74, C-75 and C-76).
+ * MONITORING AND HEALTH ON THE PROVIDER HOST CORE.
  *
  * `providerMonitoring` is the caller facade of the monitoring and pool-stats routes, `POST /api/db/monitoring` and
  * `POST /api/db/pool-stats`, of the health route, `POST /api/db/health`, and of fleet health's health and overview
@@ -44,7 +44,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * environment, counted on the target's entry while it runs (`markedCall`). The core is the one the process's
  * composition root installed, read before anything else, so a read made before the install fails by name and reaches
  * no provider. A dashboard read on a session that does not offer `monitoring.panel` is refused by name before any call,
- * `FacetNotOfferedError` outcome not-sent (clause C-111), while its health is still read.
+ * `FacetNotOfferedError` outcome not-sent, while its health is still read.
  *
  * An overview read is one panel call for the overview, made only where the session's engine offers the overview panel,
  * and its answer is held to the overview panel's form by `memberOf`, the check the dashboard's orchestration makes,
@@ -69,8 +69,8 @@ import { hostCore } from "@/lib/provider-host/instance";
  * measured on one shipped engine on the editor's pool and on a pool of two (2026-11-24), so a per-read deadline is the
  * dashboard's to within that, and the dashboard has no deadline of its own.
  *
- * `readGrantedPanel` and `readGrantedHealth` are the agent's curated readings' reads (src/lib/agent/tools.ts, clause
- * C-76): one panel call or one health call on the session of the target the run built, for the provider it acquired or
+ * `readGrantedPanel` and `readGrantedHealth` are the agent's curated readings' reads (src/lib/agent/tools.ts):
+ * one panel call or one health call on the session of the target the run built, for the provider it acquired or
  * for a provider package's metadata session, under the deadline its call was granted and, as its caller's signal, one
  * that never aborts (`driveCaller`), since the agent's drive has none. Each reads the core synchronously, so a read
  * made before the install throws `HostCoreBootOrderError` before any promise, and builds a fresh request copy and a
@@ -82,11 +82,11 @@ import { hostCore } from "@/lib/provider-host/instance";
  * with the grant's sentence.
  *
  * Answers. A read answers the provider's own answer by reference, which the host core read with its call's SDK check
- * (`checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`, clause C-112), and throws every refusal and stop as
+ * (`checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`), and throws every refusal and stop as
  * the accessor's error: `QueryCancelledError` when the caller left, `StudioTimeoutRefusal` naming the read at its
  * deadline, outcome not-sent when refused before the call and unknown once the provider was called, or a defect of
- * Studio's bridge. A route facade's read passes every failure through the request's `PackageAnswers` (./package-errors,
- * clause C-112), the record of the engine's failures the route handed it, which answers each as `packageFailureAnswer`
+ * Studio's bridge. A route facade's read passes every failure through the request's `PackageAnswers`
+ * (./package-errors), the record of the engine's failures the route handed it, which answers each as `packageFailureAnswer`
  * does and remembers what it logged: Studio's own error passes as the same object,
  * and a provider package's failure is logged once and answered by the record's grant, a failed panel of a dashboard
  * holding that answer's sentence. A failure raised outside the answered span, such as a read before the host core's
@@ -237,7 +237,7 @@ export function providerMonitoring(
     poolStatsOffered: session.calls.monitoring.poolStats === "offered",
     readDashboard: async (options) => {
       const core = hostCore();
-      // A session that does not offer panels is refused by name before any call (clause C-111).
+      // A session that does not offer panels is refused by name before any call.
       const refusals = checkMonitoringFacet(session.calls, "panel");
       if (refusals.length > 0) throw refusalError({ kind: "refused", called: false, refusals }, viewOf("panel"));
       const read = (request: MonitoringPanelRequest) => readPanelOf(core, request, asAnswered);
@@ -272,7 +272,7 @@ export function providerMonitoring(
     },
     readPanel: async (request) => {
       const core = hostCore();
-      // A session that does not offer panels, or this panel, is refused by name before any call (clause C-111): the
+      // A session that does not offer panels, or this panel, is refused by name before any call: the
       // core holds a request for a panel the engine does not offer to be its caller's defect.
       const refusals = checkMonitoringFacet(session.calls, "panel");
       if (refusals.length > 0) throw refusalError({ kind: "refused", called: false, refusals }, viewOf("panel"));
@@ -285,10 +285,10 @@ export function providerMonitoring(
 
 /**
  * Test Connection's health read of `session`, a session the test holds, a provider
- * package's own (docs/providers/CONTRACT.md, clause C-75; `testConnection` in ./test-connection): one health
+ * package's own (`testConnection` in ./test-connection): one health
  * call of `core` with the context `ctx`, the test's own deadline, its signal, and the environment and, for a provider
  * package's session, the socket egress service the session's calls are given. The promise answers the session's health by reference, or `ended` when the wait ended before the call or
- * while it was pending; a health answer the host core refused (`checkHealthAnswer`, clause C-112) rejects as the
+ * while it was pending; a health answer the host core refused (`checkHealthAnswer`) rejects as the
  * `HostDefectError` naming its refusals, whose author the caller reads (`packageFailureAnswer` in ./package-errors); a
  * failure after the wait ended is logged under `route` by kind and code.
  *
@@ -341,7 +341,7 @@ export function driveCaller(): AbortSignal {
 }
 
 /**
- * What a call the agent's drive was granted time for is given, where its time refusal is its own (clause C-80): the
+ * What a call the agent's drive was granted time for is given, where its time refusal is its own: the
  * deadline its call was granted, the error a call that deadline ended answers, built fresh where the caller builds it
  * fresh, the route its late failures are logged under, and the hold that keeps the run counting a stopped call until
  * it settles. The grounding walk's tree reads (`grantedObjectTree`) and the statistics read (`runComposedStatement`)

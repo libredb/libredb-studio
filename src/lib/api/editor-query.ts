@@ -194,15 +194,15 @@ export function executeDeadlineFor(timeout: number, now: number): number {
 
 /**
  * Resolves an editor call's provider through `open`, waiting for it at most `budget` milliseconds from `now`, the
- * engine's connect budget its record states (`packageConnectBudget`), or until `caller` aborts
- * (docs/providers/CONTRACT.md, clauses C-44, C-51 and M-51). The budget is the engine's own connect bound plus 10 s for
+ * engine's connect budget its record states (`packageConnectBudget`), or until `caller` aborts.
+ * The budget is the engine's own connect bound plus 10 s for
  * its connect failure to arrive, so a provider that bounds its connect answers in its own words, as `EXECUTE_SLACK_MS`
  * lets the engine's own timeout win. `open` is handed the call's open wait, which the caller passes to the open, so the
  * call stops waiting while the open goes on for every other caller and admits itself. A rejection with the wait's own
  * reason answers this bundle's class (`openStopError`): `QueryCancelledError` when the caller left,
  * `StudioTimeoutRefusal` naming the engine's budget when the allowance ended, both not-sent. Any other failure of the
  * open passes as the same object, and an opener that answers despite its wait is answered as it is. The open's own
- * deadline, the same budget from the open's start (clause C-55), answers the same class and sentence. The execute keeps
+ * deadline, the same budget from the open's start, answers the same class and sentence. The execute keeps
  * its own deadline, which starts once the provider resolved.
  */
 export async function openWithinBudget<T>(
@@ -289,22 +289,22 @@ export function callContext(
 }
 
 /*
- * THE EDITOR QUERY ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-48 to C-51 and C-60).
+ * THE EDITOR QUERY ON THE PROVIDER HOST CORE.
  *
  * `runEditorQuery` is the caller facade: it answers today's body for the console target the caller opened, while the
  * run goes through the host core's execute call, on the session itself, as the target's statement form states it, the entry that holds that session counting the
  * run while its call runs. The core is the one the process's
- * composition root installed (`hostCore`, src/lib/provider-host/instance.ts, clause C-52), read before anything else,
+ * composition root installed (`hostCore`, src/lib/provider-host/instance.ts), read before anything else,
  * so a call made before the install fails by name and this bundle holds no copy of the core's calls; the ports and the
  * accessor that read this bundle's classes stay this bundle's, built per call. It builds a fresh request and
  * context for each call, so the core freezes nothing a caller holds; the core checks the call before it is made,
  * waits for it until its deadline or the caller's going, and pumps its first result within the 32 MiB page budget
  * with a turn of the event loop before every pull. A page that needs more than one batch waits for the core's one
- * large-page slot (clause C-53), and the facade releases the page record once it has built the answer body, in a
+ * large-page slot, and the facade releases the page record once it has built the answer body, in a
  * `finally`, so the next large page waits for no more than that. A page whose wait for the slot its deadline ended
- * answers `StudioTimeoutRefusal` in a sentence naming that wait, outcome unknown, since the statement ran (clause C-54),
+ * answers `StudioTimeoutRefusal` in a sentence naming that wait, outcome unknown, since the statement ran,
  * a page whose reading its deadline ended answers it in a sentence saying the statement answered, and a run whose
- * closing of its other results its deadline ended, after its page was read, in a sentence saying so (clause C-48).
+ * closing of its other results its deadline ended, after its page was read, in a sentence saying so.
  * The accessor turns each record the core answers into this bundle's own error class.
  *
  * A caller that goes while the statement runs is answered at once, and the core sends the run's cancel; the
@@ -316,7 +316,7 @@ export function callContext(
  * above `runEditorQuery`).
  *
  * A script of `POST /api/db/multi-query` runs its units through a facade of its own, `openEditorScript` in
- * src/lib/api/editor-script.ts (clause C-83), which reads this module's deadline, views, ports and scope end.
+ * src/lib/api/editor-script.ts, which reads this module's deadline, views, ports and scope end.
  */
 
 /** How the accessor reads an execute's records: the view of the call, and the view of a stop by the wait it ended. */
@@ -334,17 +334,17 @@ export function executeViewsFor(timeout: number, caller: AbortSignal): ExecuteVi
     caller,
     deadlineSentence: `The statement did not answer within its timeout of ${waitedSeconds(timeout)} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`,
   };
-  // The statement answered, but its page waited for the core's large-page slot until the deadline (clause C-54).
+  // The statement answered, but its page waited for the core's large-page slot until the deadline.
   const slotView: CallerView = {
     caller,
     deadlineSentence: `The statement answered, but its page waited for another large page to be answered past its timeout of ${waitedSeconds(timeout)} and ${waitedSeconds(EXECUTE_SLACK_MS)} more, so Studio stopped waiting for it.`,
   };
-  // The statement answered, but its page was still being read at the deadline (clause C-48).
+  // The statement answered, but its page was still being read at the deadline.
   const pageView: CallerView = {
     caller,
     deadlineSentence: `The statement answered, but Studio did not finish reading its page within its timeout of ${waitedSeconds(timeout)} and ${waitedSeconds(EXECUTE_SLACK_MS)} more, so it stopped waiting for it.`,
   };
-  // The statement answered and its page was read, but its other results were still being closed (clause C-48).
+  // The statement answered and its page was read, but its other results were still being closed.
   const otherResultsView: CallerView = {
     caller,
     deadlineSentence: `The statement answered and Studio read its page, but closing its other results did not finish within its timeout of ${waitedSeconds(timeout)} and ${waitedSeconds(EXECUTE_SLACK_MS)} more, so Studio stopped waiting for them.`,
@@ -358,8 +358,7 @@ export function executeViewsFor(timeout: number, caller: AbortSignal): ExecuteVi
 }
 
 /*
- * A SINGLE STATEMENT CAN LEAVE A TRANSACTION OPEN, SO THE RUN ENDS ITS SCOPE (D74, D87;
- * docs/providers/CONTRACT.md, clause C-60).
+ * A SINGLE STATEMENT CAN LEAVE A TRANSACTION OPEN, SO THE RUN ENDS ITS SCOPE (D74, D87).
  *
  * MEASURED 2026-09-15 against one shipped engine through the query route with the real
  * provider and the real process-wide cache: a lone `BEGIN` answered 200 and released
@@ -377,7 +376,7 @@ export function executeViewsFor(timeout: number, caller: AbortSignal): ExecuteVi
  * names this run's own session: nothing this run did not run on can be ended.
  *
  * The scope is minted only for a session that offers `console.endScope`, since the host refuses
- * a scope to any other (clause C-9), and it is ended through the host core's endScope call
+ * a scope to any other, and it is ended through the host core's endScope call
  * after the run, under a cleanup context of its own that the caller's leaving does not end: on
  * every path the statement may have run on, the failing one included, since the statement
  * that poisons a client is usually the one that threw. A run refused before its call ran
@@ -517,7 +516,7 @@ export function packageWarningsByGrant(
  * `page`; its warnings by how the engine's record grants its own words, `ownWords` (`packageWarningsByGrant`); and the
  * declared types and vector shapes of the columns that state them (`packageColumnChannels` in ./package-result-columns).
  * The columns' names and vector shapes, the execution time, the row count and the warnings are the members the host core checked before it
- * pumped the page (`checkExecuteAnswer`, clause C-112), so none is checked again here. The rows are records keyed by
+ * pumped the page (`checkExecuteAnswer`), so none is checked again here. The rows are records keyed by
  * the column names, each cell in Studio's row form (`packageRows` in ./package-rows) and a non-finite number written as
  * its word. The record is released once, in
  * a `finally`, whether or not the body was built. A provider package's statement form builds its body with it
@@ -572,7 +571,7 @@ export function packagePageBody(
  * run's steps are one for every form; what differs by form is the statement form the target states
  * (`ConsoleTarget.statement` in ./session-target): the page, the pump's limits, the cancel flag and the body. The run is
  * counted on the target's cache entry from its start until its body was built, or until the call a stop answered has
- * settled. A provider package's own errors reach the caller by reference (clause C-31); the query route answers them
+ * settled. A provider package's own errors reach the caller by reference; the query route answers them
  * by its record (`packageFailureAnswer` in ./package-errors).
  *
  * @throws {QueryCancelledError} When the caller left.
@@ -701,8 +700,8 @@ export async function cancelEditorRunOnEach(
 /**
  * Ends `scope`, which the script facade (`openEditorScript`, src/lib/api/editor-script.ts) minted for a session that
  * offers `console.endScope` and sent with every unit it ran on `target`, through the session's `console.endScope` and the host core's endScope call, on the target's session, under a cleanup
- * context of its own with the target's declared environment that `caller`'s leaving does not end
- * (docs/providers/CONTRACT.md, clause C-60), the call counted on the target's cache entry from its start until it
+ * context of its own with the target's declared environment that `caller`'s leaving does not end,
+ * the call counted on the target's cache entry from its start until it
  * ended, and answers the end's outcome.
  *
  * @throws The session's error by reference; `StudioTimeoutRefusal` naming the end when its cleanup deadline stopped

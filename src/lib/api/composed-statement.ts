@@ -16,7 +16,7 @@ import { hostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 
 /*
- * A STATEMENT STUDIO COMPOSED, ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clause C-80).
+ * A STATEMENT STUDIO COMPOSED, ON THE PROVIDER HOST CORE.
  *
  * A statement Studio composed reaches a provider package's session through the console target's statement form marked `composed` (`ConsoleTarget.statement` of `entryConsoleTarget` in
  * src/lib/api/session-target.ts), which sends it exactly as composed, every row within the page's 32 MiB as its page,
@@ -27,10 +27,10 @@ import type { QueryResult } from "@/lib/types";
  * by bytes rather than answer a shorter aggregate. A facade that composes a statement for a package's session reads
  * that form's session and limits and answers its own result.
  *
- * `runComposedSessionStatement` is that facade for the agent's composed statements on a provider package's engine
- * (clause M-69): plan mode's and agent mode's statistics availability probe and statistics read
+ * `runComposedSessionStatement` is that facade for the agent's composed statements on a provider package's engine:
+ * plan mode's and agent mode's statistics availability probe and statistics read
  * (`readStatisticsForGrounding`), sent on the console target of the engine's read-only metadata session, opened under
- * the read-only policy that does not send the model's statements (`ComposedStatementsTarget`, clause C-66). A statement longer than `COMPOSED_STATEMENT_MAX_BYTES`
+ * the read-only policy that does not send the model's statements (`ComposedStatementsTarget`). A statement longer than `COMPOSED_STATEMENT_MAX_BYTES`
  * UTF-8 bytes, the bound a composer's answer is held to, is refused as a not-sent `QueryError` before anything is
  * read. The call is one host core execute of the form's request, the statement and every row as its page, with no
  * `readOnly` member, counted on the session's cache entry (`markedCall`), on a context of the grant's deadline, a signal
