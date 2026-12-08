@@ -44,7 +44,7 @@ describe("the published ConnectionModal in a host that renders no engine catalog
     hostDialog();
 
     expect(screen.getByRole("dialog")).toBeTruthy();
-    // A new connection names no engine until one is chosen (M-91): the actions follow the choice.
+    // A new connection names no engine until one is chosen: the actions follow the choice.
     fireEvent.click(screen.getByRole("button", { name: "PostgreSQL" }));
     expect(screen.getByRole("button", { name: /Test Connection/ })).toBeTruthy();
   });
