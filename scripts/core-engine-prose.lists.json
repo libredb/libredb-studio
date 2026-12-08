@@ -789,6 +789,110 @@
         "cql"
       ],
       "reason": "the generic fence tags of a query language several engines speak, which no engine declares as an alias (N1 Q4), not the engine"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"mysql\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"redis\",",
+      "words": [
+        "redis"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"cassandra\",",
+      "words": [
+        "cassandra"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"elasticsearch\",",
+      "words": [
+        "elasticsearch"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"clickhouse\",",
+      "words": [
+        "clickhouse"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "*    `local` backend and deliberately NOT for `postgres`, where the only possible",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "/** The two official modes. `local` is zero-config; `postgres` is multi-replica. */",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "export type AgentDurableBackend = \"local\" | \"postgres\";",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "\"@workflow/world-postgres\": \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "if (backend === \"postgres\") return { available: true, ledgerVerified: false };",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "if (getStorageProviderType() !== \"postgres\") return true;",
+      "words": [
+        "postgres"
+      ],
+      "reason": "a STORAGE_PROVIDER value naming the storage backend, not the engine; a ratchet exception of the same kind"
     }
   ],
   "jsonMembers": [

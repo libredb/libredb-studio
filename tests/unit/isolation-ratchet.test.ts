@@ -733,7 +733,7 @@ describe("engine ids and packages", () => {
     ]);
   });
 
-  test("every path exception is of a reviewed kind: a storage backend, the governance store or the product's name", () => {
+  test("every path exception is of a reviewed kind: a storage backend, the governance store, the product's name or the deployment platform", () => {
     const storageValue = EXCEPTIONS.find((entry) => entry.file === "src/lib/storage/factory.ts")?.reason;
     for (const entry of PATH_EXCEPTIONS) {
       const storageBackend =
@@ -744,14 +744,31 @@ describe("engine ids and packages", () => {
       const productName =
         entry.reason === "the product's name in a file path, not the engine" &&
         /(^|[/_.-])libredb([/_.-]|$)/.test(entry.file);
+      const platform =
+        entry.reason === "the deployment platform Kubernetes in a file path, not the engine" &&
+        /^src\/lib\/(kubernetes-access\/|seed\/kubernetes-discovery-)/.test(entry.file);
 
-      expect({ entry, allowed: storageBackend || governanceStore || productName }).toEqual({ entry, allowed: true });
+      expect({ entry, allowed: storageBackend || governanceStore || productName || platform }).toEqual({
+        entry,
+        allowed: true,
+      });
     }
     expect(PATH_EXCEPTIONS.map((entry) => entry.file)).toEqual([
       "src/lib/storage/providers/postgres.ts",
       "src/lib/storage/providers/sqlite.ts",
       "src/lib/query-events/postgres-sink.ts",
       "src/components/libredb-logo.tsx",
+      "src/lib/kubernetes-access/config.ts",
+      "src/lib/kubernetes-access/decisions.ts",
+      "src/lib/kubernetes-access/gate.ts",
+      "src/lib/kubernetes-access/groups.ts",
+      "src/lib/kubernetes-access/platform-check.ts",
+      "src/lib/kubernetes-access/preflight.ts",
+      "src/lib/kubernetes-access/review.ts",
+      "src/lib/kubernetes-access/session-guard.ts",
+      "src/lib/seed/kubernetes-discovery-contract.ts",
+      "src/lib/seed/kubernetes-discovery-export.ts",
+      "src/lib/seed/kubernetes-discovery-loader.ts",
     ]);
   });
 
@@ -2520,21 +2537,95 @@ describe("exceptions", () => {
     expect(measured.stale.length).toBe(1);
   });
 
-  test("every exception is of a reviewed kind: a storage provider value or the product name libredb", () => {
-    for (const entry of EXCEPTIONS) {
-      const storageValue =
-        entry.file.startsWith("src/lib/storage/") &&
-        entry.ids.length > 0 &&
-        entry.ids.every((id) => id === "postgres" || id === "sqlite");
-      const productName = entry.ids.length === 1 && entry.ids[0] === "libredb";
+  /**
+   * The closed table of reviewed exception kinds: the ids an entry of the kind may name, the files it may sit in and,
+   * where the kind has one, its reason. A line that names an engine for any other cause is engine knowledge in core and
+   * leaves core; it is never a new row here without review.
+   */
+  const EXCEPTION_KINDS: readonly { kind: string; ids: readonly string[]; files: RegExp; reason?: string }[] = [
+    {
+      kind: "a STORAGE_PROVIDER value",
+      ids: ["postgres", "sqlite"],
+      files: /^(src\/lib\/storage\/|src\/lib\/config\/auth-preflight\.ts$|src\/lib\/passkey\/config\.ts$)/,
+      reason: "a STORAGE_PROVIDER value naming the storage backend, not the engine",
+    },
+    { kind: "the product name", ids: ["libredb"], files: /./ },
+    {
+      kind: "the deployment platform",
+      ids: ["kubernetes"],
+      files:
+        /^(scripts\/distribution-check\.mjs|scripts\/generate-channel-showcase\.mjs|src\/components\/login\/hero-proof\.tsx|src\/lib\/distribution\/deploy-groups\.ts|src\/lib\/seed\/kubernetes-discovery-export\.ts|src\/lib\/seed\/vault-client\.ts)$/,
+      reason: "the deployment platform Kubernetes, a distribution channel or a discovery source, not the engine",
+    },
+    {
+      kind: "the agent run ledger's backend",
+      ids: ["postgres"],
+      files: /^src\/lib\/agent\/config\.ts$/,
+      reason:
+        "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine",
+    },
+    {
+      kind: "the governance source",
+      ids: ["postgres"],
+      files: /^src\/lib\/governance\/config\.ts$/,
+      reason: "the governance source's PostgreSQL store, a backend Studio writes its own events to, not the engine",
+    },
+    {
+      kind: "frozen governance sample data",
+      ids: ["postgres", "mysql", "mssql", "oracle", "mongodb"],
+      files: /^scripts\/generate-governance-(manifest|vectors)\.ts$/,
+      reason:
+        "a sample value of the engine column in the published governance contract, frozen by its pinned SHA-256 and lsb1 vectors, not engine knowledge",
+    },
+    {
+      kind: "the preview registry of the branch guard",
+      ids: ["postgres", "mysql", "mongodb", "redis", "cassandra", "elasticsearch", "clickhouse"],
+      files: /^src\/components\/admin\/tabs\/OverviewTab\.tsx$/,
+      reason:
+        "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows (no-engine-branches.test.ts)",
+    },
+    {
+      kind: "the stored tab type",
+      ids: ["mongodb"],
+      files: /^src\/lib\/db\/engine-catalog\/projection\.ts$/,
+      reason:
+        "the tab type Studio stores for the JSON query language, a stored name only a migration renames (backlog PP465)",
+    },
+    {
+      kind: "the VS Code channel's packing policy",
+      ids: ["duckdb", "db2"],
+      files: /^vscode-extension\/src\/backend\/channel\.ts$/,
+      reason: "HELD_BACK, the VS Code channel's packing policy for the packages a VSIX cannot carry (#3257, scope 3)",
+    },
+  ];
 
-      expect({ entry, allowed: storageValue || productName }).toEqual({
-        entry,
-        allowed: true,
-      });
+  test("every exception is of a reviewed kind of the closed table", () => {
+    for (const entry of EXCEPTIONS) {
+      const kinds = EXCEPTION_KINDS.filter(
+        (kind) =>
+          entry.ids.length > 0 &&
+          entry.ids.every((id) => kind.ids.includes(id)) &&
+          kind.files.test(entry.file) &&
+          (kind.reason === undefined || entry.reason === kind.reason),
+      ).map((kind) => kind.kind);
+
+      expect({ entry, kinds: kinds.length }).toEqual({ entry, kinds: 1 });
       expect(entry.reason.length).toBeGreaterThan(0);
       expect(entry.line).toBe(entry.line.trim());
     }
+  });
+
+  test("each kind of the closed table excepts a line of the working tree", () => {
+    const used = EXCEPTION_KINDS.filter((kind) =>
+      EXCEPTIONS.some(
+        (entry) =>
+          entry.ids.every((id) => kind.ids.includes(id)) &&
+          kind.files.test(entry.file) &&
+          (kind.reason === undefined || entry.reason === kind.reason),
+      ),
+    ).map((kind) => kind.kind);
+
+    expect(used).toEqual(EXCEPTION_KINDS.map((kind) => kind.kind));
   });
 });
 
@@ -3323,6 +3414,19 @@ describe("the working tree", () => {
     expect(measured.unclassified).toEqual([]);
     expect(compareWithBaseline(committed, measured.baseline)).toEqual([]);
     expect(committedText === renderBaseline(measured.baseline) ? "exact" : `not exact: ${REGENERATE}`).toBe("exact");
+  }, 10_000);
+
+  test("hand-written core names no engine id outside the reviewed exceptions, and no core file carries one in its path outside the reviewed path exceptions", () => {
+    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
+    const measured = measure({ files: io.list(), read: io.read }, REAL_LISTS);
+
+    // The floor, held here and not only by the baseline, which a write in review may raise.
+    expect({
+      lines: measured.baseline.counters["coreHandwritten.linesNamingAnEngine"],
+      files: measured.baseline.counters["coreHandwritten.filesNamingAnEngine"],
+      ids: measured.baseline.counters["coreHandwritten.distinctEngineIds"],
+      paths: measured.baseline.counters["coreSource.filesWithEngineInPath"],
+    }).toEqual({ lines: 0, files: 0, ids: 0, paths: 0 });
   }, 10_000);
 
   test("the committed ledger's rows each name an engine in enginesInPackages.ids", () => {
