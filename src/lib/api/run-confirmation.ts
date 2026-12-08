@@ -37,7 +37,7 @@
  * value is compared exactly, before the token is verified, so a typed refusal never spends a token; the token binds
  * the expected value through its verdict digest. A verified token that does not confirm the request is refused with
  * the sentence that says why. An explain request whose statement the route builds (`explain` `"built"`) is not
- * classified: the route builds the EXPLAIN only for a statement its strategy accepts and never runs the caller's
+ * classified: the route builds the EXPLAIN only for a statement the engine's plan statement function accepts and never runs the caller's
  * statement (#201). A plan asked by request (`explain` `"by-request"`) sends the caller's statement itself, trusting the
  * engine's execute to plan it without running it, so it is classified, and in every mode and with any field it runs
  * only where the verdict is `run`: a statement the verdict confirms or refuses is answered 400 with
@@ -137,7 +137,7 @@ export interface RunGateRequest {
   readonly confirmation: unknown;
   /**
    * Whether the request asks for a plan rather than a run, and how: `false` for a run; `"built"` for a plan whose
-   * statement the route builds from the submitted one with the format's strategy, never running it, which is not
+   * statement the route builds from the submitted one with the engine's plan statement function, never running it, which is not
    * classified; `"by-request"` for a plan asked by sending the submitted statement itself with the execute request field
    * `plan`, which runs only where the verdict is `run`.
    */

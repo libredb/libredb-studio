@@ -659,13 +659,6 @@ export function offersSchemaDiagram(
 // ============================================================================
 
 /**
- * Dialect discriminant for client-side EXPLAIN handling (issue #194).
- * Each id selects one strategy module in `src/lib/explain`. Extended per
- * provider as explain support lands.
- */
-export type ExplainFormat = "plan-rows";
-
-/**
  * How deep an engine's container chain is, in the TYPE rather than only in a derivation.
  *
  * Phase 1's tree models zero, one or two levels and `containerDepth()` answers `0 | 1 | 2`, so a

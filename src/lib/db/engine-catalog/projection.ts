@@ -1292,18 +1292,15 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
 /**
  * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above and the
  * declaration's own query language, dialect name, explain format and object model, a frozen copy of each, how its
- * explain format's plan is asked as `planOfferOf` reads it of the format and the declaration's composed plan
- * (`composeEditorFacts`), and the tokenizer and completion table it states beside one of `besideLanguages`, the editor
- * languages Studio holds (`besideCompletionOf`), which its editor language's entry carries for it alone. `planOfferOf`
- * is the server's reader of a format (`formatPlanOffer` in src/lib/plan/server-plan.ts), handed in so the projection
- * loads no explain strategy; the offer it answers carries no function name.
+ * explain format's plan is asked as the declaration's composed plan (`composeEditorFacts`) states it
+ * (`declaredPlanOffer`), whatever the format's name, and the tokenizer and completion table it states beside one of
+ * `besideLanguages`, the editor languages Studio holds (`besideCompletionOf`), which its editor language's entry carries
+ * for it alone. The plan offer carries no function name.
  *
- * @throws {Error} When two declarations state the same `id`, naming it, every refusal of the projections it reads, and
- * every refusal of `planOfferOf`.
+ * @throws {Error} When two declarations state the same `id`, naming it, and every refusal of the projections it reads.
  */
 export function projectClientFacts(
   declarations: readonly ClientDeclaration[],
-  planOfferOf: (format: string, plan: ComposedEditorPlan) => PlanOffer,
   besideLanguages: readonly string[] = [],
 ): ClientFacts {
   const ordered = inIdOrder(declarations);
@@ -1337,7 +1334,7 @@ export function projectClientFacts(
         queryLanguage: editor.language.queryLanguage,
         queryDialect: editor.dialect?.name ?? null,
         explainFormat,
-        plan: explainFormat === null ? null : planOfferOf(explainFormat, plan),
+        plan: explainFormat === null ? null : declaredPlanOffer(plan),
       },
       queryEditor,
       besideCompletion: besideCompletionOf(editor.language, besideLanguages),

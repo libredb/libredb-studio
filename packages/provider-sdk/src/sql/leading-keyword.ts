@@ -4,13 +4,13 @@
  * Extracted from the query prefix reader (`./select-prefix.ts`, then Studio's), which asked it to decide whether
  * a statement can be wrapped in an EXPLAIN. Studio's `lib/db` needs the same tolerance to
  * classify a statement before injecting a LIMIT, where getting it wrong is worse:
- * a comment-led SELECT reaches the server unbounded (#275). Neither layer can own
- * the primitive - `lib/db` importing from `lib/explain` inverts today's dependency
+ * a comment-led SELECT reaches the server unbounded (#275). Neither layer could own
+ * the primitive - `lib/db` importing from Studio's explain layer inverted the dependency
  * direction, and a second copy of the pattern below would eventually lose the
  * reasoning attached to it - so it lived in Studio's src/lib/sql, beside the other
  * dialect-agnostic SQL-text utilities, with both layers above it, and now lives in
  * the provider SDK's sql entry, so a provider package reads with it too. Callers in
- * Studio: `lib/explain`'s prefix classifier, `db/utils/query-limiter`'s statement typing and already-bounded
+ * the SDK: the query prefix reader (`./select-prefix.ts`); in Studio: `db/utils/query-limiter`'s statement typing and already-bounded
  * probes, `sql-base`'s read-only and schema-modifying predicates, and the MSSQL
  * `TOP` splice.
  *

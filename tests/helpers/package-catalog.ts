@@ -298,7 +298,7 @@ export function withSchemaRefresh(source: string): (engine: EditableEngine) => v
   };
 }
 
-/** An explain format of a planted engine's own, generated at run time, so no case names a format Studio holds. */
+/** An explain format of a planted engine's own, generated at run time, so no case names a format a shipped engine declares. */
 export function plantedPlanFormat(): string {
   return `acme-plan-${randomUUID().slice(0, 8)}`;
 }

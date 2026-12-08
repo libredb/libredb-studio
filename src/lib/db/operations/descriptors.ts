@@ -14,15 +14,15 @@
  * what it was.
  *
  * Plan inspection and plan execution are DISTINCT descriptors whose
- * ids are derived from the explain seam's modes (`ExplainMode`,
- * src/lib/explain) — renaming a mode breaks these ids at compile time — and
+ * ids are derived from the plan modes of the SDK's plan entry (`PlanMode`,
+ * `@libredb/provider-sdk/plan`): renaming a mode breaks these ids at compile time, and
  * the executing variant is default-denied because EXPLAIN ANALYZE runs the
  * statement (epic #325 product decision).
  */
 
 import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
-import type { ExplainMode } from "@/lib/explain";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { OperationRegistry } from "./registry";
 import { declaredLanguageReadDescriptor } from "./declared-language-read";
 import { declaredReadingDescriptor } from "./declared-reading";
@@ -30,7 +30,7 @@ import { servedLanguageAdmission, servedLanguageData } from "./served-language-d
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
 import type { RegistrableOperationDescriptor } from "./types";
 
-type ExplainOperationId = `sql.explain.${ExplainMode}`;
+type ExplainOperationId = `sql.explain.${PlanMode}`;
 const PLAN_INSPECTION_ID: ExplainOperationId = "sql.explain.estimate";
 const PLAN_EXECUTION_ID: ExplainOperationId = "sql.explain.analyze";
 
@@ -71,10 +71,10 @@ export const sqlQueryReadDescriptor: RegistrableOperationDescriptor = {
  *
  * It requires NO provider capability, and that is a correction rather than a
  * relaxation. `supportsExplain` is the EDITOR's capability: it is what decides
- * whether the Explain button and tab are rendered and which strategy module in
- * `src/lib/explain` reads the result. The agent's plan path does not go through
- * any of that. `composed-sql.ts` says so in its own header: the editor's explain
- * strategy is deliberately not reused here, because it is chosen by a capability the
+ * whether the Explain button and tab are rendered, and the engine's declared plan
+ * (src/lib/plan/server-plan.ts) builds and draws it. The agent's plan path does not go through
+ * any of that. `composed-sql.ts` says so in its own header: the editor's plan
+ * statement is deliberately not reused here, because it is selected by the explain format the
  * editor's provider measures and can emit the EXECUTING form. The agent composes its
  * own estimating form per dialect, and
  * `composeEstimatingExplain` REFUSES a dialect it has not verified

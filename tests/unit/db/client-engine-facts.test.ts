@@ -33,8 +33,6 @@ import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/s
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { dialectGeneratorRefusal, DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import { offersCodeGeneration, offersCountQuery, offersSqlExport, type ProviderCapabilities } from "@/lib/db/types";
-import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
-import { formatPlanOffer } from "@/lib/plan/server-plan";
 import { MARKER, stringsOf } from "../../helpers/client-facts-census";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { shippedEngines } from "../../helpers/shipped-engines";
@@ -125,17 +123,20 @@ function plantedTexts() {
   };
 }
 
+/** The explain format the rich planted engine states, its own, generated at run time. */
+const RICH_PLAN_FORMAT = plantedPlanFormat();
+
 /**
  * The rich planted engine: a declared display name, a fence alias, a consent deadline, query language `json` with no
- * dialect in the bundled `json` editor language, an explain format Studio holds, an object model, statement language
- * data with an agent part, field rules and a credential warning.
+ * dialect in the bundled `json` editor language, an explain format of its own (`RICH_PLAN_FORMAT`) and nothing of its
+ * plan, an object model, statement language data with an agent part, field rules and a credential warning.
  */
 function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<StatementLanguageData>) {
   return admittedManifest("acmeclientrich", (engine: EditableEngine) => {
     (engine as Record<string, unknown>).displayName = texts.displayName;
     engine.editor.fenceAliases = ["acmeclientfence"];
     engine.editor.consentDeadline = { chip: texts.chip, sentence: texts.sentence };
-    engine.editor.explainFormat = EXPLAIN_FORMATS[0];
+    engine.editor.explainFormat = RICH_PLAN_FORMAT;
     engine.editor.language = {
       queryLanguage: "json",
       monacoId: "json",
@@ -239,7 +240,7 @@ describe("client engine facts", () => {
     ] as const) {
       const record = recordOf(catalog, id);
       const declaration = manifest.engines[0] as ClientDeclaration;
-      expect(record.client).toStrictEqual(projectClientFacts([declaration], formatPlanOffer)[id]);
+      expect(record.client).toStrictEqual(projectClientFacts([declaration])[id]);
       expect([id, unfrozen(record.client)]).toEqual([id, []]);
       expect(record.client.displayName).toBe(record.displayName);
     }
@@ -254,7 +255,7 @@ describe("client engine facts", () => {
     expect(rich.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.json);
     expect(rich.editor.tabEditor).toEqual({ monacoId: "json" });
     expect(rich.editor.language).toEqual(HELD_EDITOR_LANGUAGES.json);
-    expect(rich.editor.explainFormat).toBe(EXPLAIN_FORMATS[0]);
+    expect(rich.editor.explainFormat).toBe(RICH_PLAN_FORMAT);
     expect(rich.languageConfirmation).toEqual({
       name: data.name,
       confirmation: composeStatementLanguageData(data).confirmation,
@@ -268,7 +269,7 @@ describe("client engine facts", () => {
     expect([plain.objectModel, plain.languageConfirmation, plain.editor.explainFormat]).toEqual([null, null, null]);
     expect(plain.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.sql);
     expect(recordOf(catalog, "acmeclientnosql").client).toStrictEqual(
-      projectClientFacts([manifests.nosql.engines[0] as ClientDeclaration], formatPlanOffer).acmeclientnosql,
+      projectClientFacts([manifests.nosql.engines[0] as ClientDeclaration]).acmeclientnosql,
     );
     // The SQL writing the declaration states, each function as its name, and null where it leaves it out.
     expect(plain.sqlWriting).toStrictEqual(manifests.plain.engines[0].sqlWriting ?? null);
@@ -306,7 +307,7 @@ describe("client engine facts", () => {
     expect(Object.hasOwn(declaration, "sqlWriting")).toBe(false);
     expect(Object.hasOwn(declaration, "migrationDdl")).toBe(false);
 
-    const entry = projectClientFacts([declaration], formatPlanOffer).acmeclientnosql;
+    const entry = projectClientFacts([declaration]).acmeclientnosql;
     expect(entry?.sqlWriting).toBeNull();
     expect(entry?.migrationDdl).toBeNull();
   });
@@ -339,30 +340,13 @@ describe("client engine facts", () => {
   test("an entry states how its plan is asked, and none where it states no format", () => {
     const { catalog } = plantedCatalog(plantedTexts(), acmereadData("acmeclientplanql"));
     expect(recordOf(catalog, "acmeclientplain").client.editor.plan).toBeNull();
-    expect(recordOf(catalog, "acmeclientrich").client.editor.plan).toStrictEqual(heldPlanOffer(EXPLAIN_FORMATS[0]));
-    // Each format Studio holds is asked as its strategy asks it, and when: a statement of the engine's own language or
-    // the editor's statement sent with plan, beside every run or only on demand, while the person types or not.
-    const declaration = admittedManifest("acmeclientplan").engines[0] as ClientDeclaration;
-    for (const format of EXPLAIN_FORMATS) {
-      const strategy = getExplainStrategy(format);
-      if (strategy === null) throw new Error(`Studio holds no strategy for ${format}`);
-      const stated = { ...declaration, editor: { ...declaration.editor, explainFormat: format } };
-      const offer = projectClientFacts([stated], formatPlanOffer).acmeclientplan.editor.plan;
-      expect([format, offer]).toEqual([
-        format,
-        {
-          asked: strategy.planByRequest === true ? "request" : "statement",
-          background: strategy.backgroundPlan !== false,
-          liveEstimate: strategy.liveEstimate === true,
-        },
-      ]);
-      expect([format, Object.isFrozen(offer)]).toEqual([format, true]);
-    }
-    // Each fact both ways is held on declared plans, by the test below.
-    // A format the registry holds no strategy for is no format the registry reads, refused by name.
-    expect(() => heldPlanOffer("acme-unheld-plan")).toThrow(
-      'LibreDB Studio holds no explain strategy for the explain format "acme-unheld-plan": a host defect, since a format it holds none for is read by its engine\'s declaration.',
-    );
+    // The rich engine states a format and nothing of its plan, so its plan is asked by request, beside no run and never
+    // while the person types.
+    expect(recordOf(catalog, "acmeclientrich").client.editor.plan).toStrictEqual({
+      asked: "request",
+      background: false,
+      liveEstimate: false,
+    });
   });
 
   test("an entry states how its plan is asked from its declaration, and carries no function name", () => {
@@ -384,10 +368,7 @@ describe("client engine facts", () => {
     ];
     for (const [label, plan, offer] of cases) {
       const editor = { ...declaration.editor, explainFormat: format, ...(plan === undefined ? {} : { plan }) };
-      const entry = projectClientFacts(
-        [{ ...declaration, editor } as unknown as ClientDeclaration],
-        formatPlanOffer,
-      ).acmeclientplan;
+      const entry = projectClientFacts([{ ...declaration, editor } as unknown as ClientDeclaration]).acmeclientplan;
       expect<unknown>([label, entry?.editor.plan]).toEqual([label, offer]);
       expect([label, Object.isFrozen(entry?.editor.plan)]).toEqual([label, true]);
       // The entry is the browser's: no function name reaches it.
@@ -420,7 +401,7 @@ describe("client engine facts", () => {
       const record = recordOf(catalog, id);
       const declaration = manifest.engines[0] as ClientDeclaration;
       expect([id, record.client.editor.offersSchemaDiagram]).toEqual([id, offered]);
-      expect(record.client).toStrictEqual(projectClientFacts([declaration], formatPlanOffer)[id]);
+      expect(record.client).toStrictEqual(projectClientFacts([declaration])[id]);
     }
     // Vacuity: only the edit tells the two declarations apart here.
     expect("withholdsSchemaDiagram" in manifests.offering.engines[0].editor).toBe(false);
@@ -619,7 +600,7 @@ describe("client engine facts", () => {
     expect(() => clientFactsOf({ ...source, binding: { ...source.binding, queryLanguage: "acmenolanguage" } })).toThrow(
       'acmeclientkeys: the query language "acmenolanguage" is not one Studio holds a tab type for.',
     );
-    expect(() => projectClientFacts([declaration, declaration], formatPlanOffer)).toThrow(
+    expect(() => projectClientFacts([declaration, declaration])).toThrow(
       'The engine id "acmeclientkeys" is declared twice.',
     );
   });

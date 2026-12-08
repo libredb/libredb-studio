@@ -41,9 +41,10 @@
  * - R8c: any other identifier with a whole segment, or a run of adjacent segments, (split at `_` and at case changes,
  *   then lowercased) that is an engine id: `libredbThing` and `libreDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
  *   R5c, so an imported name is read where the file uses it.
- * - R8d: a string literal or literal type that is an `ExplainFormat` id, or starts with an engine id and a `-`
- *   (`"postgres-json"`), and any identifier with a whole segment that is an engine's alias rather than its id (`PG_`):
- *   a plan format names its engine, so the core asks the format's explain strategy instead of matching the id.
+ * - R8d: a string literal or literal type that starts with an engine id and a `-` (`"postgres-json"`), and any
+ *   identifier with a whole segment that is an engine's alias rather than its id (`PG_`): a plan format names its
+ *   engine, so the core reads the engine's declared plan instead of matching the id. That no core file spells a format
+ *   a shipped engine declares is held for the whole of src by tests/unit/lib/no-engine-branches.test.ts.
  * - R9: a read of a server member the run resolver answers for an engine (`RUN_RESOLVED_SERVER_MEMBERS`) through a
  *   family resolver, so an engine's facet is never bypassed: the receiver chain starts at a call to
  *   `agentLanguagePack`, `languageServerPack` or `languageServer`, under any import name or off a namespace, or at a
@@ -369,25 +370,6 @@ type Planted = Readonly<Record<string, string>>;
 const read = (file: string): string => readFileSync(join(ROOT, file), "utf8");
 const textOf = (file: string, planted: Planted): string => planted[file] ?? read(file);
 
-/**
- * The `ExplainFormat` ids, read off the type in `src/lib/db/types.ts`, a union of string literals or a lone one, so a
- * format added there is held the day it lands (R8d).
- */
-const EXPLAIN_FORMATS: ReadonlySet<string> = (() => {
-  const formats = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeAliasDeclaration(node) && node.name.text === "ExplainFormat") {
-      const members = ts.isUnionTypeNode(node.type) ? node.type.types : [node.type];
-      for (const member of members) {
-        if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) formats.add(member.literal.text);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(parse("src/lib/db/types.ts", read("src/lib/db/types.ts")));
-  return formats;
-})();
-
 /** The name of the innermost function, method, class, variable, type alias or interface around `node`. */
 function declarationOf(node: ts.Node): string {
   for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
@@ -573,8 +555,7 @@ function coreFileFindings(
         if (isPropertyName(node)) add(node, "R8b", node.text);
         else add(node, "R8a", literal);
       }
-      if (!isSpecifier && (EXPLAIN_FORMATS.has(node.text) || ENGINE_PREFIXED.test(node.text)))
-        add(node, "R8d", literal);
+      if (!isSpecifier && ENGINE_PREFIXED.test(node.text)) add(node, "R8d", literal);
     }
     if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
       if (PLAN_STAGE.test(node.text)) add(node, "R1d", JSON.stringify(node.text));
@@ -1228,12 +1209,6 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#LIBREDB_SCAN_STEP: R8c LIBREDB_SCAN_STEP`,
     ]);
     expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
-  });
-
-  test("the plan format ids R8d holds are the whole ExplainFormat union", () => {
-    // `plan-rows` is the one id no engine prefix catches, so only the union names it.
-    expect(EXPLAIN_FORMATS.size).toBeGreaterThan(0);
-    expect(EXPLAIN_FORMATS.has("plan-rows")).toBe(true);
   });
 
   test("an overridable member read through a family resolver, an alias, a pattern or a projection fails R9", () => {

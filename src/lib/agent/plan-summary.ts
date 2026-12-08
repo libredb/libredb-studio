@@ -51,8 +51,8 @@ export type { AgentPlanAccess, AgentPlanSummary } from "@libredb/provider-sdk/ag
  *   overlay's plan estimate is written in the declared format's grammar, and a session states an alternative only where
  *   its server refused that grammar, so the overlay's reading was never verified against the alternative's plan.
  * - On the format the engine's record supports, the plan reading the engine's agent overlay declares, composed in its
- *   dialect (`engineServerDialect`), which is `"unverified"` where it declares none. Whether Studio's explain registry
- *   holds the format does not matter: the registry builds and draws a plan, and never reads one for the agent.
+ *   dialect (`engineServerDialect`), which is `"unverified"` where it declares none. The engine's declared plan
+ *   functions build and draw a plan, and never read one for the agent.
  *
  * So this seam names no format and no engine.
  *

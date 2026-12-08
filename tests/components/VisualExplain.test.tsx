@@ -774,7 +774,7 @@ describe("VisualExplain with an estimated plan", () => {
 });
 
 // ============================================================================
-// A plan without costing (SQLite's plan, drawn by its package, and every other tree strategy)
+// A plan without costing (SQLite's plan, drawn by its package, and every other plan drawn as a tree)
 // ============================================================================
 
 describe("a plan without costing", () => {

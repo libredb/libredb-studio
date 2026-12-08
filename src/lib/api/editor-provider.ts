@@ -297,8 +297,8 @@ function editorStatementNotOffered(): FacetNotOfferedError {
  * Refuses an editor statement on an engine whose record does not offer one (`offers.editorStatements`), its package's
  * execute serving only the read-only statement session (clause C-118), first, before any field is read; then the first
  * request field of an editor statement that `engine`'s record does not offer, by name; each before the confirmation
- * gate and any open. The fields are a plan (`explain`), whose statement the strategy of the format the record's console
- * target supports builds, the one a package's record offers (docs/providers/CONTRACT.md, clause M-48); a key-space
+ * gate and any open. The fields are a plan (`explain`), whose statement the engine's declared plan builds or asks by
+ * request in the format the record's console target supports, the one a package's record offers (docs/providers/CONTRACT.md, clause M-48); a key-space
  * `database`, which a package engine's record offers where its walk names a numbered database and its grant opens no
  * local file (`EngineOffers.database`); a server-level `catalog`, which only a connection that serves catalog sessions
  * takes, refused on every other by `assertCatalogServed`'s `DatabaseConfigError` (src/lib/db/catalog-scope.ts); and an

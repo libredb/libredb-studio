@@ -5,8 +5,8 @@
  * so the schema names no engine; Studio holds the membership rule here, on its own side. A query dialect is no held
  * name: an engine names its own (M-50), and the catalog's set rules refuse one another package states or Studio's held
  * editor tables hold (`catalogConflicts`, C-106). Nor is an explain format: it is the package's own name for a plan
- * grammar its session may state, admitted by its form, and read by the engine's declaration where Studio's explain
- * registry holds no strategy for it (src/lib/plan/server-plan.ts).
+ * grammar its session may state, admitted by its form, and read by the engine's declaration whatever its name
+ * (src/lib/plan/server-plan.ts).
  *
  * `unheldNamePointers` is pure and engine-neutral: it reads the tables it is handed (`HeldNames`), never one of
  * Studio's, so admission's import closure stays free of every table keyed by engine id. Boot hands admission Studio's

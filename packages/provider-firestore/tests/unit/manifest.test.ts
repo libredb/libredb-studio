@@ -32,10 +32,11 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the Explain button's format is Studio's plan-rows where the legacy declaration named firestore-explain, the count query stays offered, and no generator or caution is stated", () => {
+  test("the Explain button's format is the package's own plan-rows where the legacy declaration named firestore-explain, the count query stays offered, and no generator or caution is stated", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
-    // Studio's engine-neutral plan-rows: the statement is sent with the execute request field plan and planned by the
-    // package, where the legacy strategy was Studio's code reading the legacy parser.
+    // The package's own name, plan-rows: the manifest names no plan function, so the statement is sent with the execute
+    // request field plan and planned by the package, and Studio draws the rows it answers, where the legacy strategy was
+    // Studio's code reading the legacy parser.
     expect(legacyDeclaration.editor.explainFormat).toBe("firestore-explain");
     expect(engine?.editor.explainFormat).toBe("plan-rows");
     expect(legacyDeclaration.editor.dialect.offersCountQuery).toBe(true);
@@ -45,8 +46,8 @@ describe("the manifest", () => {
   });
 
   test("the plan is asked by request, and the execute honours plan", () => {
-    // Studio's plan-rows format is asked by request: the statement is sent with the execute request field plan, so no
-    // plan statement function is named and the execute honours plan.
+    // The plan is asked by request because the manifest names no plan statement function: the statement is sent with
+    // the execute request field plan, and the execute honours plan.
     expect(engine?.editor.plan?.statement).toBeUndefined();
     expect(manifest.calls.console.execute.honours).toContain("plan");
   });

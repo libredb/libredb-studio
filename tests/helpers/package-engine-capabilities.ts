@@ -7,7 +7,8 @@
  * written here:
  * - `acmecapsplain`: the SDK's minimal declaration, SQL with no dialect, no explain format and no object model;
  * - `acmecapsdialect`: a query dialect of its own (`plantedDialect`), written in the JSON editor language Studio holds
- *   of its own with Studio's facts for it, so the composition admits it, and the first explain format Studio holds;
+ *   of its own with Studio's facts for it, so the composition admits it, and an explain format of its own
+ *   (`PLANTED_DIALECT_PLAN_FORMAT`);
  * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, row actions, a walk
  *   scope and a masked kind, and a query dialect of its own whose row names the request functions that write the row
  *   actions' requests, functions its package exports and no case calls;
@@ -34,13 +35,13 @@ import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
   packageRow,
+  plantedPlanFormat,
   rawManifest,
   VALIDATOR,
 } from "./package-catalog";
@@ -183,6 +184,9 @@ export function plantedDialect() {
   } as const;
 }
 
+/** The explain format the planted dialect engine states, its own, generated at run time. */
+export const PLANTED_DIALECT_PLAN_FORMAT = plantedPlanFormat();
+
 /** `engine` stating `plantedDialect()` in the JSON editor language, with the facts Studio holds for that language. */
 function withPlantedDialect(engine: EditableEngine): void {
   const { name, row } = plantedDialect();
@@ -193,7 +197,7 @@ function withPlantedDialect(engine: EditableEngine): void {
     monacoId: "json",
     accent: language.accent,
   };
-  engine.editor.explainFormat = EXPLAIN_FORMATS[0];
+  engine.editor.explainFormat = PLANTED_DIALECT_PLAN_FORMAT;
 }
 
 /** `engine` declaring `model`, a copy of it. */

@@ -16,8 +16,8 @@
  *    read, `estimatedRows: null` where the row states none, so an unanalysed table is listed as having no estimate,
  *    and one limit note (`EVAL_PACKAGE_LIMIT_NOTE`) in place of per-column statistics;
  *  - its foreign keys: read from a columns row that states `referenced_table` and `referenced_column`;
- *  - its plans: an explain format of its own (`EVAL_PACKAGE_EXPLAIN_FORMAT`), which Studio holds no strategy for, so
- *    its plan is asked and read through the package's functions: its plan statement is the planted estimating prefix
+ *  - its plans: an explain format of its own (`EVAL_PACKAGE_EXPLAIN_FORMAT`), whose plan is asked and read through the
+ *    package's functions: its plan statement is the planted estimating prefix
  *    (`PLANTED_ESTIMATE_PREFIX`) in front of the statement, and its uncosted plan reading reads each row's `detail`, a
  *    leading `SEARCH` as an indexed step and a leading `SCAN` as a full read, and counts every other row as a step it
  *    did not read;
@@ -84,7 +84,7 @@ export const EVAL_PACKAGE_STATISTICS_PROBE = `SELECT name FROM ${EVAL_PACKAGE_CA
 /** What the package says once of its statistics, in place of a per-column gap. */
 export const EVAL_PACKAGE_LIMIT_NOTE = "This engine records no per-column distinct count or null fraction.";
 
-/** The package's own explain format, a name Studio holds no explain strategy for. */
+/** The package's own explain format, a name no shipped engine declares. */
 const EVAL_PACKAGE_EXPLAIN_FORMAT = "acme-eval-plan";
 
 /** The package's one relation kind, by the word its catalog rows carry. */

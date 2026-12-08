@@ -19,8 +19,7 @@
  * its engine's catalog entry. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
  * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
  *
- * And no client module reaches a plan strategy, a module of src/lib/explain/ other than the neutral ones
- * `NEUTRAL_EXPLAIN_MODULES` lists, the server's plan seam (src/lib/plan/server-plan.ts) or Studio's row drawing
+ * And no client module reaches the server's plan seam (src/lib/plan/server-plan.ts) or Studio's row drawing
  * (src/lib/plan/row-drawing.ts): the server builds a plan statement, declines one with its sentence and draws the plan,
  * and the browser draws the plan it is handed.
  *
@@ -70,16 +69,9 @@ const LIBRARY_COMPONENTS = "src/workspace/library-components.tsx";
 const SDK = "packages/provider-sdk/";
 /** Studio's one Monaco binding of a completion table an engine states as data. */
 const DECLARED_COMPLETIONS = "src/lib/editor/declared-completions.ts";
-/** The directory of the plan strategies: each format's statement builder, its decline sentences and its reader. */
-const EXPLAIN_DIRECTORY = "src/lib/explain/";
-/**
- * The modules of `EXPLAIN_DIRECTORY` a client module may reach: none, since the plan's types, the view's wording of a
- * plan's amounts and the query prefix reader are the SDK's (`@libredb/provider-sdk/plan` and `/sql`).
- */
-const NEUTRAL_EXPLAIN_MODULES: readonly string[] = [];
 /** The editor's pre-screen before it asks for a built plan: whether a text leads with SELECT or WITH. */
 const SELECT_PREFIX_SCREEN = "src/lib/sql/select-prefix.ts";
-/** The server's plan seam, which asks a format's strategy to build, decline and draw a plan. */
+/** The server's plan seam, which asks an engine's declared plan functions to build, decline and draw a plan. */
 const SERVER_PLAN_SEAM = "src/lib/plan/server-plan.ts";
 /** Studio's row drawing, what the server's plan seam draws for an engine whose package names no renderer. */
 const ROW_DRAWING = "src/lib/plan/row-drawing.ts";
@@ -437,16 +429,12 @@ describe("the browser's import graph", () => {
   test("no client module reaches the server's plan seam or Studio's row drawing", () => {
     const tree = repositoryTree();
     const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
-    const isPlanReader = (file: string) =>
-      file === SERVER_PLAN_SEAM ||
-      file === ROW_DRAWING ||
-      (file.startsWith(EXPLAIN_DIRECTORY) && !NEUTRAL_EXPLAIN_MODULES.includes(file));
+    const isPlanReader = (file: string) => file === SERVER_PLAN_SEAM || file === ROW_DRAWING;
     expect(
       importersOf(reached, isPlanReader).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
     ).toEqual([]);
-    // Vacuity: the seam, the row drawing and every neutral module are tracked, and the editor reaches its pre-screen.
-    for (const file of [SERVER_PLAN_SEAM, ROW_DRAWING, ...NEUTRAL_EXPLAIN_MODULES])
-      expect([file, tree.has(file)]).toEqual([file, true]);
+    // Vacuity: the seam and the row drawing are tracked, and the editor reaches its pre-screen.
+    for (const file of [SERVER_PLAN_SEAM, ROW_DRAWING]) expect([file, tree.has(file)]).toEqual([file, true]);
     expect(reached.parent.has(SELECT_PREFIX_SCREEN)).toBe(true);
   }, 60_000);
 

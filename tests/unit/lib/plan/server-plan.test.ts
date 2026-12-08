@@ -1,41 +1,32 @@
 /**
  * The server's plan seam (src/lib/plan/server-plan.ts): how an engine's plan is asked, the plan statement built or
  * declined with its sentence, the three checks a built statement is held to, and the plan drawn from the rows its
- * request answered. A format the registry holds is read by the registry's strategy, found at run time
- * (`EXPLAIN_FORMATS`), whatever the engine declares; any other format is read by the engine's declaration: its plan
- * functions where it names them (`editor.plan.statement` and `render`, the planted table of
- * tests/helpers/package-catalog.ts), and otherwise a plan asked by request and drawn as rows. The engines are planted
- * (tests/helpers/planted-sql-engine.ts). The registry holds no format whose statement it builds, so the three checks
- * are held here on a declared function's statement alone.
+ * request answered. Every format is read by the engine's declaration, whatever its name: its plan functions where it
+ * names them (`editor.plan.statement` and `render`, the planted table of tests/helpers/package-catalog.ts), and
+ * otherwise a plan asked by request and drawn as rows (`drawPlanRows`). The engines are planted
+ * (tests/helpers/planted-sql-engine.ts), each stating a format of its own generated at run time (`plantedPlanFormat`).
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PlanStatementFunction, ProviderFunction } from "@libredb/provider-sdk/calls";
 import { logger } from "@/lib/logger";
-import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import { drawPlanRows } from "@/lib/plan/row-drawing";
 import { planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import {
   PLANTED_PLAN_FUNCTIONS,
+  plantedPlanFormat,
   withExplainFormat,
   withPlan,
   withPlanByRequest,
 } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
-/** The first format the registry holds whose strategy states `planByRequest`. */
-const HELD_BY_REQUEST = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest === true) as string;
+/** The format of `BY_REQUEST`, its own, generated at run time. */
+const BY_REQUEST_FORMAT = plantedPlanFormat();
 
-/** A planted engine whose plan is asked by request in a format the registry holds, its execute honouring `plan`. */
-const BY_REQUEST = plantedSqlEngine({ edit: withExplainFormat(HELD_BY_REQUEST), honours: ["plan"] }).record;
-
-/** The held strategy of `format`. */
-function strategyOf(format: string) {
-  const strategy = getExplainStrategy(EXPLAIN_FORMATS.find((name) => name === format));
-  if (strategy === null) throw new Error(`Studio holds no strategy for ${format}`);
-  return strategy;
-}
+/** A planted engine that states a format and nothing of its plan, so it is asked by request, its execute honouring `plan`. */
+const BY_REQUEST = plantedSqlEngine({ edit: withExplainFormat(BY_REQUEST_FORMAT), honours: ["plan"] }).record;
 
 /** The grammar of `engine`'s record. */
 function grammarOf(engine: typeof BY_REQUEST) {
@@ -65,17 +56,12 @@ afterEach(() => {
 });
 
 describe("planOfferOf", () => {
-  test("an engine whose plan is asked by request is asked by request, with its format's background and live estimate", () => {
-    const strategy = strategyOf(HELD_BY_REQUEST);
-    expect(planOfferOf(BY_REQUEST)).toEqual({
-      asked: "request",
-      background: strategy.backgroundPlan !== false,
-      liveEstimate: strategy.liveEstimate === true,
-    });
+  test("an engine whose plan is asked by request is asked by request, beside no run and never while the person types", () => {
+    expect(planOfferOf(BY_REQUEST)).toEqual({ asked: "request", background: false, liveEstimate: false });
   });
 
   test("an engine whose record offers no plan has no offer", () => {
-    const unhonoured = plantedSqlEngine({ edit: withExplainFormat(HELD_BY_REQUEST) }).record;
+    const unhonoured = plantedSqlEngine({ edit: withExplainFormat(BY_REQUEST_FORMAT) }).record;
     expect([planOfferOf(plantedSqlEngine().record), planOfferOf(unhonoured)]).toEqual([null, null]);
   });
 });
@@ -100,19 +86,18 @@ describe("planStatementOf", () => {
   });
 
   test("a format planned by request builds no statement", () => {
-    expect(() => planStatementOf(BY_REQUEST, HELD_BY_REQUEST, "SELECT 1", "estimate")).toThrow(
+    expect(() => planStatementOf(BY_REQUEST, BY_REQUEST_FORMAT, "SELECT 1", "estimate")).toThrow(
       "is planned by request and builds none",
     );
   });
 });
 
-describe("a format the registry does not hold", () => {
-  test("a format the registry does not hold is asked of the engine's declared functions", () => {
+describe("the engine's declaration", () => {
+  test("a format is asked of the engine's declared functions", () => {
     const calls: Calls = {};
     const planted = plantedSqlEngine({ edit: withPlan(), functions: recording(PLANTED_PLAN_FUNCTIONS, calls) });
     const { record } = planted;
     const format = record.client.editor.explainFormat as string;
-    expect(getExplainStrategy(format)).toBeNull();
 
     expect(planOfferOf(record)).toEqual({ asked: "statement", background: true, liveEstimate: false });
     expect(planStatementOf(record, format, "SELECT 1", "analyze")).toEqual({ statement: "EXPLAIN SELECT 1" });
@@ -166,29 +151,24 @@ describe("a format the registry does not hold", () => {
   });
 });
 
-describe("the registry branch", () => {
-  test("a format the registry holds is read by the registry, whatever the engine declares", () => {
-    const thrown = () => {
-      throw new Error("a declared plan function was called for a format the registry holds");
-    };
+describe("a format's name", () => {
+  test("a format's name selects no reader: an engine that names its format plan-rows and declares its plan functions is planned and drawn by them", () => {
+    const calls: Calls = {};
     const record = plantedSqlEngine({
-      edit: withPlan(HELD_BY_REQUEST),
-      functions: { plantedPlanStatement: thrown, plantedPlanRender: thrown },
+      edit: withPlan("plan-rows"),
+      functions: recording(PLANTED_PLAN_FUNCTIONS, calls),
       honours: ["plan"],
     }).record;
-    const strategy = strategyOf(HELD_BY_REQUEST);
-    expect(planOfferOf(record)).toEqual(heldPlanOffer(HELD_BY_REQUEST));
-    // The registry's strategy plans the caller's statement by request, where the declared statement function would
-    // have built one.
-    expect(() => planStatementOf(record, HELD_BY_REQUEST, "SELECT 1", "estimate")).toThrow(
-      "is planned by request and builds none",
-    );
-    const rows = [{ bytes_processed: 1536, bytes_processed_human: "1.5 KB" }];
-    const plan = planOf(record, HELD_BY_REQUEST, rows);
-    expect(plan).not.toBeNull();
-    expect(plan).toEqual(strategy.toPlan(strategy.extractPlan({ rows })));
+    expect(planOfferOf(record)).toEqual({ asked: "statement", background: true, liveEstimate: false });
+    expect(planStatementOf(record, "plan-rows", "SELECT 1", "estimate")).toEqual({ statement: "EXPLAIN SELECT 1" });
+    const rows = [{ step: "SCAN t" }];
+    expect(planOf(record, "plan-rows", rows)).toEqual({ root: { label: "Planted plan", children: [] }, raw: rows });
+    expect(calls.plantedPlanStatement).toEqual([["plan-rows", "SELECT 1", "estimate", grammarOf(record)]]);
+    expect(calls.plantedPlanRender).toEqual([["plan-rows", rows]]);
   });
+});
 
+describe("a declared function's checks", () => {
   const BUILDS: [string, (statement: string) => string][] = [
     ["two statements", (statement) => `EXPLAIN ${statement}; DELETE FROM t`],
     ["another leading word", (statement) => statement],
