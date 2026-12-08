@@ -2,7 +2,8 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio)](https://artifacthub.io/packages/search?repo=libredb-studio)
 
-Web-based SQL IDE for cloud-native teams supporting forty-two engines - PostgreSQL, MySQL, SQLite, libSQL, DuckDB, Oracle, Db2 LUW, SQL Server, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark, Apache Cassandra, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB, InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B.
+Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines.
+Each engine is served by a provider package the image bundles, and [docs/DATABASE_PROVIDERS.md](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md) lists them all.
 
 ## Prerequisites
 
@@ -40,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.121 \
+  --version 0.1.122 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -341,7 +342,7 @@ The chart renders no affinity annotation itself.
 ## Trusting a private CA
 
 When the OIDC issuer or Vault uses a certificate from an internal CA, Node.js rejects it unless the CA is added to `NODE_EXTRA_CA_CERTS`.
-A database connection takes its CA in its own TLS settings instead, except where the provider's page under [docs/providers](https://github.com/libredb/libredb-studio/tree/main/docs/providers) says `ssl.caCert` is not honoured; such a database needs this too.
+A database connection whose engine offers the `verify-ca` or `verify-full` TLS mode takes its CA in its own TLS settings instead (each engine's TLS modes are in [docs/DATABASE_PROVIDERS.md](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md)); a connection to a database behind an internal CA without one of those modes needs this too.
 Mount the CA from a ConfigMap or Secret already in the namespace with `extraVolumes` and `extraVolumeMounts`, and point the variable at the file through `extraEnv`:
 
 ```yaml
@@ -489,7 +490,7 @@ extraEnv:
 ```
 
 …but it **does not work with the published image**: that world is absent from the container image and
-the npx payload (`B16` in the project's `docs/BACKLOG.md`), so multi-replica agent runs are
+the npx payload, so multi-replica agent runs are
 unsupported today rather than merely unconfigured. The escape hatch exists because `image.repository`
 is overridable — use it only with an image that carries the world. Two further caveats if you do:
 `WORKFLOW_TARGET_WORLD` accepts only `local` and `@workflow/world-postgres`, and any other value is
@@ -515,7 +516,7 @@ Which providers count as a configured model, when no `agent.enabled` is set: an 
 accepts without an API key (`custom` wants `LLM_API_URL` instead). `gemini` and `openai` require a key,
 so they count only when `secrets.llmApiKey` is also set.
 
-Full behaviour, the tool set and the honest limitations are in the project's `docs/AGENT.md`.
+Turning the agent on, its two modes and their workflows, what bounds a run, the run ledger and every agent variable are in [docs/AGENT.md](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT.md).
 
 ### Giving the agent a model it has never measured
 
@@ -975,7 +976,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.121 \
+  --version 0.1.122 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1016,7 +1017,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.121 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.122 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.
