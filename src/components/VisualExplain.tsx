@@ -216,7 +216,7 @@ const CostedNodeView = ({ node, depth = 0, scale }: { node: PlanNode; depth?: nu
   );
 };
 
-// The step of a plan without costing (e.g. SQLite's EXPLAIN QUERY PLAN). Mirrors
+// The step of a plan without costing, whichever engine's package drew it. Mirrors
 // CostedNodeView's indent/border/expand conventions but only shows metric badges when
 // the node actually carries them — never fabricates "0 rows" / "0μs" for metric-less plans.
 const TreeNodeView = ({ node, depth = 0 }: { node: PlanNode; depth?: number }) => {
@@ -250,11 +250,10 @@ const TreeNodeView = ({ node, depth = 0 }: { node: PlanNode; depth?: number }) =
       {/* Label, and under it whatever the engine printed ABOUT this node */}
       <div className="flex-1 min-w-0">
         <span className="text-xs font-medium text-fg truncate">{node.label}</span>
-        {/* A text plan's attributes: CockroachDB prints `table: orders@orders_pkey` and
-            `spans: FULL SCAN` under the operator they describe, TiDB carries the same
-            kind of thing in extra EXPLAIN columns, and `detail` is where both land.
-            Without this the tree would show operator names and nothing else — most of
-            what those plans say would be readable only in the raw tab (#597). */}
+        {/* A step's detail: what the plan says about the step beyond its label, as the
+            engine's package drew it. Without this the tree would show operator names
+            and nothing else, and most of what a plan says would be readable only in
+            the raw tab (#597). */}
         {node.detail !== undefined && (
           <span className="block text-[11px] font-mono text-fg-muted truncate">{node.detail}</span>
         )}
@@ -606,12 +605,9 @@ function AIExplainTab({
 type ExplainTab = "insights" | "tree" | "raw" | "ai";
 
 /**
- * The raw tab shows what the engine sent. That is JSON for every format but one:
- * `mysql-text` stores the plan as PLAIN TEXT, because the MySQL-wire relatives that
- * refuse `EXPLAIN FORMAT=JSON` print a text or tabular plan instead (measured
- * 2026-09-06: StarRocks 3.3.22 `EXPLAIN SELECT 1` answers 13 rows of one text column,
- * Apache Doris 4.1.3 answers 17). Stringifying that would show one quoted line with
- * escaped newlines instead of the plan.
+ * The raw tab shows what the engine sent: a plan the package drew as text is shown as
+ * that text, and any other value as indented JSON. Stringifying a text plan would show
+ * one quoted line with escaped newlines instead of the plan.
  */
 function formatRawPlan(raw: unknown): string {
   return typeof raw === "string" ? raw : JSON.stringify(raw, null, 2);
