@@ -1,14 +1,14 @@
 /**
- * Studio's migration DDL composition (docs/providers/CONTRACT.md, clause M-80): an engine's row from the migration DDL
- * its declaration authors and Studio's shared migration DDL functions, `MIGRATION_DDL_FUNCTIONS`, which bind each
- * function name the declaration gives by its vocabulary name, beside the package's own functions Studio's server hands
- * a composition at the slots a package may name one at.
+ * Studio's migration DDL composition: an engine's row from the migration DDL its declaration authors and Studio's
+ * shared migration DDL functions, `MIGRATION_DDL_FUNCTIONS`, which bind each function name the declaration gives by its
+ * vocabulary name, beside the package's own functions Studio's server hands a composition at the slots a package may
+ * name one at.
  *
  * The golden files hold what the schema diff writes from the rows; this file holds the composition itself: a refused
  * form as its line and no wrapper, naming no function; a written form with its wrapper, its CREATE TABLE
  * form and its nine writers, each bound at its own slot or refused by name; and every row and record frozen. A package
  * engine's form, under an id generated at run time, binds Studio's shared functions by their vocabulary names and
- * writes each declined change's line (docs/providers/CONTRACT.md, clause S-19).
+ * writes each declined change's line.
  */
 import { describe, expect, test } from "bun:test";
 import { SHARED_MIGRATION_DDL_FUNCTIONS } from "@libredb/provider-sdk/sql";

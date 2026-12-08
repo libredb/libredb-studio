@@ -1,6 +1,5 @@
 /**
- * A provider raises only the kinds a provider may raise, and never marks an error not-sent itself
- * (docs/providers/CONTRACT.md, clauses E-1 and E-5).
+ * A provider raises only the kinds a provider may raise, and never marks an error not-sent itself.
  *
  * `PROVIDER_ERROR_KINDS` and `CORE_ERROR_KINDS` in `@libredb/provider-sdk/errors` partition the record's kinds. Every
  * error class `src/lib/db/errors.ts` exports takes a kind of one of them, so a class of a core kind is one only core

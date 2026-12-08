@@ -1,9 +1,8 @@
 /**
  * The browser reads an engine's SQL writing from its catalog entry, never its type (#2677, part c2): `sqlWritingOf`
  * composes the entry's SQL writing once per entry from Studio's SQL writing function table under the engine's id, so a
- * package engine naming Studio's shared functions (docs/providers/CONTRACT.md, clause S-16) composes as the server
- * composes its record's row. A name Studio holds no
- * function for under the engine's id is refused by name; no connection reads Studio's no-connection writing, and an
+ * package engine naming Studio's shared functions composes as the server composes its record's row. A name Studio holds
+ * no function for under the engine's id is refused by name; no connection reads Studio's no-connection writing, and an
  * entry stating none has none.
  *
  * Every engine is read from a browser's copy of a catalog (tests/helpers/generator-engine.ts and

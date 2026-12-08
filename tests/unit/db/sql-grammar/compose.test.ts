@@ -1,6 +1,6 @@
 /**
- * Studio's SQL grammar composition (docs/providers/CONTRACT.md, clause M-78): an engine's row from the SQL text its
- * declaration authors. A row holds no redaction: the query event log reads the engine record's grant of it, composed by
+ * Studio's SQL grammar composition: an engine's row from the SQL text its declaration authors. A row holds no
+ * redaction: the query event log reads the engine record's grant of it, composed by
  * src/lib/db/sql-grammar/statement-redaction.ts.
  *
  * This file holds the composition itself: the absent readings left out, each clause compiled once and every level
