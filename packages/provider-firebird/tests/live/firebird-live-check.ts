@@ -171,9 +171,10 @@ async function main(): Promise<void> {
   });
 
   await check("two columns of one name keep both cells", async () => {
+    // N is an INTEGER, read as a number; N + 1 is a BIGINT in dialect 3, which the package reads as its digits.
     const { names, rows } = await execute(s, { statement: "SELECT N, N + 1 AS N FROM MANY_ROWS WHERE N = 7" });
-    must(names.join(",") === "N,N" && JSON.stringify(rows) === "[[7,8]]", `got ${JSON.stringify(rows)}`);
-    return "N = 7, N = 8";
+    must(names.join(",") === "N,N" && JSON.stringify(rows) === '[[7,"8"]]', `got ${JSON.stringify(rows)}`);
+    return 'N = 7, N = "8"';
   });
 
   for (const [column, expected] of ROW_ONE) {
@@ -338,10 +339,14 @@ async function main(): Promise<void> {
   ];
   for (const [name, kind, held] of SOURCES) {
     await check(`the source of the ${kind} ${name}`, async () => {
-      const document = await source(s, { path: [name], kind }, callContext());
+      // The path the tree lists the object under: a relation's trigger is nested under its relation.
+      const listed = await tree(s, { action: "list", container: [], kind }, callContext());
+      const object = "objects" in listed ? listed.objects.find((entry) => entry.name === name) : undefined;
+      must(object !== undefined, `the ${kind} listing lacks ${name}`);
+      const document = await source(s, { path: object.path, kind }, callContext());
       const text = JSON.stringify(document);
       must(text.includes(held), text.slice(0, 400));
-      return `holds ${held}`;
+      return `holds ${held}, at the listed path ${JSON.stringify(object.path)}`;
     });
   }
 
