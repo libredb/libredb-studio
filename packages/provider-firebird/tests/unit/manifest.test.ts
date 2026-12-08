@@ -3,9 +3,9 @@
  * the record over it, which `defineProvider` builds only where every function the manifest names is an own function
  * of the table and the table holds no other.
  *
- * The package serves the console and the object tree so far: an execute that binds parameters and pages the cursor
- * itself, its cancel and the held transaction, the tree and the stored source, and no maintenance or panel, each
- * `not-offered` until its module exists.
+ * The package serves the console, the object tree, maintenance and monitoring: an execute that binds parameters and
+ * pages the cursor itself, its cancel and the held transaction, the tree and the stored source, `analyze` and `kill`,
+ * the panels the `MON$` tables answer and the pool's counts.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -40,7 +40,7 @@ describe("the manifest", () => {
     expect(engine.connection.hostPathFields).toEqual([]);
   });
 
-  test("the calls offer execute with params and offset, its cancel, the transaction, the tree and the source", () => {
+  test("the calls offer execute with params and offset, its cancel, the transaction, the tree, the source, maintenance's run, the panels and the pool's counts", () => {
     expect(manifestJson.calls).toEqual({
       console: {
         execute: { honours: ["params", "offset"] },
@@ -49,9 +49,35 @@ describe("the manifest", () => {
         transaction: "offered",
       },
       objects: { tree: "offered", source: "offered" },
-      maintenance: { run: "not-offered", preview: "not-offered" },
-      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+      maintenance: { run: "offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "offered" },
     });
+  });
+
+  test("the panels are the three the MON$ tables answer, and maintenance is a table's index statistics and an attachment's end", () => {
+    expect(engine.facets.monitoring).toEqual({
+      overview: "offered",
+      performance: "offered",
+      slowQueries: "not-offered",
+      activeSessions: "offered",
+      tables: "not-offered",
+      indexes: "not-offered",
+      storage: "not-offered",
+    });
+    expect(engine.facets.maintenance).toEqual(["analyze", "kill"]);
+    expect(engine.facets.maintenanceSpecs).toEqual([
+      {
+        operation: "analyze",
+        label: "Set Index Statistics",
+        perEntity: true,
+        description:
+          "Recomputes the selectivity of each index of the table with SET STATISTICS INDEX, which the optimizer reads to choose its plans.",
+        confirmation: null,
+        preview: false,
+        kinds: ["table"],
+      },
+      { operation: "kill", label: "End Attachment", confirmation: null, preview: false, kinds: null },
+    ]);
   });
 
   test("the object model has no container level and the six kinds the RDB$ tables list, a trigger under its table", () => {

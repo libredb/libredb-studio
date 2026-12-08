@@ -41,6 +41,7 @@ import {
   type Column,
   type OpenContext,
   type PageBound,
+  type PoolStats,
   type ResultSource,
   type RowBatch,
   rowsSource,
@@ -395,7 +396,11 @@ export class FirebirdSession {
   /** The stop of each run sent with a run id, by that id, until the run ends. */
   private readonly runs = new Map<string, RunControl>();
 
-  private constructor(private readonly attachments: FirebirdPool) {}
+  /** `poolMax` is the most attachments the pool holds, as the session asked for it. */
+  private constructor(
+    private readonly attachments: FirebirdPool,
+    private readonly poolMax: number,
+  ) {}
 
   /**
    * Opens a session: the connection read into the driver's options, the server's address checked by the call's egress
@@ -408,8 +413,9 @@ export class FirebirdSession {
    */
   static async open(ctx: OpenContext): Promise<{ readonly session: FirebirdSession; readonly serverVersion: string }> {
     const options = await driverCall(() => driverOptions(ctx));
-    const pool = openPool(options, ctx.pool?.max ?? DEFAULT_POOL_MAX);
-    const session = new FirebirdSession(pool);
+    const max = ctx.pool?.max ?? DEFAULT_POOL_MAX;
+    const pool = openPool(options, max);
+    const session = new FirebirdSession(pool, max);
     try {
       const serverVersion = await session.serverVersion();
       return { session, serverVersion };
@@ -457,6 +463,11 @@ export class FirebirdSession {
       await source.close();
     }
     return records;
+  }
+
+  /** The pool's counts, as its public counters answer them, and the most attachments it holds. */
+  poolStats(): PoolStats {
+    return { ...this.attachments.counts(), max: this.poolMax };
   }
 
   /** Whether the session holds a transaction `begin` started. */

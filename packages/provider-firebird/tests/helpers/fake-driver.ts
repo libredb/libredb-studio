@@ -11,7 +11,7 @@
  * other one that hands an emitter of the bytes' chunks to a callback. A statement stated with `runsUntilCancelled`
  * executes until its attachment is cancelled and then fails as the server fails a cancelled operation; `reached`
  * answers a promise resolved when such a statement's next execute starts (or already started and was not yet waited
- * on), the signal a test waits on, never a timer.
+ * on), the signal a test waits on, never a timer. The pool's public counters answer `counts`, which a test sets.
  */
 import { EventEmitter } from "node:events";
 import type { FirebirdColumn } from "../../src/driver";
@@ -76,6 +76,14 @@ export function described(alias: string, type: number, fields: Partial<FirebirdC
   return { type, subType: 0, scale: 0, length: 0, nullable: true, alias, ...fields };
 }
 
+/** What the fake pool's public counters answer: its attachments in all, idle and lent, and the requests waiting. */
+export interface FakePoolCounts {
+  total: number;
+  idle: number;
+  active: number;
+  waiting: number;
+}
+
 /** The version the fake server answers for its system context. */
 export const FAKE_VERSION = "5.0.4";
 
@@ -118,7 +126,9 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
   readonly module: object;
   readonly log: FakeLog;
   readonly reached: (statement: string) => Promise<void>;
+  readonly counts: FakePoolCounts;
 } {
+  const counts: FakePoolCounts = { total: 0, idle: 0, active: 0, waiting: 0 };
   const log: FakeLog = {
     options: [],
     prepared: [],
@@ -246,8 +256,20 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
           };
         },
         async destroyAsync() {},
+        get totalCount() {
+          return counts.total;
+        },
+        get idleCount() {
+          return counts.idle;
+        },
+        get activeCount() {
+          return counts.active;
+        },
+        get waitingCount() {
+          return counts.waiting;
+        },
       };
     },
   };
-  return { module: driver, log, reached };
+  return { module: driver, log, reached, counts };
 }

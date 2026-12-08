@@ -29,8 +29,14 @@
  * each statement read whole by the session's `records`, in a transaction of its own, under the call's signal and
  * deadline. Firebird has no container level, so a containers request answers none.
  *
- * `close` rolls a held transaction back and closes every attachment of the session's pool. `health` reaches the engine by reading its version, and
- * answers no measure of its own: Firebird's monitoring tables are read by no panel of this package.
+ * MONITORING AND MAINTENANCE. `monitoring.panel` reads the panels the `MON$` tables answer through ./monitoring, and
+ * `monitoring.poolStats` answers the pool's public counters with the ceiling the session asked for. `maintenance.run`
+ * runs `analyze` and `kill` through ./maintenance. Each statement of theirs is read by the session's `records` as the
+ * tree's are.
+ *
+ * `close` rolls a held transaction back and closes every attachment of the session's pool. `health` reaches the
+ * engine by reading its version, and answers no measure of its own: the panels are where the monitoring tables are
+ * read.
  */
 import {
   type CallContext,
@@ -39,9 +45,14 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type MaintenanceRunAnswer,
+  type MaintenanceRunRequest,
+  type MonitoringPanelAnswer,
+  type MonitoringPanelRequest,
   type ObjectSourceDocument,
   type OpenAnswer,
   type OpenContext,
+  type PoolStats,
   type ProviderImpl,
   type ResultSource,
   type SourceRequest,
@@ -52,6 +63,8 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import { toThrown } from "./errors";
+import { runMaintenance } from "./maintenance";
+import { readPanel } from "./monitoring";
 import {
   type CatalogReader,
   countObjects,
@@ -195,6 +208,34 @@ async function source(
   }
 }
 
+async function panel(
+  session: FirebirdSession,
+  request: MonitoringPanelRequest,
+  ctx: CallContext,
+): Promise<MonitoringPanelAnswer> {
+  try {
+    return await readPanel(catalogReader(session, ctx), request);
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
+async function poolStats(session: FirebirdSession): Promise<PoolStats> {
+  return session.poolStats();
+}
+
+async function run(
+  session: FirebirdSession,
+  request: MaintenanceRunRequest,
+  ctx: CallContext,
+): Promise<MaintenanceRunAnswer> {
+  try {
+    return await runMaintenance(catalogReader(session, ctx), request);
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
 async function health(session: FirebirdSession): Promise<HealthInfo> {
   try {
     await session.serverVersion();
@@ -219,4 +260,6 @@ export const firebirdProviderImpl: ProviderImpl<FirebirdSession> = {
   health,
   console: { execute, cancel, transaction },
   objects: { tree, source },
+  maintenance: { run },
+  monitoring: { panel, poolStats },
 };

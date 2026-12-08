@@ -5,7 +5,7 @@
  *
  * It states the narrow shape the rest of the package reads and nothing more, every member one the driver's published
  * declarations (`lib/**\/*.d.ts`, reachable through its `exports`) declare public: the pool `pool(max, options)`
- * answers, an attachment's transaction and its cancel, a statement prepared in it with its output and input
+ * answers with its counters, an attachment's transaction and its cancel, a statement prepared in it with its output and input
  * descriptions, its execute, its fetch of a counted batch and its drop, and the reader a fetched BLOB cell is
  * (`PendingTextBlobResolver` and the `BlobFetchCallback` reader of lib/wire/connection.d.ts). No member whose name
  * starts with `_` is read, and never an attachment's `connection`.
@@ -103,9 +103,18 @@ export interface FirebirdAttachment {
   release(): Promise<void>;
 }
 
+/** The pool's counts, as its public counters answer them: its attachments in all, idle and lent, and the requests waiting. */
+export interface FirebirdPoolCounts {
+  readonly total: number;
+  readonly idle: number;
+  readonly active: number;
+  readonly waiting: number;
+}
+
 /** The pool of attachments one session holds. */
 export interface FirebirdPool {
   acquire(): Promise<FirebirdAttachment>;
+  counts(): FirebirdPoolCounts;
   destroy(): Promise<void>;
 }
 
@@ -281,6 +290,12 @@ export function openPool(options: FirebirdOptions, max: number): FirebirdPool {
         release: () => database.detachAsync(),
       };
     },
+    counts: () => ({
+      total: attachments.totalCount,
+      idle: attachments.idleCount,
+      active: attachments.activeCount,
+      waiting: attachments.waitingCount,
+    }),
     destroy: () => attachments.destroyAsync(),
   };
 }

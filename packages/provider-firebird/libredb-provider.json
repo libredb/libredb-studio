@@ -20,12 +20,12 @@
       "source": "offered"
     },
     "maintenance": {
-      "run": "not-offered",
+      "run": "offered",
       "preview": "not-offered"
     },
     "monitoring": {
-      "panel": "not-offered",
-      "poolStats": "not-offered"
+      "panel": "offered",
+      "poolStats": "offered"
     }
   },
   "engines": [
@@ -102,14 +102,38 @@
       },
       "facets": {
         "monitoring": {
-          "overview": "not-offered",
-          "performance": "not-offered",
+          "overview": "offered",
+          "performance": "offered",
           "slowQueries": "not-offered",
-          "activeSessions": "not-offered",
+          "activeSessions": "offered",
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        }
+        },
+        "maintenance": [
+          "analyze",
+          "kill"
+        ],
+        "maintenanceSpecs": [
+          {
+            "operation": "analyze",
+            "label": "Set Index Statistics",
+            "perEntity": true,
+            "description": "Recomputes the selectivity of each index of the table with SET STATISTICS INDEX, which the optimizer reads to choose its plans.",
+            "confirmation": null,
+            "preview": false,
+            "kinds": [
+              "table"
+            ]
+          },
+          {
+            "operation": "kill",
+            "label": "End Attachment",
+            "confirmation": null,
+            "preview": false,
+            "kinds": null
+          }
+        ]
       },
       "editor": {
         "commitKeyword": "COMMIT",
