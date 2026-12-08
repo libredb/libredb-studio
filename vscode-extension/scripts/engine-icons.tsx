@@ -1,6 +1,6 @@
 // The engine logos and labels of the Connections tree (part 3, "Icons"), rendered at build time so the host bundle never
 // loads React or src/lib/db-ui-config.ts: each engine of a bundled provider package that declares an icon, from its
-// manifest's presentation (docs/providers/CONTRACT.md, clauses M-92 and C-119),
+// manifest's presentation,
 // drawn by Studio's own renderer (src/components/icons/declared-icon.tsx) and labelled with its declared display name.
 // The packages are read from the bundled providers directory the build has just written, dist/providers, so the logos
 // come from exactly what the VSIX ships. The output under media/engines/ is a build artifact: git ignores it and every

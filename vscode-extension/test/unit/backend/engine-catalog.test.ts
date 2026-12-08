@@ -99,7 +99,7 @@ describe("engines/list's projection", () => {
   it("a package engine of the served catalog is listed with its declared form", () => {
     const { engines: served } = plantedPackageCatalog();
     const { engines } = engineCatalog(served, null);
-    // Listed in its display name's place among the served engines, as the web picker lists it (M-91): the planted
+    // Listed in its display name's place among the served engines, as the web picker lists it: the planted
     // catalog serves it alone.
     const types = engines.map((form) => form.type);
     assert.deepEqual(

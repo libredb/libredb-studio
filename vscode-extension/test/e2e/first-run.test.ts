@@ -160,7 +160,7 @@ function walkOf(engine: RunningEngine): WalkStep[] {
       return details(env.POSTGRES_USER, env.POSTGRES_PASSWORD, env.POSTGRES_DB);
     case "mysql":
       return details("root", env.MYSQL_ROOT_PASSWORD, env.MYSQL_DATABASE);
-    // docs/providers/mssql.md section 4.3: require encrypts and skips the validation a self-signed local server fails.
+    // The SQL Server TLS mode require encrypts and skips the validation a self-signed local server fails.
     // More Options on the Database box opens Review, which sets the database, then SSL mode.
     case "mssql":
       return [
