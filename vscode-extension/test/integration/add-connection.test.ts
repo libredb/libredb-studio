@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ResponseError } from "vscode-jsonrpc/node";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
-import type { ConnectionField } from "@/lib/db/connection-fields";
 import {
   AddConnectionFlow,
   BACK_TO_REVIEW,
@@ -17,11 +16,12 @@ import {
   TEST_AGAIN,
   unreadablePaste,
 } from "../../src/host/connections/add-connection-flow";
-import { FIELD_PROMPTS } from "../../src/host/connections/field-prompts";
+import { fieldLabel } from "../../src/host/connections/field-prompts";
 import {
   type BackendErrorData,
   type ConnectionParams,
   type EngineCatalog,
+  type EngineForm,
   EXIT_NOTIFICATION,
   METHODS,
   type PastedConnection,
@@ -39,7 +39,7 @@ const EXTENSION_ROOT = join(__dirname, "..", "..");
 /** The posture the flow's test sends in a trusted window; no v0 engine reads it. */
 const TRUSTED = { allowExternalFileAccess: true };
 /** A throwaway value no fixture uses. */
-const WRONG_PASSWORD = ["not", "the", "fixture", "one"].join("-");
+const wrongPassword = (): string => ["not", "the", "fixture", "one"].join("-");
 
 type TestStep = Extract<FlowStep, { kind: "test" }>;
 
@@ -62,21 +62,24 @@ async function errorOf(answer: Promise<unknown>): Promise<ResponseError<BackendE
   assert.fail(`expected an error answer, got ${JSON.stringify(value)?.slice(0, 200)}`);
 }
 
-/** The field an input step asks, read from its title: "Add PostgreSQL Connection: Host" asks host. */
-function askedField(step: FlowStep): ConnectionField {
+/**
+ * The field an input step asks, read from its title by the engine form's labels, one of Studio's own or one the engine
+ * declares: "Add PostgreSQL Connection: Host" asks host, "Add MongoDB Connection: Authentication Database" authSource.
+ */
+function askedField(step: FlowStep, form: EngineForm): string {
   if (step.kind !== "input") assert.fail(`expected an input step, got ${step.kind}`);
   const label = step.title.split(": ").at(-1);
-  const entry = Object.entries(FIELD_PROMPTS).find(([, prompt]) => prompt.label === label);
-  assert.ok(entry, `no field is labelled ${label}`);
-  return entry[0] as ConnectionField;
+  const field = form.fields.find((each) => fieldLabel(each) === label);
+  assert.ok(field, `no field of ${form.type} is labelled ${label}`);
+  return field.name;
 }
 
-/** The values the walk types, by field: every string or number of the fixture's connection that names a field. */
-function typedValues(connection: WireConnection): Partial<Record<ConnectionField, string>> {
-  const values: Partial<Record<ConnectionField, string>> = {};
+/** The values the walk types, by field: every string or number of the fixture's connection that names a form field. */
+function typedValues(connection: WireConnection, form: EngineForm): Partial<Record<string, string>> {
+  const values: Partial<Record<string, string>> = {};
   for (const [key, value] of Object.entries(connection)) {
-    if (key in FIELD_PROMPTS && (typeof value === "string" || typeof value === "number")) {
-      values[key as ConnectionField] = String(value);
+    if (form.fields.some((each) => each.name === key) && (typeof value === "string" || typeof value === "number")) {
+      values[key] = String(value);
     }
   }
   return values;
@@ -89,14 +92,18 @@ function testStepOf(step: FlowStep): TestStep {
 
 /**
  * Walks a flow by details from the engine step: the engine, Enter connection details, then each box the flow asks,
- * typed from the connection. A connection with an SSL mode has it chosen in Review, which More Options opens from the
- * first box and whose Back returns to it. Answers the fields asked, in order, and the test step.
+ * typed from the connection, each box named by `catalog`'s form for the connection's engine. A connection with an SSL
+ * mode has it chosen in Review, which More Options opens from the first box and whose Back returns to it. Answers the
+ * fields asked, in order, and the test step.
  */
 function walkDetails(
   flow: AddConnectionFlow,
+  catalog: EngineCatalog,
   connection: WireConnection,
-): { asked: ConnectionField[]; test: TestStep } {
-  const values = typedValues(connection);
+): { asked: string[]; test: TestStep } {
+  const form = catalog.engines.find((each) => each.type === connection.type);
+  assert.ok(form, `engines/list lists no ${connection.type}`);
+  const values = typedValues(connection, form);
   assert.equal(flow.advance(pick(connection.type)).kind, "pick");
   let step = flow.advance(pick("details"));
   const sslMode = connection.ssl?.mode;
@@ -106,9 +113,9 @@ function walkDetails(
     flow.advance(pick(sslMode));
     step = flow.advance({ kind: "back" });
   }
-  const asked: ConnectionField[] = [];
+  const asked: string[] = [];
   while (step.kind === "input") {
-    const field = askedField(step);
+    const field = askedField(step, form);
     asked.push(field);
     const value = values[field];
     assert.ok(value !== undefined, `the flow asked ${field}, which the fixture's connection does not set`);
@@ -337,7 +344,7 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     it(`opens the connection the flow builds by details on ${fixture.service}`, async () => {
       const typed = fixture.connection(engineOf(fixture.service), `flow-${fixture.service}`);
       const flow = flowFor(`flow-${fixture.service}`);
-      const { asked, test: step } = walkDetails(flow, typed);
+      const { asked, test: step } = walkDetails(flow, catalog, typed);
       console.log(`${fixture.service}: the flow asked ${asked.join(", ")}; SSL mode ${typed.ssl?.mode ?? "none"}`);
       const connection = step.connection as unknown as Record<string, unknown>;
       for (const field of asked) {
@@ -379,7 +386,7 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     it(`refuses a wrong password on ${fixture.service} with CONNECTION_ERROR, and the fixed password reaches Name`, async () => {
       const typed = fixture.connection(engineOf(fixture.service), `wrong-${fixture.service}`);
       const flow = flowFor(`wrong-${fixture.service}`);
-      const { test: step } = walkDetails(flow, { ...typed, password: WRONG_PASSWORD });
+      const { test: step } = walkDetails(flow, catalog, { ...typed, password: wrongPassword() });
       const error = await errorOf(test(step.connection));
       console.log(`${fixture.service}: a wrong password answered ${error.code} ${error.data?.code}`);
       assert.equal(error.code, 503, error.message);
