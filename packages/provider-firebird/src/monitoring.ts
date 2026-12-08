@@ -56,7 +56,9 @@ export const PERFORMANCE_STATEMENT =
 
 /**
  * Each attachment the user can see, by its id, with the oldest statement it runs (`MON$STATE` 1), at most as many as
- * the one bound value.
+ * the one bound value. Firebird 4 and later answer `DATEDIFF` in milliseconds as a NUMERIC(18,1), so the duration is
+ * cast to a BIGINT in the statement: the server states the whole milliseconds, and the reader keeps refusing any figure
+ * that is no whole number.
  */
 export const ACTIVE_SESSIONS_STATEMENT =
   "WITH RUNNING AS (SELECT s.MON$ATTACHMENT_ID AS ATTACHMENT_ID, MIN(s.MON$STATEMENT_ID) AS STATEMENT_ID " +
@@ -65,7 +67,7 @@ export const ACTIVE_SESSIONS_STATEMENT =
   "a.MON$REMOTE_PROCESS AS PROCESS, a.MON$REMOTE_ADDRESS AS ADDRESS, a.MON$STATE AS STATE, " +
   "COALESCE(a.MON$SYSTEM_FLAG, 0) AS SYSTEM_FLAG, IIF(a.MON$ATTACHMENT_ID = CURRENT_CONNECTION, 1, 0) AS OWN, " +
   `SUBSTRING(s.MON$SQL_TEXT FROM 1 FOR ${QUERY_CHARACTERS}) AS QUERY, s.MON$TIMESTAMP AS QUERY_START, ` +
-  "DATEDIFF(MILLISECOND FROM COALESCE(s.MON$TIMESTAMP, a.MON$TIMESTAMP) TO CURRENT_TIMESTAMP) AS DURATION_MS " +
+  "CAST(DATEDIFF(MILLISECOND FROM COALESCE(s.MON$TIMESTAMP, a.MON$TIMESTAMP) TO CURRENT_TIMESTAMP) AS BIGINT) AS DURATION_MS " +
   "FROM MON$ATTACHMENTS a LEFT JOIN RUNNING r ON r.ATTACHMENT_ID = a.MON$ATTACHMENT_ID " +
   "LEFT JOIN MON$STATEMENTS s ON s.MON$STATEMENT_ID = r.STATEMENT_ID ORDER BY a.MON$ATTACHMENT_ID ROWS ?";
 

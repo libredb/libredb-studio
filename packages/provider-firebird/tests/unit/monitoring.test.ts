@@ -192,6 +192,13 @@ describe("the active sessions panel", () => {
     });
   });
 
+  test("the duration is cast to a BIGINT in the statement, since DATEDIFF in milliseconds answers a NUMERIC(18,1)", () => {
+    // Firebird 5.0.4 answered the bare DATEDIFF as 0.0, which the panel refused as no whole number.
+    expect(ACTIVE_SESSIONS_STATEMENT).toContain(
+      "CAST(DATEDIFF(MILLISECOND FROM COALESCE(s.MON$TIMESTAMP, a.MON$TIMESTAMP) TO CURRENT_TIMESTAMP) AS BIGINT) AS DURATION_MS",
+    );
+  });
+
   test("an attachment state the engine does not define is raised, naming it", async () => {
     const { read } = reader(
       new Map([
