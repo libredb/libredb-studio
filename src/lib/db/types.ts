@@ -663,7 +663,7 @@ export function offersSchemaDiagram(
  * Each id selects one strategy module in `src/lib/explain`. Extended per
  * provider as explain support lands.
  */
-export type ExplainFormat = "bigquery-dryrun" | "snowflake-json" | "spark-text" | "plan-rows";
+export type ExplainFormat = "bigquery-dryrun" | "spark-text" | "plan-rows";
 
 /**
  * How deep an engine's container chain is, in the TYPE rather than only in a derivation.
