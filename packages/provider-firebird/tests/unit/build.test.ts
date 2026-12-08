@@ -414,16 +414,19 @@ describe("the build", () => {
     BUILD_BOUND_MS,
   );
 
-  test("a bundled package under a licence off the list, or with no licence file, fails the build naming it", () => {
+  test("MPL-2.0 is admitted for node-firebird by name, never as a licence class, and a package off the list or with no licence file fails the build naming it", () => {
     const planted = mkdtempSync(path.join(tmpdir(), "firebird-notices-"));
     try {
+      // Each package is planted under its own directory, so node-firebird can be planted under several licences; the
+      // input is the path renderNotices reads, relative to the planted directory.
       const plant = (
+        under: string,
         name: string,
         license: string,
         licenceFile: string | undefined,
         repository: string | null = "https://example.invalid/probe",
       ) => {
-        const directory = path.join(planted, "node_modules", ...name.split("/"));
+        const directory = path.join(planted, under, "node_modules", ...name.split("/"));
         mkdirSync(directory, { recursive: true });
         writeFileSync(
           path.join(directory, "package.json"),
@@ -431,38 +434,68 @@ describe("the build", () => {
         );
         writeFileSync(path.join(directory, "index.js"), "module.exports = 1;\n");
         if (licenceFile !== undefined) writeFileSync(path.join(directory, licenceFile), `${name} licence text\n`);
+        return `${under}/node_modules/${name}/index.js`;
       };
-      const metafileOf = (...names: string[]) => ({
-        inputs: Object.fromEntries([
-          ["src/index.ts", {}],
-          ...names.map((name) => [`node_modules/${name}/index.js`, {}]),
-        ]),
+      const metafileOf = (...inputs: string[]) => ({
+        inputs: Object.fromEntries([["src/index.ts", {}], ...inputs.map((input) => [input, {}])]),
       });
       const owner = { name: "@libredb/provider-firebird", license: "MIT" };
-      plant("allowed", "MPL-2.0", "LICENSE", "git+https://example.invalid/allowed.git");
-      plant("@scope/either", "(GPL-3.0-only OR MPL-2.0)", "LICENCE.md", "https://example.invalid/either");
-      plant("sourceless", "MPL-2.0", "LICENSE", null);
-      plant("@scope/permissive", "MIT", "LICENSE", "https://example.invalid/permissive");
-      plant("@scope/copyleft", "GPL-3.0-only", "LICENSE");
-      plant("unlicensed-file", "MPL-2.0", undefined);
-      const rendered = renderNotices(metafileOf("allowed", "@scope/either"), planted, owner);
-      expect(rendered).toContain("\nallowed@1.0.0 (MPL-2.0)\nSource: https://example.invalid/allowed\n");
-      expect(rendered).toContain(
-        "\n@scope/either@1.0.0 ((GPL-3.0-only OR MPL-2.0))\nSource: https://example.invalid/either\n",
+      const driver = plant("driver", "node-firebird", "MPL-2.0", "LICENSE", "git+https://example.invalid/driver.git");
+      const driverEither = plant(
+        "driver-either",
+        "node-firebird",
+        "(GPL-3.0-only OR MPL-2.0)",
+        "LICENCE.md",
+        "https://example.invalid/driver-either",
       );
-      expect(rendered).toContain("allowed licence text");
-      // MPL-2.0 alone is on this package's list: the licence of the one driver it bundles.
-      expect(() => renderNotices(metafileOf("@scope/permissive"), planted, owner)).toThrow(
-        '@scope/permissive@1.0.0 is licensed "MIT"',
+      const driverPermissive = plant("driver-permissive", "node-firebird", "MIT", "LICENSE");
+      const driverCopyleft = plant("driver-copyleft", "node-firebird", "GPL-3.0-only", "LICENSE");
+      const driverAnd = plant("driver-and", "node-firebird", "(GPL-3.0-only AND MPL-2.0)", "LICENSE");
+      const sourceless = plant("sourceless", "node-firebird", "MPL-2.0", "LICENSE", null);
+      const unlicensedFile = plant("unlicensed-file", "node-firebird", "MPL-2.0", undefined);
+      const other = plant("other", "allowed", "MPL-2.0", "LICENSE", "git+https://example.invalid/allowed.git");
+      const otherEither = plant("other", "@scope/either", "(GPL-3.0-only OR MPL-2.0)", "LICENCE.md");
+      const permissive = plant("other", "@scope/permissive", "MIT", "LICENSE");
+      const copyleft = plant("other", "@scope/copyleft", "GPL-3.0-only", "LICENSE");
+
+      // node-firebird under MPL-2.0, alone or as an OR alternative: its licence text and where its source is.
+      const rendered = renderNotices(metafileOf(driver), planted, owner);
+      expect(rendered).toContain("\nnode-firebird@1.0.0 (MPL-2.0)\nSource: https://example.invalid/driver\n");
+      expect(rendered).toContain("node-firebird licence text");
+      expect(renderNotices(metafileOf(driverEither), planted, owner)).toContain(
+        "\nnode-firebird@1.0.0 ((GPL-3.0-only OR MPL-2.0))\nSource: https://example.invalid/driver-either\n",
       );
-      expect(() => renderNotices(metafileOf("sourceless"), planted, owner)).toThrow(
-        "sourceless@1.0.0 is licensed MPL-2.0, and its package.json names no repository to say where its source is.",
+
+      // A package of any other name under MPL-2.0, alone or as an OR alternative, is refused by name.
+      expect(() => renderNotices(metafileOf(other), planted, owner)).toThrow(
+        'allowed@1.0.0 is licensed "MPL-2.0", which LICENSE_ALLOWLIST in notices.mjs does not admit for allowed.',
       );
-      expect(() => renderNotices(metafileOf("allowed", "@scope/copyleft"), planted, owner)).toThrow(
+      expect(() => renderNotices(metafileOf(driver, otherEither), planted, owner)).toThrow(
+        '@scope/either@1.0.0 is licensed "(GPL-3.0-only OR MPL-2.0)", which LICENSE_ALLOWLIST in notices.mjs does not admit for @scope/either.',
+      );
+      expect(() => renderNotices(metafileOf(permissive), planted, owner)).toThrow(
+        '@scope/permissive@1.0.0 is licensed "MIT", which LICENSE_ALLOWLIST in notices.mjs does not admit for @scope/permissive.',
+      );
+      expect(() => renderNotices(metafileOf(driver, copyleft), planted, owner)).toThrow(
         '@scope/copyleft@1.0.0 is licensed "GPL-3.0-only"',
       );
-      expect(() => renderNotices(metafileOf("unlicensed-file"), planted, owner)).toThrow(
-        path.join(planted, "node_modules", "unlicensed-file"),
+
+      // node-firebird under a licence other than MPL-2.0, or under an AND expression, is refused.
+      expect(() => renderNotices(metafileOf(driverPermissive), planted, owner)).toThrow(
+        'node-firebird@1.0.0 is licensed "MIT", which LICENSE_ALLOWLIST in notices.mjs does not admit for node-firebird.',
+      );
+      expect(() => renderNotices(metafileOf(driverCopyleft), planted, owner)).toThrow(
+        'node-firebird@1.0.0 is licensed "GPL-3.0-only"',
+      );
+      expect(() => renderNotices(metafileOf(driverAnd), planted, owner)).toThrow(
+        'node-firebird@1.0.0 is licensed "(GPL-3.0-only AND MPL-2.0)"',
+      );
+
+      expect(() => renderNotices(metafileOf(sourceless), planted, owner)).toThrow(
+        "node-firebird@1.0.0 is licensed MPL-2.0, and its package.json names no repository to say where its source is.",
+      );
+      expect(() => renderNotices(metafileOf(unlicensedFile), planted, owner)).toThrow(
+        path.join(planted, "unlicensed-file", "node_modules", "node-firebird"),
       );
     } finally {
       rmSync(planted, { recursive: true, force: true });

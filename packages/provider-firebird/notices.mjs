@@ -5,9 +5,9 @@
  * The rule is the VS Code extension's (vscode-extension/scripts/notices.mjs), narrowed to what this bundle needs: each
  * package that contributed an input to esbuild's metafile from under `node_modules` is named as `name@version
  * (licence)`, followed by the line naming where its source is, read from its package.json's `repository`, and the text
- * of each of its files named LICENSE, LICENCE, NOTICE or COPYING, in any case and with any extension. A licence outside
- * `LICENSE_ALLOWLIST`, a package with no such file, or a package under a licence of `SOURCE_REQUIRED` that names no
- * repository fails the build, naming it.
+ * of each of its files named LICENSE, LICENCE, NOTICE or COPYING, in any case and with any extension. A package whose
+ * name and licence `LICENSE_ALLOWLIST` does not admit together, a package with no such file, or a package admitted under
+ * a licence of `SOURCE_REQUIRED` that names no repository fails the build, naming it.
  * The package's own code and the bundled `@libredb/provider-sdk` are LibreDB's, which the header says.
  * The SDK's published form, read from `node_modules/@libredb/provider-sdk/` outside the repository, is that same
  * code, so no entry names it (`isSdkInput`).
@@ -16,18 +16,19 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 /**
- * The licences a bundled package may carry: the one the bundle's only package carries, `MPL-2.0`, node-firebird's,
- * admitted for that driver by name in this package's list alone (the lead's decision Q5 of #3185); a new one is a
- * reviewed change to this list. A package passes with one of these ids, or with an OR expression of plain ids one of
- * which is here; an expression with AND or WITH is refused.
+ * The bundled packages this package admits, each by name with the licences admitted for it: node-firebird, the bundle's
+ * only package, under `MPL-2.0` (the lead's decision Q5 of #3185). No licence is admitted as a class: a package of any
+ * other name fails the build whatever its licence, so a new package or licence is a reviewed change to this list. A
+ * package on it passes with one of its ids, or with an OR expression of plain ids one of which is its; an expression
+ * with AND or WITH is refused.
  */
-const LICENSE_ALLOWLIST = ["MPL-2.0"];
+const LICENSE_ALLOWLIST = new Map([["node-firebird", ["MPL-2.0"]]]);
 
 /**
- * The licences under which the notices must say where the package's source is: the Mozilla Public License asks that a
- * recipient of the code in executable form is told how to obtain its source form (MPL-2.0, section 3.2), and the
- * bundle carries the driver minified. The source's location is read from the package's own package.json, and no file of
- * the package is edited.
+ * The admitted licences under which the notices must say where the package's source is, read against the licence
+ * `LICENSE_ALLOWLIST` admits the package under: the Mozilla Public License asks that a recipient of the code in
+ * executable form is told how to obtain its source form (MPL-2.0, section 3.2), and the bundle carries the driver
+ * minified. The source's location is read from the package's own package.json, and no file of the package is edited.
  */
 const SOURCE_REQUIRED = ["MPL-2.0"];
 
@@ -55,13 +56,17 @@ export function isSdkInput(input) {
   return at !== -1 && segments[at + 1] === "@libredb" && segments[at + 2] === "provider-sdk";
 }
 
-/** An id on `LICENSE_ALLOWLIST`, or an OR expression of plain ids with one on it. */
-function spdxAllowed(expression) {
+/**
+ * The licence `LICENSE_ALLOWLIST` admits the package `name` under, from its licence `expression`: the expression itself
+ * where it is one of the ids admitted for that name, or the first alternative of an OR expression of plain ids that is
+ * one of them; undefined where the name is not on the list or no alternative is admitted for it.
+ */
+function admittedLicence(name, expression) {
+  const admitted = LICENSE_ALLOWLIST.get(name);
+  if (admitted === undefined) return undefined;
   const alternatives = expression.replace(/^\((.*)\)$/, "$1").split(" OR ");
-  return (
-    alternatives.every((alternative) => SPDX_ID.test(alternative)) &&
-    alternatives.some((alternative) => LICENSE_ALLOWLIST.includes(alternative))
-  );
+  if (!alternatives.every((alternative) => SPDX_ID.test(alternative))) return undefined;
+  return alternatives.find((alternative) => admitted.includes(alternative));
 }
 
 function compare(a, b) {
@@ -82,13 +87,14 @@ export function sourceOf(repository) {
 function entryOf(directory) {
   const manifest = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
   const id = `${manifest.name}@${manifest.version}`;
-  if (typeof manifest.license !== "string" || !spdxAllowed(manifest.license)) {
+  const licence = typeof manifest.license === "string" ? admittedLicence(manifest.name, manifest.license) : undefined;
+  if (licence === undefined) {
     throw new Error(
-      `${id} is licensed ${JSON.stringify(manifest.license)}, which is not on LICENSE_ALLOWLIST in notices.mjs.`,
+      `${id} is licensed ${JSON.stringify(manifest.license)}, which LICENSE_ALLOWLIST in notices.mjs does not admit for ${manifest.name}.`,
     );
   }
   const source = sourceOf(manifest.repository);
-  if (source === undefined && SOURCE_REQUIRED.includes(manifest.license)) {
+  if (source === undefined && SOURCE_REQUIRED.includes(licence)) {
     throw new Error(
       `${id} is licensed ${manifest.license}, and its package.json names no repository to say where its source is.`,
     );

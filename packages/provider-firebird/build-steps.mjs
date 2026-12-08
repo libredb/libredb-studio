@@ -35,7 +35,8 @@
  *    Node.js. The file is never read: the driver's messages come from lib/firebird.msg.json, which the bundle carries.
  *    The computation is replaced by the file's bare name by exact text (`EXACT_REWRITES`), found exactly once or the
  *    build throws naming the file, so a driver upgrade that moves it fails the build instead of shipping the read.
- * 4. The driver carries no dependency of its own, so the notices name it alone, under MPL-2.0 (notices.mjs).
+ * 4. The driver carries no dependency of its own, so the notices name it alone, under MPL-2.0, which notices.mjs admits
+ *    for node-firebird by name and for no other package.
  *
  * The TypeScript the build compiles is read under the package's own compile settings, `tsconfigRaw` below, never a
  * tsconfig.json esbuild would otherwise find above the package: class fields are defined (`useDefineForClassFields`),
