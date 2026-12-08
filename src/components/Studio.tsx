@@ -929,13 +929,8 @@ export default function Studio() {
   const closeSaveQuery = useCallback(() => setIsSaveQueryModalOpen(false), []);
   const closeImport = useCallback(() => setIsImportModalOpen(false), []);
   const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
-  // `typed` is what the person typed where the dialog asked for a value, sent beside the server's token (FND-5 6c).
-  const proceedSafety = useCallback(
-    (typed?: string) => {
-      if (queryExec.safetyCheckQuery) queryExec.forceExecuteQuery(queryExec.safetyCheckQuery, typed);
-    },
-    [queryExec.safetyCheckQuery, queryExec.forceExecuteQuery],
-  );
+  // Bound to the connection the statement was confirmed for: the hook runs nothing on another one.
+  const proceedSafety = queryExec.proceedSafetyCheck;
   const closeProfiler = useCallback(() => setProfilerPath(null), []);
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
   const closeTestData = useCallback(() => setTestDataPath(null), []);

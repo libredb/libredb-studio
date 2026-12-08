@@ -78,6 +78,7 @@ const mockSetPlaygroundMode = mock(() => {});
 // Query Execution
 const mockExecuteQuery = mock(() => {});
 const mockForceExecuteQuery = mock(() => {});
+const mockProceedSafetyCheck = mock(() => {});
 const mockExecuteHandedOverStatement = mock(() => {});
 const mockCancelQuery = mock(() => {});
 const mockSetSafetyCheckQuery = mock(() => {});
@@ -252,6 +253,7 @@ mock.module("@/hooks/use-query-execution", () => ({
     executeQuery: mockExecuteQuery,
     cancelQuery: mockCancelQuery,
     forceExecuteQuery: mockForceExecuteQuery,
+    proceedSafetyCheck: mockProceedSafetyCheck,
     executeHandedOverStatement: mockExecuteHandedOverStatement,
     safetyCheckQuery: null,
     setSafetyCheckQuery: mockSetSafetyCheckQuery,
@@ -668,6 +670,7 @@ describe("Studio", () => {
     mockSetPlaygroundMode.mockClear();
     mockExecuteQuery.mockClear();
     mockForceExecuteQuery.mockClear();
+    mockProceedSafetyCheck.mockClear();
     mockExecuteHandedOverStatement.mockClear();
     mockCancelQuery.mockClear();
     mockSetSafetyCheckQuery.mockClear();
@@ -2799,16 +2802,18 @@ describe("Studio", () => {
   });
 
   // --- QuerySafetyDialog ---
-  test("QuerySafetyDialog onProceed calls forceExecuteQuery", () => {
+  test("QuerySafetyDialog onProceed calls proceedSafetyCheck, which holds the run to its connection", () => {
     queryExecOverride = { safetyCheckQuery: "DROP TABLE users" };
     render(<Studio />);
     const fn = capturedSafetyDialogProps.onProceed as () => void;
     act(() => fn());
     // A dialog that asked for no typed value hands none on.
-    expect(mockForceExecuteQuery).toHaveBeenCalledWith("DROP TABLE users", undefined);
+    expect(mockProceedSafetyCheck).toHaveBeenCalledTimes(1);
+    expect(mockProceedSafetyCheck).toHaveBeenCalledWith();
+    expect(mockForceExecuteQuery).not.toHaveBeenCalled();
   });
 
-  test("QuerySafetyDialog is handed the safety check's typed confirmation, and its typed value reaches forceExecuteQuery", () => {
+  test("QuerySafetyDialog is handed the safety check's typed confirmation, and its typed value reaches proceedSafetyCheck", () => {
     const name = crypto.randomUUID();
     const typedConfirmation = { type: "connection-name", expected: name, targets: [] };
     queryExecOverride = { safetyCheckQuery: "DROP TABLE users", safetyCheckTypedConfirmation: typedConfirmation };
@@ -2816,7 +2821,8 @@ describe("Studio", () => {
     expect(capturedSafetyDialogProps.typedConfirmation).toEqual(typedConfirmation);
     const fn = capturedSafetyDialogProps.onProceed as (typed?: string) => void;
     act(() => fn(name));
-    expect(mockForceExecuteQuery).toHaveBeenCalledWith("DROP TABLE users", name);
+    expect(mockProceedSafetyCheck).toHaveBeenCalledWith(name);
+    expect(mockForceExecuteQuery).not.toHaveBeenCalled();
   });
 
   test("QuerySafetyDialog is handed the active connection's name, which a typed confirmation of it asks for (#1089)", () => {

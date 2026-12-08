@@ -10,6 +10,7 @@ import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/plante
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { storage } from "@/lib/storage";
+import { CONFIRMATION_REFUSED_TITLE, confirmationRefusal, raisedOn } from "@/lib/confirmation-connection";
 import { logger } from "@/lib/logger";
 
 // ── Mock QuerySafetyDialog ──────────────────────────────────────────────────
@@ -7444,5 +7445,250 @@ describe("an engine whose confirmation reader is its package's", () => {
     expect(runsTo(fetchMock, "/api/db/query").map((body) => [body.sql, body.confirmation])).toEqual([
       ["drop x", "ask"],
     ]);
+  });
+});
+
+/**
+ * The connection manager can open another connection while the safety dialog is open (another tab deletes the
+ * connection, or a storage sync drops it), so Proceed (`proceedSafetyCheck`) runs the statement only on the connection
+ * it was raised on, and otherwise sends nothing, closes the dialog and says why (#2362, U211).
+ */
+describe("the safety confirmation and the connection it was raised on", () => {
+  const elsewhere: DatabaseConnection = { ...mockConnection, id: "qe-pg-2", name: "Reporting" };
+
+  /** Every run request body sent to `/api/db/query`, in order: no explain. */
+  function runsSent(fetchMock: ReturnType<typeof mockGlobalFetch>): Record<string, unknown>[] {
+    return fetchMock.mock.calls
+      .filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/query"))
+      .map((call) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>)
+      .filter((body) => body.explain === undefined);
+  }
+
+  /** The hook rendered on `initial`, with the connection open now changed through `openNow`. */
+  function confirmedOn(initial: DatabaseConnection) {
+    const hook = renderHook((props) => useQueryExecution(props), {
+      initialProps: createDefaultParams({ activeConnection: initial }),
+    });
+    const openNow = (connection: DatabaseConnection | null) =>
+      hook.rerender(createDefaultParams({ activeConnection: connection }));
+    return { ...hook, openNow };
+  }
+
+  beforeEach(() => {
+    mockToastError.mockClear();
+    addToHistorySpy = spyOn(storage, "addToHistory").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    addToHistorySpy.mockRestore();
+    restoreGlobalFetch();
+  });
+
+  test("Proceed runs the statement on the connection it was confirmed for, with the typed value", async () => {
+    const typed = randomUUID();
+    const token = randomUUID();
+    // The server asks for a typed value; the run sends what was typed in the dialog beside the token.
+    const fetchMock = mockGlobalFetch({
+      "/api/db/query": async (req) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        if (body.confirmation !== "ask" || body.explain !== undefined) return { ok: true, json: mockQueryResult };
+        return {
+          status: 428,
+          json: {
+            error: "This statement needs a typed confirmation before it runs.",
+            code: "CONFIRMATION_REQUIRED",
+            confirmation: {
+              token,
+              expiresAt: "2026-12-08T12:05:00.000Z",
+              unreadable: false,
+              typedConfirmation: { type: "connection-name", expected: typed, targets: [] },
+            },
+          },
+        };
+      },
+    });
+    const { result } = confirmedOn(mockConnection);
+    await act(async () => {
+      await result.current.executeQuery("DROP TABLE users");
+    });
+    expect(result.current.safetyCheckQuery).toBe("DROP TABLE users");
+
+    await act(async () => {
+      result.current.proceedSafetyCheck(typed);
+    });
+
+    await waitFor(() => expect(runsSent(fetchMock)).toHaveLength(2));
+    const sent = runsSent(fetchMock);
+    expect(sent.map((body) => (body.connection as DatabaseConnection).id)).toEqual([
+      mockConnection.id,
+      mockConnection.id,
+    ]);
+    expect(sent.map((body) => body.sql)).toEqual(["DROP TABLE users", "DROP TABLE users"]);
+    expect(sent.map((body) => body.confirmation)).toEqual(["ask", { token, typed }]);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("Proceed sends nothing, closes the dialog and says why once another connection is open", async () => {
+    const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+    const { result, openNow } = confirmedOn(mockConnection);
+    await act(async () => {
+      await result.current.executeQuery("DROP TABLE users");
+    });
+    openNow(elsewhere);
+
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+
+    expect(runsSent(fetchMock)).toEqual([]);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    const sentence = confirmationRefusal(raisedOn(mockConnection), elsewhere);
+    expect(sentence).toContain(mockConnection.name);
+    expect(sentence).toContain(elsewhere.name);
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, { description: sentence });
+  });
+
+  test("and once no connection is open", async () => {
+    const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+    const { result, openNow } = confirmedOn(mockConnection);
+    await act(async () => {
+      await result.current.executeQuery("DROP TABLE users");
+    });
+    openNow(null);
+
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+
+    expect(runsSent(fetchMock)).toEqual([]);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    const sentence = confirmationRefusal(raisedOn(mockConnection), null);
+    expect(sentence).toContain("no connection is selected now");
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, { description: sentence });
+  });
+
+  test("a confirmation the setter raises is bound to the connection open at that moment", async () => {
+    const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+    const { result, openNow } = confirmedOn(mockConnection);
+    act(() => {
+      result.current.setSafetyCheckQuery("DROP TABLE users");
+    });
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+    await waitFor(() => expect(runsSent(fetchMock)).toHaveLength(1));
+    expect(runsSent(fetchMock).map((body) => (body.connection as DatabaseConnection).id)).toEqual([mockConnection.id]);
+
+    act(() => {
+      result.current.setSafetyCheckQuery("DROP TABLE users");
+    });
+    openNow(elsewhere);
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+    expect(runsSent(fetchMock)).toHaveLength(1);
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, {
+      description: confirmationRefusal(raisedOn(mockConnection), elsewhere),
+    });
+  });
+
+  test("a run waiting on the server's typed ask is ended, not sent, when Proceed comes after the move", async () => {
+    const production: DatabaseConnection = { ...mockConnection, name: randomUUID(), environment: "production" };
+    const fetchMock = mockGlobalFetch({
+      "/api/db/query": {
+        status: 428,
+        json: {
+          error: "This statement needs a typed confirmation before it runs.",
+          code: "CONFIRMATION_REQUIRED",
+          confirmation: {
+            token: randomUUID(),
+            expiresAt: "2026-12-08T12:05:00.000Z",
+            unreadable: false,
+            typedConfirmation: { type: "connection-name", expected: production.name, targets: [] },
+          },
+        },
+      },
+    });
+    const onFailure = mock((_message: string) => {});
+    const { result, openNow } = confirmedOn(production);
+    let pending: Promise<boolean> = Promise.resolve(true);
+    await act(async () => {
+      pending = result.current.executeQuery("DELETE FROM users RETURNING *", undefined, false, {
+        offset: 500,
+        onFailure,
+      });
+    });
+    await waitFor(() => expect(result.current.safetyCheckQuery).toBe("DELETE FROM users RETURNING *"));
+    openNow(elsewhere);
+
+    await act(async () => {
+      result.current.proceedSafetyCheck(production.name);
+    });
+    let ran = true;
+    await act(async () => {
+      ran = await pending;
+    });
+
+    expect(ran).toBe(false);
+    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, {
+      description: confirmationRefusal(raisedOn(production), elsewhere),
+    });
+  });
+
+  test("the server's token for a statement is not sent after the move", async () => {
+    const tokens: string[] = [];
+    const statement = "UPDATE users SET name = 'x'";
+    const fetchMock = mockGlobalFetch({
+      "/api/db/query": async (req) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        if (body.confirmation === "ask" && body.explain === undefined) {
+          const token = randomUUID();
+          tokens.push(token);
+          return {
+            status: 428,
+            json: {
+              error: "This statement needs a confirmation before it runs.",
+              code: "CONFIRMATION_REQUIRED",
+              confirmation: {
+                token,
+                expiresAt: "2026-12-08T12:05:00.000Z",
+                unreadable: false,
+                typedConfirmation: null,
+              },
+            },
+          };
+        }
+        return { ok: true, json: mockQueryResult };
+      },
+    });
+    const { result, openNow } = confirmedOn(mockConnection);
+    await act(async () => {
+      await result.current.executeQuery(statement);
+    });
+    // The server's 428 opened the dialog, not this editor's gate.
+    expect(result.current.safetyCheckQuery).toBe(statement);
+    openNow(elsewhere);
+
+    await act(async () => {
+      result.current.proceedSafetyCheck();
+    });
+
+    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, {
+      description: confirmationRefusal(raisedOn(mockConnection), elsewhere),
+    });
+    // The token went with the dialog: the statement run again on its own connection asks the server again, and sends
+    // only the token of that second answer.
+    openNow(mockConnection);
+    await act(async () => {
+      result.current.forceExecuteQuery(statement);
+    });
+    await waitFor(() => expect(runsSent(fetchMock)).toHaveLength(3));
+    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask", "ask", { token: tokens[1] }]);
   });
 });
