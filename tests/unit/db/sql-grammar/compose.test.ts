@@ -116,6 +116,7 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       confirmCodeForms: [{ prefix: "SYS" }],
       confirmFormsWhen: [{ form: ["ALTER", "TABLE"], when: "DROP" }],
       confirmExemptForms: [["DELETE", "FROM"]],
+      executingKeywords: ["ANALYZE"],
       formatterLanguage: "plsql",
       completionWords: { keywords: ["QUALIFY"], functions: [] },
       confirmConfigKeys: [],

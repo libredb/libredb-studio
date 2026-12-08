@@ -363,6 +363,17 @@ export interface SqlGrammar {
    */
   readonly confirmExemptForms?: readonly (readonly string[])[];
   /**
+   * Keywords that execute the statement written after them, compared without case: a dialect whose `ANALYZE` takes a
+   * statement runs that statement and reports on it, so `ANALYZE DELETE FROM t` deletes the rows. Between the keyword
+   * and its statement may stand a run of settings, each `NAME = value` (`FORMAT=JSON`), read by
+   * `readExecutedStatement` (`./operative-keyword.ts`), which answers the statement the keyword runs.
+   *
+   * It is a fact the text cannot settle: on a dialect whose `ANALYZE` takes no statement, `ANALYZE TABLE t` only reads
+   * statistics and the server refuses `ANALYZE DELETE FROM t`, so reading the word there as one that runs a write
+   * would be a guess. Absent means none, and a statement led by any keyword is read as that keyword's.
+   */
+  readonly executingKeywords?: readonly string[];
+  /**
    * The sql-formatter language the editor's Format uses for this dialect. Absent means `postgresql`, the language
    * every dialect formatted with before a dialect declared one (SF-041).
    */

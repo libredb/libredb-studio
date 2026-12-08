@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "704b80410c9897a0e02bc076f3c58198fe7d6dfab0d0139424ea350276276702";
+export const MANIFEST_SCHEMA_SHA256 = "9f56a5c37a5baf721f18f43a26bf1fccc3673493f90051862c45e2d00ef231c8";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1958,7 +1958,7 @@ export interface SqlText {
   readonly readQueryForms?: ReadQueryForms;
 }
 
-/** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists and the completion words, each left out where the engine adds none. */
+/** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists, the executing keywords and the completion words, each left out where the engine adds none. */
 export interface GrammarFacts {
   readonly hash: HashRule;
   readonly bracket: BracketRule;
@@ -2000,6 +2000,8 @@ export interface GrammarFacts {
   readonly confirmFormsWhen?: readonly ConditionalForm[];
   /** Keyword sequences led by a shared dangerous keyword that do not ask on the engine, each a claim that loosens the confirmation gate, which the gate counts only where Studio grants it, from the engine's register row for the grammar the row reviewed; left out where every shared keyword asks. */
   readonly confirmExemptForms?: readonly KeywordSequence[];
+  /** Keywords that execute the statement written after them, past a run of NAME = value settings, so the confirmation gate reads the statement they run; left out where the engine has none. */
+  readonly executingKeywords?: readonly SqlKeyword[];
   readonly formatterLanguage: FormatterLanguage;
   readonly completionWords?: CompletionWords;
   /** Session configuration keys whose SET or RESET asks for a confirmation, compared without case, an entry ending in . matching every key under it; a list, even an empty one, also makes a RESET with no key ask. Null where no SET or RESET asks. */
