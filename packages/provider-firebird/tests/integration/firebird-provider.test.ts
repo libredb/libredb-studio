@@ -83,12 +83,14 @@ const RESULTS = new Map<string, FakeResult>([
 
 let log: FakeLog;
 let reached: (statement: string) => Promise<void>;
+let endAttachment: (attachment: number) => void;
 let record: typeof import("../../src/index").default;
 
 beforeAll(async () => {
   const fake = fakeDriver(RESULTS);
   log = fake.log;
   reached = fake.reached;
+  endAttachment = fake.endAttachment;
   mock.module("node-firebird", () => fake.module);
   record = (await import("../../src/index")).default;
 });
@@ -432,6 +434,36 @@ describe("the transactions", () => {
     const held = log.starts.at(-1)?.attachment;
     await record.impl.close(handle as FirebirdSession, openContext({}));
     expect([log.ends.at(-1), log.endedOn.at(-1), log.detaches.at(-1)]).toEqual(["rollback", held, held]);
+  });
+});
+
+describe("the close", () => {
+  /** A call's context whose deadline passes in `ms`. */
+  function within(ms: number): CallContext {
+    return { ...openContext({}), deadline: Date.now() + ms, signal: AbortSignal.timeout(ms) };
+  }
+
+  /** A session one of whose pool's idle attachments the server ended, as an administrator's kill ends one. */
+  async function withEndedAttachment() {
+    const { handle } = await opened();
+    await execute(handle, { statement: "INSERT INTO T VALUES (?)", params: [5], page: PAGE });
+    endAttachment(log.starts.at(-1)?.attachment as number);
+    return handle;
+  }
+
+  test("a close the driver never answers raises the deadline as kind timeout, within the call's deadline", async () => {
+    const handle = await withEndedAttachment();
+    const raised = await rejection(record.impl.close(handle, within(50)));
+    expect(raised.kind).toBe("timeout");
+    expect(raised.message).toContain("did not answer the end of this session's attachments");
+  });
+
+  test("a close the driver never answers raises a caller gone as kind cancelled", async () => {
+    const handle = await withEndedAttachment();
+    const caller = new AbortController();
+    const closing = record.impl.close(handle, { ...openContext({}), signal: caller.signal });
+    caller.abort();
+    expect((await rejection(closing)).kind).toBe("cancelled");
   });
 });
 

@@ -36,6 +36,14 @@
  * answers the state as reported. A call with no open transaction is refused with Studio's sentence, and a begin while
  * one is open is refused. `close` rolls an open transaction back before it closes the pool.
  *
+ * THE CLOSE'S BOUND. `close` waits for the pool's end at most until its call's signal aborts, then raises kind
+ * `timeout` for the deadline, or `cancelled` for a caller gone, saying the end was not answered. node-firebird's pool
+ * destroy detaches each idle attachment and waits for each answer, and the detach of an attachment whose socket the
+ * server closes, as it does with one an administrator or the server ended, never calls back (lib/wire/connection.js:
+ * `detach` marks the connection detaching, and the socket's close handler then returns without failing the queued
+ * detach). The driver's public surface says nothing of an attachment the server ended, so the close cannot tell such
+ * an end from one still to come, and the call's own bound is what ends its wait.
+ *
  * THE READ-ONLY POLICY. A session opened under the read-only policy (`policy.readOnly`) starts the transaction of
  * every run of its own read-only, the open's version read included. One opened for the agent's read-only statements (`readOnly`
  * and `sendsStatements`) runs each read-only execute (`runReadOnly`) on an attachment of its own, outside the pool, in
@@ -685,14 +693,54 @@ export class FirebirdSession {
     }
   }
 
-  /** Rolls a held transaction back, hands its attachment back, then closes every attachment of the pool. */
-  async close(): Promise<void> {
+  /**
+   * Rolls a held transaction back, hands its attachment back, then closes every attachment of the pool, waiting for
+   * that end at most until `call`'s signal aborts.
+   *
+   * @throws {FirebirdError} Of kind `timeout` for the call's deadline, or `cancelled` for a caller gone, where the end
+   *   was not answered before the signal aborted; and the first failure of the end's steps by its code otherwise.
+   */
+  async close(call: RunCall): Promise<void> {
     const held = this.held;
     this.held = undefined;
-    await everyStep([
+    const ending = everyStep([
       ...(held === undefined ? [] : [() => held.transaction.rollback(), () => held.attachment.release()]),
       () => this.attachments.destroy(),
     ]);
+    await endedWithin(ending, call.signal);
+  }
+}
+
+/**
+ * `ending`, the end of a session's attachments, waited on until `signal` aborts.
+ *
+ * @throws {FirebirdError} Of kind `timeout` for the deadline, or `cancelled` for a caller gone, where `signal` aborted
+ *   first; and `ending`'s own failure where it failed first.
+ */
+async function endedWithin(ending: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (signal === undefined) return ending;
+  let onAbort: () => void = () => {};
+  const stopped = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      const reason = stopReasonOf(signal);
+      const why =
+        reason === "timeout" ? "before the call's deadline passed" : "before the call was cancelled by its caller";
+      reject(
+        new FirebirdError(
+          `Firebird did not answer the end of this session's attachments ${why}. node-firebird waits without end for the answer to the detach of an attachment whose socket the server closed, such as one an administrator or the server ended.`,
+          reason,
+        ),
+      );
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  // The close raises the stop and no later outcome of the same end, which would otherwise be an unhandled rejection.
+  ending.catch(() => undefined);
+  try {
+    await Promise.race([ending, stopped]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
   }
 }
 

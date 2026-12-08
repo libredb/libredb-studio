@@ -39,7 +39,8 @@
  * runs `analyze` and `kill` through ./maintenance. Each statement of theirs is read by the session's `records` as the
  * tree's are.
  *
- * `close` rolls a held transaction back and closes every attachment of the session's pool. `health` reaches the
+ * `close` rolls a held transaction back and closes every attachment of the session's pool, waiting for that end until
+ * the call's signal aborts and raising the deadline or the caller gone where it was not answered. `health` reaches the
  * engine by reading its version, and answers no measure of its own: the panels are where the monitoring tables are
  * read.
  */
@@ -260,9 +261,9 @@ async function health(session: FirebirdSession): Promise<HealthInfo> {
   }
 }
 
-async function close(session: FirebirdSession): Promise<void> {
+async function close(session: FirebirdSession, ctx: CallContext): Promise<void> {
   try {
-    await session.close();
+    await session.close({ signal: ctx.signal, deadline: ctx.deadline });
   } catch (error) {
     throw toThrown(error);
   }

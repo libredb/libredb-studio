@@ -66,6 +66,8 @@ const env = requireEnvironment(["LIBREDB_LIVE_FIREBIRD_PASSWORD"]);
 const PASSWORD = env.LIBREDB_LIVE_FIREBIRD_PASSWORD;
 const CONNECTION = connectionFromEnvironment(PASSWORD);
 const SCRATCH = `LIBREDB_LC_${randomBytes(3).toString("hex").toUpperCase()}`;
+/** The call a close of a session whose attachment the server ended is given: it raises past it rather than hang. */
+const KILLED_CLOSE_MS = 10_000;
 
 const outcomes = new Outcomes([PASSWORD]);
 const check = outcomes.check.bind(outcomes);
@@ -365,15 +367,19 @@ async function main(): Promise<void> {
     const refused = await thrownBy(() => maintenance(s, { operation: "kill", target: own }, callContext()));
     must(refused !== undefined, "the own attachment was not refused");
     const other = await openSession(CONNECTION, EDITOR_POLICY);
+    let ended: string;
+    let closed: unknown;
     try {
       const target = String(await cell(other, "SELECT CURRENT_CONNECTION FROM RDB$DATABASE"));
       const answer = await maintenance(s, { operation: "kill", target }, callContext());
       must(answer.success, answer.message);
       const after = await thrownBy(() => cell(other, "SELECT 1 FROM RDB$DATABASE"));
-      return `own: ${describeRefusal(refused)}; other: ${answer.message}; its next statement: ${describeRefusal(after)}`;
+      ended = `own: ${describeRefusal(refused)}; other: ${answer.message}; its next statement: ${describeRefusal(after)}`;
     } finally {
-      await thrownBy(() => closeSession(other));
+      // The close of a session whose attachment the server ended settles within its call: closed, or raised.
+      closed = await thrownBy(() => closeSession(other, KILLED_CLOSE_MS));
     }
+    return `${ended}; its close: ${closed === undefined ? "closed" : describeRefusal(closed)}`;
   });
 
   // L2: the migration DDL functions, on a scratch table.

@@ -124,9 +124,9 @@ export async function openSession(connection: ConnectionFieldValues, policy: Ope
   return answer.handle;
 }
 
-/** Closes `session` through the record. */
-export async function closeSession(session: FirebirdSession): Promise<void> {
-  await firebirdProviderImpl.close(session, callContext());
+/** Closes `session` through the record, under a call of `ms`. */
+export async function closeSession(session: FirebirdSession, ms = CALL_TIMEOUT_MS): Promise<void> {
+  await firebirdProviderImpl.close(session, callContext(ms));
 }
 
 /** The console's execute of the record, which every record of this package serves. */

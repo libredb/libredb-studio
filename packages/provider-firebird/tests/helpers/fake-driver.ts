@@ -13,6 +13,12 @@
  * executes until its attachment is cancelled and then fails as the server fails a cancelled operation; `reached`
  * answers a promise resolved when such a statement's next execute starts (or already started and was not yet waited
  * on), the signal a test waits on, never a timer. The pool's public counters answer `counts`, which a test sets.
+ *
+ * An attachment the server ended (`endAttachment`, as an administrator's delete from `MON$ATTACHMENTS` ends one) fails
+ * its next transaction start with the server's code for a shut down connection, and a pool holding it idle never answers
+ * its destroy: node-firebird's pool destroy detaches each idle attachment and waits for each detach's answer, and the
+ * detach of an attachment whose socket the server closes never calls back (lib/wire/connection.js: `detach` sets
+ * `_isDetach`, and the socket's close handler then returns without rejecting the queued `op_detach`).
  */
 import { EventEmitter } from "node:events";
 import type { FirebirdColumn } from "../../src/driver";
@@ -20,6 +26,9 @@ import { VERSION_STATEMENT } from "../../src/session";
 
 /** The server's code for a cancelled operation, `isc_cancelled`. */
 const CANCELLED = 335544794;
+
+/** The server's code for a connection it shut down, `isc_att_shutdown`. */
+const ATTACHMENT_SHUT_DOWN = 335544856;
 
 /** A BLOB's content as a result's row states it. */
 class FakeBlob {
@@ -130,6 +139,8 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
   readonly log: FakeLog;
   readonly reached: (statement: string) => Promise<void>;
   readonly counts: FakePoolCounts;
+  /** Ends attachment `attachment` on the server, as an administrator's kill does. */
+  readonly endAttachment: (attachment: number) => void;
 } {
   const counts: FakePoolCounts = { total: 0, idle: 0, active: 0, waiting: 0 };
   const log: FakeLog = {
@@ -172,6 +183,8 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
     wait.arrive();
   };
   let attachments = 0;
+  /** The attachments the server ended. */
+  const ended = new Set<number>();
   const resultOf = (statement: string): FakeResult => {
     if (statement === VERSION_STATEMENT) {
       return { type: 1, output: [described("RDB$GET_CONTEXT", 448)], rows: [[FAKE_VERSION]] };
@@ -232,8 +245,8 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
     return transaction;
   };
 
-  /** A new attachment, numbered after every one before it. */
-  const attach = () => {
+  /** A new attachment, numbered after every one before it; `onDetach` is told of its detach. */
+  const attach = (onDetach: (attachment: number) => void = () => {}) => {
     const attachment = ++attachments;
     let cancel: () => void = () => {};
     let cancelled = new Promise<void>((resolve) => {
@@ -243,6 +256,9 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
       attachment,
       database: {
         async transactionAsync(options: { readOnly: boolean }) {
+          if (ended.has(attachment)) {
+            throw serverError("connection shutdown, Killed by database administrator.", ATTACHMENT_SHUT_DOWN);
+          }
           log.starts.push({ attachment, readOnly: options.readOnly });
           return transactionOn(attachment, () => cancelled);
         },
@@ -255,6 +271,7 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
         },
         async detachAsync() {
           log.detaches.push(attachment);
+          onDetach(attachment);
         },
       },
     };
@@ -269,11 +286,17 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
     },
     pool(_max: number, options: Record<string, unknown>) {
       log.options.push(options);
+      /** The attachments the pool lent that were handed back, so it holds them idle. */
+      const idle = new Set<number>();
       return {
         async getAsync() {
-          return attach().database;
+          return attach((attachment) => idle.add(attachment)).database;
         },
-        async destroyAsync() {},
+        destroyAsync(): Promise<void> {
+          // The driver's detach of an idle attachment the server ended never answers, so neither does the destroy.
+          if ([...idle].some((attachment) => ended.has(attachment))) return new Promise<void>(() => {});
+          return Promise.resolve();
+        },
         get totalCount() {
           return counts.total;
         },
@@ -289,5 +312,8 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
       };
     },
   };
-  return { module: driver, log, reached, counts };
+  const endAttachment = (attachment: number): void => {
+    ended.add(attachment);
+  };
+  return { module: driver, log, reached, counts, endAttachment };
 }
