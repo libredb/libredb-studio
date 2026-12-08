@@ -121,7 +121,6 @@ export const DECLARED_FIELD_GRANTS: readonly RegisterConnectionFieldClass[] = Ob
 const TEXT_BOX = Object.freeze({
   control: { kind: "text", typing: "free", monospace: false },
   save: "typed",
-  icon: null,
 });
 
 /** An edit of the planted engine that declares `DECLARED_FIELDS` after its five core fields. */
@@ -129,7 +128,7 @@ export function declaresFields(engine: Editable): void {
   const classes = { tenantRegion: "identity", tenantPhrase: "secret", routeMap: "public", viewNote: "public" };
   const dialogs: Record<string, unknown> = {
     tenantRegion: { control: { kind: "select", offerNone: false }, save: "always", icon: "globe" },
-    routeMap: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty", icon: null },
+    routeMap: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty" },
   };
   const { names, labels } = DECLARED_FIELDS;
   engine.connection.fields = [...(engine.connection.fields as string[]), ...names];

@@ -1092,7 +1092,6 @@ function signInShaped(m: Json): void {
 const TEXT_DIALOG = {
   control: { kind: "text", typing: "free", monospace: false },
   save: "typed",
-  icon: null,
 };
 
 /**
@@ -5205,7 +5204,7 @@ describe("rules the schema cannot state", () => {
   test("a declared field names how the dialog draws and saves it", () => {
     const DECLARED = "/engines/0/connection/declaredFields";
     const select = { control: { kind: "select", offerNone: true }, save: "trimmed", icon: "globe" };
-    const textarea = { control: { kind: "textarea", rows: 8 }, save: "nonEmpty", icon: null };
+    const textarea = { control: { kind: "textarea", rows: 8 }, save: "nonEmpty" };
     const admitted = manifest((m) => {
       const connection = connectionOf(m);
       connection.fields.push("tenantRegion", "tenantPhrase", "routeMap");
@@ -5339,8 +5338,8 @@ describe("rules the schema cannot state", () => {
 
   test("a declared field needs a label, a declared select needs its choices, and a declared secret is a text box", () => {
     const DECLARED = "/engines/0/connection/declaredFields";
-    const select = { control: { kind: "select", offerNone: false }, save: "always", icon: null };
-    const textarea = { control: { kind: "textarea", rows: 4 }, save: "nonEmpty", icon: null };
+    const select = { control: { kind: "select", offerNone: false }, save: "always" };
+    const textarea = { control: { kind: "textarea", rows: 4 }, save: "nonEmpty" };
 
     const unlabelled = declaringFields(
       [
@@ -5835,7 +5834,7 @@ describe("rules the schema cannot state", () => {
   });
 
   test("the dialog's labels, hints, placeholders, choices, rules and conditions may name a declared field the engine takes and no other", () => {
-    const select = { control: { kind: "select", offerNone: false }, save: "always", icon: null };
+    const select = { control: { kind: "select", offerNone: false }, save: "always" };
     const declaring = (change: (connection: Json) => void) =>
       manifest((m) => {
         const connection = connectionOf(m);
@@ -10192,7 +10191,6 @@ describe("an engine that reaches the whole server when its server-level field is
         dialog: {
           control: { kind: "text", typing: "unchecked", monospace: false },
           save: "typed",
-          icon: null,
         },
         ...facts,
       },
@@ -13943,8 +13941,11 @@ describe("the optional facts of the digest-pinned segments", () => {
 
 describe("the optional facts of the connection", () => {
   const CONNECTION = "/engines/0/connection";
-  /** The fixture's engine with one public text field of its own, `routeNote`, drawn by a text box `control` describes. */
-  const declaringRouteNote = (m: Json, control: Json): void => {
+  /**
+   * The fixture's engine with one public text field of its own, `routeNote`, drawn by a text box `control` describes
+   * with no icon, its dialog stating `dialogMembers` besides.
+   */
+  const declaringRouteNote = (m: Json, control: Json, dialogMembers: Json = {}): void => {
     connectionOf(m).fields.push("routeNote");
     connectionOf(m).declaredFields = [
       {
@@ -13953,7 +13954,7 @@ describe("the optional facts of the connection", () => {
         cacheKey: false,
         fingerprint: false,
         agentIdentity: false,
-        dialog: { control, save: "typed", icon: null },
+        dialog: { control, save: "typed", ...dialogMembers },
       },
     ];
     dialogOf(m).labels = [{ field: "routeNote", text: "Route note" }];
@@ -13990,6 +13991,13 @@ describe("the optional facts of the connection", () => {
       "declaredFields/0/dialog",
       (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
       (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false, numeric: false }),
+    ],
+    [
+      "declaredFields/0/dialog/icon",
+      // A dialog drawn with no icon leaves it out (#3185); null is no icon the dialog's shape admits.
+      "declaredFields/0/dialog",
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }, { icon: null }),
     ],
     [
       "dialog/shownWhen",
@@ -14048,7 +14056,7 @@ describe("the optional facts of the connection", () => {
         cacheKey: false,
         fingerprint: false,
         agentIdentity: false,
-        dialog: { control: { kind: "text", typing: "free", monospace: false }, save: "typed", icon: null },
+        dialog: { control: { kind: "text", typing: "free", monospace: false }, save: "typed" },
         ...members,
       },
     ];

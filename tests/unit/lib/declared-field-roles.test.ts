@@ -17,6 +17,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connectionResolutionKey } from "@/hooks/use-connection-payload";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import type { ComposedDeclaredFieldDialog } from "@/lib/db/connection-compose";
 import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -32,7 +33,6 @@ import { type SeedFileConnection, SeedConfigSchema } from "@/lib/seed/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import { identityFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
-import type { DeclaredFieldDialog } from "@libredb/provider-sdk/manifest";
 import {
   admittedFor,
   admittedManifest,
@@ -340,7 +340,7 @@ describe("a field declared with no dialog", () => {
   const declaredField = (
     name: string,
     fieldClass: "secret" | "public" | "identity",
-    dialog: DeclaredFieldDialog | null,
+    dialog: ComposedDeclaredFieldDialog | null,
     roles: Partial<Record<"cacheKey" | "resolvable" | "fingerprint" | "agentIdentity", boolean>> = {},
   ) => ({
     name,
@@ -355,7 +355,7 @@ describe("a field declared with no dialog", () => {
   test("a field declared with no dialog is operator-only, in declaration order, whatever its class and its other roles", () => {
     const declared = [
       declaredField("acmeKeyPath", "identity", null, { cacheKey: true }),
-      declaredField("acmeLane", "public", PLANTED_TEXT_DIALOG, { fingerprint: true }),
+      declaredField("acmeLane", "public", { ...PLANTED_TEXT_DIALOG, icon: null }, { fingerprint: true }),
       declaredField("acmeToken", "secret", null, { cacheKey: true, resolvable: true }),
       declaredField("acmePolicy", "public", null, { agentIdentity: true }),
     ];

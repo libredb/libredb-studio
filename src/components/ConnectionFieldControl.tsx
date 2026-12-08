@@ -225,7 +225,7 @@ export function ConnectionFieldControl<Field extends DrawnField>({
     );
   }
 
-  // A descriptor that names no icon draws none: a declared field whose declaration says null.
+  // A descriptor that names no icon draws none: a declared field whose declaration states no icon.
   const Icon = descriptor.icon === undefined ? undefined : ICONS[descriptor.icon];
   let box: React.ReactNode;
   if (control.kind === "text") {

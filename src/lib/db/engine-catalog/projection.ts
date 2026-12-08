@@ -143,7 +143,7 @@ import type {
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { type ComposedAgent, composeAgent } from "@/lib/db/declared-agent-compose";
-import { type ComposedConnection, composeConnection } from "@/lib/db/connection-compose";
+import { type ComposedConnection, type ComposedDeclaredField, composeConnection } from "@/lib/db/connection-compose";
 import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
@@ -1124,7 +1124,7 @@ export interface LanguageConfirmationEntry {
  */
 export interface ClientDeclaredField {
   readonly name: DeclaredConnectionField["name"];
-  readonly dialog: NonNullable<DeclaredConnectionField["dialog"]>;
+  readonly dialog: NonNullable<ComposedDeclaredField["dialog"]>;
 }
 
 /**

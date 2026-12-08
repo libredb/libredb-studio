@@ -2278,7 +2278,7 @@
       "additionalProperties": false
     },
     "declaredFieldDialog": {
-      "description": "How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label, or null for none. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing.",
+      "description": "How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing.",
       "type": "object",
       "properties": {
         "control": {
@@ -2299,10 +2299,10 @@
           "enum": ["always", "nonEmpty", "typed", "trimmed"]
         },
         "icon": {
-          "enum": ["key", "shield", "server", "globe", "database", null]
+          "enum": ["key", "shield", "server", "globe", "database"]
         }
       },
-      "required": ["control", "save", "icon"],
+      "required": ["control", "save"],
       "additionalProperties": false
     },
     "declaredSelectControl": {

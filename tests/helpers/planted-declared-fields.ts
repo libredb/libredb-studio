@@ -56,7 +56,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       class: "public",
       cacheKey: false,
       label: "Route map",
-      dialog: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty", icon: null },
+      dialog: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty" },
     },
     {
       name: "viewNote",
@@ -66,7 +66,6 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       dialog: {
         control: { kind: "text", typing: "free", monospace: false },
         save: "trimmed",
-        icon: null,
       },
     },
     {
@@ -77,7 +76,6 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       dialog: {
         control: { kind: "text", typing: "free", monospace: false },
         save: "typed",
-        icon: null,
       },
     },
   ])(engine);

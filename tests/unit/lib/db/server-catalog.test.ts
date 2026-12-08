@@ -2467,7 +2467,6 @@ describe("a package engine's register row", () => {
     const textarea = Object.freeze({
       control: Object.freeze({ kind: "textarea", rows: 6 }),
       save: "nonEmpty",
-      icon: null,
     } as const);
     const manifest = admittedManifest("acmedialog", (engine) => {
       withDeclaredFields([
@@ -2482,12 +2481,13 @@ describe("a package engine's register row", () => {
     installServerCatalog(composeServerCatalog([admittedFor("acme-dialog", manifest)], [], STUDIO_GRANT_REGISTER));
 
     const { connection } = servedRecord("acmedialog").client;
-    // Each declared field in declaration order, its name and dialog as declared, never its class: the class a browser
-    // reads is Studio's grant, served beside the engine's other grants.
+    // Each declared field in declaration order, its name and dialog as declared, its icon composed as null where the
+    // dialog draws none, never its class: the class a browser reads is Studio's grant, served beside the engine's other
+    // grants.
     expect(connection.declaredFields).toEqual([
       { name: "tenantRegion", dialog: select },
-      { name: "tenantPhrase", dialog: PLANTED_TEXT_DIALOG },
-      { name: "routeMap", dialog: textarea },
+      { name: "tenantPhrase", dialog: { ...PLANTED_TEXT_DIALOG, icon: null } },
+      { name: "routeMap", dialog: { ...textarea, icon: null } },
     ]);
     expect(connection.declaredFields.map((entry) => Object.keys(entry).sort())).toEqual([
       ["dialog", "name"],

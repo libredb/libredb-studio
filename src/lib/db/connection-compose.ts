@@ -25,6 +25,7 @@ import type {
   ConnectionStringUrlScheme,
   CredentialWarning,
   DeclaredConnectionField,
+  DeclaredFieldDialog,
   EngineDeclaration,
   FieldCharRange,
   FieldFormat,
@@ -52,9 +53,18 @@ export interface ConnectionSource {
   readonly connectBudgetMs?: Connection["connectBudgetMs"];
 }
 
-/** A field an engine declares for itself, with whether a reference written in it is resolved composed: false where unstated. */
-export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable"> {
+/** A declared field's dialog with its icon composed: null where the dialog draws none. */
+export interface ComposedDeclaredFieldDialog extends Omit<DeclaredFieldDialog, "icon"> {
+  readonly icon: NonNullable<DeclaredFieldDialog["icon"]> | null;
+}
+
+/**
+ * A field an engine declares for itself, with whether a reference written in it is resolved composed, false where
+ * unstated, and its dialog's icon composed (`ComposedDeclaredFieldDialog`).
+ */
+export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable" | "dialog"> {
   readonly resolvable: boolean;
+  readonly dialog: ComposedDeclaredFieldDialog | null;
 }
 
 /**
@@ -84,10 +94,17 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
   const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
   return Object.freeze({
     declaredFields: Object.freeze(
-      declaredFields.map(({ resolvable, ...field }) =>
+      declaredFields.map(({ resolvable, dialog, ...field }) =>
         Object.freeze({
           ...field,
           resolvable: resolvable ?? absentReading("engines[].connection.declaredFields[].resolvable"),
+          dialog:
+            dialog === null
+              ? null
+              : Object.freeze({
+                  ...dialog,
+                  icon: dialog.icon ?? absentReading("engines[].connection.declaredFields[].dialog.icon"),
+                }),
         }),
       ),
     ),
