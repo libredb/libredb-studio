@@ -138,14 +138,20 @@ export function rewriteExactly(text, rewrite, file) {
   return text.replace(rewrite.from, () => rewrite.to);
 }
 
+/** The esbuild filter of the file `relative` names under `node_modules`, on either separator. */
+function fileFilter(relative) {
+  const escaped = relative
+    .split("/")
+    .map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[\\\\/]");
+  return new RegExp(`[\\\\/]node_modules[\\\\/]${escaped}$`);
+}
+
 const exactRewrites = {
   name: "rewrite-driver-text",
   setup(esbuild) {
     for (const rewrite of EXACT_REWRITES) {
-      const pattern = new RegExp(
-        `[\\\\/]node_modules[\\\\/]${rewrite.file.split("/").join("[\\\\/]").replace(/\./g, "\\.")}$`,
-      );
-      esbuild.onLoad({ filter: pattern }, (args) => ({
+      esbuild.onLoad({ filter: fileFilter(rewrite.file) }, (args) => ({
         contents: rewriteExactly(readFileSync(args.path, "utf8"), rewrite, args.path),
         loader: "js",
       }));
