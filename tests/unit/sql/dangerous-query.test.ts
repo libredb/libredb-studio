@@ -9,11 +9,13 @@ import {
   statementAsks,
   unreadableRun,
 } from "@/lib/sql/dangerous-query";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { findCodeWord } from "@/lib/sql/words";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
 import { committedPackageEngine } from "../../helpers/committed-package-catalog";
-import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { type PlantedSqlEngine, plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { standInCatalog } from "../../helpers/stand-in-vocabulary";
 import { withProceduralScript } from "../../helpers/planted-sql-grammar";
 
 /**
@@ -407,19 +409,20 @@ describe("the gate's cost on an engine that declares a form of every kind", () =
   );
 });
 
+/** A statement of each shared dangerous keyword, and a read. */
+const SHARED: readonly (readonly [string, boolean])[] = [
+  ["DELETE FROM t", true],
+  ["DROP TABLE t", true],
+  ["TRUNCATE t", true],
+  ["ALTER TABLE t ADD c INT", true],
+  ["GRANT SELECT ON t TO u", true],
+  ["REVOKE SELECT ON t FROM u", true],
+  ["UPDATE t SET a = 1", true],
+  ["MERGE INTO t USING s ON TRUE WHEN MATCHED THEN DELETE", true],
+  ["SELECT 1", false],
+];
+
 describe("a grammar's confirm forms, stated or left out", () => {
-  /** A statement of each shared dangerous keyword, and a read. */
-  const SHARED: readonly (readonly [string, boolean])[] = [
-    ["DELETE FROM t", true],
-    ["DROP TABLE t", true],
-    ["TRUNCATE t", true],
-    ["ALTER TABLE t ADD c INT", true],
-    ["GRANT SELECT ON t TO u", true],
-    ["REVOKE SELECT ON t FROM u", true],
-    ["UPDATE t SET a = 1", true],
-    ["MERGE INTO t USING s ON TRUE WHEN MATCHED THEN DELETE", true],
-    ["SELECT 1", false],
-  ];
   /** Each confirm list, a value stating one form of it, and a statement only that form asks about. */
   const LISTS = [
     ["confirmForms", [["PURGE", "WIDGET"]], "PURGE WIDGET w"],
@@ -451,6 +454,117 @@ describe("a grammar's confirm forms, stated or left out", () => {
       expect(verdicts(list, undefined, [...SHARED.map(([text]) => text), probe])).toEqual([...SHARED, [probe, false]]);
     });
   }
+});
+
+/**
+ * The keywords a grammar states that execute the statement written after them (`executingKeywords`), on a planted
+ * engine whose grammar states `ANALYZE` as one and a `REPLACE` confirm form, beside the same engine stating no such
+ * keyword. Each verdict is the browser's reading of the engine's entry and the server's reading of its record.
+ */
+describe("a grammar's executing keywords", () => {
+  /** The planted engine whose grammar states `facts` beside its other facts. */
+  const plantedStating = (facts: Readonly<Record<string, unknown>>) =>
+    plantedSqlEngine({ edit: (engine) => Object.assign(engine.sqlText?.grammar as Record<string, unknown>, facts) });
+  const executing = plantedStating({ executingKeywords: ["ANALYZE"], confirmForms: [["REPLACE"]] });
+  const stating = plantedStating({ confirmForms: [["REPLACE"]] });
+  /** The verdict of each of `texts` on `planted`, read by the browser and by the server alike. */
+  const verdicts = (planted: PlantedSqlEngine, texts: readonly string[]) => {
+    const server = readingOfRecord(planted.record);
+    return texts.map((text) => [text, gateAsks(text, planted.engine), statementAsks(text, server)] as const);
+  };
+  /** `statement` after the executing keyword, plain, with a setting between, and behind comments around both. */
+  const executed = (statement: string): readonly string[] => [
+    `ANALYZE ${statement}`,
+    `ANALYZE FORMAT=JSON ${statement}`,
+    `/* c */ ANALYZE -- c\nFORMAT /* c */ = /* c */ JSON /* c */ ${statement}`,
+  ];
+  const WRITES = [
+    ...[
+      "DELETE FROM t",
+      "INSERT INTO t VALUES (1)",
+      "MERGE INTO t USING s ON TRUE WHEN MATCHED THEN DELETE",
+      "UPDATE t SET a = 1",
+    ].flatMap(executed),
+    "SELECT 1; ANALYZE INSERT INTO t VALUES (1)",
+  ];
+  const FORMS = executed("REPLACE INTO t VALUES (1)");
+  const UNASKED = [
+    "ANALYZE SELECT 1",
+    "ANALYZE FORMAT=JSON SELECT * FROM t",
+    "ANALYZE TABLE t",
+    "ANALYZE SELECT REPLACE(a, 'x', 'y') FROM t",
+    "ANALYZE SELECT * FROM t FOR UPDATE",
+  ];
+
+  test("a statement an executing keyword runs asks where it deletes, inserts, merges or updates, with a setting between and behind comments", () => {
+    expect(verdicts(executing, WRITES)).toEqual(WRITES.map((text) => [text, true, true]));
+  });
+
+  test("an executing keyword asks about a form of the grammar that operates the statement it runs", () => {
+    expect(verdicts(executing, FORMS)).toEqual(FORMS.map((text) => [text, true, true]));
+  });
+
+  test("a read and a statement that is no write after an executing keyword do not ask", () => {
+    expect(verdicts(executing, UNASKED)).toEqual(UNASKED.map((text) => [text, false, false]));
+  });
+
+  test("a grammar that states no executing keyword reads an ANALYZE of a write as the keyword's own statement", () => {
+    // Left out, the keyword runs nothing the gate reads: the probe that stating it is what makes these ask.
+    const texts = ["ANALYZE DELETE FROM t", "ANALYZE INSERT INTO t VALUES (1)", "ANALYZE REPLACE INTO t VALUES (1)"];
+    expect(verdicts(stating, texts)).toEqual(texts.map((text) => [text, false, false]));
+  });
+
+  /**
+   * Each confirm form the served grammars of `engines` state, written as a statement it operates (its words and a
+   * name, and for a conditional form its word after), plain and behind comments between every word, with the texts
+   * the gate does not ask about.
+   */
+  const silentForms = (engines: readonly ClientEngine[]) => {
+    let forms = 0;
+    const silent: string[] = [];
+    for (const engine of engines) {
+      const grammar = sqlTextOf(engine)?.grammar;
+      if (grammar === undefined) continue;
+      const statements = [
+        ...(grammar.confirmForms ?? []).map((words) => ({ words, tail: "x" })),
+        ...(grammar.confirmFormsWhen ?? []).map(({ form, when }) => ({ words: form, tail: `x ${when}` })),
+      ];
+      for (const { words, tail } of statements) {
+        forms += 1;
+        const plain = `${words.join(" ")} ${tail}`;
+        const commented = `/* note */ -- note\n${words.join(" /* note */ ")} ${tail}`;
+        for (const text of [plain, commented]) if (!gateAsks(text, engine)) silent.push(`${engine.id}: ${text}`);
+      }
+    }
+    return { forms, silent };
+  };
+
+  test("every confirm form a published engine states asks where it operates a statement, plain and behind comments", () => {
+    const { forms, silent } = silentForms(standInCatalog().client.engines);
+    expect(silent).toEqual([]);
+    // Vacuity: the published engines state forms to read.
+    expect(forms).toBeGreaterThan(0);
+  });
+
+  test("a confirm form that operates no statement is reported by the published forms' check", () => {
+    const planted = plantedStating({ confirmForms: [["WITH", "X"]] });
+    expect(silentForms([planted.engine]).silent).toEqual([
+      `${planted.engine.id}: WITH X x`,
+      `${planted.engine.id}: /* note */ -- note\nWITH /* note */ X x`,
+    ]);
+  });
+
+  test("stating an executing keyword makes no statement of the gate corpus stop asking", () => {
+    const texts = [...GATE_CORPUS, ...SHARED.map(([text]) => text), ...WRITES, ...FORMS, ...UNASKED];
+    const without = verdicts(stating, texts);
+    const withFact = verdicts(executing, texts);
+    const stopped = texts.filter(
+      (_, at) => (without[at][1] && !withFact[at][1]) || (without[at][2] && !withFact[at][2]),
+    );
+    expect(stopped).toEqual([]);
+    // Vacuity: the corpus holds statements that ask without the fact.
+    expect(without.filter(([, browser]) => browser).length).toBeGreaterThan(0);
+  });
 });
 
 describe("Firebird's confirm forms", () => {
