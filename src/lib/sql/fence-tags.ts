@@ -29,9 +29,9 @@ import type { GenericFenceTag } from "@libredb/provider-sdk/manifest";
 
 /**
  * The fence tags that name an engine, each mapped to that engine's id: every served engine's id and each of its
- * declared aliases. An entry names the id a block's text runs on, which is not always the product the tag spells:
- * `mariadb` names `mysql`, the type-id MariaDB connects through. A tag missing from it costs the user a button and never
- * a wrong one: the copy control is offered on every block regardless.
+ * declared aliases. An entry names the id a block's text runs on, which is not always the product the tag spells: an
+ * alias names the id of the engine its product connects through. A tag missing from it costs the user a button and
+ * never a wrong one: the copy control is offered on every block regardless.
  */
 export type FenceTags = ReadonlyMap<string, string>;
 
@@ -40,7 +40,7 @@ export type FenceTags = ReadonlyMap<string, string>;
  * tag the schema adds fails the typecheck here until Studio lists it: Studio's own record of the schema's generic tags.
  *
  * `sql` names no engine: mapping it to the connection's would turn a generic tag into a claim the model never made.
- * `cql` names none either, for the same reason, though `cassandra` is the only type-id that runs CQL today; that is a
+ * The other generic tag names none either, for the same reason, though one type-id alone runs it today; that is a
  * known defect rather than a design (backlog B86). No engine's id or alias is one of them (clause M-46).
  */
 const GENERIC_FENCE_TAGS: Readonly<Record<GenericFenceTag, true>> = Object.freeze({ sql: true, cql: true });
@@ -54,7 +54,7 @@ export function isGenericFenceTag(tag: string): boolean {
  * The engine a tag NAMES in `tags`, or `null` when it names none (#396 review).
  *
  * The distinction this draws is the one `isQueryFenceTag` cannot: that predicate asks
- * whether a block holds a query at all, and answers yes for `mysql` on a PostgreSQL
+ * whether a block holds a query at all, and answers yes for another engine's tag on this
  * connection. A reader that then records the block under the connection's own dialect
  * has relabelled the model's statement for that engine as this one's - it says the run drafted something
  * for this database that the run explicitly wrote for another one, which is the

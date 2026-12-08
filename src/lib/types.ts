@@ -237,10 +237,9 @@ export interface DatabaseConnection {
    * that is not loopback (for some, also outside a tunnel), or the connection itself where what it reads crosses the
    * network although its key only signs; an engine may also name its driver's cleartext mechanism once this is `true`.
    * What the rule covers, and on which endpoints, is each provider package's own rule.
-   * Among the engines that read it are both
-   * InfluxDB types (`influxdb`, `influxdb3`, InfluxDB spec I7), each of which refuses a non-empty secret
-   * with TLS off, to a host that is not loopback and outside a tunnel, unless this is `true`. An engine that does not
-   * read it either encrypts the password itself or follows its own driver's default.
+   * Among the engines that read it are the two engines of one provider package, each of which refuses a non-empty
+   * secret with TLS off, to a host that is not loopback and outside a tunnel, unless this is `true`. An engine that
+   * does not read it either encrypts the password itself or follows its own driver's default.
    */
   allowInsecureAuth?: boolean;
   /**

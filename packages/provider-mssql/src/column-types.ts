@@ -6,6 +6,12 @@
  * is T-SQL's own lowercase spelling. Measured on SQL Server 2022 CU26 over `types`: `bigint`, `decimal`, `float`,
  * `bit`, `nvarchar`, `varchar`, `datetime2`, `date`, `uniqueidentifier`, `varbinary`, the same words as
  * `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` for those columns. No value is touched: this only adds the declaration.
+ *
+ * Readings Studio's SQL export was shaped by, moved here from its comments: `mssql` reports 65535 as its length
+ * sentinel for `varchar(MAX)`, so a length is not recovered from the wire and a declaration stays the bare base name;
+ * and a generated `CREATE TABLE` with a bare `nvarchar`, `varchar`, `varbinary` and `decimal`, replayed into SQL
+ * Server, parses, after which `INFORMATION_SCHEMA.COLUMNS` reports nvarchar length 1, varchar length 1, varbinary
+ * length 1 and decimal precision 18 scale 0, a silent narrowing.
  */
 import { type DeclaredColumnTypes, declaredColumnTypes } from "@libredb/provider-sdk/sql";
 

@@ -138,12 +138,12 @@ export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = Object.freeze(
  *    `value / 10^scale` and every `money` as an int64 over 10000, so the rounding is the
  *    driver's arithmetic, not one column's width.
  *    Sent back, that one key UPDATEd BOTH rows: `float` outranks `decimal` in that dialect, so the
- *    column is widened to meet the parameter `mssql` infers for a fractional number, and
+ *    column is widened to meet the parameter its driver infers for a fractional number, and
  *    both rows are equal to it. Driven through this hook the count check SAW those two
  *    groups and refused, so that engine was not writing a wrong row - it was writing the
  *    right one wherever a rounding happened to be unique, and this rule costs it those
  *    writes. They go anyway: which of the two cases is in front of the user cannot be read
- *    off the value, the safety rests on a type `mssql` infers rather than on anything the
+ *    off the value, the safety rests on a type the driver infers rather than on anything the
  *    engine promises, and the closed side is the safe side here as in the two sets above.
  *
  * The words are the engines' own, which is what `QueryResult.columnTypes` carries. One engine's
@@ -247,18 +247,16 @@ export const NULL_NON_FINITE: Readonly<Record<NonFiniteWord, string>> = Object.f
  * `VARCHAR2`, `nvarchar`, `varbinary` — because a length or a precision cannot be
  * recovered from the wire, and it must not be guessed at: one engine's
  * `varchar(40)` reports `columnLength` 160 under
- * utf8mb4 and 120 under utf8mb3, `mssql` reports 65535 as its sentinel for
- * `varchar(MAX)`, and another reports precision 0 for `COUNT(*)` and scale -127 for
+ * utf8mb4 and 120 under utf8mb3, another's driver reports 65535 as its sentinel for
+ * `varchar(MAX)`, and a third reports precision 0 for `COUNT(*)` and scale -127 for
  * `1/3`. So the length is genuinely gone, and a bare name carries exactly as much
  * information as one of the inferred kinds above — which is what this maps it to, so
  * that the dialect tables spell it the same way they spell an inferred column.
  *
- * Measured by replaying the generated `CREATE TABLE` into the engine it was read from:
- *
- *   mysql:  ERROR 1064 … near ',\n  `body` text,'   (the bare `varchar` before it)
- *   oracle: ORA-00906: missing left parenthesis      (the bare VARCHAR2)
- *   mssql:  parses, then INFORMATION_SCHEMA.COLUMNS reports nvarchar length 1,
- *           varchar length 1, varbinary length 1, decimal precision 18 scale 0
+ * Measured by replaying the generated `CREATE TABLE` into the engine it was read from, on three
+ * shipped engines: two refused the bare name, one with a syntax error and one with a missing left
+ * parenthesis, and the third parsed it and created each bare column at its narrowest, a length of 1
+ * and a decimal of precision 18 scale 0. Each engine's package states its own reading.
  *
  * The silent narrowing is the worst of the three: the file replays and the data is
  * truncated. Two more of the same class were measured and are covered here — `CREATE

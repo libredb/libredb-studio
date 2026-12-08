@@ -32,6 +32,12 @@
  * returns a row under `charset=latin1` and is refused under the `utf8mb4` this package negotiates by default, and a
  * connection string can select that charset; U+2028, U+3000 and a BOM were refused on every charset tried. A `$` is
  * legal inside an identifier.
+ *
+ * A reading Studio's update target reader was shaped by, moved here from its comments: on MariaDB 11.8.9, which
+ * connects through this package's `mysql` type-id, every character of JavaScript's `\s` beyond ASCII (U+00A0,
+ * U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF) is an identifier character rather
+ * than white space, so `WHERE qty <> 5--` followed by U+00A0 and `zz UNION SELECT ... FROM zord` reads both tables,
+ * which is why the manifest's `updateTarget.dashCommentNeedsSeparator` is true.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

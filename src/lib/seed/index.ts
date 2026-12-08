@@ -128,7 +128,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
     on every call, never cached with the export. An id an operator source declares is dropped, as above.
   */
   const reviewed = accessReviewEnabled();
-  const kubernetes = (await getKubernetesDiscoveredConnections())
+  const fromKubernetes = (await getKubernetesDiscoveredConnections())
     .flatMap(({ connection, secret }) =>
       reviewed
         ? [
@@ -147,7 +147,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
 
   const before = reviewed
     ? [...fromOperators, ...unavailable, ...discovered]
-    : [...fromOperators, ...unavailable, ...discovered, ...kubernetes];
+    : [...fromOperators, ...unavailable, ...discovered, ...fromKubernetes];
   // The built-in samples, in the sample order (`SAMPLE_ORDER` in src/lib/seed/samples.ts, whose docblock says why
   // its first sample leads).
   // Each file is checked on this request: one lost after boot is listed unavailable instead (sampleFilePresent).
@@ -157,7 +157,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
       : [],
   );
 
-  return { before, pendingReview: reviewed ? kubernetes : [], after };
+  return { before, pendingReview: reviewed ? fromKubernetes : [], after };
 }
 
 /**

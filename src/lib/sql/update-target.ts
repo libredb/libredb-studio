@@ -191,8 +191,8 @@ function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
       //
       //  - `/*! ... */` on a wire-compatible family of servers. Measured on one of them,
       //    `SELECT count(*) FROM products /*! , orders */` is a two-table read.
-      //  - `/*M! ... */` on MariaDB only, which reaches this code through the `mysql` type
-      //    id because that is the documented way to connect to that server. Measured
+      //  - `/*M! ... */` on one wire-compatible server only, which reaches this code through
+      //    another engine's type id because that is the documented way to connect to it. Measured
       //    on one release of it, the same statement written `/*M!` is a two-table read there
       //    and an ordinary comment on the other server - and that server's dump tool emits the form itself, so
       //    a pasted dump carries it as a matter of course. Lowercase `/*m!` is a plain
@@ -214,8 +214,8 @@ function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
         // A space or a control character, and nothing else — deliberately NOT `\s`, which
         // is JavaScript's set and is wider than the engine's: it also matches U+00A0,
         // U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
-        // Measured on MariaDB 11.8.9, which reaches this reader through the same `mysql`
-        // id, every one of those is an IDENTIFIER character rather than whitespace, so
+        // Measured on one wire-compatible server, every one of those is an IDENTIFIER character
+        // rather than whitespace, so
         // `WHERE qty <> 5--\u00A0zz UNION SELECT … FROM zord` reads both tables while a
         // guard trusting `\s` called it a comment and answered the first.
         const after = sql[i + 2];

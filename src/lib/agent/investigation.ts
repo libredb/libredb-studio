@@ -1265,7 +1265,8 @@ const planningStatementContract = (
     // Only where the engine states one (`PlanningEngine.statementLanguage`): its SQL
     // statement facts' words, or a granted declared language's writtenIn. For the search
     // engines `queryLanguage: "sql"` is true and settles nothing for a
-    // model: asked for a statement on a connection stamped `elasticsearch`, a live run
+    // model: asked for a statement on a connection of a search engine reached through its
+    // SQL endpoint, a live run
     // on 2026-08-19 wrote a native aggregation body, which is correct for the product
     // and unrunnable through the SQL endpoint this provider speaks to. The sentence
     // ADDS to the contract above rather than replacing it — two contracts in one
@@ -3780,7 +3781,7 @@ export async function runInvestigation(
       if (record.mode === "agent" || record.workflowType === "operations") return;
       // The engine goes IN as well as onto the event (#396 review): the reader needs it
       // to reject a block the model tagged for another engine, because stamping this
-      // connection's type onto a fence the model labelled `mysql` would file the run as
+      // connection's type onto a fence the model labelled with another engine's tag would file the run as
       // having drafted for a database it explicitly did not write for. A provider package's
       // engine is named by its own id and declared aliases, read from the served catalog's
       // fence tags, and its unfenced draft reads under the compatibility grammar.

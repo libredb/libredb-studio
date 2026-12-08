@@ -493,8 +493,8 @@ function sentenceOf(error: unknown): string {
  * unchanged and holds at all 24. What actually holds a provider to it is the conformance
  * helper, which compares a document's `path` and `kind` against the request it was built from,
  * not the count. Without this check such a document renders under the asked-for
- * name, in the header and on the tab, with nothing on screen saying so: the same fault the
- * `search` and `mongodb` providers were fixed for one level down.
+ * name, in the header and on the tab, with nothing on screen saying so: the same fault two
+ * providers were fixed for one level down.
  *
  * The KIND is half the address. Standing ruling 3 records it as measured that one name can be a
  * table and a routine in one database, so the path alone does not identify an object.

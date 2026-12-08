@@ -269,10 +269,8 @@ function composedKindResolver(
  * than taste. There the walk asks the provider for every ENUMERABLE kind (`enumerableKinds()`),
  * one count and one listing at a time, so every such kind is a kind the reading covered and the
  * sampled and refused states are facts it measured. Here there is no per-kind reading at all: one
- * catalog statement answers whatever it answers, and on PostgreSQL that is only the
- * relations `information_schema.columns` holds - measured on postgres:18, the relkinds
- * `r`, `p`, `v` and `f`, with a materialized view and a sequence absent from that catalog
- * entirely.
+ * catalog statement answers whatever it answers, and an engine's column catalog may list only
+ * some relation kinds, with others absent from it entirely; its package states which.
  *
  * So this reports the kinds its own objects were identified as, in the provider's
  * declaration order, with the role and the labels taken from the declaration so a run and
