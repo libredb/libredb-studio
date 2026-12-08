@@ -127,7 +127,7 @@ function detailAnswers(
     FIELD_SUB_TYPE: 0,
     FIELD_PRECISION: 0,
     FIELD_SCALE: 0,
-    CHARACTER_LENGTH: null,
+    CHARACTER_COUNT: null,
     NOT_NULL: 0,
     IS_PRIMARY: 0,
     DEFAULT_SOURCE: null,

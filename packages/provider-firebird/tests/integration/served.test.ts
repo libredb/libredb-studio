@@ -69,7 +69,7 @@ function detail(statements: ReturnType<typeof detailStatements>, targets: readon
           ["FIELD_SUB_TYPE", SHORT],
           ["FIELD_PRECISION", SHORT],
           ["FIELD_SCALE", SHORT],
-          ["CHARACTER_LENGTH", SHORT],
+          ["CHARACTER_COUNT", SHORT],
           ["NOT_NULL", T.SQL_LONG],
           ["IS_PRIMARY", T.SQL_LONG],
           ["DEFAULT_SOURCE", T.SQL_VARYING],

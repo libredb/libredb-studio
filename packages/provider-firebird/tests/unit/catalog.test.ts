@@ -21,7 +21,7 @@ import { QueryError } from "../../src/errors";
 
 /** A `RDB$FIELDS` row of `type`, with `fields` beside it. */
 function field(type: number, fields: Record<string, unknown> = {}): Record<string, unknown> {
-  return { FIELD_TYPE: type, FIELD_SUB_TYPE: 0, FIELD_PRECISION: 0, FIELD_SCALE: 0, CHARACTER_LENGTH: null, ...fields };
+  return { FIELD_TYPE: type, FIELD_SUB_TYPE: 0, FIELD_PRECISION: 0, FIELD_SCALE: 0, CHARACTER_COUNT: null, ...fields };
 }
 
 describe("a column's type", () => {
@@ -41,8 +41,8 @@ describe("a column's type", () => {
   });
 
   test("a text type states its length in characters", () => {
-    expect(catalogTypeName(field(14, { CHARACTER_LENGTH: 3 }))).toBe("CHAR(3)");
-    expect(catalogTypeName(field(37, { CHARACTER_LENGTH: 120 }))).toBe("VARCHAR(120)");
+    expect(catalogTypeName(field(14, { CHARACTER_COUNT: 3 }))).toBe("CHAR(3)");
+    expect(catalogTypeName(field(37, { CHARACTER_COUNT: 120 }))).toBe("VARCHAR(120)");
   });
 
   test("the time, float, boolean and DECFLOAT types are Firebird's names", () => {
@@ -77,7 +77,7 @@ describe("a column's type", () => {
 describe("a column", () => {
   const row = {
     COLUMN_NAME: "NAME                                                           ",
-    ...field(37, { CHARACTER_LENGTH: 40 }),
+    ...field(37, { CHARACTER_COUNT: 40 }),
     NOT_NULL: 1,
     IS_PRIMARY: 0,
     DEFAULT_SOURCE: "DEFAULT 'it''s'",
@@ -142,6 +142,17 @@ describe("the statements", () => {
     expect(all.target).toContain("r.RDB$VIEW_BLR IS NOT NULL");
     expect(bounded.target).toContain("ORDER BY r.RDB$RELATION_NAME ROWS ?");
     expect(bounded.target).toContain("r.RDB$VIEW_BLR IS NULL");
+  });
+
+  test("no column of a relation's detail is named CHARACTER_LENGTH, a word Firebird reserves", () => {
+    // Firebird 5.0.4 refused the alias: "Token unknown - line 1, column 408, CHARACTER_LENGTH" (SQL error code -104).
+    for (const scope of ["one", "all", "bounded"] as const) {
+      const statements = detailStatements("table", scope);
+      for (const statement of [statements.target, statements.columns, statements.indexes, statements.foreignKeys]) {
+        const aliases = [...statement.matchAll(/\bAS (\w+)/g)].map((match) => match[1]);
+        expect(aliases).not.toContain("CHARACTER_LENGTH");
+      }
+    }
   });
 
   test("a stored default is read as text in the statement, so no BLOB is read per column", () => {

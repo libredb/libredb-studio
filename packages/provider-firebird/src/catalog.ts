@@ -115,7 +115,7 @@ export function detailStatements(kind: string, scope: DetailScope): DetailStatem
     columns:
       `${target} SELECT t.NAME AS OBJECT_NAME, rf.RDB$FIELD_NAME AS COLUMN_NAME, f.RDB$FIELD_TYPE AS FIELD_TYPE, ` +
       "f.RDB$FIELD_SUB_TYPE AS FIELD_SUB_TYPE, f.RDB$FIELD_PRECISION AS FIELD_PRECISION, " +
-      "f.RDB$FIELD_SCALE AS FIELD_SCALE, f.RDB$CHARACTER_LENGTH AS CHARACTER_LENGTH, " +
+      "f.RDB$FIELD_SCALE AS FIELD_SCALE, f.RDB$CHARACTER_LENGTH AS CHARACTER_COUNT, " +
       "CASE WHEN COALESCE(rf.RDB$NULL_FLAG, 0) = 1 OR COALESCE(f.RDB$NULL_FLAG, 0) = 1 THEN 1 ELSE 0 END AS NOT_NULL, " +
       "CASE WHEN EXISTS (SELECT 1 FROM RDB$RELATION_CONSTRAINTS rc " +
       "JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME " +
@@ -235,7 +235,7 @@ export function catalogTypeName(row: Readonly<Record<string, unknown>>): string 
     return `${subType === 2 ? "DECIMAL" : "NUMERIC"}(${precision}, ${scale})`;
   }
   const text = TEXT_FIELDS.get(type);
-  if (text !== undefined) return `${text}(${Number(row.CHARACTER_LENGTH ?? row.FIELD_LENGTH)})`;
+  if (text !== undefined) return `${text}(${Number(row.CHARACTER_COUNT ?? row.FIELD_LENGTH)})`;
   if (type === BLOB_FIELD) return BLOB_SUB_TYPES.get(subType) ?? `BLOB SUB_TYPE ${subType}`;
   const plain = PLAIN_FIELDS.get(type);
   if (plain === undefined) {
