@@ -5,7 +5,7 @@
  * The confirmation gate reads the CTE list of every `WITH` that opens a CTE body. Where such bodies nest, each list
  * holds the next one inside a parenthesised run, and crossing that run anew for every list crossed the innermost run
  * once per level: 65 s for 250,000 units of nested bodies, growing with the square of the text, and the same for a
- * Spark call whose name a run computes (`IDENTIFIER(...)(...)`) nested in another.
+ * call whose name a run computes (one dialect's `IDENTIFIER(...)(...)`) nested in another.
  *
  * Remembering is exact because a walk's next step depends only on the index it stands on: `readSqlSpan` reads the text
  * at that index and the characters before it, never the walk that got there. So where the walk from an index meets the

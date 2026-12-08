@@ -106,6 +106,10 @@ describe("the manifest", () => {
     expect(writingFacts().unescapeLiteral).toBe("unquoteStandard");
     expect(writingFacts().quoteIdentifier).toBe("identifierDoubleQuoted");
     expect(writingFacts().placeholder).toBe("placeholderDollar");
+    // `X'...'` is a bit string here, not bytea, with no cast between the two: measured on 18.4, `SELECT
+    // pg_typeof(X'0102')` answers `bit` and `SELECT X'0102'::bytea` is `ERROR: cannot cast type bit to bytea`. The
+    // plain hex-input literal survives `standard_conforming_strings` off: `SELECT length('\x0102deadbeef'::bytea)`
+    // still answers 6.
     expect(writingFacts().export.binaryLiteral).toBe("binaryPgBytea");
   });
 

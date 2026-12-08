@@ -17,7 +17,10 @@
  * manifest's `terminatedStatements` keeps that `;`; `GO` is the batch separator of sqlcmd and SSMS, and `GO 5`,
  * sqlcmd's repeat count, reaches the server, which refuses it. A doubled `]` is how a bracketed name holds a `]`. SQL
  * Server 2022 runs what follows a U+00A0 or a U+2028 standing after a lone carriage return in a line comment, so only
- * ASCII white space counts as nothing there.
+ * ASCII white space counts as nothing there. A `CREATE` or `ALTER` of a procedure, function, trigger or view must be
+ * the first statement in its batch (Msg 111), and the server reads everything after it to the end of the batch as the
+ * module's body. A variable and a `#temp` table live from one statement to the next within a batch and not across a
+ * `GO`, which sqlcmd and SSMS agree with for the variable and D92 records for the temp table.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

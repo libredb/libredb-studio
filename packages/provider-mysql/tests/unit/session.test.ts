@@ -26,6 +26,12 @@
  * SHARE OF t1 FOR UPDATE OF t2` (#1981); a bound written where the grammar does not take it answers `Unknown column
  * 'limit'` or `... to use near 'LIMIT 501' at line 1`; and a statement splitter cuts a routine body into five
  * fragments.
+ *
+ * Readings the SDK's keyword and word readers were shaped by: on a `latin1` connection MySQL reads byte 0xA0 as a space
+ * and RUNS the statement behind it, verified on MySQL 26.7 through mysql2, where a leading U+00A0 before `SELECT 2`
+ * returns a row under `charset=latin1` and is refused under the `utf8mb4` this package negotiates by default, and a
+ * connection string can select that charset; U+2028, U+3000 and a BOM were refused on every charset tried. A `$` is
+ * legal inside an identifier.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

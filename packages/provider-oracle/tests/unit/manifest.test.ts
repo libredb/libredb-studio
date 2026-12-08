@@ -155,6 +155,8 @@ describe("the manifest", () => {
     expect(writingFacts().unescapeLiteral).toBe("unquoteStandard");
     expect(writingFacts().quoteIdentifier).toBe("identifierDoubleQuoted");
     expect(writingFacts().placeholder).toBe("placeholderColon");
+    // Oracle parses neither `X'...'` nor `0x...` as a binary value (`SELECT rawtohex(x'0102') FROM dual` is
+    // `ORA-00907`), and `HEXTORAW('')` is NULL, which is also what Oracle stores for a zero-length RAW.
     expect(writingFacts().export.binaryLiteral).toBe("binaryHexToRaw");
   });
 

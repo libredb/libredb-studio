@@ -17,7 +17,9 @@
  * INVALID while the multi-statement route reported its first fragment `success`. `/` is SQL*Plus's "run the buffer"
  * line. In the alternate quoting form Oracle refuses a whitespace delimiter, and its lexer reads a name greedily, so
  * `freq'x'` is a name followed by an ordinary string; node-oracledb's tokenizer has no such check and parses a q-string
- * at any `'` that a `q` or `Q` precedes.
+ * at any `'` that a `q` or `Q` precedes. A routine's call spec needs its terminating `;` as well: measured on 26ai Free
+ * 23.26.3, a Java call spec sent without it is stored INVALID with `PLS-00103`. SQL*Plus allows `OR`, `REPLACE`,
+ * `EDITIONABLE`, `NONEDITIONABLE` and `EDITIONING` between `CREATE` and the kind of unit being created.
  */
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";

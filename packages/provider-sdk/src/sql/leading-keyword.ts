@@ -10,9 +10,8 @@
  * reasoning attached to it - so it lived in Studio's src/lib/sql, beside the other
  * dialect-agnostic SQL-text utilities, with both layers above it, and now lives in
  * the provider SDK's sql entry, so a provider package reads with it too. Callers in
- * the SDK: the query prefix reader (`./select-prefix.ts`); in Studio: `db/utils/query-limiter`'s statement typing and already-bounded
- * probes, `sql-base`'s read-only and schema-modifying predicates, and the MSSQL
- * `TOP` splice.
+ * the SDK: the query prefix reader (`./select-prefix.ts`); in Studio: `db/utils/query-limiter`'s statement typing and
+ * already-bounded probes and the dangerous-query predicate; and the provider packages' own row limiters.
  *
  * The answer is deliberately NOT checked against a keyword list. Callers
  * disagree about the list - the query limiter cares about
@@ -59,16 +58,14 @@ function isLeadingTrivia(kind: SqlSpanKind): boolean {
  *
  * One engine makes the narrower alphabet cost something real rather than merely
  * differ, which is why the rule is stated here rather than quietly dropped: on a
- * `latin1` connection MySQL reads byte 0xA0 as a space and RUNS the statement behind
- * it - verified on MySQL 26.7 through this repo's own mysql2, where a leading U+00A0
- * before `SELECT 2` returns a row under `charset=latin1` and is rejected under the
- * `utf8mb4` this provider negotiates by default. A connection string selects that
- * charset (the MySQL provider's `buildPoolConfig` hands the URI straight to mysql2), so the
- * case is reachable rather than theoretical, and the cost would be a bound lost on an
- * ordinary read and the confirmation prompt taken off a leading-U+00A0
- * `DROP TABLE users` that the server still executes. U+2028, U+3000 and a BOM were
- * rejected on every charset tried, and PostgreSQL 18 rejects all four - they are here
- * for the compatibility rule alone.
+ * connection whose single-byte character set reads byte 0xA0 as a space, that server
+ * RUNS the statement behind it, and rejects it under the character set its provider
+ * negotiates by default (measured; the engine's package states the reading). A
+ * connection string selects that character set, so the case is reachable rather than
+ * theoretical, and the cost would be a bound lost on an ordinary read and the
+ * confirmation prompt taken off a leading-U+00A0 `DROP TABLE users` that the server
+ * still executes. U+2028, U+3000 and a BOM were rejected on every character set and
+ * server tried - they are here for the compatibility rule alone.
  *
  * Applied one character at a time, so it carries no quantifier and cannot backtrack.
  */
@@ -89,8 +86,8 @@ function isKeywordPart(ch: string): boolean {
  * deliberate override.
  *
  * `#` in LEADING position is read as a comment on every dialect, including the
- * ones where `#` is code (`#tmp` is a T-SQL temp table, `ID#` an Oracle
- * identifier, `#id` a SQLite bind variable, `#>` a PostgreSQL operator). No
+ * ones where `#` is code (`#tmp` is one dialect's temp table, `ID#` another's
+ * identifier, `#id` a bind variable, `#>` an operator). No
  * dialect here can OPEN a statement with one, so skipping the run costs nothing
  * anywhere and keeps every dialect's `# note`-led statement classified - which is
  * what #275 fixed and what the provider suites pin. Reading it as the dialect

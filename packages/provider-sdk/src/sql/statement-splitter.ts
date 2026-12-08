@@ -13,26 +13,27 @@
  * disagreement is not a missing bound: `/api/db/multi-query` RUNS each fragment
  * this returns.
  *
- * The sharp shape, and why S1 is a safety fix. Measured on postgres 18, the text
+ * The sharp shape, and why S1 is a safety fix. Under a dialect that nests block
+ * comments (`blockComment: "nesting"`), the text
  *
  *     /* a /* b *\/ ; DROP TABLE users; -- *\/ SELECT 1
  *
- * is ONE read: PostgreSQL nests block comments, so everything up to the second
- * closer is comment text and the statement is `SELECT 1`. The flat, dialect-blind
- * reading cut it into three fragments whose SECOND is a bare `DROP TABLE users`,
+ * is ONE read: everything up to the second closer is comment text and the
+ * statement is `SELECT 1` (measured; the engine's package states it). The flat,
+ * dialect-blind reading cut it into three fragments whose SECOND is a bare `DROP TABLE users`,
  * the multi-statement route ran them in order, and the confirmation gate said
  * nothing because it reads the whole editor text - where there is no operative
  * keyword to find. The same family as #300, with the blast radius of an executed
  * statement rather than a missing row bound.
  *
  * S1 fixed the reading and left one fact still missing from the shared module, which
- * kept the same defect alive on three shipped engines: CQL and ClickHouse read `//`
- * to the end of the line, so
+ * kept the same defect alive on three shipped engines: the dialects whose grammar states
+ * `doubleSlashComment` read `//` to the end of the line, so
  *
  *     SELECT id FROM probe.customers // note; DROP TABLE probe.customers
  *
- * is ONE statement to Cassandra 5.0.9, ScyllaDB 2026.2.4 and ClickHouse 26.7.1
- * (measured 2026-08-25: the SELECT answers and the DROP does not run), and this
+ * is ONE statement to each of the three (measured 2026-08-25: the SELECT answers and
+ * the DROP does not run; their packages state the versions), and this
  * splitter returned two fragments whose second was a bare DROP. The confirmation gate
  * did prompt - the two readers agreed, which is what S1 bought - but confirming ran a
  * statement the operator's text never contained. `grammar.ts` carries the fact now
@@ -44,19 +45,19 @@
  * ad-hoc reading this file used to have. It is a decision, not an absence: pinned
  * by its own tests.
  *
- * WHAT a statement is was the next fact missing (#1312). A PL/SQL unit, a SQLite trigger
- * and a T-SQL batch each carry `;` INSIDE one statement, and the end-to-end pass of
- * 2026-10-03/04 measured the cost on four engines: Oracle 26ai stored a procedure cut at
- * its inner `;` INVALID while the route reported its first fragment `success`, SQLite
- * answered `incomplete input`, and SQL Server lost `@x` between `DECLARE @x` and
- * `SELECT @x` because each fragment was its own request. `grammar.ts` now carries the
- * `script` facts, and this file reads them in three places:
+ * WHAT a statement is was the next fact missing (#1312). A `pl-sql` unit, a trigger under
+ * `trigger-body` and a batch each carry `;` INSIDE one statement, and the end-to-end pass of
+ * 2026-10-03/04 measured the cost on four engines: one stored a procedure cut at its inner
+ * `;` INVALID while the route reported its first fragment `success`, one answered that the
+ * input was incomplete, and one lost a variable between its declaration and its use because
+ * each fragment was its own request (the engines' packages state each refusal). `grammar.ts`
+ * now carries the `script` facts, and this file reads them in three places:
  *
  * - a procedural BODY (`BodyReader` below) holds every `;` until its `END`, under one of
  *   the named rules or the openers a dialect states as data (`ProceduralBodyOpeners`);
  * - a SEPARATOR LINE (`GO`, `/`) ends the statement in progress and is never sent;
  * - `splitExecutionUnits` groups statements into what one request carries, which for
- *   T-SQL is the whole batch between separator lines.
+ *   a dialect whose `script.unit` is `batch` is the whole batch between separator lines.
  */
 
 import {
@@ -147,7 +148,7 @@ function nextCodeWord(text: string, from: number, grammar: SqlGrammar): (SqlWord
 /** Reads the code word after `from`, or after the word being taken when `from` is omitted. */
 type Peek = (from?: number) => (SqlWord & { start: number }) | null;
 
-/** Words SQL*Plus allows between `CREATE` and the kind of PL/SQL unit being created. */
+/** Words allowed between `CREATE` and the kind of PL/SQL unit being created. */
 const PLSQL_CREATE_MODIFIERS: readonly string[] = Object.freeze([
   "OR",
   "REPLACE",
@@ -210,8 +211,8 @@ type Frame = "declare" | "body" | "case" | "section";
  * `;` after its last frame closes ends it as usual.
  *
  * A unit whose frames never close - a construct this reader does not model - holds its
- * `;` to the end of the input or to the next separator line, which is SQL*Plus's own rule for a PL/SQL unit:
- * it ends at `/`. That is the fail-safe direction, one statement too long rather than a
+ * `;` to the end of the input or to the next separator line, which is a client tool's own rule for a PL/SQL
+ * unit: it ends at `/`. That is the fail-safe direction, one statement too long rather than a
  * fragment the engine stores INVALID.
  */
 class BodyReader {
@@ -243,8 +244,8 @@ class BodyReader {
 
   /**
    * Whether the `;` that ends the statement is part of it: PL/SQL's `END;`, and the `;` a
-   * routine's call spec ends with, which Oracle refuses the unit without as well (measured
-   * on 26ai Free 23.26.3: a Java call spec sent without it is stored INVALID, PLS-00103).
+   * routine's call spec ends with, without which the engine refuses the unit as well
+   * (measured; the engine's package states the refusal).
    */
   get keepsTerminator(): boolean {
     return this.rule === "pl-sql" && (this.opened || this.routine);
@@ -342,7 +343,7 @@ class BodyReader {
     }
     const first = this.lead.length === 0;
     if (first && text !== "CREATE") {
-      // `BEGIN` opens a transaction in SQLite, so only PL/SQL reads it as a block.
+      // `BEGIN` opens a transaction under `trigger-body`, so only `pl-sql` reads it as a block.
       const anonymous = this.rule === "pl-sql" && (text === "DECLARE" || text === "BEGIN");
       this.state = anonymous ? "unit" : "plain";
       return;
@@ -535,9 +536,9 @@ export function splitStatements(input: string, grammar: SqlGrammar = DEFAULT_SQL
  * The statements themselves, except where `grammar.script.unit` is `batch`: there every
  * statement between two separator lines travels as ONE request, the original text from
  * the first statement's start to the last one's end, inner `;` and all. That is what
- * keeps a T-SQL variable and a `#temp` table alive from one statement to the next
- * within a batch; across a `GO` they are not, which sqlcmd and SSMS agree with for the
- * variable and D92 records for the temp table.
+ * keeps a batch dialect's variable and `#temp` table alive from one statement to the next
+ * within a batch; across a separator line they are not, which the dialect's client tools
+ * agree with for the variable and D92 records for the temp table.
  */
 export function splitExecutionUnits(input: string, grammar: SqlGrammar = DEFAULT_SQL_GRAMMAR): ExecutionUnit[] {
   const { statements } = scan(input, grammar);
@@ -561,13 +562,13 @@ export function splitExecutionUnits(input: string, grammar: SqlGrammar = DEFAULT
   return units;
 }
 
-/** The objects whose `CREATE` or `ALTER` must open a T-SQL batch and whose body runs to its end. */
+/** The objects whose `CREATE` or `ALTER` must open a batch and whose body runs to its end. */
 const BATCH_MODULES: readonly string[] = Object.freeze(["PROC", "PROCEDURE", "FUNCTION", "TRIGGER", "VIEW"]);
 
 /**
  * Whether this unit is ONE module definition rather than a run of statements: its first
  * statement is `CREATE`, `ALTER` or `CREATE OR ALTER` of a procedure, function, trigger or
- * view. T-SQL requires such a statement to be the first in its batch (Msg 111) and reads
+ * view. A batch dialect requires such a statement to be the first in its batch and reads
  * everything after it, to the end of the batch, as the module's body, so the `;`-statements
  * inside it are not statements the server runs.
  *

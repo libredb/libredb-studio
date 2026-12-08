@@ -41,9 +41,9 @@ export interface SqlWord {
  * The word at `index`, or `null` when one does not start there.
  *
  * A word runs over the shared identifier alphabet, plus `$` after the first
- * character: it is legal inside a MySQL identifier and after the first character in
- * PostgreSQL. It stays out of the START position so a dollar-quoted string is still
- * read as the literal it is.
+ * character: one dialect allows it anywhere inside an identifier and another after
+ * the first character. It stays out of the START position so a dollar-quoted string
+ * is still read as the literal it is.
  */
 export function readSqlWord(sql: string, index: number): SqlWord | null {
   if (index >= sql.length || !IDENTIFIER_START.test(sql[index])) return null;
@@ -83,9 +83,9 @@ export interface CodeWord {
  * that walk a statement to rewrite it need exactly that.
  *
  * WHICH runs are not code is the dialect's answer for one character: a write
- * written after a `#` is commented out in MySQL and the statement's own code in
- * PostgreSQL, and the safety predicate above this reader has to prompt in the
- * second case and not the first (#292). Omitting `grammar` keeps the reading a
+ * written after a `#` is commented out under `hash: "comment"` and the statement's
+ * own code in a dialect that reads `#` as code, and the safety predicate above this
+ * reader has to prompt in the second case and not the first (#292). Omitting `grammar` keeps the reading a
  * dialect-less call always had.
  */
 export function findCodeWord(
@@ -189,8 +189,8 @@ class IndexedCodeWords implements CodeWordIndex {
  * The walk is `findCodeWord`'s from the start of the text, so the occurrences of a word are, in order, exactly what
  * `findCodeWord` finds for it from 0 and then from the end of each occurrence, and the quoted identifiers are the ones a
  * reader walking the same way crosses. A reader that asked `findCodeWord` once per word walked the text once per word:
- * the confirmation gate asks about some sixty words of one Snowflake text, and a 1,000,000-unit text cost it more than a
- * second.
+ * the confirmation gate asks about some sixty words of one text in one dialect, and a 1,000,000-unit text cost it more
+ * than a second.
  */
 export function indexCodeWords(
   sql: string,

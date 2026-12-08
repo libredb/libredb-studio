@@ -7,16 +7,16 @@
  * whatever follows the list. `WITH t AS (…) INSERT INTO … SELECT …` is an INSERT.
  *
  * A list element comes in two shapes across the dialects here - the standard
- * `name [(cols)] AS (body)` and ClickHouse's `<expr> AS <alias>` - and both are
- * read, because an element this walker cannot cross ends the reading and costs the
- * statement its bound. Recognising only the standard one is how ClickHouse's own
- * CTE idiom stopped being limited (#291).
+ * `name [(cols)] AS (body)` and the expression shape `<expr> AS <alias>` one dialect
+ * uses - and both are read, because an element this walker cannot cross ends the
+ * reading and costs the statement its bound. Recognising only the standard one is how
+ * that dialect's own CTE idiom stopped being limited (#291).
  *
  * The query limiter used to type a `WITH` by asking whether the word `SELECT`
  * appeared anywhere in its text. The `INSERT … SELECT` idiom supplies that word
  * itself, so an ordinary data-modifying CTE was typed `SELECT` and a bound was
- * appended to it. In PostgreSQL that bound applies to the rows the statement
- * WRITES: it committed at most the default limit of them while the UI reported a
+ * appended to it. In a dialect where that bound applies to the rows the statement
+ * WRITES, it committed at most the default limit of them while the UI reported a
  * truncated result set (#287). Every other failure in this family costs an
  * over-large read; this one costs a partially committed write, which re-running
  * the query cannot undo.
@@ -112,10 +112,10 @@ function skipParenthesised(sql: string, open: number, grammar: SqlGrammar, runs?
 // statement-end reader needed the same run to be opaque, and leaving two scanners
 // for one delimiter is what `spans.ts` exists to stop. Both callers below reach it
 // through the span branch, so both get the reading the DIALECT gives those
-// characters (#295): a quoted name whose only escape is a doubled `]` in SQL Server
-// and SQLite, or a nestable array or subscript whose contents are code in ClickHouse
-// - where a `]` written inside a subscript key no longer ends the run and
-// `WITH m['a]'] AS v SELECT v` keeps its bound. Only the name reading can BE a name,
+// characters (#295): a quoted name whose only escape is a doubled `]` under
+// `bracket: "quoted-identifier"`, or a nestable array or subscript whose contents are
+// code under `bracket: "subscript"` - where a `]` written inside a subscript key no
+// longer ends the run and `WITH m['a]'] AS v SELECT v` keeps its bound. Only the name reading can BE a name,
 // so a subscript reaches `skipCteName` as "not a name", which is what sends the
 // element to the expression shape it actually is.
 
@@ -136,7 +136,7 @@ function skipCteName(sql: string, index: number, grammar: SqlGrammar): number {
  * How far one element of a CTE list reaches when read as the standard shape,
  * `name [(cols)] AS [[NOT] MATERIALIZED] (body)`.
  *
- * `other-shape` is what lets ClickHouse's `<expr> AS <alias>` element be read
+ * `other-shape` is what lets the expression shape `<expr> AS <alias>` be read
  * instead, and it is reported at exactly the two places the shapes diverge: the
  * head is not a name (`1`, `[1, 2]`, `(SELECT …)`, `'x'`), or what follows the
  * element's `AS` is not a body. Everything else is `malformed` - the input opened
@@ -171,9 +171,10 @@ function readStandardElement(sql: string, index: number, grammar: SqlGrammar, ru
   i = skipTrivia(sql, as.end, grammar);
   if (i < 0) return { kind: "malformed" };
 
-  // PostgreSQL's inlining hints sit between `AS` and the body. Neither word exists
-  // in the expression shape, so reading one COMMITS this element to the standard
-  // one: from here a missing body is malformed input, not an alias.
+  // The inlining hints `MATERIALIZED` and `NOT MATERIALIZED` sit between `AS` and the
+  // body. Neither word exists in the expression shape, so reading one COMMITS this
+  // element to the standard one: from here a missing body is malformed input, not an
+  // alias.
   let hint = readSqlWord(sql, i);
   const committed = hint?.text === "NOT" || hint?.text === "MATERIALIZED";
   if (hint?.text === "NOT") {
@@ -196,7 +197,7 @@ function readStandardElement(sql: string, index: number, grammar: SqlGrammar, ru
 }
 
 /**
- * The index past a ClickHouse `<expr> AS <alias>` element, or `-1`.
+ * The index past an `<expr> AS <alias>` element, the expression shape, or `-1`.
  *
  * The expression is not parsed, only scanned for the `AS` that ends it: at paren
  * depth 0, outside every literal, comment and bracketed run. That is where the
@@ -277,7 +278,7 @@ interface CteElement {
  *
  * - the standard `name [(cols)] AS [[NOT] MATERIALIZED] (body)`, which every
  *   dialect here has and the only one that can carry a WRITE;
- * - ClickHouse's `<expr> AS <alias>`, which puts an expression where the standard
+ * - the expression shape `<expr> AS <alias>`, which puts an expression where the standard
  *   shape puts a name (#291). It is reached only where the standard read reports
  *   the element is not that shape at all, so adding it cannot retype a statement
  *   the standard shape already reads - which is what keeps #287's writing CTEs
@@ -353,8 +354,8 @@ function readKeywordAfterCteList(
 
 /**
  * The keywords that open a data-modifying statement a CTE body may hold.
- * `UPSERT` is CockroachDB's, which documents it as a CTE body; no other dialect
- * here has a statement by that name.
+ * `UPSERT` is one wire-compatible server's, which documents it as a CTE body; no
+ * other dialect here has a statement by that name.
  */
 const WRITE_KEYWORDS: readonly string[] = Object.freeze(["INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT"]);
 
@@ -426,7 +427,7 @@ function readBodyWrite(sql: string, open: number, grammar: SqlGrammar): LeadingK
  *   the operative statement, and this reader stops at the first word after the
  *   list, so it reports `SEARCH` there.
  * - An expression element whose head reads as a NAME and whose alias is one of
- *   PostgreSQL's inlining hints (`WITH col AS materialized SELECT …`): the hint
+ *   the inlining hints (`WITH col AS materialized SELECT …`): the hint
  *   commits the element to the standard shape, which then wants a body. Accepting
  *   the hint as an alias instead is what would let `WITH t AS NOT LAZY (…)` report
  *   `LAZY` as the operative keyword, so the trade goes this way on purpose.
@@ -443,18 +444,19 @@ function readBodyWrite(sql: string, open: number, grammar: SqlGrammar): LeadingK
  *   reading the shape at all. No dialect here accepts such text - a CTE element is a
  *   name or an expression, and neither is a statement - so the cost is a bound
  *   appended to text the server rejects either way, not a partially committed write.
- * - Oracle's alternate quoting (`q'{…}'`) is a literal only under a grammar that
- *   has the form, which is Oracle's alone (#292). Under any other - including the
- *   compatibility default - the body is walked as code, so a `)` or a keyword
- *   written inside one moves the reading. That is the honest answer there: no other
- *   dialect spells a literal that way, so those characters really are a name
- *   followed by an ordinary string - which is also how Oracle itself reads a name
- *   that merely ends in the tag's letters (`freq'x'`).
- * - A MySQL line comment whose first character makes a PostgreSQL operator (`#-`,
- *   `#>`) is code to a reader that was given NO dialect, so a paren inside such a
- *   comment can end a CTE body early. That is now only the dialect-less reading:
- *   pass MySQL's grammar and the comment is a comment, pass PostgreSQL's and the
- *   operator is an operator (#292). Every caller in Studio passes one.
+ * - The alternate quoting form (`q'{…}'`) is a literal only under a grammar that
+ *   states `alternateQuoting`, which one dialect here does (#292). Under any other -
+ *   including the compatibility default - the body is walked as code, so a `)` or a
+ *   keyword written inside one moves the reading. That is the honest answer there: no
+ *   other dialect spells a literal that way, so those characters really are a name
+ *   followed by an ordinary string - which is also how that dialect itself reads a
+ *   name that merely ends in the tag's letters (`freq'x'`).
+ * - A line comment of a dialect whose grammar states `hash: "comment"`, whose first
+ *   character makes another dialect's operator (`#-`, `#>`), is code to a reader that
+ *   was given NO dialect, so a paren inside such a comment can end a CTE body early.
+ *   That is now only the dialect-less reading: pass the first grammar and the comment
+ *   is a comment, pass the second and the operator is an operator (#292). Every caller
+ *   in Studio passes one.
  */
 export function readOperativeKeyword(sql: string, grammar: SqlGrammar = DEFAULT_SQL_GRAMMAR): LeadingKeyword | null {
   const leading = readLeadingKeyword(sql, grammar);
@@ -491,9 +493,9 @@ export function readOperativeKeywordAt(
  * is not a `WITH`, its list cannot be read, or every body reads.
  *
  * `readOperativeKeyword` answers which statement runs AFTER the list, and a body
- * is not that statement - yet PostgreSQL runs a data-modifying body exactly once
- * and always to completion, however few of its rows the outer statement reads
- * (manual 7.8.4), and CockroachDB and YugabyteDB allow the same. So
+ * is not that statement - yet a dialect with data-modifying bodies runs one exactly
+ * once and always to completion, however few of its rows the outer statement reads
+ * (the engine's package cites its manual). So
  * `WITH d AS (DELETE … RETURNING *) SELECT * FROM d` is operated by a SELECT and
  * still deletes. The query limiter bounded it as a read, which made it pageable,
  * and every next page re-ran the DELETE in full. The limiter asks this reader as
