@@ -3,16 +3,20 @@
  *
  * The agent runtime is the first feature in this repository whose behaviour is
  * spread across a dozen modules, six API route paths, a rail, a durable backend and a
- * chart constraint, and none of that is derivable from any single file. `docs/AGENT.md`,
- * where it is written down, is parked outside the repository until M18b (owner, 2026-12-04), so
- * the tests that read it left with it; these keep the claims of the kept files below honest:
+ * chart constraint, and none of that is derivable from any single file. `docs/AGENT.md`
+ * is where an operator reads it. These tests keep the claims below honest, because
+ * prose is the one part of the repository nothing else checks:
  *
  *  1. **The configuration surface is complete.** Every environment variable the agent
- *     modules read is documented in `.env.example`, and the
+ *     modules read is documented in BOTH `.env.example` and `docs/AGENT.md`, and the
  *     companion assertion is what keeps that check honest: across every agent-owned file
  *     (the runtime, the routes, the rail, its hooks, the run-access helper) only
  *     `config.ts` touches `process.env`, so a fourth variable read from one of them
  *     cannot slip past undocumented.
+ *  2. **The descriptor table is the registry.** The operations Studio's own modules
+ *     register are listed with the risk class, access level, cost and approval the
+ *     registry declares, and a statement language a provider package declares is
+ *     described by its rule, never by its name.
  *
  * The chart block covers the one deployment constraint the runtime imposes (the
  * zero-config durable backend takes file locks, so it is single-instance) plus the
@@ -25,6 +29,11 @@ import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
 import { namedList } from "@/lib/agent/engine-support";
 import { AGENT_HISTORY_MAX_CONVERSATIONS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
+import { declaredReadingDescriptor } from "@/lib/db/operations/declared-reading";
+import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
+import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -46,6 +55,9 @@ const read = (relative: string): string => readFileSync(path.join(ROOT, relative
 const scan = (pattern: string): string[] =>
   [...new Bun.Glob(pattern).scanSync(ROOT)].map((hit) => hit.replaceAll("\\", "/"));
 
+const AGENT_DOC_PATH = "docs/AGENT.md";
+/** Read when a test asks, so a missing document fails the tests that read it and no other. */
+const agentDoc = (): string => read(AGENT_DOC_PATH);
 const ENV_EXAMPLE = read(".env.example");
 const AGENT_CONFIG = read("src/lib/agent/config.ts");
 const CHART_VALUES = read("charts/libredb-studio/values.yaml");
@@ -69,6 +81,10 @@ describe("the agent's environment surface is documented where an operator looks"
 
   test.each(envNames)("%s is documented in .env.example", (name) => {
     expect(ENV_EXAMPLE).toContain(name);
+  });
+
+  test.each(envNames)("%s is documented in docs/AGENT.md", (name) => {
+    expect(agentDoc()).toContain(name);
   });
 
   test("no other agent module reads process.env, so the documented set is the whole set", () => {
@@ -291,6 +307,7 @@ const ENGINE_CLAIM_FILES = [
   "README_ru.md",
   "README_zh.md",
   "DOCKERHUB.md",
+  "docs/AGENT.md",
   "docs/AGENT_GUIDE.md",
   "docs/AGENT_DEMO.md",
   "deploy/railway/TEMPLATE_OVERVIEW.md",
@@ -373,5 +390,77 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     const text = file === "deploy/rancher/CATALOG_LISTING.md" ? rancherSubmittedCopy() : read(file);
     // The READMEs and listings wrap their lines, so a count split by a line break is matched too.
     expect(text.replace(/\s+/g, " ")).not.toMatch(ENGINE_COUNT);
+  });
+});
+
+/**
+ * The descriptor table of `docs/AGENT.md`, pinned against the registry that declares each row.
+ *
+ * The table lists the operations Studio's own modules define. A statement language a provider package declares adds
+ * its own read and its curated readings to the registry; the document states the rule those ids follow and names none
+ * of them, because a package's language is the package's fact. Each package id is composed here by the functions the
+ * registry composes it with, from the published catalog's served languages, so the split follows the registry.
+ */
+describe("docs/AGENT.md's descriptor table is the operation registry", () => {
+  const HEADER = "| Descriptor | Risk class | Access level | Cost | Needs approval |";
+  const cells = (row: string): string[] =>
+    row
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+  const ticked = (cell: string): string => /`([^`]+)`/.exec(cell)?.[1] ?? "";
+
+  /** The registry over the published catalog, and the ids its packages' declared languages add to it. */
+  const composed = (): { registry: ReturnType<typeof createCanonicalOperationRegistry>; packageIds: Set<string> } => {
+    installServerCatalog(publishedServerCatalog());
+    try {
+      const packageIds = new Set<string>();
+      for (const language of servedLanguageData()) {
+        if (language.agent === null) continue;
+        const admission = servedLanguageAdmission(language.name);
+        packageIds.add(declaredLanguageReadDescriptor(language, admission).id);
+        for (const reading of language.agent.readings ?? []) {
+          packageIds.add(declaredReadingDescriptor(language.name, reading, admission).id);
+        }
+      }
+      return { registry: createCanonicalOperationRegistry(), packageIds };
+    } finally {
+      forgetServerCatalog();
+    }
+  };
+
+  test("the table holds every descriptor Studio's own modules register, each row as the registry declares it", () => {
+    const { registry, packageIds } = composed();
+    // Non-vacuity: the published packages declare languages, so the split below removes something.
+    expect(packageIds.size).toBeGreaterThan(0);
+    const own = registry.registeredIds().filter((id) => !packageIds.has(id));
+    expect(own).toContain("sql.query.read");
+
+    const table = agentDoc().split(`${HEADER}\n`)[1]?.split(/\n\n/)[0] ?? "";
+    const rows = table
+      .split("\n")
+      .filter((line) => line.startsWith("| `"))
+      .map(cells);
+    expect(rows.map((row) => ticked(row[0])).sort()).toEqual([...own].sort());
+    for (const row of rows) {
+      const resolution = registry.resolve(ticked(row[0]));
+      expect(resolution.kind).toBe("resolved");
+      if (resolution.kind !== "resolved") continue;
+      const { descriptor } = resolution;
+      expect(row.slice(1)).toEqual([
+        `R${descriptor.riskClass}`,
+        `\`${descriptor.accessLevel}\``,
+        `\`${descriptor.resourceCost}\``,
+        descriptor.requiresApproval ? "Yes" : "No",
+      ]);
+    }
+  });
+
+  test("states the rule a package's language ids follow, and names none of them", () => {
+    const { packageIds } = composed();
+    const doc = agentDoc();
+    expect(doc).toContain("`<language>.query.read`");
+    expect(doc).toContain("`<language>.<reading>.read`");
+    expect([...packageIds].filter((id) => doc.includes(id))).toEqual([]);
   });
 });
