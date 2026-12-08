@@ -12,9 +12,9 @@ This project and everyone participating in it is governed by our [Code of Conduc
 
 This applies to the conversation, not to the repository. Everything that lands in the tree stays in English: code, comments, commit messages, documentation and the pull request title. The exceptions are the translated READMEs themselves ([README_es.md](README_es.md), [README_hi.md](README_hi.md), [README_ja.md](README_ja.md), [README_pt.md](README_pt.md), [README_ru.md](README_ru.md), [README_ur.md](README_ur.md), [README_zh.md](README_zh.md)), which are maintained in their own language.
 
-If you are updating a translated README, note that `bun run readme:check` enforces that its engine table and install commands match [README.md](README.md). Translations may cover fewer install channels, but a command must never be paraphrased - a reader copy-pastes it.
+If you are updating a translated README, note that `bun run readme:check` enforces that its install commands match [README.md](README.md). Translations may cover fewer install channels, but a command must never be paraphrased - a reader copy-pastes it.
 
-Each translated README also carries a translation-lag banner: a blockquote above its first heading, in that file's own language, linking to [README.md](README.md) as the version that wins when the two disagree. `readme:check` enforces its presence, because the guard's other invariants cover the engine table, the install commands and one warning only - a translation can be stale in ways nothing in CI will report.
+Each translated README also carries a translation-lag banner: a blockquote above its first heading, in that file's own language, linking to [README.md](README.md) as the version that wins when the two disagree. `readme:check` enforces its presence, because the guard's other invariants cover the install commands and one warning only - a translation can be stale in ways nothing in CI will report.
 
 ## How Can I Contribute?
 
@@ -64,7 +64,7 @@ Feature suggestions are welcome! Please provide:
    ```bash
    (cd vscode-extension && npm ci --ignore-scripts)   # once, and again when its package-lock.json changes
    bun run format && bun run lint && bun run typecheck && bun run knip \
-     && bun run readme:check && bun run chart:check && bun run channels:showcase:check \
+     && bun run readme:check && bun run providers:docs:check && bun run chart:check && bun run channels:showcase:check \
      && bun run security:check && bun run test && bun run build
    ```
 
@@ -91,8 +91,9 @@ Feature suggestions are welcome! Please provide:
    `tests/integration/db/<type-id>-provider.test.ts`, and the two change together in the same PR;
    the per-engine document leg is paused until the documentation is rewritten, so a change writes no
    per-engine document.
-6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must list the same engines
-   as `README.md` and quote install commands verbatim; `bun run readme:check` enforces it.
+6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must quote
+   `README.md`'s install commands verbatim; `bun run readme:check` enforces it. Their engine list is a generated block:
+   run `bun run providers:docs` after a manifest changes, and `bun run providers:docs:check` fails until you do.
 7. **Follow the coding style**, write clear commit messages, and update documentation with the code.
 
 ### Keeping your branch current
@@ -388,6 +389,7 @@ bun run test:unit        # one layer; also test:api, test:integration, test:hook
 bun run test:coverage    # coverage report (merged lcov)
 bun run coverage:check   # enforce 100% line coverage on the merged lcov
 bun run readme:check     # localized README drift guard
+bun run providers:docs:check  # generated provider list and README engine blocks
 bun run chart:check      # Helm chart version sync guard
 bun run security:check   # security posture drift guard
 bun run build:lib        # @libredb/studio package dist (after changing anything under src/exports/)

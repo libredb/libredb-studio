@@ -85,6 +85,7 @@ bun run format && bun run lint && bun run typecheck && bun run knip && bun run t
 bun run test:coverage && bun run coverage:check     # hard gate: 99% of the merged report, 90% of each package and of src/
 bun run chart:check                                 # appVersion == package.json, changes-annotation quoting
 bun run readme:check                                # localized READMEs match README.md
+bun run providers:docs:check                        # provider list and README engine blocks match the manifests
 bun run security:check                              # docs/SECURITY.md vs the repository, both directions
 helm lint charts/libredb-studio --strict
 make -C operator bundle && git diff --exit-code operator/   # only AFTER committing, see below
