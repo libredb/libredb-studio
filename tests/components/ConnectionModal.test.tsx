@@ -107,7 +107,7 @@ const mockSetUser = mock(() => {});
 const mockSetPassword = mock(() => {});
 const mockSetDatabase = mock(() => {});
 const mockSetConnectionString = mock(() => {});
-const mockSetMongoConnectionMode = mock(() => {});
+const mockSetConnectionMode = mock(() => {});
 const mockSetEnvironment = mock(() => {});
 const mockSetTestResult = mock(() => {});
 const mockSetPasteInput = mock(() => {});
@@ -210,8 +210,8 @@ function getDefaultForm() {
     setDatabase: mockSetDatabase,
     connectionString: "",
     setConnectionString: mockSetConnectionString,
-    mongoConnectionMode: "host" as const,
-    setMongoConnectionMode: mockSetMongoConnectionMode,
+    connectionMode: "host" as const,
+    setConnectionMode: mockSetConnectionMode,
     environment: "local" as const,
     setEnvironment: mockSetEnvironment,
     isTesting: false,
@@ -1291,7 +1291,7 @@ describe("ConnectionModal", () => {
   // ── 25. MongoDB connection string mode shows URI field ─────────────────
 
   test("MongoDB connection string mode shows URI field", () => {
-    mockFormOverrides = { type: "mongodb", mongoConnectionMode: "connectionString" };
+    mockFormOverrides = { type: "mongodb", connectionMode: "connectionString" };
     const props = createDefaultProps();
     const { queryByText } = render(React.createElement(ConnectionModal, props));
     expect(queryByText("Connection URI")).not.toBeNull();
@@ -1465,7 +1465,7 @@ describe("ConnectionModal", () => {
   });
 
   test("Couchbase connection-string mode labels the override Bucket and shows a couchbase:// example", () => {
-    mockFormOverrides = { type: "couchbase", mongoConnectionMode: "connectionString" };
+    mockFormOverrides = { type: "couchbase", connectionMode: "connectionString" };
     const props = createDefaultProps();
     const { queryByText, container } = render(React.createElement(ConnectionModal, props));
 
@@ -1777,7 +1777,7 @@ describe("ConnectionModal", () => {
   test("the connection-string mode has no authentication database field", () => {
     // A pasted URI carries `?authSource=` itself and is used verbatim, so a second
     // input would be a value with nowhere to go.
-    mockFormOverrides = { type: "mongodb", mongoConnectionMode: "connectionString" };
+    mockFormOverrides = { type: "mongodb", connectionMode: "connectionString" };
     const props = createDefaultProps();
     const { container } = render(React.createElement(ConnectionModal, props));
 

@@ -780,7 +780,7 @@ describe("useConnectionForm", () => {
       type: "libredb",
       port: "1521",
       host: "db.example.com",
-      mongoConnectionMode: "connectionString",
+      connectionMode: "connectionString",
       sslMode: "require",
       sshAuthMethod: "privateKey",
       sshPort: "2222",
@@ -863,7 +863,7 @@ describe("useConnectionForm", () => {
         "showAdvanced",
         "serviceName",
         "instanceName",
-        "mongoConnectionMode",
+        "connectionMode",
       ] as const) {
         expect({ key, value: result.current[key] }).toEqual({ key, value: CONNECTION_FORM_DEFAULTS[key] });
       }
@@ -2436,7 +2436,7 @@ describe("useConnectionForm", () => {
 
     expect(String(result.current.type)).toBe(URI_ENGINE);
     expect(result.current.connectionString).toBe("acme://db.example.cloud/travel");
-    expect(result.current.mongoConnectionMode).toBe("connectionString");
+    expect(result.current.connectionMode).toBe("connectionString");
   });
 
   // ── buildConnection includes SSL config when mode is not disable ───────

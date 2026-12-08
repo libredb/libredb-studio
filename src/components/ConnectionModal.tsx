@@ -187,7 +187,7 @@ export function ConnectionModal({
     readOnly,
     setReadOnly,
     connectionString,
-    mongoConnectionMode,
+    connectionMode,
     environment,
     setEnvironment,
 
@@ -624,7 +624,7 @@ export function ConnectionModal({
                 disabled={
                   isTesting ||
                   (engineConnectionForm(engineCatalog, type).showConnectionStringToggle &&
-                    mongoConnectionMode === "connectionString" &&
+                    connectionMode === "connectionString" &&
                     !connectionString.trim())
                 }
                 className="w-full md:w-auto min-w-0 md:min-w-[140px] bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs h-10 shadow-lg shadow-blue-900/20 group relative overflow-hidden"
@@ -730,8 +730,8 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     setAllowInsecureAuth,
     connectionString,
     setConnectionString,
-    mongoConnectionMode,
-    setMongoConnectionMode,
+    connectionMode,
+    setConnectionMode,
     fieldValues,
     declaredValues,
     setFieldValue,
@@ -852,10 +852,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           {uiConfig.showConnectionStringToggle && (
             <div className="flex items-center gap-2 p-1 rounded-lg bg-panel border border-hairline">
               <button
-                onClick={() => setMongoConnectionMode("host")}
+                onClick={() => setConnectionMode("host")}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-all",
-                  mongoConnectionMode === "host"
+                  connectionMode === "host"
                     ? "bg-brand-solid/20 text-brand border border-brand-tint/30"
                     : "text-fg-muted hover:text-fg-secondary",
                 )}
@@ -864,10 +864,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                 Host / Port
               </button>
               <button
-                onClick={() => setMongoConnectionMode("connectionString")}
+                onClick={() => setConnectionMode("connectionString")}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-all",
-                  mongoConnectionMode === "connectionString"
+                  connectionMode === "connectionString"
                     ? "bg-brand-solid/20 text-brand border border-brand-tint/30"
                     : "text-fg-muted hover:text-fg-secondary",
                 )}
@@ -878,7 +878,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
             </div>
           )}
 
-          {uiConfig.showConnectionStringToggle && mongoConnectionMode === "connectionString" ? (
+          {uiConfig.showConnectionStringToggle && connectionMode === "connectionString" ? (
             <>
               <div className="space-y-2">
                 <div className="flex items-center gap-2 mb-1">
