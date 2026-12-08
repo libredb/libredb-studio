@@ -554,6 +554,27 @@ describe("a grammar's executing keywords", () => {
     ]);
   });
 
+  test("every executing keyword a published engine states asks about a DELETE, an INSERT and an UPDATE after it, with a setting between and behind comments, and not about a SELECT", () => {
+    const writes = ["DELETE FROM t", "INSERT INTO t VALUES (1)", "UPDATE t SET a = 1"];
+    let keywords = 0;
+    const wrong: string[] = [];
+    for (const engine of standInCatalog().client.engines) {
+      for (const keyword of sqlTextOf(engine)?.grammar?.executingKeywords ?? []) {
+        keywords += 1;
+        const texts = (statement: string) => [
+          `${keyword} ${statement}`,
+          `${keyword} FORMAT=JSON ${statement}`,
+          `/* c */ ${keyword} -- c\nFORMAT /* c */ = /* c */ JSON /* c */ ${statement}`,
+        ];
+        for (const text of writes.flatMap(texts)) if (!gateAsks(text, engine)) wrong.push(`${engine.id}: ${text}`);
+        for (const text of texts("SELECT * FROM t")) if (gateAsks(text, engine)) wrong.push(`${engine.id}: ${text}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    // Vacuity: a published engine states an executing keyword to read.
+    expect(keywords).toBeGreaterThan(0);
+  });
+
   test("stating an executing keyword makes no statement of the gate corpus stop asking", () => {
     const texts = [...GATE_CORPUS, ...SHARED.map(([text]) => text), ...WRITES, ...FORMS, ...UNASKED];
     const without = verdicts(stating, texts);
