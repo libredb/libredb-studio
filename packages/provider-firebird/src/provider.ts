@@ -33,7 +33,7 @@ import { toThrown } from "./errors";
 import type { FirebirdSession } from "./session";
 
 /** What the health answer says where a measure is not read. */
-export const NOT_MEASURED = "N/A";
+const NOT_MEASURED = "N/A";
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<FirebirdSession>> {
   try {

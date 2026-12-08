@@ -42,7 +42,7 @@ import { cellsOf, columnsOf } from "./values";
 const DEFAULT_POOL_MAX = 4;
 
 /** The most rows one fetch of skipped rows asks the driver for. */
-export const SKIP_BATCH_ROWS = 500;
+const SKIP_BATCH_ROWS = 500;
 
 /** The statement that reads the server's version, from the one-row system table every database holds. */
 export const VERSION_STATEMENT = "SELECT rdb$get_context('SYSTEM', 'ENGINE_VERSION') FROM rdb$database";

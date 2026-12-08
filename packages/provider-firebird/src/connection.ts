@@ -164,7 +164,7 @@ export function connectionTarget(connection: OpenContext["connection"]): Connect
  *
  * @throws {ConfigError} When the open carries no egress service.
  */
-export function requireEgress(service: SocketEgress | undefined): SocketEgress {
+function requireEgress(service: SocketEgress | undefined): SocketEgress {
   if (service === undefined) throw new ConfigError(FIREBIRD_NO_EGRESS_SERVICE);
   return service;
 }

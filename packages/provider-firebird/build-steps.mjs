@@ -98,7 +98,7 @@ const builtinRequires = {
 };
 
 /** Fact 2: the module of this package lib/index.js is handed in place of the driver's native loader. */
-export const NATIVE_ABSENT = path.join(here, "native-absent.cjs");
+const NATIVE_ABSENT = path.join(here, "native-absent.cjs");
 
 /** Whether `importer` is the driver's lib/index.js, the one importer of its native loader. */
 function isDriverIndex(importer) {
