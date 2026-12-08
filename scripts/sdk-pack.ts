@@ -65,6 +65,12 @@ export const SDK_DIRECTORY = path.join(REPO_ROOT, "packages", "provider-sdk");
 /** The compiler options the build reads, named so no tool discovers them and the build inherits nothing else. */
 export const SDK_BUILD_TSCONFIG = path.join(SDK_DIRECTORY, "tsconfig.build.json");
 
+/**
+ * The SDK's two documents, the provider author's guide and the provider contract, copied to the package's root as they
+ * are, so a developer who installs the tarball reads the rules the SDK was built with.
+ */
+const SDK_DOCUMENTS = ["README.md", "CONTRACT.md"] as const;
+
 const USAGE = "Usage: bun run sdk:pack -- --out <dir>";
 
 /** A package manifest, as JSON.parse answers it. */
@@ -216,6 +222,9 @@ export async function packSdk(out: string): Promise<string> {
       copyFileSync(copy.from, path.join(staged, copy.to));
     }
     copyFileSync(path.join(REPO_ROOT, "LICENSE"), path.join(staged, "LICENSE"));
+    for (const document of SDK_DOCUMENTS) {
+      copyFileSync(path.join(SDK_DIRECTORY, document), path.join(staged, document));
+    }
     writeFileSync(path.join(staged, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
     const missing = missingPublishedFiles(published, staged);
     if (missing.length > 0) throw new Error(`the built package lacks ${missing.join(", ")}`);
