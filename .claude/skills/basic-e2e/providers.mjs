@@ -118,7 +118,7 @@ GRANT SELECT, SHOW VIEW ON shop.* TO 'libredb_agent'@'%';
     treePath: ["shop", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries(),
-    // Documented: on MySQL the gate never fires (docs/AGENT.md), so a ticked run is always `applied`.
+    // Measured: on MySQL the gate never fires, so a ticked run is always `applied`.
     autoExecute: { offered: true, handover: ["applied"] },
   },
 
@@ -161,7 +161,7 @@ GO
     treePath: ["shopdb", "dbo", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries("dbo."),
-    // Documented: on SQL Server the gate never fires (docs/AGENT.md, backlog A6).
+    // Measured: on SQL Server the gate never fires.
     autoExecute: { offered: true, handover: ["applied"] },
   },
 
@@ -221,7 +221,7 @@ print("customers=" + shop.customers.countDocuments() + " orders=" + shop.orders.
         expect: ["E2E Probe", "Trabzon"],
       },
     },
-    // Documented: auto-execute is not offered on MongoDB (docs/AGENT.md B118), so the control is absent.
+    // Auto-execute is not offered on MongoDB, so the control is absent.
     autoExecute: { offered: false, handover: ["none"] },
   },
 
