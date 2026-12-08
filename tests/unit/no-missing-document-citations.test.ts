@@ -35,6 +35,28 @@ const LEGACY_REASON =
 const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/document-citation-matcher.test.ts":
     "the matchers' own fixture test plants every form this guard refuses, in strings the guard would read",
+  "tests/unit/bind-then-close-matcher.test.ts":
+    "plants a Markdown path among the paths its matcher leaves out of scope",
+  "tests/unit/claude-plugin-mirror-workflow.test.ts":
+    "plants a second plugin's README in a scratch repository the mirror workflow must leave out",
+  "tests/unit/core-engine-prose.test.ts":
+    "plants Markdown files in the trees and path patterns the prose guard measures",
+  "tests/unit/distribution-check.test.ts": "plants document paths as the inputs and answers of the guide link helpers",
+  "tests/unit/doc-links.test.ts":
+    "plants Markdown files and links, broken ones included, in the trees the link guard reads",
+  "tests/unit/fixed-tool-count-matcher.test.ts": "plants a retired engine document among the paths its matcher scopes",
+  "tests/unit/helm-chart-agent.test.ts":
+    "asserts that the chart's agent warning no longer names the retired backlog document",
+  "tests/unit/helpers/provider-layout.test.ts":
+    "plants package documents in throwaway roots to show that a document claims no type-id",
+  "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
+  "tests/unit/lib/db/provider-imports.test.ts":
+    "plants Markdown files in the trees the import scanner must leave alone",
+  "tests/unit/scripts/switch-files.test.ts":
+    "plants package and Studio document paths as the files a switch's diff classifies",
+  "tests/unit/security-check.test.ts": "plants Markdown links in the posture pages the security check reads",
+  "tests/unit/source-line-citation-matcher.test.ts":
+    "plants document paths, retired ones included, as the files and texts the line citation matchers read",
   "packages/provider-cassandra/tests/unit/manifest.test.ts": LEGACY_REASON,
   "packages/provider-clickhouse/tests/unit/manifest.test.ts": LEGACY_REASON,
   "packages/provider-couchbase/tests/unit/manifest.test.ts": LEGACY_REASON,
