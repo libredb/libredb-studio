@@ -27,8 +27,8 @@ import type { ExplainStrategy } from "./types";
  * The mode parameter is therefore ignored rather than declined: the direct Explain
  * action always builds with mode "analyze" and refuses the run when the strategy
  * returns null, so declining that mode would switch the feature off instead of
- * narrowing it. The Druid strategy and SQLite's, ClickHouse's and Couchbase's plan
- * statement functions all read the same way.
+ * narrowing it. SQLite's, ClickHouse's, Couchbase's and Druid's plan statement
+ * functions all read the same way.
  */
 const EXPLAIN_PREFIX = "EXPLAIN (FORMAT JSON) ";
 
@@ -222,7 +222,7 @@ export const trinoJsonStrategy: ExplainStrategy = {
   // needs a second parse. It happens here rather than at render time so the stored
   // value feeds the raw JSON and AI tabs as a structure instead of one escaped blob.
   //
-  // No integer requoting, unlike the Druid strategy: every number in this payload is a
+  // No integer requoting, unlike Druid's plan renderer: every number in this payload is a
   // DOUBLE, which cannot lose precision the way a bare 64-bit integer does. Measured on
   // 476 - `tpch.sf1.lineitem` plans with `"outputRowCount" : 6001215.0` and
   // `"outputSizeInBytes" : 7.83988912E8`, and the ids (`"id" : "183"`) are strings.
