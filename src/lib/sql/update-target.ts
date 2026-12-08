@@ -419,8 +419,9 @@ function pastRowCount(top: readonly Piece[], at: number): number | null {
 }
 
 /**
- * Where the select list starts past a `FIRST` and `SKIP` clause after `SELECT [ALL | DISTINCT]`: `FIRST <n>` then
- * `SKIP <n>`, each optional and in that order, each count read by `pastRowCount`.
+ * Where the select list starts past a `FIRST` and `SKIP` clause right after `SELECT`, before any `ALL` or `DISTINCT`
+ * (`SELECT [FIRST <n>] [SKIP <n>] [ALL | DISTINCT] <list>`): `FIRST <n>` then `SKIP <n>`, each optional and in that
+ * order, each count read by `pastRowCount`. A `FIRST` after `DISTINCT` is not the clause, so it is read as the list's.
  *
  * Both say how many rows come back, not where a field comes from. Neither word need be reserved where the grammar
  * states the clause, so a `FIRST` or `SKIP` followed by no count is not the clause: the list starts at it, and the
@@ -439,12 +440,21 @@ function pastFirstSkipClause(top: readonly Piece[], start: number): number {
 
 /**
  * How the reader steps past each clause an engine's grammar states at the head of a select list
- * (`updateTarget.selectListHeads`): where the list starts past it, the start unchanged where the clause is absent, or
- * null where the clause stands there in no form the reader can tell the end of.
+ * (`updateTarget.selectListHeads`): `past` answers where the list starts past it, the start unchanged where the clause
+ * is absent, or null where the clause stands there in no form the reader can tell the end of; `place` says whether
+ * the clause is written before `ALL` or `DISTINCT` or after them, which is a fact of the clause's own grammar.
  */
-const SELECT_LIST_HEADS: Readonly<Record<SelectListHead, (top: readonly Piece[], start: number) => number | null>> = {
-  top: pastTopClause,
-  "first-skip": pastFirstSkipClause,
+const SELECT_LIST_HEADS: Readonly<
+  Record<
+    SelectListHead,
+    {
+      readonly place: "before-quantifier" | "after-quantifier";
+      readonly past: (top: readonly Piece[], start: number) => number | null;
+    }
+  >
+> = {
+  top: { place: "after-quantifier", past: pastTopClause },
+  "first-skip": { place: "before-quantifier", past: pastFirstSkipClause },
 };
 
 /**
@@ -478,9 +488,25 @@ export function selectsPlainColumn(sql: string, column: string, sqlText: SqlGram
   const from = top.findIndex((piece) => isWord(piece, "FROM"));
   if (select === -1 || from === -1 || from < select) return false;
 
+  // A clause the engine's grammar states at the list's head, such as `TOP` or `FIRST`, says how many rows come back
+  // as well; one this reader cannot read to its end is refused, like every shape it cannot take apart. Each is read
+  // at the place its grammar writes it, before or after `ALL` or `DISTINCT`.
+  const pastHeads = (place: "before-quantifier" | "after-quantifier", begin: number): number | null => {
+    let at = begin;
+    for (const head of sqlText.updateTarget.selectListHeads) {
+      if (SELECT_LIST_HEADS[head].place !== place) continue;
+      const past = SELECT_LIST_HEADS[head].past(top, at);
+      if (past === null) return null;
+      at = past;
+    }
+    return at;
+  };
+
+  const beforeQuantifier = pastHeads("before-quantifier", select + 1);
+  if (beforeQuantifier === null) return false;
   // `DISTINCT`, `ALL`, and the `DISTINCT ON (...)` some engines take sit between the
   // keyword and the list. They say how many rows come back, not where a field comes from.
-  let start = select + 1;
+  let start = beforeQuantifier;
   if (isWord(top[start], "ALL") || isWord(top[start], "DISTINCT")) {
     const distinct = isWord(top[start], "DISTINCT");
     start++;
@@ -494,13 +520,9 @@ export function selectsPlainColumn(sql: string, column: string, sqlText: SqlGram
       }
     }
   }
-  // A clause the engine's grammar states at the list's head, such as `TOP`, says how many rows come back
-  // as well; one this reader cannot read to its end is refused, like every shape it cannot take apart.
-  for (const head of sqlText.updateTarget.selectListHeads) {
-    const past = SELECT_LIST_HEADS[head](top, start);
-    if (past === null) return false;
-    start = past;
-  }
+  const afterQuantifier = pastHeads("after-quantifier", start);
+  if (afterQuantifier === null) return false;
+  start = afterQuantifier;
 
   // The select list, split on its own commas. A comma inside parens belongs to a function's
   // arguments, and those pieces are not at this depth to begin with.

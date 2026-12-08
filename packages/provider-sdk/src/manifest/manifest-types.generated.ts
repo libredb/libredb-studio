@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "0fc18e01df984d922de91b7bd88f5d22e5119b93bb43f2e5ad043e482265a7d1";
+export const MANIFEST_SCHEMA_SHA256 = "7b486520b1b6981e0c292665a73a762a6c072779450d4bcab9859db7b9a6f959";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2226,7 +2226,7 @@ export interface UpdateTargetWords {
   readonly selectListHeads?: readonly SelectListHead[];
 }
 
-/** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. first-skip: FIRST then SKIP, each optional and in that order, each followed by an unsigned integer, a ? or one parenthesised run, after SELECT and any ALL or DISTINCT; a FIRST or SKIP followed by anything else is read as an item of the list, so an engine that does not reserve the words may state it. */
+/** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. first-skip: FIRST then SKIP, each optional and in that order, each followed by an unsigned integer, a ? or one parenthesised run, right after SELECT and before any ALL or DISTINCT; a FIRST or SKIP after ALL or DISTINCT is not the clause, and a FIRST or SKIP followed by anything else is read as an item of the list, so an engine that does not reserve the words may state it. */
 export type SelectListHead = "top" | "first-skip";
 
 /** How completion quotes and reads qualified names, stated as data: a provider package's engine names no function here. formatSegment is its quoting as data (completionQuoting) or null; readQuotedQualifier, which an engine with no such reading leaves out, is the reading as data (quotedQualifierReading). */

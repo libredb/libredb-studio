@@ -879,7 +879,7 @@ describe("selectsPlainColumn", () => {
     }
   });
 
-  // A grammar that takes `[FIRST <n>] [SKIP <n>]` after `SELECT [ALL | DISTINCT]`, each count an unsigned integer, a
+  // A grammar that takes `[FIRST <n>] [SKIP <n>]` before `[ALL | DISTINCT]`, each count an unsigned integer, a
   // `?` or one parenthesised run, says how many rows come back there, so the reader steps past it where the engine's
   // grammar states it (`first-skip`, #3185).
   test("a FIRST and SKIP head is stepped past where the grammar states it", () => {
@@ -891,7 +891,12 @@ describe("selectsPlainColumn", () => {
     expect(plain("SELECT FIRST 10 SKIP 20 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
     expect(plain("SELECT first ? skip ? EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
     expect(plain("SELECT FIRST (5 + 5) SKIP (2) EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
-    expect(plain("SELECT DISTINCT FIRST 10 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    // The clause comes before ALL or DISTINCT, where the dialect writes it.
+    expect(plain("SELECT FIRST 10 DISTINCT EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 SKIP 2 ALL EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 DISTINCT * FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    // After them it is not the clause, so the list is read with it in it.
+    expect(plain("SELECT DISTINCT FIRST 10 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
     // Past the clause, the list is read by the same rules.
     expect(plain("SELECT FIRST 10 SALARY AS EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
     // SKIP before FIRST is not the clause's order, so the list is read with them in it.
@@ -908,6 +913,8 @@ describe("selectsPlainColumn", () => {
     expect(plain("SELECT first, x FROM t", "x")).toBe(true);
     expect(plain("SELECT skip FROM t", "skip")).toBe(true);
     expect(plain("SELECT FIRST_NAME FROM t", "FIRST_NAME")).toBe(true);
+    expect(plain("SELECT DISTINCT first FROM t", "first")).toBe(true);
+    expect(plain("SELECT FIRST 10 DISTINCT first FROM t", "first")).toBe(true);
     expect(plain("SELECT first AS x FROM t", "x")).toBe(false);
     // A count run straight into a name is no count, so the words stay items of the list.
     expect(plain("SELECT FIRST 5x FROM t", "x")).toBe(false);
