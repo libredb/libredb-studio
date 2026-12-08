@@ -34,9 +34,8 @@ afterAll(async () => {
  * Plan mode, driven end to end against the run loop, on every engine the harness
  * carries — including one this server cannot ground at all.
  *
- * This is the eval-level half of the plan-mode grounding design of 2026-08-15
- * (`docs/superpowers/specs/2026-08-15-plan-mode-sql-generator-design.md`, work items
- * 2 and 3). The unit tests assert what each piece composes and packs; what only a
+ * This is the eval-level half of the plan-mode grounding design of 2026-08-15 (work
+ * items 2 and 3). The unit tests assert what each piece composes and packs; what only a
  * drive can show is what a whole planning run DID: which statements reached the
  * engine, what the model was actually sent, and what the ledger records afterwards.
  *
