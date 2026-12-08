@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { summarisePlan } from "@/lib/agent/plan-summary";
+import { agentPlanReading, summarisePlan } from "@/lib/agent/plan-summary";
+import { getExplainStrategy } from "@/lib/explain";
+import { plantedPlanFormat, withCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
  * The engine-neutral reading of an ESTIMATING plan (#330 T3).
@@ -19,9 +22,70 @@ import { summarisePlan } from "@/lib/agent/plan-summary";
 
 const pgPlan = (node: Record<string, unknown>) => [{ "QUERY PLAN": [{ Plan: node }] }];
 
+/**
+ * An engine id no catalog serves. A format the registry holds is read by its strategy's reading and never by the
+ * engine's record, so the cases of a held format resolve their reading under it.
+ */
+const UNSERVED_ENGINE = "an-engine-no-catalog-serves";
+
+/** The summary of `rows` by the reading a run on `format` weighs (`agentPlanReading`). */
+function summarised(format: string | undefined, rows: readonly Record<string, unknown>[]) {
+  return summarisePlan(agentPlanReading(UNSERVED_ENGINE, format), rows);
+}
+
+/** The reading the strategy Studio holds for `format` carries. */
+function heldReading(format: string) {
+  const reading = getExplainStrategy(format)?.agentReading;
+  if (reading === undefined) throw new Error(`Studio holds no reading for ${format}`);
+  return reading;
+}
+
+describe("the reading a run weighs", () => {
+  const answer = { access: "index", estimatedRows: 7 } as const;
+
+  test("a connection that states no explain format has no reading", async () => {
+    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
+    await withCatalog(planted.catalog, () => {
+      expect(agentPlanReading(planted.id, undefined)).toBe("unverified");
+      expect(summarisePlan(agentPlanReading(planted.id, undefined), [{ step: 1 }])).toEqual({ access: "unknown" });
+    });
+    expect(planted.calls).toEqual([]);
+  });
+
+  test("a format the registry holds is read by its strategy's reading", async () => {
+    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
+    await withCatalog(planted.catalog, () => {
+      expect(agentPlanReading(planted.id, "postgres-json")).toBe(heldReading("postgres-json"));
+      // A held format whose strategy carries no reading is unverified, whatever the engine's overlay states.
+      expect(agentPlanReading(planted.id, "mysql-json")).toBe("unverified");
+    });
+    // The engine's record is not read for a held format.
+    expect(agentPlanReading(UNSERVED_ENGINE, "postgres-json")).toBe(heldReading("postgres-json"));
+    expect(planted.calls).toEqual([]);
+  });
+
+  test("a format the registry does not hold is read by the overlay's reading", async () => {
+    const format = plantedPlanFormat();
+    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
+    await withCatalog(planted.catalog, () => {
+      const reading = agentPlanReading(planted.id, format);
+      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
+      expect(reading.costed).toBe(false);
+      expect(summarisePlan(reading, [{ step: 1 }])).toEqual(answer);
+    });
+    expect(planted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
+
+    const unread = plantedSqlOverlay();
+    await withCatalog(unread.catalog, () => {
+      expect(agentPlanReading(unread.id, format)).toBe("unverified");
+      expect(summarisePlan(agentPlanReading(unread.id, format), [{ step: 1 }])).toEqual({ access: "unknown" });
+    });
+  });
+});
+
 describe("PostgreSQL estimating plans", () => {
   test("a sequential scan is read as a full scan, with the engine's own estimates", () => {
-    const summary = summarisePlan(
+    const summary = summarised(
       "postgres-json",
       pgPlan({ "Node Type": "Seq Scan", "Total Cost": 210.5, "Plan Rows": 1000 }),
     );
@@ -30,7 +94,7 @@ describe("PostgreSQL estimating plans", () => {
   });
 
   test("an index scan is read as an index access", () => {
-    const summary = summarisePlan(
+    const summary = summarised(
       "postgres-json",
       pgPlan({ "Node Type": "Index Scan", "Total Cost": 8.3, "Plan Rows": 3 }),
     );
@@ -41,12 +105,12 @@ describe("PostgreSQL estimating plans", () => {
 
   test("an index-only scan and a bitmap index scan are index access too", () => {
     for (const nodeType of ["Index Only Scan", "Bitmap Index Scan"]) {
-      expect(summarisePlan("postgres-json", pgPlan({ "Node Type": nodeType })).access, nodeType).toBe("index");
+      expect(summarised("postgres-json", pgPlan({ "Node Type": nodeType })).access, nodeType).toBe("index");
     }
   });
 
   test("a plan that scans one relation and indexes another is mixed", () => {
-    const summary = summarisePlan(
+    const summary = summarised(
       "postgres-json",
       pgPlan({
         "Node Type": "Hash Join",
@@ -62,19 +126,19 @@ describe("PostgreSQL estimating plans", () => {
   });
 
   test("a plan whose nodes say nothing about access is unknown, not guessed", () => {
-    expect(summarisePlan("postgres-json", pgPlan({ "Node Type": "Result" })).access).toBe("unknown");
+    expect(summarised("postgres-json", pgPlan({ "Node Type": "Result" })).access).toBe("unknown");
   });
 
   test("a shape that is not a plan at all yields an unknown summary rather than throwing", () => {
     // The extractor is an unchecked cast upstream, so this layer has to survive
     // anything the engine or a driver produced.
     for (const rows of [[], [{ "QUERY PLAN": [] }], [{ "QUERY PLAN": "not a plan" }], [{ other: 1 }]]) {
-      expect(summarisePlan("postgres-json", rows).access).toBe("unknown");
+      expect(summarised("postgres-json", rows).access).toBe("unknown");
     }
   });
 
   test("a missing estimate is absent, never zero", () => {
-    const summary = summarisePlan("postgres-json", pgPlan({ "Node Type": "Seq Scan" }));
+    const summary = summarised("postgres-json", pgPlan({ "Node Type": "Seq Scan" }));
 
     expect(summary.estimatedRows).toBeUndefined();
     expect(summary.estimatedCost).toBeUndefined();
@@ -83,13 +147,13 @@ describe("PostgreSQL estimating plans", () => {
 
 describe("SQLite query plans", () => {
   test("a SCAN row is a full scan", () => {
-    const summary = summarisePlan("sqlite-queryplan", [{ id: 2, parent: 0, notused: 0, detail: "SCAN employee" }]);
+    const summary = summarised("sqlite-queryplan", [{ id: 2, parent: 0, notused: 0, detail: "SCAN employee" }]);
 
     expect(summary).toEqual({ access: "full-scan" });
   });
 
   test("a SEARCH ... USING INDEX row is an index access", () => {
-    const summary = summarisePlan("sqlite-queryplan", [
+    const summary = summarised("sqlite-queryplan", [
       { id: 2, parent: 0, notused: 0, detail: "SEARCH dept_emp USING INDEX idx_dept (dept_no=?)" },
     ]);
 
@@ -97,7 +161,7 @@ describe("SQLite query plans", () => {
   });
 
   test("a covering index is still an index access", () => {
-    const summary = summarisePlan("sqlite-queryplan", [
+    const summary = summarised("sqlite-queryplan", [
       { id: 2, parent: 0, notused: 0, detail: "SEARCH t USING COVERING INDEX idx (a=?)" },
     ]);
 
@@ -105,7 +169,7 @@ describe("SQLite query plans", () => {
   });
 
   test("scanning one table and searching another by index is mixed", () => {
-    const summary = summarisePlan("sqlite-queryplan", [
+    const summary = summarised("sqlite-queryplan", [
       { id: 2, parent: 0, notused: 0, detail: "SCAN employee" },
       { id: 4, parent: 0, notused: 0, detail: "SEARCH dept_emp USING INDEX idx_dept (dept_no=?)" },
     ]);
@@ -115,14 +179,14 @@ describe("SQLite query plans", () => {
 
   test("SQLite reports no cost and no row estimate, so the summary carries none", () => {
     // Fabricating one would contradict what the engine actually said.
-    const summary = summarisePlan("sqlite-queryplan", [{ id: 2, parent: 0, notused: 0, detail: "SCAN employee" }]);
+    const summary = summarised("sqlite-queryplan", [{ id: 2, parent: 0, notused: 0, detail: "SCAN employee" }]);
 
     expect(summary.estimatedRows).toBeUndefined();
     expect(summary.estimatedCost).toBeUndefined();
   });
 
   test("a plan of only temporary-structure notes says nothing about access", () => {
-    const summary = summarisePlan("sqlite-queryplan", [
+    const summary = summarised("sqlite-queryplan", [
       { id: 2, parent: 0, notused: 0, detail: "USE TEMP B-TREE FOR ORDER BY" },
     ]);
 
@@ -130,7 +194,7 @@ describe("SQLite query plans", () => {
   });
 
   test("rows that are not query-plan rows yield an unknown summary", () => {
-    expect(summarisePlan("sqlite-queryplan", [{ nothing: true }]).access).toBe("unknown");
+    expect(summarised("sqlite-queryplan", [{ nothing: true }]).access).toBe("unknown");
   });
 });
 
@@ -153,12 +217,12 @@ describe("a SQLite step this reading cannot interpret is preserved, never silent
   const step = (detail: string) => ({ id: 2, parent: 0, notused: 0, detail });
 
   test("a plan whose every step was read carries no uninterpreted signal at all", () => {
-    expect(summarisePlan("sqlite-queryplan", [step("SEARCH t USING INDEX ix (a=?)")])).toEqual({ access: "index" });
-    expect(summarisePlan("sqlite-queryplan", [step("SCAN employee")])).toEqual({ access: "full-scan" });
+    expect(summarised("sqlite-queryplan", [step("SEARCH t USING INDEX ix (a=?)")])).toEqual({ access: "index" });
+    expect(summarised("sqlite-queryplan", [step("SCAN employee")])).toEqual({ access: "full-scan" });
   });
 
   test("a sort beside an indexed seek is still an indexed access, and is flagged as not fully read", () => {
-    const summary = summarisePlan("sqlite-queryplan", [
+    const summary = summarised("sqlite-queryplan", [
       step("SEARCH t USING INDEX ix (a=?)"),
       step("USE TEMP B-TREE FOR ORDER BY"),
     ]);
@@ -168,14 +232,14 @@ describe("a SQLite step this reading cannot interpret is preserved, never silent
   });
 
   test("a row carrying no detail at all is a step that was not read", () => {
-    const summary = summarisePlan("sqlite-queryplan", [step("SCAN employee"), { id: 4, parent: 0, notused: 0 }]);
+    const summary = summarised("sqlite-queryplan", [step("SCAN employee"), { id: 4, parent: 0, notused: 0 }]);
 
     expect(summary.access).toBe("full-scan");
     expect(summary.uninterpretedStep).toBe(true);
   });
 
   test("a plan of nothing but uninterpreted steps is unknown AND flagged", () => {
-    const summary = summarisePlan("sqlite-queryplan", [step("USE TEMP B-TREE FOR ORDER BY")]);
+    const summary = summarised("sqlite-queryplan", [step("USE TEMP B-TREE FOR ORDER BY")]);
 
     expect(summary).toEqual({ access: "unknown", uninterpretedStep: true });
   });
@@ -186,7 +250,7 @@ describe("a SQLite step this reading cannot interpret is preserved, never silent
     // none of which is a relation access, and flagging them would close the gate on
     // every plan the engine can produce while removing no hazard the numeric `Total
     // Cost` ceiling and the engine's own statement timeout do not already bound.
-    const summary = summarisePlan(
+    const summary = summarised(
       "postgres-json",
       pgPlan({ "Node Type": "Sort", "Total Cost": 12, Plans: [{ "Node Type": "Index Scan" }] }),
     );
@@ -201,8 +265,8 @@ describe("an engine with no verified reading", () => {
     // Phase 1 is PostgreSQL and SQLite. A third engine's plan grammar has not been
     // verified, and reading it with either of these rules would be a claim about a
     // plan nobody has looked at.
-    expect(summarisePlan("mysql-json", [{ anything: 1 }])).toEqual({ access: "unknown" });
-    expect(summarisePlan(undefined, [{ anything: 1 }])).toEqual({ access: "unknown" });
+    expect(summarised("mysql-json", [{ anything: 1 }])).toEqual({ access: "unknown" });
+    expect(summarised(undefined, [{ anything: 1 }])).toEqual({ access: "unknown" });
   });
 });
 
@@ -221,16 +285,16 @@ describe("SQLite's stable distinction is SEARCH versus SCAN, not the word INDEX"
     "SEARCH t USING INDEX ix (a=?)",
     "SEARCH t USING COVERING INDEX ix (a=?)",
   ])("%s is an indexed access", (detail) => {
-    expect(summarisePlan("sqlite-queryplan", step(detail)).access).toBe("index");
+    expect(summarised("sqlite-queryplan", step(detail)).access).toBe("index");
   });
 
   test("SCAN is still the only thing that reads a table whole", () => {
-    expect(summarisePlan("sqlite-queryplan", step("SCAN employee")).access).toBe("full-scan");
+    expect(summarised("sqlite-queryplan", step("SCAN employee")).access).toBe("full-scan");
   });
 
   test("a SEARCH beside a SCAN is still mixed", () => {
     expect(
-      summarisePlan("sqlite-queryplan", [
+      summarised("sqlite-queryplan", [
         { id: 2, parent: 0, notused: 0, detail: "SCAN employee" },
         { id: 4, parent: 0, notused: 0, detail: "SEARCH dept USING INTEGER PRIMARY KEY (rowid=?)" },
       ]).access,

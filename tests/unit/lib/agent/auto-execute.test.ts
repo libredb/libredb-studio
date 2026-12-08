@@ -23,7 +23,7 @@ function passing(): AgentAutoExecuteInput {
     sql: ANSWER,
     executedStatements: [ANSWER],
     elapsedMs: 120,
-    plan: { format: "postgres-json", summary: { access: "index", estimatedRows: 40, estimatedCost: 900 } },
+    plan: { costed: true, summary: { access: "index", estimatedRows: 40, estimatedCost: 900 } },
   };
 }
 
@@ -57,7 +57,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
   test("PostgreSQL: a mixed plan passes, because an index on one side is still not a full read", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "mixed", estimatedCost: 900 } },
+      plan: { costed: true, summary: { access: "mixed", estimatedCost: 900 } },
     });
 
     expect(decision).toEqual({ handover: "auto-executed" });
@@ -66,7 +66,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
   test("PostgreSQL: a full scan is risky whatever it costs", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "full-scan", estimatedCost: 1 } },
+      plan: { costed: true, summary: { access: "full-scan", estimatedCost: 1 } },
     });
 
     expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -76,7 +76,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
     const decision = evaluateAutoExecute({
       ...passing(),
       plan: {
-        format: "postgres-json",
+        costed: true,
         summary: { access: "index", estimatedCost: AGENT_AUTO_EXECUTE_MAX_PLAN_COST + 1 },
       },
     });
@@ -87,7 +87,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
   test("PostgreSQL: exactly at the cost threshold passes, because the threshold is a ceiling", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "index", estimatedCost: AGENT_AUTO_EXECUTE_MAX_PLAN_COST } },
+      plan: { costed: true, summary: { access: "index", estimatedCost: AGENT_AUTO_EXECUTE_MAX_PLAN_COST } },
     });
 
     expect(decision).toEqual({ handover: "auto-executed" });
@@ -96,7 +96,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
   test("PostgreSQL: a plan reporting no cost at all is risky, not free", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "index" } },
+      plan: { costed: true, summary: { access: "index" } },
     });
 
     expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -105,7 +105,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
   test("PostgreSQL: an access path this server could not interpret is risky", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "unknown", estimatedCost: 1 } },
+      plan: { costed: true, summary: { access: "unknown", estimatedCost: 1 } },
     });
 
     expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -117,7 +117,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
     // access path, and that is what is read.
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "sqlite-queryplan", summary: { access: "index" } },
+      plan: { costed: false, summary: { access: "index" } },
     });
 
     expect(decision).toEqual({ handover: "auto-executed" });
@@ -130,7 +130,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
     for (const access of ["full-scan", "mixed", "unknown"] as const) {
       const decision = evaluateAutoExecute({
         ...passing(),
-        plan: { format: "sqlite-queryplan", summary: { access } },
+        plan: { costed: false, summary: { access } },
       });
 
       expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -145,7 +145,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
     // is the same sentence `unknown` is refused under one line above.
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "sqlite-queryplan", summary: { access: "index", uninterpretedStep: true } },
+      plan: { costed: false, summary: { access: "index", uninterpretedStep: true } },
     });
 
     expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -156,7 +156,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
     // that had simply stopped auto-executing on SQLite entirely.
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "sqlite-queryplan", summary: { access: "index" } },
+      plan: { costed: false, summary: { access: "index" } },
     });
 
     expect(decision).toEqual({ handover: "auto-executed" });
@@ -170,7 +170,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
     const decision = evaluateAutoExecute({
       ...passing(),
       plan: {
-        format: "postgres-json",
+        costed: true,
         summary: { access: "index", estimatedCost: 10, uninterpretedStep: true },
       },
     });
@@ -181,7 +181,7 @@ describe("condition 2: the plan gate, per engine, with unknown resolving to risk
   test("a dialect no one has verified is risky rather than read by another engine's rule", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "mysql-json", summary: { access: "index", estimatedCost: 1 } },
+      plan: { summary: { access: "index", estimatedCost: 1 } },
     });
 
     expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -219,7 +219,7 @@ describe("condition 3: what the run actually measured", () => {
 
 describe("the eight combinations", () => {
   /** One row of the truth table: which conditions hold, and what the gate answers. */
-  const RISKY_PLAN = { format: "postgres-json", summary: { access: "full-scan" } } as const;
+  const RISKY_PLAN = { costed: true, summary: { access: "full-scan" } } as const;
 
   function inputFor(executed: boolean, plan: boolean, quick: boolean): AgentAutoExecuteInput {
     return {
@@ -273,7 +273,7 @@ describe("the eight combinations", () => {
   test("a full table read is named as one", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "full-scan", estimatedCost: 1 } },
+      plan: { costed: true, summary: { access: "full-scan", estimatedCost: 1 } },
     });
 
     expect(decision).toMatchObject({ condition: "plan-risky" });
@@ -284,7 +284,7 @@ describe("the eight combinations", () => {
     const over = AGENT_AUTO_EXECUTE_MAX_PLAN_COST + 1;
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "index", estimatedCost: over } },
+      plan: { costed: true, summary: { access: "index", estimatedCost: over } },
     });
 
     const warning = decision.handover === "applied" ? decision.warning : "";
@@ -303,7 +303,7 @@ describe("the eight combinations", () => {
   test("a plan carrying a step the server could not read says so", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "sqlite-queryplan", summary: { access: "index", uninterpretedStep: true } },
+      plan: { costed: false, summary: { access: "index", uninterpretedStep: true } },
     });
 
     const warning = decision.handover === "applied" ? decision.warning : "";
@@ -323,7 +323,7 @@ describe("the eight combinations", () => {
   test("an access path the reader could not determine is not called a whole-table read", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "unknown", estimatedCost: 1 } },
+      plan: { costed: true, summary: { access: "unknown", estimatedCost: 1 } },
     });
 
     const warning = decision.handover === "applied" ? decision.warning : "";
@@ -335,7 +335,7 @@ describe("the eight combinations", () => {
   test("a dialect with no rule is not called a missing plan", () => {
     const decision = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "mysql-json", summary: { access: "index", estimatedCost: 1 } },
+      plan: { summary: { access: "index", estimatedCost: 1 } },
     });
 
     const warning = decision.handover === "applied" ? decision.warning : "";
@@ -347,12 +347,12 @@ describe("the eight combinations", () => {
   test("a plan reporting no cost is not the same refusal as one reporting a large one", () => {
     const noCost = evaluateAutoExecute({
       ...passing(),
-      plan: { format: "postgres-json", summary: { access: "index" } },
+      plan: { costed: true, summary: { access: "index" } },
     });
     const overCost = evaluateAutoExecute({
       ...passing(),
       plan: {
-        format: "postgres-json",
+        costed: true,
         summary: { access: "index", estimatedCost: AGENT_AUTO_EXECUTE_MAX_PLAN_COST + 1 },
       },
     });

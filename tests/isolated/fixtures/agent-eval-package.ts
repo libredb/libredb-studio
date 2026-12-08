@@ -16,9 +16,11 @@
  *    read, `estimatedRows: null` where the row states none, so an unanalysed table is listed as having no estimate,
  *    and one limit note (`EVAL_PACKAGE_LIMIT_NOTE`) in place of per-column statistics;
  *  - its foreign keys: read from a columns row that states `referenced_table` and `referenced_column`;
- *  - its plans: the `sqlite-queryplan` explain format, the one uncosted plan format Studio holds a strategy for
- *    (src/lib/explain/sqlite-queryplan.ts, which core keeps). The strategy reads a plan's rows and not the statement,
- *    so it pairs with the planted estimating prefix (`PLANTED_ESTIMATE_PREFIX`), a pairing no real engine has;
+ *  - its plans: an explain format of its own (`EVAL_PACKAGE_EXPLAIN_FORMAT`), which Studio holds no strategy for, so
+ *    its plan is asked and read through the package's functions: its plan statement is the planted estimating prefix
+ *    (`PLANTED_ESTIMATE_PREFIX`) in front of the statement, and its uncosted plan reading reads each row's `detail`, a
+ *    leading `SEARCH` as an indexed step and a leading `SCAN` as a full read, and counts every other row as a step it
+ *    did not read;
  *  - its readings: the storage panel, the one curated reading it offers.
  *
  * The package's functions answer through hooks (`installEvalPackageHooks`), which a drive sets over its own seams
@@ -28,14 +30,17 @@
  */
 import {
   AgentComposedSqlError,
+  type AgentPlanSummary,
   attach,
   type CatalogRows,
   type ComposedKindResolver,
   emptyTable,
   equalsClause,
+  type PlanAccessTally,
+  planAccessOf,
   type TableIndex,
 } from "@libredb/provider-sdk/agent";
-import { type ExecuteAnswer, rowsSource } from "@libredb/provider-sdk/calls";
+import { type ExecuteAnswer, type PlanStatementAnswer, rowsSource } from "@libredb/provider-sdk/calls";
 import { type AgentEngineDeclarations, agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { clearProviderCache } from "@/lib/db/factory";
 import { type EngineConnection, type EngineRecord, forgetServerCatalog } from "@/lib/db/server-catalog";
@@ -47,7 +52,7 @@ import {
   type SessionPackage,
   setHooks,
 } from "../../helpers/package-session-fixture";
-import { plantedSqlAgent } from "../../helpers/planted-sql-agent";
+import { PLANTED_ESTIMATE_PREFIX, plantedSqlAgent } from "../../helpers/planted-sql-agent";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { committedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 
@@ -79,13 +84,19 @@ export const EVAL_PACKAGE_STATISTICS_PROBE = `SELECT name FROM ${EVAL_PACKAGE_CA
 /** What the package says once of its statistics, in place of a per-column gap. */
 export const EVAL_PACKAGE_LIMIT_NOTE = "This engine records no per-column distinct count or null fraction.";
 
+/** The package's own explain format, a name Studio holds no explain strategy for. */
+const EVAL_PACKAGE_EXPLAIN_FORMAT = "acme-eval-plan";
+
 /** The package's one relation kind, by the word its catalog rows carry. */
 const KIND_WORDS = Object.freeze([{ word: "table", kind: "table" }] as const);
 
 /** The readings the package offers, in its declaration and in its register row alike. */
 const READINGS = Object.freeze(["storage"] as const);
 
-/** The manifest's edit: the object model, the agent segment, the explain format and the storage reading. */
+/**
+ * The manifest's edit: the object model, the agent segment with its plan reading, the explain format with its plan
+ * statement, and the storage reading.
+ */
 function declare(engine: EditableEngine): void {
   const model = kindWordsModel(KIND_WORDS) as { objectKinds: Record<string, unknown>[] };
   for (const kind of model.objectKinds) {
@@ -97,7 +108,11 @@ function declare(engine: EditableEngine): void {
     kinds: [...EVAL_PACKAGE_CAPTURE_KINDS],
     kindWords: [...KIND_WORDS],
   });
-  engine.editor.explainFormat = "sqlite-queryplan";
+  (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect.planReading = {
+    summarise: "planSummarise",
+  };
+  engine.editor.explainFormat = EVAL_PACKAGE_EXPLAIN_FORMAT;
+  engine.editor.plan = { statement: "planStatement" };
   engine.facets = {
     ...engine.facets,
     monitoring: { ...(engine.facets.monitoring as Record<string, unknown>), storage: "offered" },
@@ -162,7 +177,27 @@ function statisticsBuild(rows: readonly Record<string, unknown>[]) {
   );
 }
 
-/** The package's function table, by the names its agent segment states. */
+/** The plan statement: the planted estimating prefix in front of the statement, in every mode. */
+function planStatement(_format: string, statement: string): PlanStatementAnswer {
+  return { statement: `${PLANTED_ESTIMATE_PREFIX} ${statement}` };
+}
+
+/**
+ * The plan reading's summary: each row's `detail`, a leading `SEARCH` an indexed step and a leading `SCAN` a full read,
+ * every other row a step it did not read. Uncosted: the plan carries no cost and no row estimate.
+ */
+function planSummarise(rows: readonly Readonly<Record<string, unknown>>[]): AgentPlanSummary {
+  const tally: PlanAccessTally = { scanned: false, indexed: false, uninterpreted: false };
+  for (const row of rows) {
+    const detail = typeof row.detail === "string" ? row.detail.trim() : "";
+    if (/^SEARCH\b/.test(detail)) tally.indexed = true;
+    else if (/^SCAN\b/.test(detail)) tally.scanned = true;
+    else tally.uninterpreted = true;
+  }
+  return { access: planAccessOf(tally), ...(tally.uninterpreted && { uninterpretedStep: true }) };
+}
+
+/** The package's function table, by the names its agent segment and its editor state. */
 const FUNCTIONS = Object.freeze({
   catalogColumns: composer(EVAL_PACKAGE_CATALOG.columns),
   catalogRelations: composer(EVAL_PACKAGE_CATALOG.relations),
@@ -173,6 +208,8 @@ const FUNCTIONS = Object.freeze({
   digitRunShapeTest: (quoted: string, runLength: number) => `${quoted} LIKE '%${"_".repeat(runLength)}%'`,
   statisticsBuild,
   captureBuild,
+  planStatement,
+  planSummarise,
 });
 
 /**

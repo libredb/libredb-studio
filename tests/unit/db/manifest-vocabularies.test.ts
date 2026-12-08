@@ -170,8 +170,7 @@ describe("the vocabularies", () => {
       Equal<Exclude<AgentCredentialFormClaim, "pair">, ProviderAgentCredentialForm>,
       Equal<Exclude<keyof MaintenanceSpec, "operation">, keyof MaintenanceOperationSpec>,
       Equal<Exclude<MaintenanceConfirmation, null>, NonNullable<MaintenanceOperationSpec["confirmation"]>>,
-      // The manifest's plan reading (#3255) is composed into Studio's dialect by the commit that binds its function.
-      Equal<Exclude<keyof NonNullable<SqlDialect>, "planReading">, keyof SqlServerDialect>,
+      Equal<keyof NonNullable<SqlDialect>, keyof SqlServerDialect>,
       Equal<CatalogKind, AgentCatalogKind>,
       Equal<keyof CatalogCompose, AgentCatalogKind>,
       Equal<PlanEstimateSessionMode["mode"], Extract<AgentPlanEstimate, { kind: "session-mode" }>["mode"]>,

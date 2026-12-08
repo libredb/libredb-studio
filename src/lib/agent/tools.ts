@@ -214,7 +214,12 @@ import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
 import { fingerprintStatement } from "./repair-ledger";
 import { AGENT_EVIDENCE_EVENTS, statementFamilyOf } from "./languages/client";
 import { engineServerDialect } from "./package-dialect";
-import type { AgentDeclaredReadOperation, AgentFamilyOperationIds, AgentRecommendationCard } from "./languages/pack";
+import type {
+  AgentDeclaredReadOperation,
+  AgentFamilyOperationIds,
+  AgentPlanReading,
+  AgentRecommendationCard,
+} from "./languages/pack";
 import {
   CURATED_CALL_LANGUAGE,
   LANGUAGE_BASE_DEFINITIONS,
@@ -227,8 +232,8 @@ import {
   serverLanguageClientPack,
   servedClientPacks,
 } from "./languages/server";
-import { evaluateAutoExecute } from "./auto-execute";
-import { summarisePlan } from "./plan-summary";
+import { type AgentAutoExecutePlan, evaluateAutoExecute } from "./auto-execute";
+import { type AgentPlanSummary, agentPlanReading, summarisePlan } from "./plan-summary";
 import {
   MAX_PROFILE_COLUMNS,
   type AgentProfileDepth,
@@ -4223,6 +4228,21 @@ function estimatedPlansOf(events: readonly AgentRunEvent[]): ReadonlyMap<string,
 }
 
 /**
+ * The reading the run weighs its estimating plans by (`agentPlanReading`): resolved from the run's engine, by its
+ * connection's type as every reader of the run's dialect resolves it, and the explain format its capabilities state.
+ */
+function runPlanReading(
+  context: Pick<AgentToolContext, "connection" | "capabilities">,
+): AgentPlanReading | "unverified" {
+  return agentPlanReading(context.connection.type, context.capabilities.explainFormat);
+}
+
+/** The plan the auto-execute gate weighs: `summary`, and whether `reading` is costed, left out where it is unverified. */
+function weighedPlan(reading: AgentPlanReading | "unverified", summary: AgentPlanSummary): AgentAutoExecutePlan {
+  return reading === "unverified" ? { summary } : { costed: reading.costed, summary };
+}
+
+/**
  * Reads one side of a comparison: the run's own plan, summarised by the server.
  *
  * Two refusals and they mean different things. A correlation id that is not an
@@ -4244,7 +4264,7 @@ function readPlanSide(
   return {
     correlationId,
     sql: plan.sql,
-    summary: summarisePlan(context.capabilities.explainFormat, stored.value.rows),
+    summary: summarisePlan(runPlanReading(context), stored.value.rows),
   };
 }
 
@@ -5108,7 +5128,7 @@ function decideHandover(
     sql,
     executedStatements: executedStatements(run.events),
     elapsedMs: artifact.summary.elapsedMs,
-    ...(plan === null ? {} : { plan: { format: context.capabilities.explainFormat, summary: plan.summary } }),
+    ...(plan === null ? {} : { plan: weighedPlan(runPlanReading(context), plan.summary) }),
   });
   return decision.handover === "auto-executed"
     ? { handover: "auto-executed" }

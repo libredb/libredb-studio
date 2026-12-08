@@ -256,7 +256,39 @@ describe("a package engine's SQL dialect", () => {
         profileComposition: "unsupported",
         statistics: "unsupported",
         catalogCapture: "unsupported",
+        planReading: "unverified",
       });
+    });
+  });
+
+  test("an overlay that states a plan reading binds it, costed as stated, and one that states none is unverified", async () => {
+    const answer = { access: "index", estimatedRows: 3 } as const;
+    const uncosted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
+    const rows = [{ step: "SEARCH orders" }];
+    await withCatalog(uncosted.catalog, () => {
+      const reading = engineServerDialect(uncosted.id).planReading;
+      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
+      expect(reading.costed).toBe(false);
+      expect(Object.isFrozen(reading)).toBe(true);
+      // The package's summary is called through Studio's entry, handed a frozen copy of the rows.
+      expect(reading.summarise(rows)).toEqual(answer);
+      expect(uncosted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
+      const [handed] = uncosted.calls[0]?.args ?? [];
+      expect(handed).toEqual(rows);
+      expect(handed).not.toBe(rows);
+      expect(Object.isFrozen(handed)).toBe(true);
+    });
+
+    const costed = plantedSqlOverlay({ planReading: { summarise: () => answer, costed: true } });
+    await withCatalog(costed.catalog, () => {
+      const reading = engineServerDialect(costed.id).planReading;
+      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
+      expect(reading.costed).toBe(true);
+    });
+
+    const unread = plantedSqlOverlay();
+    await withCatalog(unread.catalog, () => {
+      expect(engineServerDialect(unread.id).planReading).toBe("unverified");
     });
   });
 
@@ -400,6 +432,7 @@ describe("a package engine's SQL dialect", () => {
         profileComposition: "unsupported",
         statistics: "unsupported",
         catalogCapture: "unsupported",
+        planReading: "unverified",
       });
       expect(() => composeCatalogRead(ungranted.id, { kind: "columns" })).toThrow(AgentComposedSqlError);
       expect(() => composeEstimatingExplain(ungranted.id, "SELECT 1")).toThrow(AgentComposedSqlError);
