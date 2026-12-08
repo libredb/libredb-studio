@@ -82,6 +82,26 @@ const SUBSCRIPTING = (() => {
   return row;
 })();
 
+/**
+ * The grammar row of a planted package engine whose grammar takes a `FIRST` and `SKIP` clause at the head of a select
+ * list, stated as a package states it, with no engine of Studio's named. Composed on first use, so a refusal of the
+ * planted manifest fails the cases that read it alone.
+ */
+let firstSkipRow: SqlGrammarSpec | null = null;
+const FIRST_SKIP_ROW = (): SqlGrammarSpec => {
+  firstSkipRow ??= sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const sqlText = engine.sqlText as { grammar: Record<string, unknown>; updateTarget: Record<string, unknown> };
+        sqlText.grammar.hash = "code";
+        sqlText.updateTarget.selectListHeads = ["first-skip"];
+      },
+    }).engine,
+  );
+  if (firstSkipRow === null) throw new Error("the planted engine serves no SQL text");
+  return firstSkipRow;
+};
+
 // Each case reads the statement under the no-connection row where it names none, or under a planted row, as a browser
 // caller hands the reader the row its engine's catalog entry composes (`sqlTextOf`).
 const rowOf = (row?: SqlGrammarSpec) => row ?? sqlGrammarFor();
@@ -856,6 +876,46 @@ describe("selectsPlainColumn", () => {
       // And a column named top is a column.
       expect(selectsPlainColumn("SELECT top FROM boxes", "top", row)).toBe(true);
       expect(selectsPlainColumn("SELECT top, id FROM boxes", "id", row)).toBe(true);
+    }
+  });
+
+  // A grammar that takes `[FIRST <n>] [SKIP <n>]` after `SELECT [ALL | DISTINCT]`, each count an unsigned integer, a
+  // `?` or one parenthesised run, says how many rows come back there, so the reader steps past it where the engine's
+  // grammar states it (`first-skip`, #3185).
+  test("a FIRST and SKIP head is stepped past where the grammar states it", () => {
+    const plain = (sql: string, column: string) => selectsPlainColumn(sql, column, FIRST_SKIP_ROW());
+    expect(plain("SELECT FIRST 10 EMP_NO, FIRST_NAME FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 EMP_NO, FIRST_NAME FROM EMPLOYEE", "FIRST_NAME")).toBe(true);
+    expect(plain("SELECT FIRST 10 * FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT SKIP 2 * FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 SKIP 20 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT first ? skip ? EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST (5 + 5) SKIP (2) EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT DISTINCT FIRST 10 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    // Past the clause, the list is read by the same rules.
+    expect(plain("SELECT FIRST 10 SALARY AS EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
+    // SKIP before FIRST is not the clause's order, so the list is read with them in it.
+    expect(plain("SELECT SKIP 2 FIRST 10 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
+    // The table is read as before.
+    expect(table("SELECT FIRST 10 * FROM EMPLOYEE", FIRST_SKIP_ROW())).toBe("EMPLOYEE");
+    expect(table("SELECT SKIP 2 * FROM EMPLOYEE", FIRST_SKIP_ROW())).toBe("EMPLOYEE");
+  });
+
+  test("a column named first is no head", () => {
+    const plain = (sql: string, column: string) => selectsPlainColumn(sql, column, FIRST_SKIP_ROW());
+    // Neither word is reserved there, so a FIRST or SKIP followed by no count is a name of the list.
+    expect(plain("SELECT first, x FROM t", "first")).toBe(true);
+    expect(plain("SELECT first, x FROM t", "x")).toBe(true);
+    expect(plain("SELECT skip FROM t", "skip")).toBe(true);
+    expect(plain("SELECT FIRST_NAME FROM t", "FIRST_NAME")).toBe(true);
+    expect(plain("SELECT first AS x FROM t", "x")).toBe(false);
+    // A count run straight into a name is no count, so the words stay items of the list.
+    expect(plain("SELECT FIRST 5x FROM t", "x")).toBe(false);
+    // A grammar that states no such head reads both words as items of the list.
+    for (const row of [POSTGRES_ROW, undefined]) {
+      expect(selectsPlainColumn("SELECT FIRST 10 * FROM EMPLOYEE", "EMP_NO", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT SKIP 2 EMP_NO FROM EMPLOYEE", "EMP_NO", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT first, x FROM t", "x", row)).toBe(true);
     }
   });
 

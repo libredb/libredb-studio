@@ -402,12 +402,49 @@ function pastTopClause(top: readonly Piece[], start: number): number | null {
 }
 
 /**
+ * Where a row count at `at` ends, or null where no count starts there: an unsigned integer, one unbroken run of digits
+ * not run straight into a name; a `?`; or one parenthesised run, one `(` and one `)` at this level, its contents deeper.
+ */
+function pastRowCount(top: readonly Piece[], at: number): number | null {
+  const isChar = (piece: Piece | undefined, text: string) => piece?.kind === "other" && piece.text === text;
+  if (isChar(top[at], "?")) return at + 1;
+  if (isChar(top[at], "(")) return isChar(top[at + 1], ")") ? at + 2 : null;
+  const digit = (piece: Piece | undefined) => piece?.kind === "other" && /^[0-9]$/.test(piece.text);
+  let end = at;
+  while (digit(top[end]) && (end === at || top[end].start === top[end - 1].end)) end++;
+  if (end === at) return null;
+  const next = top[end];
+  if (next !== undefined && next.kind !== "other" && next.start === top[end - 1].end) return null;
+  return end;
+}
+
+/**
+ * Where the select list starts past a `FIRST` and `SKIP` clause after `SELECT [ALL | DISTINCT]`: `FIRST <n>` then
+ * `SKIP <n>`, each optional and in that order, each count read by `pastRowCount`.
+ *
+ * Both say how many rows come back, not where a field comes from. Neither word need be reserved where the grammar
+ * states the clause, so a `FIRST` or `SKIP` followed by no count is not the clause: the list starts at it, and the
+ * word is read as an item of the list (`SELECT first, x FROM t`), never stepped past. The answer is never null.
+ */
+function pastFirstSkipClause(top: readonly Piece[], start: number): number {
+  let at = start;
+  for (const word of ["FIRST", "SKIP"]) {
+    if (!isWord(top[at], word)) continue;
+    const past = pastRowCount(top, at + 1);
+    if (past === null) return at;
+    at = past;
+  }
+  return at;
+}
+
+/**
  * How the reader steps past each clause an engine's grammar states at the head of a select list
  * (`updateTarget.selectListHeads`): where the list starts past it, the start unchanged where the clause is absent, or
  * null where the clause stands there in no form the reader can tell the end of.
  */
 const SELECT_LIST_HEADS: Readonly<Record<SelectListHead, (top: readonly Piece[], start: number) => number | null>> = {
   top: pastTopClause,
+  "first-skip": pastFirstSkipClause,
 };
 
 /**

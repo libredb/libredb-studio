@@ -2915,6 +2915,12 @@ describe("schema refusals", () => {
     ]);
   });
 
+  test("first-skip is a select list head", () => {
+    for (const heads of [["first-skip"], ["top", "first-skip"]]) {
+      expect(refusalsFor(manifest((m) => (sqlTextOf(m).updateTarget.selectListHeads = heads)))).toEqual([]);
+    }
+  });
+
   test("a code form of no listed shape is refused as no-variant", () => {
     for (const form of [
       { prefix: "x", extra: 1 },
