@@ -668,25 +668,62 @@ export function projectConnectionStrings(declarations: readonly AuthoredDeclarat
   );
 }
 
+/**
+ * How an engine declares its plan is asked and drawn (`editor.plan`), each member read at its absent reading where it
+ * leaves it out: the name of its plan statement function, null where it builds none and its plan is asked by request;
+ * the name of its renderer, null where Studio draws the rows by its own neutral row drawing; whether a plan is asked
+ * beside every run; and whether one is asked while the person types. The names are read on Studio's server alone.
+ */
+export interface ComposedEditorPlan {
+  readonly statement: string | null;
+  readonly render: string | null;
+  readonly background: boolean;
+  readonly liveEstimate: boolean;
+}
+
 /** The editor facts a declaration may leave out, as the projections read them (`composeEditorFacts`). */
 export interface ComposedEditorFacts {
   readonly fenceAliases: readonly string[];
   readonly explainFormat: string | null;
+  readonly plan: ComposedEditorPlan;
 }
 
 /**
  * The editor facts `editor` may leave out, each read at its absent reading where it does (`absentReading`): its fence
- * aliases, none where it states none, and its explain format, null where it offers no explain. The one reading of the
- * two members, for the projections below and the server catalog's set rules (../server-catalog-compose.ts).
+ * aliases, none where it states none, its explain format, null where it offers no explain, and its plan
+ * (`ComposedEditorPlan`), every member at its absent reading where it leaves the plan out. The one reading of the
+ * three members, for the projections below, the server catalog's set rules and plan offer
+ * (../server-catalog-compose.ts) and the server's plan seam (src/lib/plan/server-plan.ts).
  */
 export function composeEditorFacts(editor: {
   readonly fenceAliases?: Editor["fenceAliases"];
   readonly explainFormat?: Editor["explainFormat"];
+  readonly plan?: Editor["plan"];
 }): ComposedEditorFacts {
+  const plan = editor.plan ?? absentReading("engines[].editor.plan");
   return {
     fenceAliases: editor.fenceAliases ?? absentReading("engines[].editor.fenceAliases"),
     explainFormat: editor.explainFormat ?? absentReading("engines[].editor.explainFormat"),
+    plan: Object.freeze({
+      statement: plan?.statement ?? absentReading("engines[].editor.plan.statement"),
+      render: plan?.render ?? absentReading("engines[].editor.plan.render"),
+      background: plan?.background ?? absentReading("engines[].editor.plan.background"),
+      liveEstimate: plan?.liveEstimate ?? absentReading("engines[].editor.plan.liveEstimate"),
+    }),
   };
+}
+
+/**
+ * How a plan an engine declares (`plan`) is asked and when, as the editor reads it: by a statement its statement
+ * function builds where it names one, and by request otherwise; beside every run and while the person types each where
+ * it states so. The offer carries no function name.
+ */
+export function declaredPlanOffer(plan: ComposedEditorPlan): PlanOffer {
+  return Object.freeze({
+    asked: plan.statement === null ? "request" : "statement",
+    background: plan.background,
+    liveEstimate: plan.liveEstimate,
+  });
 }
 
 /**
@@ -1023,6 +1060,7 @@ export interface EditorBindingEntry {
 export type ClientDeclaration = AuthoredDeclaration & {
   readonly editor: {
     readonly explainFormat?: Editor["explainFormat"];
+    readonly plan?: Editor["plan"];
     readonly withholdsSchemaDiagram?: Editor["withholdsSchemaDiagram"];
   };
   readonly objects?: ObjectModel;
@@ -1254,17 +1292,18 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
 /**
  * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above and the
  * declaration's own query language, dialect name, explain format and object model, a frozen copy of each, how its
- * explain format's plan is asked as `planOfferOf` reads it, and the tokenizer and completion table it states beside one
- * of `besideLanguages`, the editor languages Studio holds (`besideCompletionOf`), which its editor language's entry
- * carries for it alone. `planOfferOf` is the server's reader of a format (`heldPlanOffer` in src/lib/explain), handed
- * in so the projection loads no explain strategy.
+ * explain format's plan is asked as `planOfferOf` reads it of the format and the declaration's composed plan
+ * (`composeEditorFacts`), and the tokenizer and completion table it states beside one of `besideLanguages`, the editor
+ * languages Studio holds (`besideCompletionOf`), which its editor language's entry carries for it alone. `planOfferOf`
+ * is the server's reader of a format (`formatPlanOffer` in src/lib/plan/server-plan.ts), handed in so the projection
+ * loads no explain strategy; the offer it answers carries no function name.
  *
  * @throws {Error} When two declarations state the same `id`, naming it, every refusal of the projections it reads, and
  * every refusal of `planOfferOf`.
  */
 export function projectClientFacts(
   declarations: readonly ClientDeclaration[],
-  planOfferOf: (format: string) => PlanOffer,
+  planOfferOf: (format: string, plan: ComposedEditorPlan) => PlanOffer,
   besideLanguages: readonly string[] = [],
 ): ClientFacts {
   const ordered = inIdOrder(declarations);
@@ -1278,7 +1317,7 @@ export function projectClientFacts(
   return recordOf(ordered, (declaration) => {
     const { id, editor, sqlStatements, objects, facets } = declaration;
     const { sqlWriting, migrationDdl } = composeSqlSegments(declaration);
-    const { explainFormat } = composeEditorFacts(editor);
+    const { explainFormat, plan } = composeEditorFacts(editor);
     return clientFactsOf({
       id,
       catalog: catalog[id],
@@ -1298,7 +1337,7 @@ export function projectClientFacts(
         queryLanguage: editor.language.queryLanguage,
         queryDialect: editor.dialect?.name ?? null,
         explainFormat,
-        plan: explainFormat === null ? null : planOfferOf(explainFormat),
+        plan: explainFormat === null ? null : planOfferOf(explainFormat, plan),
       },
       queryEditor,
       besideCompletion: besideCompletionOf(editor.language, besideLanguages),

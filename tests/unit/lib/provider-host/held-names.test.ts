@@ -1,6 +1,6 @@
 /**
- * The names an engine declaration states that Studio must hold (src/lib/provider-host/held-names.ts): its explain
- * format, its query language, its Monaco language and its formatter language; its query dialect is its own name. The
+ * The names an engine declaration states that Studio must hold (src/lib/provider-host/held-names.ts): its query
+ * language, its Monaco language and its formatter language; its query dialect and its explain formats are its own. The
  * check is pure and reads only the tables it is handed, so these cases hand it small tables of made-up names, and each
  * engine states a dialect, which no case's answer reads.
  */
@@ -9,7 +9,6 @@ import type { ConsoleData, EditorCompletion, EditorTokenizer } from "@libredb/pr
 import { type HeldNames, type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 
 const HELD: HeldNames = Object.freeze({
-  explainFormats: Object.freeze(["example-plan"]),
   queryLanguages: Object.freeze(["exampleql"]),
   monacoLanguages: Object.freeze(["example-editor", "example-shipped"]),
   editorOwnLanguages: Object.freeze(["example-shipped"]),
@@ -19,7 +18,6 @@ const HELD: HeldNames = Object.freeze({
 /** An engine stating every held name and a dialect, with `change` applied. */
 function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
   const draft: Draft = {
-    explainFormat: "example-plan",
     dialect: "exampledialect",
     queryLanguage: "exampleql",
     monacoId: "example-editor",
@@ -29,8 +27,6 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
   // Built into a local first: a dialect is a member of the declaration `NamingEngine` does not read.
   const stated = {
     editor: {
-      // An engine that offers no explain leaves its explain format out (#3252).
-      ...(draft.explainFormat === null ? {} : { explainFormat: draft.explainFormat }),
       dialect: draft.dialect === null ? null : { name: draft.dialect, withholdsSqlExport: true },
       language: { queryLanguage: draft.queryLanguage, monacoId: draft.monacoId },
     },
@@ -40,7 +36,6 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
 }
 
 interface Draft {
-  explainFormat: string | null;
   dialect: string | null;
   queryLanguage: string;
   monacoId: string;
@@ -64,7 +59,6 @@ describe("unheldNamePointers", () => {
 
   test("each member alone that names what Studio does not hold is its one pointer", () => {
     const cases: [(draft: Draft) => void, string][] = [
-      [(draft) => (draft.explainFormat = "other-plan"), "/editor/explainFormat"],
       [(draft) => (draft.queryLanguage = "otherql"), "/editor/language/queryLanguage"],
       [(draft) => (draft.monacoId = "other-editor"), "/editor/language/monacoId"],
       [(draft) => (draft.formatterLanguage = "otherformat"), "/sqlText/grammar/formatterLanguage"],
@@ -77,18 +71,19 @@ describe("unheldNamePointers", () => {
   test("every unheld name is a pointer, in the manifest's member order", () => {
     const two = engine((draft) => {
       draft.formatterLanguage = "otherformat";
-      draft.explainFormat = "other-plan";
+      draft.queryLanguage = "otherql";
     });
     const all = engine((draft) => {
-      draft.explainFormat = "other-plan";
       draft.queryLanguage = "otherql";
       draft.monacoId = "other-editor";
       draft.formatterLanguage = "otherformat";
     });
 
-    expect(unheldNamePointers(two, HELD)).toEqual(["/editor/explainFormat", "/sqlText/grammar/formatterLanguage"]);
+    expect(unheldNamePointers(two, HELD)).toEqual([
+      "/editor/language/queryLanguage",
+      "/sqlText/grammar/formatterLanguage",
+    ]);
     expect(unheldNamePointers(all, HELD)).toEqual([
-      "/editor/explainFormat",
       "/editor/language/queryLanguage",
       "/editor/language/monacoId",
       "/sqlText/grammar/formatterLanguage",
@@ -100,50 +95,40 @@ describe("unheldNamePointers", () => {
       draft.queryLanguage = "toString";
       draft.monacoId = "constructor";
       draft.formatterLanguage = "valueOf";
-      draft.explainFormat = "constructor";
     });
 
-    expect(unheldNamePointers(inherited, HELD)).toHaveLength(4);
+    expect(unheldNamePointers(inherited, HELD)).toHaveLength(3);
   });
 
-  test("an engine that leaves its explain format out states no name, so it is no pointer", () => {
-    const none = engine((draft) => {
-      draft.explainFormat = null;
-      draft.dialect = null;
-    });
-
-    expect(unheldNamePointers(none, HELD)).toEqual([]);
-  });
-
-  test("each other explain format an engine declares is held as its explain format is, each unheld one its own pointer", () => {
-    const stated = (alternatives: readonly string[]): NamingEngine => {
-      const base = engine();
-      return { ...base, editor: { ...base.editor, explainFormatAlternatives: alternatives } };
+  test("an explain format is admitted by its form: no explain format an engine states is a pointer", () => {
+    const base = engine();
+    // A format is the package's own name for a plan grammar its session may state, read by its declaration.
+    const formats = {
+      ...base,
+      editor: {
+        ...base.editor,
+        explainFormat: "other-plan",
+        explainFormatAlternatives: ["constructor", "unheld-plan"],
+      },
     };
+    const none = engine((draft) => (draft.dialect = null));
 
-    expect(
-      unheldNamePointers(stated(["example-plan-text"]), {
-        ...HELD,
-        explainFormats: ["example-plan", "example-plan-text"],
-      }),
-    ).toEqual([]);
-    expect(
-      unheldNamePointers(stated(["other-plan", "example-plan-text", "constructor"]), {
-        ...HELD,
-        explainFormats: ["example-plan", "example-plan-text"],
-      }),
-    ).toEqual(["/editor/explainFormatAlternatives/0", "/editor/explainFormatAlternatives/2"]);
+    expect(unheldNamePointers(formats, HELD)).toEqual([]);
+    expect(unheldNamePointers(none, HELD)).toEqual([]);
   });
 
   test("an engine that leaves its sqlText out states no formatter language", () => {
     const unheld = engine((draft) => {
-      draft.explainFormat = "unheld-plan";
+      draft.queryLanguage = "unheldql";
       draft.formatterLanguage = "unheldformat";
     });
     const leaving: NamingEngine = { editor: unheld.editor };
 
-    expect(unheldNamePointers(leaving, HELD)).toEqual(["/editor/explainFormat"]);
-    expect(unheldNamePointers(unheld, HELD)).toEqual(["/editor/explainFormat", "/sqlText/grammar/formatterLanguage"]);
+    expect(unheldNamePointers(leaving, HELD)).toEqual(["/editor/language/queryLanguage"]);
+    expect(unheldNamePointers(unheld, HELD)).toEqual([
+      "/editor/language/queryLanguage",
+      "/sqlText/grammar/formatterLanguage",
+    ]);
   });
 
   test("a Monaco id an engine states with its console as data is held by that data, and the same id with no data is not", () => {

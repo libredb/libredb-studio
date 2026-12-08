@@ -14,14 +14,15 @@
  * 3. the SDK's validator, the schema then its code rules, the same rules Studio's generator admits its own
  *    declarations by, and the rules of a whole manifest, a migration DDL function name held to the SDK's vocabulary of
  *    Studio's shared migration DDL functions among them (clause S-19) (`PROVIDER_SCHEMA_INVALID`, the first refusal's
- *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
+ *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's query language, Monaco
  *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
  *    (`./held-names`), each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
  *    functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
  *    name (clause M-50), held by nothing here: the catalog's set rules refuse a dialect or tab type another package
- *    states or Studio's held editor tables hold when boot composes the catalog (clause C-106);
+ *    states or Studio's held editor tables hold when boot composes the catalog (clause C-106); an explain format is the
+ *    package's own name too, admitted by its form;
  * 4. its engine ids and its name: the package name Studio itself is published under (`STUDIO_PACKAGE_NAME` in
  *    ./admission-record, `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
  *    answer an inherited member for it), one a package admitted earlier in this process serves, and a package name
@@ -172,7 +173,7 @@ type NativeAddonAdmission = "declared" | "refused";
 export interface AdmissionOptions {
   /** From `hostManifestValidator`, compiled once per boot. */
   readonly validator: ManifestValidator;
-  /** The names a package engine's explain format, languages and formatter language must be one of. */
+  /** The names a package engine's languages and formatter language must be one of. */
   readonly heldNames: HeldNames;
   /** The loader's import deadline, a whole number of milliseconds. */
   readonly deadlineMs: number;

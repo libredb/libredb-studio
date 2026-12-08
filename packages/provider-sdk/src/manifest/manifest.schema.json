@@ -4389,7 +4389,7 @@
           "$ref": "#/$defs/explainFormat"
         },
         "explainFormatAlternatives": {
-          "description": "The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside a stated explainFormat. Left out where every server accepts the declared format. Studio admits only a format it holds an explain strategy for, as it admits explainFormat.",
+          "description": "The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside a stated explainFormat. Left out where every server accepts the declared format. Each is the package's own name for a plan grammar its session may state, admitted by its form as explainFormat is.",
           "type": "array",
           "items": {
             "type": "string",
@@ -4456,7 +4456,7 @@
       "enum": ["sql", "cql"]
     },
     "explainFormat": {
-      "description": "The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Left out where the engine offers no explain.",
+      "description": "The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters: the package's own name for a plan grammar its session may state, admitted by its form, whose plan is asked and drawn as editor.plan declares. Left out where the engine offers no explain.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
       "maxLength": 32

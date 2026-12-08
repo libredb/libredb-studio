@@ -41,8 +41,9 @@ const registry: Record<ExplainFormat, ExplainStrategy> = {
 };
 
 /**
- * The formats Studio holds an explain strategy for, each strategy's own format in the registry's order, frozen: the
- * names admission holds a declared explain format to (src/lib/db/studio-held-names.ts).
+ * The formats Studio holds an explain strategy for, each strategy's own format in the registry's order, frozen. Admission
+ * holds a declared explain format to its form alone; a format named here is read by its strategy, and any other by the
+ * engine's declaration (src/lib/plan/server-plan.ts).
  */
 export const EXPLAIN_FORMATS: readonly ExplainFormat[] = Object.freeze(
   Object.values(registry).map((strategy) => strategy.format),
@@ -59,15 +60,16 @@ export function getExplainStrategy(format: string | undefined): ExplainStrategy 
  * (`ExplainStrategy.planByRequest`); beside every run unless the strategy states `backgroundPlan: false`; and while the
  * person types only where it states `liveEstimate`. The engine catalog serves it in each engine's entry
  * (`ClientFactsEntry.editor.plan` in src/lib/db/engine-catalog/projection.ts), and the query route reads it of the
- * format the engine's record declares (`planOfferOf` in src/lib/plan/server-plan.ts).
+ * format the engine's record declares (`planOfferOf` in src/lib/plan/server-plan.ts), each through `formatPlanOffer`.
  *
- * @throws {Error} A host defect, naming the format, for a format Studio holds no strategy for, which admission refuses.
+ * @throws {Error} A host defect, naming the format, for a format Studio holds no strategy for, which its caller reads by
+ * the engine's declaration instead (`formatPlanOffer`).
  */
 export function heldPlanOffer(format: string): PlanOffer {
   const strategy = getExplainStrategy(format);
   if (strategy === null) {
     throw new Error(
-      `LibreDB Studio holds no explain strategy for the explain format ${JSON.stringify(format)}, which admission refuses: a host defect.`,
+      `LibreDB Studio holds no explain strategy for the explain format ${JSON.stringify(format)}: a host defect, since a format it holds none for is read by its engine's declaration.`,
     );
   }
   return Object.freeze({

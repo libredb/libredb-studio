@@ -30,7 +30,13 @@ import { useQueryExecution } from "@/hooks/use-query-execution";
 import { onSessionEnded } from "@/lib/config/base-path";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
-import { type EditableEngine, ownLanguagePlanFormat, withBlockComments, withPlan } from "../helpers/package-catalog";
+import {
+  type EditableEngine,
+  PLANTED_PLAN_FUNCTIONS,
+  plantedPlanFormat,
+  withBlockComments,
+  withPlan,
+} from "../helpers/package-catalog";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { confirmationCatalog } from "../helpers/planted-confirmation-readers";
@@ -2860,6 +2866,7 @@ describe("useQueryExecution", () => {
   describe("a statement calling a confirmation code form is planned only by the server's answer (SF-001)", () => {
     const planted = plantedSqlEngine({
       reviewed: true,
+      functions: PLANTED_PLAN_FUNCTIONS,
       edit: (engine) => {
         withPlan()(engine);
         const sqlText = engine.sqlText as { grammar: Record<string, unknown> };
@@ -7109,6 +7116,7 @@ describe("a planted package engine's connection", () => {
   function plannedSqlRun(edits: readonly ((engine: EditableEngine) => void)[], reviewed = true) {
     const planted = plantedSqlEngine({
       reviewed,
+      functions: PLANTED_PLAN_FUNCTIONS,
       edit: (engine) => {
         for (const edit of edits) edit(engine);
       },
@@ -7132,11 +7140,9 @@ describe("a planted package engine's connection", () => {
   }
 
   test("an Explain and a background plan on a package engine ask the query route for the declared format's plan, the statement read under the grammar its entry serves", async () => {
-    const { hook, requests, planted } = plannedSqlRun([withPlan()]);
-    expect([planted.capabilities.supportsExplain, planted.capabilities.explainFormat]).toEqual([
-      true,
-      ownLanguagePlanFormat(),
-    ]);
+    const format = plantedPlanFormat();
+    const { hook, requests, planted } = plannedSqlRun([withPlan(format)]);
+    expect([planted.capabilities.supportsExplain, planted.capabilities.explainFormat]).toEqual([true, format]);
     await act(async () => {
       expect(await hook.result.current.executeQuery("SELECT * FROM t", undefined, true)).toBe(true);
     });

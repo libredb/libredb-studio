@@ -45,7 +45,7 @@
  * C-108), compiles the manifest validator once from the SDK's schema text, whose digest the validator checks, then
  * admits each verified package of the bundled directory, then of the operator's, each directory's in package-name
  * order, the order its lock's read answers, one at a time, each import under `deadlineMs` (`admitPackage`,
- * ./admission), each manifest's explain formats, query languages, Monaco languages and formatter languages held to
+ * ./admission), each manifest's query languages, Monaco languages and formatter languages held to
  * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). Before the first import it adds every
  * verified package's lock grants to `register` as package rows, so a lock grant whose key `register` already holds is
  * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each

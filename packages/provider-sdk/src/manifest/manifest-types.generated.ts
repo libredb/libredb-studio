@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "2be2973ce28c3ca3cfcec96547ce5a8080bde6ebe736858efe4d1eb25559ec98";
+export const MANIFEST_SCHEMA_SHA256 = "f9eb1cd99904ca345e82badf81c4418fb5f190e7bdaf717eaef27e88af2bdd43";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1622,7 +1622,7 @@ export interface Editor {
   /** The fence tags, other than the engine's own id, that name the engine: a fenced block a model writes under one of them holds a statement for this engine. The engine's id is always a fence tag naming it, so it is never listed here, and a generic fence tag names no engine, so it is never listed either. Left out where no tag but the engine's id names it. */
   readonly fenceAliases?: readonly FenceTag[];
   readonly explainFormat?: ExplainFormat;
-  /** The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside a stated explainFormat. Left out where every server accepts the declared format. Studio admits only a format it holds an explain strategy for, as it admits explainFormat. */
+  /** The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside a stated explainFormat. Left out where every server accepts the declared format. Each is the package's own name for a plan grammar its session may state, admitted by its form as explainFormat is. */
   readonly explainFormatAlternatives?: readonly string[];
   readonly plan?: EditorPlan;
   readonly dialect: QueryDialectRow;
@@ -1647,7 +1647,7 @@ export type FenceTag = string;
 /** The fence tags of a query language several engines speak: a block under one of them holds a query and names no engine, so no engine declares one as an alias. */
 export type GenericFenceTag = "sql" | "cql";
 
-/** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Left out where the engine offers no explain. */
+/** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters: the package's own name for a plan grammar its session may state, admitted by its form, whose plan is asked and drawn as editor.plan declares. Left out where the engine offers no explain. */
 export type ExplainFormat = string;
 
 /** How the engine's plan is asked and drawn, stated only beside a stated explainFormat and stating at least one member; each function is named by its slot, called on Studio's server only and never in the browser. Left out, every member reads as left out: the plan is asked by request, drawn as rows, asked beside no run and never while the person types. */
