@@ -677,7 +677,7 @@ Deploy your own instance of LibreDB Studio with a single click on DigitalOcean, 
 | `USER_PASSWORD` | No | Optional; the lower-privilege user account exists only when set |
 | `JWT_SECRET` | Yes (generated) | JWT secret (min 32 chars); auto-generated on first run unless `AUTH_BOOTSTRAP=off`. A shorter value is fatal: the server refuses to start rather than serve a deployment where every login fails |
 | `AUTH_BOOTSTRAP` | No | `off` disables zero-config generation (strict mode; recommended for production) |
-| `AUTH_COOKIE_SECURE` | No | `false` drops the `Secure` flag from auth cookies — needed only when the browser reaches the app over plain HTTP (LAN/home server); not for TLS terminated at an ingress |
+| `AUTH_COOKIE_SECURE` | No | `false` drops the `Secure` flag from auth cookies. It is needed only when the browser reaches the app over plain HTTP (LAN/home server); not for TLS terminated at an ingress |
 | `NEXT_PUBLIC_AUTH_PROVIDER` | No | `local` (default) or `oidc` for SSO |
 | `OIDC_ISSUER` | No | OIDC issuer URL (required when `oidc`) |
 | `OIDC_CLIENT_ID` | No | OIDC client ID (required when `oidc`) |

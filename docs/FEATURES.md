@@ -80,14 +80,16 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## Display masking (preview)
 
 - **Pattern masking:** values under result columns whose names match a pattern (email, phone, card number and more) are masked in the browser.
-- **Rules:** an admin adds, edits, enables and disables patterns; settings are stored in the browser.
-- **Roles:** a user cannot reveal a masked cell; an admin can, for ten seconds.
-- **Exports:** files and clipboard copies carry the masked values while masking is on.
+- **Rules:** an admin adds, edits, enables and disables patterns in the Security tab; the settings are kept like Studio's other settings, in the browser and, with server storage, on the server.
+- **Roles:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings.
+- **Reveal:** a revealed cell shows its value for ten seconds.
+- **Exports:** files and clipboard copies carry the masked values while masking is on, and SQL INSERT is not offered then.
 - **Not server enforced:** the API still returns full values to a signed-in user.
 
 ## AI
 
-- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables; with none set, no AI control is drawn and nothing leaves the network.
+- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables.
+- **No model configured:** the database agent is not drawn, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
 - **Database agent:** a read-only run that drafts statements, reads their results and writes a report whose claims cite them ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
 - **Plan mode:** a model with no tools drafts a statement for you to run yourself.
 - **Explain a plan:** an EXPLAIN plan described in plain language.

@@ -12,7 +12,8 @@ It requires VS Code 1.123 or later.
 
 ## Engines
 
-The extension serves the external engines of LibreDB Studio's bundled provider packages, except an engine whose package loads a native addon, since the extension carries none.
+The extension serves the external engines of LibreDB Studio's bundled provider packages, less a few engines it holds back because each one's package needs a native addon the extension does not carry.
+The engine list of **Add Connection** names exactly the engines it serves.
 Studio's provider list names every engine: https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md
 
 ## Getting started
