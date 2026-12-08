@@ -806,7 +806,7 @@ describe("before the import", () => {
   });
 
   test("an explain format is admitted by its form: a format and other formats Studio holds nothing for are admitted", async () => {
-    // Each format is of the member's form and generated, so it is no engine id and no format Studio's registry holds.
+    // Each format is of the member's form and generated, so it is no engine id and no format a shipped engine declares.
     const format = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const own = names();
     const manifest = manifestFor(own.id);

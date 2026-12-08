@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentPlanReading, summarisePlan } from "@/lib/agent/plan-summary";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
 import { recordExplainSupport } from "@/lib/db/client-capabilities";
-import {
-  plantedPlanFormat,
-  withCatalog,
-  withExplainFormat,
-  withPlan,
-  withPlanByRequest,
-} from "../../../helpers/package-catalog";
+import { plantedPlanFormat, withCatalog, withPlan, withPlanByRequest } from "../../../helpers/package-catalog";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
@@ -38,27 +31,6 @@ describe("the reading a run weighs", () => {
       expect(summarisePlan(agentPlanReading(planted.id, undefined), [{ step: 1 }])).toEqual({ access: "unknown" });
     });
     expect(planted.calls).toEqual([]);
-  });
-
-  test("a format the registry holds is read by the engine's overlay reading, as any declared format is", async () => {
-    // The registry holds a format's statement and drawing until its package serves them, never the agent's reading:
-    // that is the engine's overlay's alone. The execute honours `plan` beside `readOnly`, so the record is offered the
-    // held format whether the registry asks its plan by statement or by request.
-    const [held] = EXPLAIN_FORMATS;
-    if (held === undefined) throw new Error("the registry holds no format");
-    const planted = plantedSqlOverlay({
-      planReading: { summarise: () => answer, costed: true },
-      edit: withExplainFormat(held),
-      honours: ["readOnly", "plan"],
-    });
-    expect(recordExplainSupport(planted.record).explainFormat).toBe(held);
-    await withCatalog(planted.catalog, () => {
-      const reading = agentPlanReading(planted.id, held);
-      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
-      expect(reading.costed).toBe(true);
-      expect(summarisePlan(reading, [{ step: 1 }])).toEqual(answer);
-    });
-    expect(planted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
   });
 
   test("a connection that states the engine's declared format is read by the overlay's reading", async () => {

@@ -2184,8 +2184,8 @@ describe("useQueryExecution", () => {
   test("executeQuery executes nothing when EXPLAIN not supported", async () => {
     // A reachable route must be mocked: with no route the query would fail and
     // toast anyway, which cannot distinguish the capability bail-out from a
-    // network error. `explainFormat` deliberately stays set, so a strategy
-    // exists and could build EXPLAIN SQL — the capability denial must still win.
+    // network error. `explainFormat` deliberately stays set, so a format is
+    // named and a plan could be asked: the capability denial must still win.
     const fetchMock = mockGlobalFetch({
       "/api/db/query": { ok: true, json: mockQueryResult },
     });

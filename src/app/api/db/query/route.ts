@@ -13,7 +13,7 @@ import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
-import type { ExplainMode } from "@/lib/explain";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { planGrammar, planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
@@ -40,7 +40,7 @@ const ROUTE = "api/db/query";
 const EXPLAIN_REQUEST_MESSAGE = 'explain must be { "mode": "estimate" } or { "mode": "analyze" }';
 
 type ExplainRequestResult =
-  | { valid: true; explain: { mode: ExplainMode } | undefined }
+  | { valid: true; explain: { mode: PlanMode } | undefined }
   | { valid: false; message: string };
 
 /**
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
   // provider ran.
   let scrub: ProviderTextScrub | undefined;
   let submitted: string | null = null;
-  let explainMode: ExplainMode | undefined;
+  let explainMode: PlanMode | undefined;
   let stage: "request" | "admission" | "execution" = "request";
   // Whether the failure the `catch` below answers was logged already, as a provider package's (`answeredFailure`).
   const failure = { logged: false };

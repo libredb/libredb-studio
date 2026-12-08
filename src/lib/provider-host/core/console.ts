@@ -194,7 +194,6 @@ export interface PageRecord {
   readonly boundApplied?: true;
   readonly executionTimeMs: number;
   readonly warnings: readonly Warning[];
-  readonly explainPlan?: unknown;
   /** The session state the execute answered, present exactly when the request was sent with `transaction`. */
   readonly sessionState?: SessionState;
   /**
@@ -532,7 +531,6 @@ async function runExecute(
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs: answer.executionTimeMs,
     warnings: checkedWarnings(answer.warnings),
-    ...(answer.explainPlan === undefined ? {} : { explainPlan: answer.explainPlan }),
     ...(inTransaction ? { sessionState: answer.sessionState as SessionState } : {}),
     ...(operation === undefined
       ? {}

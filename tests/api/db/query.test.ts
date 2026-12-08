@@ -1448,7 +1448,7 @@ describe("POST /api/db/query with an explain request", () => {
 
   // A provider that declared EXPLAIN support with no format, or a format this build registers no strategy for, was a
   // legacy provider's capabilities read after its open (backlog PP398): a package's record states its format in its
-  // manifest, which admission refuses where Studio holds no strategy for it, and offers a plan only with a format.
+  // manifest, and offers a plan only with a format.
 
   test("a text that leads with neither SELECT nor WITH is answered PLAN_DECLINED before the open", async () => {
     for (const mode of ["estimate", "analyze"]) {

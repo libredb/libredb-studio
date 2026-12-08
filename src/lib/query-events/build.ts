@@ -32,7 +32,7 @@
  */
 import { isIP } from "node:net";
 import { analyzeQuery, analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
-import type { ExplainMode } from "@/lib/explain";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { grantsWithoutGrammarDefect } from "@/lib/sql/dangerous-query";
@@ -82,7 +82,7 @@ const LIMITS = {
 } as const;
 
 /** The `explain` column of each plan mode a request can ask for. */
-const EXPLAIN: Readonly<Record<ExplainMode, QueryEventRow["explain"]>> = { estimate: "plan", analyze: "analyze" };
+const EXPLAIN: Readonly<Record<PlanMode, QueryEventRow["explain"]>> = { estimate: "plan", analyze: "analyze" };
 
 /** What a row keeps of its statement. */
 interface CapturedStatement {

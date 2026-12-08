@@ -9,7 +9,7 @@
  *
  * Types only: nothing here runs.
  */
-import type { ExplainMode } from "@/lib/explain";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import type { RuntimeSettingValues } from "@/lib/governance/settings";
 
 /**
@@ -97,7 +97,7 @@ export interface QueryEventInput {
   /** `queryEventStart()` before the unit ran. */
   readonly started: QueryEventStart;
   /** The plan mode the request asked for, for a plan request only. */
-  readonly explain?: ExplainMode;
+  readonly explain?: PlanMode;
   /** The rows the unit returned or changed, when the engine reported a count. */
   readonly rowCount?: number;
   /** The unit's position among the units of one request, from 0. */

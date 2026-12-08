@@ -30,6 +30,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { publishedEngineIds } from "../../helpers/served-subjects";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import { type BranchFinding, findEngineBranches } from "./no-engine-branches/scan";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
@@ -301,23 +302,38 @@ function codeOf(path: string): string {
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
 
-/** The members of a string-literal union type alias declared in `path`. */
-function unionMembers(path: string, alias: string): string[] {
-  const source = readFileSync(join(ROOT, path), "utf8");
-  const start = source.indexOf(`export type ${alias} =`);
-  const end = source.indexOf(";", start);
-  return [...source.slice(start, end).matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+/**
+ * Every explain format a shipped engine declares: each manifest engine's `editor.explainFormat` and each of its
+ * `editor.explainFormatAlternatives`, read from the provider packages of the repository.
+ */
+function shippedExplainFormats(): string[] {
+  const formats = shippedEngines().flatMap(({ declaration }) => {
+    const editor = declaration.editor as
+      | { explainFormat?: string | null; explainFormatAlternatives?: readonly string[] }
+      | undefined;
+    return [editor?.explainFormat ?? [], editor?.explainFormatAlternatives ?? []].flat();
+  });
+  return [...new Set(formats)].sort();
 }
 
 // An engine fact the scan cannot see, because its value is not a type id, held to the module that owns it.
 describe("engine facts spelled by a value other than a type id", () => {
-  test("the Studio shell names no explain format: an engine declares its live estimate", () => {
-    const formats = unionMembers("src/lib/db/types.ts", "ExplainFormat");
+  test("core spells no explain format a shipped engine declares, and holds no plan strategy", () => {
+    const formats = shippedExplainFormats();
     expect(formats.length).toBeGreaterThan(0);
-    const code = codeOf("src/components/Studio.tsx");
-    expect(
-      formats.filter((format) => ['"', "'", "`"].some((quote) => code.includes(`${quote}${format}${quote}`))),
-    ).toEqual([]);
+    // The files whose text names a format at all, found by one `git grep` per format, then read with comments blanked.
+    const naming = new Set(formats.flatMap((format) => listedFilesNaming(format, "src")));
+    const spelled = [...naming]
+      .filter((path) => /\.tsx?$/.test(path))
+      .flatMap((path) => {
+        const code = codeOf(path);
+        return formats
+          .filter((format) => ['"', "'", "`"].some((quote) => code.includes(`${quote}${format}${quote}`)))
+          .map((format) => `${path}: ${format}`);
+      });
+    expect(spelled).toEqual([]);
+    expect(readFileSync(join(ROOT, "src/lib/db/types.ts"), "utf8")).not.toMatch(/\bExplainFormat\b/);
+    expect(existsSync(join(ROOT, "src/lib/explain"))).toBe(false);
   });
 
   test("the test data generator names no engine's request operation: the sql-writing row writes it", () => {

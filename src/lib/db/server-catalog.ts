@@ -330,8 +330,8 @@ export interface EngineSource {
  */
 export interface EngineOffers {
   /**
-   * A plan of a statement (`explain`), built by the strategy of the format its console target supports: the format
-   * its declaration states, offered where that format's
+   * A plan of a statement (`explain`), built or asked by request as its declared plan states, in the format its console
+   * target supports: the format its declaration states, offered where that format's
    * statement is one of the engine's own language, a register row reviewed the grammar it declares, Studio reads its
    * text as SQL and its execute serves the editor's session (`packagePlanOffer` in ./server-catalog-compose,
    * docs/providers/CONTRACT.md, clause M-48).

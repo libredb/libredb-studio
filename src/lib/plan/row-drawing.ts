@@ -1,5 +1,10 @@
+/**
+ * Studio's row drawing: the plan Studio's server draws from the rows a plan request answered, where the engine's package
+ * names no renderer (`editor.plan.render` left out). The rows are drawn as they came, whatever their members: each row
+ * a node, a nested record or list a node beneath it, and every scalar member a line of its node's detail. It reads no
+ * member by name and names no engine and no format. Server only: the browser receives the drawn plan.
+ */
 import type { Plan, PlanNodeDraft } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
 
 /**
  * How deep a plan row is drawn: a record or list nested deeper is drawn as its JSON text in its node's detail, so a
@@ -45,31 +50,17 @@ function valueNode(label: string, value: unknown, depth: number): PlanNodeDraft 
 }
 
 /**
- * The plan of an engine whose session plans a statement when it is sent with the execute request field `plan`
- * (`planByRequest`), drawn as the rows it answered, whatever their members: Studio reads no member by name, so the format
- * names no engine. The statement is the editor's own, sent unchanged, and the engine plans it without running it.
+ * The plan of `rows`, the rows a plan request answered, drawn as they came: a root naming how many rows there are, one
+ * node per row beneath it, and `rows` as the plan's raw value; null for a value that is no list of records.
  */
-export const planRowsStrategy: ExplainStrategy = {
-  format: "plan-rows",
-  // An engine may bill a plan request like a query, so an ordinary run sends none; the Explain button still does.
-  backgroundPlan: false,
-  planByRequest: true,
-  // The statement is planned, never run, in either mode, so estimate equals analyze.
-  buildSql(sql) {
-    return sql;
-  },
-  extractPlan(result) {
-    return result.rows ?? [];
-  },
-  toPlan(raw): Plan | null {
-    if (!Array.isArray(raw) || !raw.every(isRecord)) return null;
-    return {
-      root: {
-        label: "Query plan",
-        detail: `${raw.length} ${raw.length === 1 ? "row" : "rows"}`,
-        children: raw.map((row, index) => valueNode(`Row ${index + 1}`, row, 1)),
-      },
-      raw,
-    };
-  },
-};
+export function drawPlanRows(rows: unknown): Plan | null {
+  if (!Array.isArray(rows) || !rows.every((row) => isRecord(row))) return null;
+  return {
+    root: {
+      label: "Query plan",
+      detail: `${rows.length} ${rows.length === 1 ? "row" : "rows"}`,
+      children: rows.map((row, index) => valueNode(`Row ${index + 1}`, row, 1)),
+    },
+    raw: rows,
+  };
+}

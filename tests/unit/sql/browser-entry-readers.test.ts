@@ -6,7 +6,7 @@
  *
  * The by-type grammar readers that stay, each with the item that moves it: the query route and the limiter's explain
  * count (src/app/api/db/query/route.ts, src/lib/db/utils/query-limiter.ts, LP-05), the agent's plan draft
- * (src/lib/agent/plan-draft.ts, LP-07), the explain strategies under src/lib/explain (LP-05), the published
+ * (src/lib/agent/plan-draft.ts, LP-07), the published
  * `ResultsGrid` wrapper (src/components/ResultsGrid.tsx, which takes no type and reads the compatibility grammar),
  * and the legacy records' composer and bridge, which read Studio's own table for its own engines.
  *

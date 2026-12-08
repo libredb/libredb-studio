@@ -128,7 +128,7 @@ export interface EditorQueryRun {
   /** The text that runs: the route's EXPLAIN-built one, or the caller's own. */
   statement: string;
   /**
-   * `true` where Studio composed `statement`, the query route's plan statement its explain strategy or the engine's plan statement function built (src/lib/plan/server-plan.ts): on a provider
+   * `true` where Studio composed `statement`, the query route's plan statement the engine's plan statement function built (src/lib/plan/server-plan.ts): on a provider
    * package's session it is sent exactly as composed, as an every-row call with no page written into it and no next page
    * offered, and a non-zero offset is refused before anything is sent (`composedStatement` in ./session-target). Set by code only, never from a request field.
    */

@@ -235,7 +235,7 @@ describe("evaluateOperation — input stage", () => {
 describe("evaluateOperation — capability stage", () => {
   // The EXECUTING plan variant, because it is the one that still declares a required
   // capability: the estimating one asks for none, for the reason its descriptor gives
-  // (the agent composes its own estimating form and never reaches src/lib/explain).
+  // (the agent composes its own estimating form and never reaches the editor's plan seam, src/lib/plan/server-plan.ts).
   const capabilityGatedRequest: OperationRequest = { ...readRequest, operationId: "sql.explain.analyze" };
 
   test("denies an operation whose required capability the provider reports false", () => {

@@ -1099,7 +1099,7 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "The Explain button planned a Firestore statement, plan-only, and answered its plan rows through the firestore-explain strategy (src/lib/explain/firestore-explain.ts@e2f35740b over the console's run in src/lib/db/providers/document/firestore/console/execute.ts@e2f35740b).",
-      "now": "The manifest states plan-rows, Studio's engine-neutral format planned by request, and its execute honours the request field plan: the Explain button sends the editor's statement unchanged with plan, and the package plans it, plan-only, a statement with no plan or one calling explain() itself refused before any request in the legacy strategy's words, answering its one plan row, which Studio draws as the rows it answered (src/lib/explain/plan-rows.ts) where the legacy strategy drew the indexes used and the execution statistics by name; the route sends a plan request only for a statement its run gate runs without asking: the editor's Explain.",
+      "now": "The manifest states plan-rows, the package's own format name, and no plan function, so its plan is asked by request, and its execute honours the request field plan: the Explain button sends the editor's statement unchanged with plan, and the package plans it, plan-only, a statement with no plan or one calling explain() itself refused before any request in the legacy strategy's words, answering its one plan row, which Studio draws as the rows it answered (drawPlanRows in src/lib/plan/row-drawing.ts) where the legacy strategy drew the indexes used and the execution statistics by name; the route sends a plan request only for a statement its run gate runs without asking: the editor's Explain.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -9048,7 +9048,7 @@
       "surface": "explainPlanRendering",
       "openedBy": "#3146",
       "legacy": "The firestore-explain strategy (src/lib/explain/firestore-explain.ts@e2f35740b) drew Firestore's explain row by name: an Index node per index used with its properties and scope, and an Execution statistics node with the counts it reads.",
-      "now": "The plan row is drawn by Studio's engine-neutral plan-rows tree (src/lib/explain/plan-rows.ts): each list as a node naming its length with one numbered node per item, each record as a node whose detail holds its scalar members and one node per nested member: the Explain panel.",
+      "now": "The plan row is drawn by Studio's engine-neutral row drawing (drawPlanRows in src/lib/plan/row-drawing.ts), since the manifest names no renderer: each list as a node naming its length with one numbered node per item, each record as a node whose detail holds its scalar members and one node per nested member: the Explain panel.",
       "why": "The plan's format is the package's, read by no strategy named after an engine, so Studio draws whatever rows a plan answers through one neutral tree."
     },
     {

@@ -45,6 +45,7 @@ import { declaredObjectModel } from "../../helpers/declared-object-model";
 import {
   plantedDialect,
   PLANTED_BARE_MODEL,
+  PLANTED_DIALECT_PLAN_FORMAT,
   PLANTED_MAINTENANCE,
   PLANTED_CAPABILITY_ENGINES,
   PLANTED_MASKING_EXEMPTION,
@@ -70,7 +71,6 @@ import {
   withWritingForms,
 } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
 
 /**
  * How the composer answers a member: from the record, from the model, from the session's declared calls, from the
@@ -526,7 +526,7 @@ describe("record capabilities", () => {
     // The dialect's name is read from its record; the explain format it declares is not offered, since no register row
     // reviewed the grammar it declares, so its record offers no plan.
     const dialect = plantedRecord(catalog, ids.dialect);
-    expect(dialect.client.editor.explainFormat).toBe(EXPLAIN_FORMATS[0]);
+    expect(dialect.client.editor.explainFormat).toBe(PLANTED_DIALECT_PLAN_FORMAT);
     expect(dialect.offers.explain).toBe(false);
     const { supportsSqlFormat: _sqlOnly, ...json } = noTree;
     // Its record offers no column profile, so the profiler is withheld.
