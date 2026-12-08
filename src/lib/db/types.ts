@@ -664,11 +664,6 @@ export function offersSchemaDiagram(
  * provider as explain support lands.
  */
 export type ExplainFormat =
-  | "postgres-json"
-  | "postgres-text"
-  | "postgres-text-analyze"
-  | "mysql-json"
-  | "mysql-text"
   | "couchbase-json"
   | "clickhouse-json"
   | "druid-native"

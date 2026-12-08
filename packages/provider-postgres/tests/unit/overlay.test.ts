@@ -1,6 +1,6 @@
 /**
- * PostgreSQL's agent overlay functions, the ten its declaration names under `agent.overlay.dialect`, held to the
- * answers Studio's own PostgreSQL overlay gave before the move.
+ * PostgreSQL's agent overlay functions, the ten its declaration names under `agent.overlay.dialect` beside its plan
+ * reading's, which ./plan.test.ts reads, held to the answers Studio's own PostgreSQL overlay gave before the move.
  *
  * `legacy-agent-dialect.json` under tests/fixtures holds two outputs of Studio's engine dialect oracle at 704cd08d5:
  * its entries over `postgres` (`bun tests/fixtures/agent/engine-dialect/golden-engine-dialect.ts postgres`), which held
@@ -65,7 +65,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("PostgreSQL's agent overlay", () => {
-  test("the function table serves the ten overlay functions and the typed literal the manifest names, the paste reader and the container and resource discovery functions under postgres alone, the retry's two among them", () => {
+  test("the function table serves the ten overlay functions and the typed literal the manifest names, the paste reader, the container and resource discovery functions and the three plan functions under postgres alone, the retry's two among them", () => {
     expect(Object.keys(POSTGRES_FUNCTIONS)).toEqual(["postgres"]);
     expect(Object.keys(POSTGRES_FUNCTIONS.postgres).sort()).toEqual([
       "captureBuild",
@@ -77,11 +77,15 @@ describe("PostgreSQL's agent overlay", () => {
       "discoveredConnection",
       "emailShapeTest",
       "pasteReader",
+      // The plan's three functions (./plan.test.ts).
+      "planStatement",
       "postgresLiteral",
+      "renderPlan",
       "resourceConnection",
       "retryMatches",
       "retryRewrite",
       "statisticsBuild",
+      "summarisePlan",
     ]);
     expect(POSTGRES_FUNCTIONS.postgres.catalogColumns).toBe(catalogColumns);
     expect(POSTGRES_FUNCTIONS.postgres.pasteReader).toBe(pasteReader);

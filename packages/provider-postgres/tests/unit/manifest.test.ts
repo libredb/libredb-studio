@@ -22,6 +22,8 @@ import {
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan, summarisePlan } from "../../src/plan";
 import { POSTGRES_OBJECT_MODEL } from "../../src/session";
 import legacyImplicitCommit from "../fixtures/legacy-implicit-commit.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -56,6 +58,16 @@ describe("the manifest", () => {
     expect(engine?.connection.fields).toContain("connectionString");
     expect(engine?.connection.connectionString?.dialogOffersUri).toBeUndefined();
     expect(engine?.connection.connectionString?.scheme).toBe("postgres");
+  });
+
+  test("the manifest names the three plan functions, and the record's table serves each", () => {
+    // The plan is asked beside a run, since an estimate never holds ANALYZE, and the agent's reading is costed: the
+    // root's Total Cost covers the whole plan, and the engine preempts an overrun.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toEqual({ summarise: "summarisePlan", costed: true });
+    expect(record.functions?.postgres?.planStatement).toBe(planStatement);
+    expect(record.functions?.postgres?.renderPlan).toBe(renderPlan);
+    expect(record.functions?.postgres?.summarisePlan).toBe(summarisePlan);
   });
 
   test("a connection with no database reaches the whole server, as the connection states and the grants grant", () => {

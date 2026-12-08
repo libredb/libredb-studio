@@ -67,7 +67,8 @@ export const AGENT_AUTO_EXECUTE_MAX_PLAN_COST = 50_000;
 export interface AgentAutoExecutePlan {
   /**
    * Whether the reading the summary came from is costed (`AgentPlanReading.costed`), absent where that reading is
-   * unverified (`agentPlanReading` in ./plan-summary.ts). A plan whose reading is unverified is risky.
+   * unverified (`agentPlanReading` in ./plan-summary.ts), as it is on a connection that states an alternative of its
+   * engine's declared explain format. A plan whose reading is unverified is risky.
    */
   readonly costed?: boolean;
   readonly summary: AgentPlanSummary;
@@ -119,8 +120,8 @@ export type AgentAutoExecuteDecision =
  * the sentence above is about a reading rather than about a dialect.
  *
  * Only an uncosted reading sets the flag (today one embedded engine's); a costed one does not (today
- * one relational engine's), and that asymmetry is argued in that engine's explain strategy
- * under `src/lib/explain/` rather than assumed. The short of it: a costed
+ * one relational engine's), and that asymmetry is argued in that engine's plan summary
+ * in its provider package rather than assumed. The short of it: a costed
  * reading reports a numeric cost for the whole plan that condition 2 already weighs, and
  * its engine preempts a statement that overruns, so a node this server did not recognise
  * is bounded by something other than the reading. Under an uncosted reading the access

@@ -16,6 +16,7 @@ import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explai
 import { planRowsStrategy } from "@/lib/explain/plan-rows";
 import { planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
+import type { ExplainFormat } from "@/lib/db/types";
 import {
   PLANTED_PLAN_FUNCTIONS,
   withExplainFormat,
@@ -23,6 +24,7 @@ import {
   withPlanByRequest,
 } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { type FormatGolden, goldenPath, readGoldenFile } from "../../../helpers/plan-goldens";
 
 /** The first format the registry holds whose strategy builds a statement of the engine's own language. */
 const HELD_BUILT = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest !== true) as string;
@@ -131,7 +133,14 @@ describe("planStatementOf", () => {
 describe("planOf", () => {
   test("the plan is the one its format's reader draws from the rows", () => {
     const strategy = strategyOf(HELD_BUILT);
-    const rows = [{ "QUERY PLAN": [{ Plan: { "Node Type": "Result", "Total Cost": 0.01, "Plan Rows": 1 } }] }];
+    // The rows of the held format's first golden case that hands a list of rows and draws a plan.
+    const held = readGoldenFile<FormatGolden>(goldenPath(HELD_BUILT as ExplainFormat)).plans.find(
+      (planCase) => "rows" in planCase && Array.isArray(planCase.rows) && planCase.plan !== null,
+    );
+    if (held === undefined || !("rows" in held) || held.rows === null) {
+      throw new Error(`the golden of ${HELD_BUILT} holds no case of rows that draws a plan`);
+    }
+    const rows = [...held.rows];
     const plan = planOf(BUILT, HELD_BUILT, rows);
     expect(plan).not.toBeNull();
     expect(plan).toEqual(strategy.toPlan(strategy.extractPlan({ rows })));

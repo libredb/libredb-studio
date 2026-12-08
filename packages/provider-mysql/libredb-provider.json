@@ -177,6 +177,11 @@
         "explainFormatAlternatives": [
           "mysql-text"
         ],
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

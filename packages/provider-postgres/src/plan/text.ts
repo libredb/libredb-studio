@@ -1,15 +1,20 @@
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import { isExplainableUnderGrammar } from "./postgres-json";
+/**
+ * PostgreSQL's two text plans, `postgres-text` and `postgres-text-analyze`: the plain `EXPLAIN` the PostgreSQL-wire
+ * relatives answer where their grammar refuses the JSON form, and the rows it answers read into a step tree. Moved from
+ * Studio's `postgres-text` explain strategies with their readings unchanged.
+ */
 import {
   buildPlanTree as buildTree,
   isPlanRecord as isRecord,
   PLAN_INDENT as INDENT,
   type Plan,
   type PlanLine,
+  type PlanMode,
   type PlanNodeDraft,
   withPlanRoot as withRoot,
 } from "@libredb/provider-sdk/plan";
-import type { ExplainMode, ExplainStrategy } from "./types";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
+import { isExplainableUnderGrammar } from "./json";
 
 /**
  * Plain `EXPLAIN <sql>` for the PostgreSQL-wire relatives whose grammar refuses
@@ -28,7 +33,7 @@ import type { ExplainMode, ExplainStrategy } from "./types";
  *   rather than a plan. It does accept an unparenthesised `EXPLAIN ANALYZE`.
  * - PostgreSQL 18, TimescaleDB (PG 17.11), YugabyteDB 2.25.2, Apache Cloudberry 2.1.0
  *   and AlloyDB Omni (PG 17.9) all accept the parenthesised JSON form and never reach
- *   this strategy.
+ *   this format.
  *
  * CockroachDB v26.2.5 draws a branch three glyphs wide (`└──`, `├──`, `│`), a width the
  * SDK's `PLAN_INDENT` covers, so `└──•scan` reads as `•scan` at indent 4. Both engines
@@ -147,23 +152,10 @@ function toPlan(raw: unknown): Plan | null {
 }
 
 /**
- * Neither engine here reads a plan differently from the other, so both strategies
- * share everything but the statement they ask for. The split exists because
- * CockroachDB has an `EXPLAIN ANALYZE` that reports what the query really did and
- * Materialize has none, and one capability names one grammar.
- */
-const readsTextPlans = {
-  extractPlan(result: { rows?: Array<Record<string, unknown>> }) {
-    return result.rows ?? [];
-  },
-  toPlan,
-} as const;
-
-/**
  * The screen `postgres-json` applies, for the same reason: `EXPLAIN ANALYZE` RUNS what
  * it explains, a data-modifying CTE is a write wearing a `WITH`, and an explain run
  * skips the dangerous-query confirmation entirely. The plain `EXPLAIN` of
- * `postgres-text` executes nothing, but it is screened too - the two strategies must
+ * `postgres-text` executes nothing, but it is screened too - the two formats must
  * refuse the same statements, or which engine you happen to be connected to would
  * decide whether the Explain button appears.
  */
@@ -171,19 +163,23 @@ function buildPlain(sql: string, grammar: SqlGrammar): string | null {
   return isExplainableUnderGrammar(sql, grammar) ? `EXPLAIN ${sql}` : null;
 }
 
-/** Bare `EXPLAIN`, the only plan grammar Materialize publishes. */
-export const postgresTextStrategy: ExplainStrategy = {
-  format: "postgres-text",
-  buildSql: (sql, _mode, grammar) => buildPlain(sql, grammar),
-  ...readsTextPlans,
-};
+/** Bare `EXPLAIN`, the only plan grammar Materialize publishes (`postgres-text`). */
+export function buildTextPlanStatement(sql: string, _mode: PlanMode, grammar: SqlGrammar): string | null {
+  return buildPlain(sql, grammar);
+}
 
-/** The same, plus CockroachDB's unparenthesised `EXPLAIN ANALYZE` when one is asked for. */
-export const postgresTextAnalyzeStrategy: ExplainStrategy = {
-  format: "postgres-text-analyze",
-  buildSql(sql: string, mode: ExplainMode, grammar: SqlGrammar) {
-    const plain = buildPlain(sql, grammar);
-    return plain !== null && mode === "analyze" ? `EXPLAIN ANALYZE ${sql}` : plain;
-  },
-  ...readsTextPlans,
-};
+/** The same, plus CockroachDB's unparenthesised `EXPLAIN ANALYZE` when one is asked for (`postgres-text-analyze`). */
+export function buildTextAnalyzePlanStatement(sql: string, mode: PlanMode, grammar: SqlGrammar): string | null {
+  const plain = buildPlain(sql, grammar);
+  return plain !== null && mode === "analyze" ? `EXPLAIN ANALYZE ${sql}` : plain;
+}
+
+/**
+ * The plan drawn from the rows either text format answered. Neither engine here reads a plan differently from the
+ * other, so both formats share everything but the statement they ask for. The split exists because CockroachDB has an
+ * `EXPLAIN ANALYZE` that reports what the query really did and Materialize has none, and one capability names one
+ * grammar.
+ */
+export function renderTextPlan(rows: readonly Record<string, unknown>[]): Plan | null {
+  return toPlan(rows);
+}

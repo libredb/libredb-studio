@@ -1,4 +1,8 @@
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+/**
+ * MySQL's text plan, `mysql-text`: the plain `EXPLAIN` the MySQL-wire relatives answer where their grammar refuses the
+ * JSON form, and the rows it answers read into a step tree. Moved from Studio's `mysql-text` explain strategy with its
+ * readings unchanged.
+ */
 import {
   buildPlanTree as buildTree,
   isPlanRecord as isRecord,
@@ -9,7 +13,7 @@ import {
   planCellText as cellText,
   withPlanRoot as withRoot,
 } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
 
 /**
  * Plain `EXPLAIN <sql>` for the MySQL-wire relatives whose grammar refuses
@@ -82,25 +86,26 @@ function toPlanLine(row: Record<string, unknown>): PlanLine | null {
   return { indent, text: entries.map(([, value]) => cellText(value)).join("  "), node };
 }
 
-export const mysqlTextStrategy: ExplainStrategy = {
-  format: "mysql-text",
-  // Plain EXPLAIN describes without running on every engine measured, so a CTE is
-  // safe to explain and both modes build the same statement (as mysql-json does).
-  buildSql(sql) {
-    if (classifySelectPrefix(sql) === null) return null;
-    return `EXPLAIN ${sql}`;
-  },
-  // No parsing here: the rows ARE the plan, and their column names differ per engine.
-  extractPlan(result) {
-    return result.rows ?? [];
-  },
-  toPlan(raw): Plan | null {
-    if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
-    const lines = raw.map(toPlanLine).filter((line): line is PlanLine => line !== null);
-    if (lines.length === 0) return null;
-    return {
-      root: withRoot(buildTree(lines)),
-      raw: lines.map((line) => line.text).join("\n"),
-    };
-  },
-};
+/**
+ * Plain `EXPLAIN` describes without running on every engine measured, so a CTE is safe to explain and both modes build
+ * the same statement (as `mysql-json` does). The statement is read under the SDK's default grammar, as Studio's
+ * strategy read it, not the grammar Studio hands (see ./index).
+ */
+export function buildTextPlanStatement(sql: string): string | null {
+  if (classifySelectPrefix(sql) === null) return null;
+  return `EXPLAIN ${sql}`;
+}
+
+/**
+ * The plan drawn from the rows the statement answered. No parsing: the rows ARE the plan, and their column names differ
+ * per engine.
+ */
+export function renderTextPlan(raw: readonly unknown[]): Plan | null {
+  if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
+  const lines = raw.map(toPlanLine).filter((line): line is PlanLine => line !== null);
+  if (lines.length === 0) return null;
+  return {
+    root: withRoot(buildTree(lines)),
+    raw: lines.map((line) => line.text).join("\n"),
+  };
+}

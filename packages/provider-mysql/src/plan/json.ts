@@ -1,12 +1,16 @@
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+/**
+ * MySQL's JSON plan, `mysql-json`: the statement `EXPLAIN FORMAT=JSON` asks, and the rows it answers read into a step
+ * tree. Moved from Studio's `mysql-json` explain strategy with its readings unchanged; a plan that is not JSON is drawn
+ * by the text reader (./text).
+ */
 import {
   isPlanRecord as isRecord,
   type Plan,
   type PlanNodeDraft,
   planCellText as cellText,
 } from "@libredb/provider-sdk/plan";
-import { mysqlTextStrategy } from "./mysql-text";
-import type { ExplainStrategy } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import { renderTextPlan } from "./text";
 
 /**
  * `EXPLAIN FORMAT=JSON` on the servers whose connect probe accepts it (issue #1389).
@@ -167,28 +171,27 @@ function asText(raw: unknown): Plan | null {
       .split(/\r?\n/)
       .map((line) => ({ plan: line })),
   );
-  return mysqlTextStrategy.toPlan(lines);
+  return renderTextPlan(lines);
 }
 
-export const mysqlJsonStrategy: ExplainStrategy = {
-  format: "mysql-json",
-  buildSql(sql) {
-    // MySQL's `EXPLAIN FORMAT=JSON` describes without running, so a CTE is safe to explain. A CTE and a SELECT
-    // behind a comment were both live-verified as accepted on MySQL 9 through this prefix, and so was a SELECT behind
-    // a `#` line comment, which the SDK's query prefix reader reads as trivia on every dialect.
-    if (classifySelectPrefix(sql) === null) return null;
-    return `EXPLAIN FORMAT=JSON ${sql}`;
-  },
-  // The rows ARE the plan: the JSON is the first column's cell, which `toPlan` reads, and
-  // the raw tab shows the rows as the server sent them.
-  extractPlan(result) {
-    return result.rows ?? [];
-  },
-  toPlan(raw): Plan | null {
-    const document = planDocument(raw);
-    const rootKey =
-      document === null ? undefined : ["query_plan", "query_block"].find((key) => isRecord(document[key]));
-    if (document === null || rootKey === undefined) return asText(raw);
-    return { root: toNode(rootKey, document[rootKey] as Record<string, unknown>, 0), raw: document };
-  },
-};
+/**
+ * MySQL's `EXPLAIN FORMAT=JSON` describes without running, so a CTE is safe to explain. A CTE and a SELECT behind a
+ * comment were both live-verified as accepted on MySQL 9 through this prefix, and so was a SELECT behind a `#` line
+ * comment, which the SDK's query prefix reader reads as trivia on every dialect. The statement is read under the SDK's
+ * default grammar, as Studio's strategy read it, not the grammar Studio hands (see ./index).
+ */
+export function buildJsonPlanStatement(sql: string): string | null {
+  if (classifySelectPrefix(sql) === null) return null;
+  return `EXPLAIN FORMAT=JSON ${sql}`;
+}
+
+/**
+ * The plan drawn from the rows the statement answered. The rows ARE the plan: the JSON is the first column's cell, and
+ * the raw tab shows the document as the server sent it; rows that hold neither JSON shape are drawn as text.
+ */
+export function renderJsonPlan(raw: readonly unknown[]): Plan | null {
+  const document = planDocument(raw);
+  const rootKey = document === null ? undefined : ["query_plan", "query_block"].find((key) => isRecord(document[key]));
+  if (document === null || rootKey === undefined) return asText(raw);
+  return { root: toNode(rootKey, document[rootKey] as Record<string, unknown>, 0), raw: document };
+}

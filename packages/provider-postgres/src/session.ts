@@ -2852,7 +2852,7 @@ export type PostgresExplainFormat = "postgres-json" | "postgres-text-analyze" | 
 
 /**
  * The EXPLAIN grammars this provider can ask for, most specific first, each paired
- * with the strategy id that reads what the statement answers.
+ * with the explain format whose plan functions (./plan) build it and read what it answers.
  *
  * `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` is PostgreSQL's own grammar and the rest
  * of the wire family does not share it. Measured 2026-09-06 through `pg`, one
@@ -2871,7 +2871,7 @@ export type PostgresExplainFormat = "postgres-json" | "postgres-text-analyze" | 
  *   MEMORY, found SELECT` for `EXPLAIN ANALYZE`, which is a different statement
  *   there. The plain `EXPLAIN` is the only plan grammar it publishes.
  *
- * Each probe is the statement its strategy sends for the Explain button (`analyze`),
+ * Each probe is the statement its format's plan function builds for the Explain button (`analyze`),
  * so a grammar that answers here is one the panel can use. The background plan asks
  * for the `estimate`, which `postgres-json` builds as `EXPLAIN (FORMAT JSON)` (#1311);
  * that form is not probed, because a server accepting the parenthesised ANALYZE form

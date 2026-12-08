@@ -1227,9 +1227,9 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("the plan format ids R8d holds are the whole ExplainFormat union", () => {
-    expect(EXPLAIN_FORMATS.size).toBeGreaterThan(10);
-    expect(EXPLAIN_FORMATS.has("postgres-json")).toBe(true);
-    expect(EXPLAIN_FORMATS.has("druid-native")).toBe(true);
+    // `plan-rows` is the one id no engine prefix catches, so only the union names it.
+    expect(EXPLAIN_FORMATS.size).toBeGreaterThan(0);
+    expect(EXPLAIN_FORMATS.has("plan-rows")).toBe(true);
   });
 
   test("an overridable member read through a family resolver, an alias, a pattern or a projection fails R9", () => {

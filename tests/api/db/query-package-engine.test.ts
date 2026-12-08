@@ -2147,6 +2147,40 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     hooksFor(PLAN);
   });
 
+  /** A planted statement function that cuts the statement's trailing comment, so it is not the statement behind a prefix. */
+  const cutsTrailingComment = (_format: unknown, statement: unknown) => ({
+    statement: `EXPLAIN ${String(statement).replace(/\s*--[^\n]*$/, "")}`,
+  });
+
+  test("an explain that binds params is declined where the plan statement is not the statement behind a prefix, and nothing is sent", async () => {
+    for (const mode of ["estimate", "analyze"] as const) {
+      const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: cutsTrailingComment } });
+      const { status, body } = await post({
+        connection: connectionOf(PLAN),
+        sql: "SELECT * FROM t WHERE k = $1 -- note",
+        params: ["alpha"],
+        explain: { mode },
+      });
+      const sentence =
+        "A statement with bound values is explained only where the engine's plan statement is that statement behind a prefix.";
+      expect([mode, status, body]).toEqual([mode, 400, { error: sentence, code: "PLAN_DECLINED", reason: sentence }]);
+      expect(executeRequests(seen)).toEqual([]);
+    }
+    hooksFor(PLAN);
+  });
+
+  test("a plan statement that rewrites the statement is sent as built for a request that binds no params", async () => {
+    const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: cutsTrailingComment } });
+    const { status } = await post({
+      connection: connectionOf(PLAN),
+      sql: "SELECT * FROM t -- note",
+      explain: { mode: "estimate" },
+    });
+    expect(status).toBe(200);
+    expect(executeRequests(seen)).toEqual([{ statement: "EXPLAIN SELECT * FROM t", page: { unlimited: true } }]);
+    hooksFor(PLAN);
+  });
+
   test("a built statement that is two statements, leads with another word, or adds more than 256 bytes to the statement, ends the request and sends nothing, as does a function that throws", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
