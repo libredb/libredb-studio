@@ -9,8 +9,9 @@
  * 3. Only `statements.ts` holds a string literal whose whole value starts with `/api/v2/statements`.
  * 4. Only `transport.ts` holds a string literal that starts with an `x-snowflake-` header name, in any case.
  * 5. A SQL statement literal (a literal whose whole value starts with an upper-case statement keyword and a space)
- *    appears only in `introspect.ts`, which also holds what the open and health send, `monitoring.ts` and
- *    `statements.ts`, so `provider.ts` sends none of its own. `errors.ts` may hold the `ALTER USER ... ADD KEY PAIR`
+ *    appears only in `introspect.ts`, which also holds what the open and health send, `monitoring.ts`, `statements.ts`
+ *    and `plan.ts`, which holds the prefix of the plan statement Studio sends (`EXPLAIN USING JSON `), so `provider.ts`
+ *    sends none of its own. `errors.ts` may hold the `ALTER USER ... ADD KEY PAIR`
  *    statement its sentences print for the user to run; it never sends one.
  * 6. The wire envelope's field names (`statementHandle`, `resultSetMetaData`, `rowType`, `partitionInfo`), as names
  *    or literals, appear only in `statements.ts`, `rows.ts` and `decode.ts`.
@@ -35,7 +36,7 @@ const DIR = "src";
 
 const SOCKET_FACTORIES = ["createTextTransport", "createByteTransport"];
 const SOCKET_FILES = new Set(["transport"]);
-const SQL_FILES = new Set(["introspect", "monitoring", "statements"]);
+const SQL_FILES = new Set(["introspect", "monitoring", "statements", "plan"]);
 const ENVELOPE_FILES = new Set(["statements", "rows", "decode"]);
 const ENVELOPE_FIELDS = ["statementHandle", "resultSetMetaData", "rowType", "partitionInfo"];
 /** An upper-case statement keyword and a space, at the start of a literal's whole value. */
