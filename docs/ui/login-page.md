@@ -9,7 +9,7 @@ The login page uses a responsive split-panel layout that adapts between OIDC (SS
 ```
 src/app/login/
 ├── page.tsx           # Server component: reads NEXT_PUBLIC_AUTH_PROVIDER and the passkey offer
-└── login-form.tsx     # Client component — all UI and auth logic
+└── login-form.tsx     # Client component - all UI and auth logic
 
 src/lib/passkey/
 ├── config.ts          # passkeySignInOffer(): { origin } when passkeys are ready, else null
@@ -117,8 +117,8 @@ to undo from the outside:
 When OIDC is active, the right panel shows:
 
 1. **ShieldCheck icon** with "Single Sign-On" label
-2. **"Login with SSO" button** — triggers a full-page redirect to `/api/auth/oidc/login`
-3. **Security badges** — "Encrypted" and "OIDC Protected"
+2. **"Login with SSO" button** - triggers a full-page redirect to `/api/auth/oidc/login`
+3. **Security badges** - "Encrypted" and "OIDC Protected"
 
 The SSO flow uses standard browser redirect (not popup). The OIDC login route handles PKCE, and the callback route creates a local JWT session before redirecting to `/` or `/admin` based on the mapped role.
 
@@ -127,7 +127,7 @@ The SSO flow uses standard browser redirect (not popup). The OIDC login route ha
 When local auth is active, the right panel shows:
 
 1. **Email/password form** with icon-prefixed inputs
-2. **"Sign In" button** — calls `POST /api/auth/login` with JSON body
+2. **"Sign In" button** - calls `POST /api/auth/login` with JSON body
 3. **Authentication code field**, rendered only after the server answers `mfaRequired` for those
    credentials, with the button relabelled "Verify code". The form never predicts this: whether an
    account carries a second factor is server-side configuration, and deciding it client-side would
@@ -155,14 +155,14 @@ generic error:
 - Server not configured (missing `ADMIN_PASSWORD`, or a missing/too-short
   `JWT_SECRET`) → the actionable `AuthConfigError` message (503), e.g. *"Login
   is unavailable: this server has no administrator password configured. Set
-  the ADMIN_PASSWORD environment variable and restart the server."* — never a
+  the ADMIN_PASSWORD environment variable and restart the server."* - never a
   misleading "Invalid email or password" (PR #106).
 
 **Zero-config first run:** if `ADMIN_PASSWORD`/`JWT_SECRET` are missing, they
 are generated at boot and the admin password is printed once to the server
 log instead of the 503 above; see [DISTRIBUTION.md](../DISTRIBUTION.md) for
 the full behavior. Set `AUTH_BOOTSTRAP=off` to disable generation and exercise
-the 503 path with explicit credentials — except for a missing `JWT_SECRET` in
+the 503 path with explicit credentials - except for a missing `JWT_SECRET` in
 production, where the server now refuses to boot rather than start and answer
 every login 503 (#908). Outside production the 503 path is unchanged, and so is
 the one for a missing `ADMIN_PASSWORD`.
@@ -202,12 +202,12 @@ The login page follows the app's premium dark aesthetic:
 | `src/components/login/database-showcase.tsx` | Supported-engine list, both surfaces, from the showcase the page's server component composes |
 | `src/components/login/hero-proof.tsx` | Proof row: engine, channel and agent-mode counts, both surfaces |
 | `src/components/login/connection-signature.tsx` | Connection-URI line, both surfaces, from the showcase entries' connection string schemes and default ports |
-| `src/components/login/wire-compatible-line.tsx` | Wire-compatible engine line, both surfaces, from the names the page's server component reads from `WIRE_COMPATIBLE_ENGINES` and from each served engine's declared relatives (`loginCatalogFacts`) |
+| `src/components/login/wire-compatible-line.tsx` | Wire-compatible engine line, both surfaces, from each served engine's declared relatives, which the page's server component reads (`loginCatalogFacts`) |
 | `distribution/showcase-order.json` | Showcase order: every shipped engine id once, recognisability first |
 | `src/lib/catalog/login-showcase.ts` | The showcase of the served engines in that order (`loginShowcaseOf`), composed on the server by `loginCatalogFacts` |
 | `src/lib/distribution/channels.generated.ts` | Generated live-channel list (`bun run channels:showcase`) |
 | `src/lib/catalog/served-client-catalog.ts` | The count of engines the agent card may claim execution on (`loginCatalogFacts`, each served record's `grants.agentExecution`) |
-| `tests/components/LoginPage.test.tsx` | Component tests — rendering, form submission, OIDC mode, the TOTP step, and the pinned agent claim |
+| `tests/components/LoginPage.test.tsx` | Component tests - rendering, form submission, OIDC mode, the TOTP step, and the pinned agent claim |
 | `e2e/login.spec.ts` | Browser assertions that both showcase blocks render every derived entry, desktop and mobile |
 
 ---
@@ -220,7 +220,7 @@ The login page follows the app's premium dark aesthetic:
 | `NEXT_PUBLIC_APP_VERSION` | From `package.json` | Set by `next.config.ts` at build time (not user-configurable); displayed in footer as `v{version}` |
 | `PASSKEY_ORIGIN` | unset | With local auth and a server store, a valid origin shows "Use a passkey" on a page at exactly that origin; unset or invalid shows none |
 | `STORAGE_PROVIDER` | `local` | Passkeys need `sqlite` or `postgres`; with `local` the page shows no passkey button |
-| `AUTH_BOOTSTRAP` | on | `off`/`false`/`0` (case-insensitive) disables zero-config credential generation — and secret generation with it. A missing `ADMIN_PASSWORD` then surfaces the 503 error above; a missing `JWT_SECRET` stops the server at boot in production, because nothing would produce one and every login would be 503 |
+| `AUTH_BOOTSTRAP` | on | `off`/`false`/`0` (case-insensitive) disables zero-config credential generation - and secret generation with it. A missing `ADMIN_PASSWORD` then surfaces the 503 error above; a missing `JWT_SECRET` stops the server at boot in production, because nothing would produce one and every login would be 503 |
 
 ---
 
@@ -246,10 +246,10 @@ both read from a single source:
 
 | Block | Component | Source of truth |
 |---|---|---|
-| Supported Databases | `src/components/login/database-showcase.tsx` | The showcase the page's server component composes from the served records (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`, `loginShowcaseOf` in `src/lib/catalog/login-showcase.ts`): each engine's declared display name, and its icon and accent colour from `presentationOf` in `src/lib/engine-presentation.ts`, a bundled engine's `DB_UI_CONFIG` row or the icon and colour a provider package's presentation declares |
+| Supported Databases | `src/components/login/database-showcase.tsx` | The showcase the page's server component composes from the served records (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`, `loginShowcaseOf` in `src/lib/catalog/login-showcase.ts`): each engine's declared display name, and its icon and accent colour from `presentationOf` in `src/lib/engine-presentation.ts`, the icon and colour its provider package's presentation declares, else the neutral icon or colour |
 | Proof row (engine / channel / agent-mode counts) | `src/components/login/hero-proof.tsx` | `src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml` by `bun run channels:showcase` and gated in CI; group names from `src/lib/distribution/deploy-groups.ts`; the engine count and the agent-mode engine count from the page's server props, counted from the served records' location and `agentExecution` grant (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) |
-| Connection signature | `src/components/login/connection-signature.tsx` | Each showcase entry's connection string scheme, paired with its connection form's default port (`signatureUris`): it can only show a URI the parser accepts, which is why SQLite, Druid and LibreDB never appear there |
-| Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | `WIRE_COMPATIBLE_ENGINES` in `src/lib/db/compatibility.ts`, then each served engine's relatives its package's manifest declares (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`), read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier and a relative's notes stay in the connection dialog and the docs table, not on this line |
+| Connection signature | `src/components/login/connection-signature.tsx` | Each showcase entry's connection string scheme, paired with its connection form's default port (`signatureUris`): an engine that states no scheme or no default port never appears there |
+| Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | Each served engine's relatives its package's manifest declares (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`), read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier and a relative's notes stay in the connection dialog and the docs table, not on this line |
 
 So **serving an engine publishes it on this page**, and **flipping a channel to `live` in `channels.yaml` publishes it too**: neither needs a component edit.
 Display order for the engines is `distribution/showcase-order.json`, every shipped engine id once, which `tests/unit/login-showcase.test.ts` holds equal to the shipped engines; a served engine the file does not list, an operator's package, follows the listed ones in the connection picker's order.
@@ -257,7 +257,7 @@ The deploy rows are ordered by `DEPLOY_GROUP_ORDER` and a channel reaches a grou
 
 Two constraints on any restyle of these blocks. The desktop copies live inside the
 pinned-dark hero and must use the `fill`/`hairline`/`fg` tokens, while the mobile copies
-follow the viewer's theme through `muted`/`muted-foreground` — swapping either family
+follow the viewer's theme through `muted`/`muted-foreground` - swapping either family
 across produces text the colour of its own background in one theme. And the desktop text
 sits at `fg-tertiary` deliberately: the two ramp steps below it measure 2.6:1 and 3.9:1 on
 this ground, under the 4.5:1 WCAG AA floor for type this small.
