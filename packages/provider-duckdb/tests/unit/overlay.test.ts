@@ -9,7 +9,7 @@
  * here each composer's own answer is read against the entries it decides, the estimating plan against the manifest's
  * prefix, and the refusals the legacy overlay's unsupported members gave are pinned as the golden file records them.
  * Studio hands a catalog composer the literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`,
- * `literalStandard`).
+ * `literalStandard`). The table's two plan functions are read by ./plan.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { AgentComposedSqlError, type AgentCatalogKind } from "@libredb/provider-sdk/agent";
@@ -44,10 +44,11 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("DuckDB's agent overlay", () => {
-  test("the function table serves the four catalog composers and the typed literal under duckdb alone, by the names the manifest states", () => {
+  test("the function table serves the four catalog composers, the typed literal and the plan's two functions under duckdb alone, by the names the manifest states", () => {
     expect(Object.keys(DUCKDB_FUNCTIONS)).toEqual(["duckdb"]);
     expect(Object.keys(DUCKDB_FUNCTIONS.duckdb).sort()).toEqual(
-      [...Object.values(dialect.catalogRead.compose), "duckdbLiteral"].sort(),
+      // The plan's two functions (./plan.test.ts).
+      [...Object.values(dialect.catalogRead.compose), "duckdbLiteral", "planStatement", "renderPlan"].sort(),
     );
     expect(DUCKDB_FUNCTIONS.duckdb.catalogColumns).toBe(catalogColumns);
     expect(DUCKDB_FUNCTIONS.duckdb.catalogRelations).toBe(catalogRelations);

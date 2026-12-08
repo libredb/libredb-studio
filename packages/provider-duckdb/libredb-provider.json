@@ -254,6 +254,11 @@
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
         "explainFormat": "duckdb-json",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
