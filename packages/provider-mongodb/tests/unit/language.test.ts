@@ -327,7 +327,6 @@ describe("the MCP tool", () => {
     expect(filled(mcp.text.description, { engines, limits })).toBe(
       legacy.mcp.description.text.replace(clause, restated),
     );
-    expect(filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) })).toBe(legacy.mcp.readPast.rows);
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // What a refused request never reached is the copy's, the legacy facet's word too.
@@ -336,6 +335,17 @@ describe("the MCP tool", () => {
     expect(mcp.answersWarnings ?? false).toBe(false);
     expect(mcp.withholdsDatabase ?? false).toBe(false);
     expect(mcp.leastTimeout ?? null).toBeNull();
+  });
+
+  test("MongoDB's read-past text names one row as 1 row and skips it, not them", () => {
+    // The legacy words for each count, byte for byte: readPast in src/lib/agent/languages/mongo/mcp.ts at 99045ca7a
+    // wrote row and it for one row returned, rows and them for more, whichever cap cut the result.
+    const byCount = mcp.text.readPastByCount;
+    if (byCount === undefined) throw new Error("The language data states no read-past text by count.");
+    expect(mcp.text).not.toHaveProperty("readPast");
+    expect(filled(byCount.many, { shown: String(legacy.mcp.readPast.shown) })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(byCount.one)).toBe(legacy.mcp.readPast.oneRow);
+    expect(legacy.mcp.readPast.oneRow).toContain("skip it with");
   });
 
   test("the rest of the tool is what Studio fixes for every tool stated as data, as the legacy facet stated it", () => {
