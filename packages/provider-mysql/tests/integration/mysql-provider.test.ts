@@ -22,11 +22,11 @@
  *   connect is `explainFormat()` and `measuredMaintenance()`; the legacy `maintenanceOperations` is the manifest's
  *   list narrowed by the second (`offeredMaintenance`), as the open's refinement narrows it.
  * - A case whose subject is a core module is restated over the package's own answer: the Explain panel's statement is
- *   the text Studio writes for the manifest's `mysql-json` format, in place of `mysqlJsonStrategy.buildSql`; the bytes
- *   of a binary value are the `Buffer` the session hands on, in place of `asBytes` and `binaryText`; the defaults of
- *   two servers' descriptions are compared column by column as Studio's schema diff compares them, in place of
- *   `diffSchemas`; the panels a refused one leaves answering are asked one by one, in place of `getMonitoringData`;
- *   and the object surface is the package's own helper (tests/helpers/object-surface.ts).
+ *   the text the package's plan function writes for the manifest's `mysql-json` format (src/plan), in place of
+ *   `mysqlJsonStrategy.buildSql`; the bytes of a binary value are the `Buffer` the session hands on, in place of
+ *   `asBytes` and `binaryText`; the defaults of two servers' descriptions are compared column by column as Studio's
+ *   schema diff compares them, in place of `diffSchemas`; the panels a refused one leaves answering are asked one by
+ *   one, in place of `getMonitoringData`; and the object surface is the package's own helper (tests/helpers/object-surface.ts).
  * - The session logs nothing: the assertions on the legacy provider's log lines (the KILL a deadline could not send or
  *   that failed, the cancel that failed) are gone, and each case keeps what the caller sees. One title said so and is
  *   restated: "a KILL that cannot be sent is logged, and the budget refusal still stands" is "a KILL that cannot be

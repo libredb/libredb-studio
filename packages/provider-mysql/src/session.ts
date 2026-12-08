@@ -140,7 +140,7 @@ export interface QueryResult extends QueryResultSet {
   resultSets?: QueryResultSet[];
 }
 
-/** The two EXPLAIN grammars the session measures at connect: Studio's `mysql-json` and `mysql-text` strategies. */
+/** The two EXPLAIN grammars the session measures at connect: the `mysql-json` and `mysql-text` formats of ./plan. */
 export type ExplainFormat = "mysql-json" | "mysql-text";
 
 /** The maintenance operations the session runs. */
@@ -254,7 +254,7 @@ type MySQLQueryable = Pick<PoolConnection, "query" | "execute">;
  *   Explain panel is not something this helper recovers. What recovers it is
  *   `probeExplainFormat()` below: the grammar is measured at connect and declared
  *   as a capability, so an engine that refuses `EXPLAIN FORMAT=JSON` gets the
- *   plain `EXPLAIN` of the `mysql-text` strategy instead of a failing panel.
+ *   plain `EXPLAIN` of the `mysql-text` format instead of a failing panel.
  * - StarRocks 3.3, whose overview this recovers (measured through the provider,
  *   2026-08-24); its health still fails on a missing
  *   `information_schema.PROCESSLIST`, which is the engine's gap, not the protocol: the
@@ -764,7 +764,7 @@ async function openTransaction(conn: PoolConnection): Promise<unknown> {
 
 /**
  * The EXPLAIN grammars this provider can ask for, most specific first, each paired
- * with the strategy id that reads what the statement answers.
+ * with the explain format whose plan functions (./plan) build it and read what it answers.
  *
  * `EXPLAIN FORMAT=JSON` is MySQL's own grammar and the rest of the wire family does
  * not share it. Measured 2026-09-06 through mysql2 3.24.2 over the text protocol,
@@ -785,7 +785,7 @@ async function openTransaction(conn: PoolConnection): Promise<unknown> {
  * - Vitess 24.0.2 (`vitess/vttestserver:v24.0.2-mysql80`) and OceanBase CE 4.4.2
  *   (`oceanbase/oceanbase-ce:4.4.2-lts`): both statements accepted, so nothing about
  *   those two changes. Vitess refuses the QUOTED `EXPLAIN FORMAT='json'`, which is a
- *   reason to keep sending the unquoted form the probe and the strategy already use.
+ *   reason to keep sending the unquoted form the probe and the plan function already use.
  */
 const EXPLAIN_PROBES: readonly (readonly [prefix: string, format: ExplainFormat])[] = [
   ["EXPLAIN FORMAT=JSON", "mysql-json"],

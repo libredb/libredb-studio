@@ -664,8 +664,6 @@ export function offersSchemaDiagram(
  * provider as explain support lands.
  */
 export type ExplainFormat =
-  | "mysql-json"
-  | "mysql-text"
   | "couchbase-json"
   | "clickhouse-json"
   | "druid-native"
