@@ -226,7 +226,7 @@ export function ConnectionModal({
 
   /**
    * The engine picker's groups: each run of one location in the order `dbTypes` lists the engines, which is the
-   * external engines and then the embedded ones (docs/providers/CONTRACT.md, clause M-91). A location no served engine
+   * external engines and then the embedded ones. A location no served engine
    * has draws no group.
    */
   const pickerGroups: { location: EngineLocation; engines: (typeof dbTypes)[number][] }[] = [];
@@ -441,7 +441,7 @@ export function ConnectionModal({
 
           {/* DB Type Selector */}
           {/*
-            The engine picker (docs/providers/CONTRACT.md, clause M-91): the engines the page's catalog serves, grouped
+            The engine picker: the engines the page's catalog serves, grouped
             by location, with a prompt while a new connection names no engine. Everything that reads the engine waits
             for the choice (`ChosenEngineForm`, below).
           */}
@@ -601,7 +601,7 @@ export function ConnectionModal({
           >
             Cancel
           </Button>
-          {/* Test and save only once an engine is chosen: a new connection names none until then (M-91). */}
+          {/* Test and save only once an engine is chosen: a new connection names none until then. */}
           {type !== null && (
             <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-2">
               <Button
@@ -713,7 +713,7 @@ export function ConnectionModal({
 /**
  * Everything of the connection dialog that reads the chosen engine: the wire-compatibility hint, the import panel, the
  * address and field body, Advanced, and the SSL / TLS and SSH panels. Drawn only once an engine is chosen, since a new
- * connection names none until the person chooses one (docs/providers/CONTRACT.md, clause M-91); the dialog's footer
+ * connection names none until the person chooses one; the dialog's footer
  * draws Test Connection and Establish Connection under the same condition.
  */
 function ChosenEngineForm({ type, form }: { readonly type: string; readonly form: ConnectionForm }) {

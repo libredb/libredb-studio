@@ -73,8 +73,7 @@ function readAnalysisFields(body: Record<string, unknown>): AnalysisFields {
 
 /**
  * Refuses `engine` when its record states no SQL text, before anything is read of a provider: such an engine has no
- * statement to find. The refusal is `FacetNotOfferedError` of the console facet, outcome not-sent
- * (docs/providers/CONTRACT.md, clause C-107).
+ * statement to find. The refusal is `FacetNotOfferedError` of the console facet, outcome not-sent.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the record states no SQL text.
  */

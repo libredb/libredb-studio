@@ -361,7 +361,7 @@ function StudioWorkspaceView({
   }, [conn.activeConnection?.id]);
 
   /*
-   * Every open tab takes the tab type the connection's engine entry in the page's catalog states (#1085, C-116),
+   * Every open tab takes the tab type the connection's engine entry in the page's catalog states (#1085),
    * whatever capabilities the host declares, so the tabs are typed before any capabilities arrive.
    *
    * The tab manager starts from one SQL tab and types only the tabs it creates afterwards, so a

@@ -2,7 +2,7 @@
 
 /**
  * The published components that read the page's engine catalog, each rendered inside the catalog the published library
- * serves (`LIBRARY_CATALOG`, ./library-catalog; docs/providers/CONTRACT.md, clause C-106's first sentence). A host
+ * serves (`LIBRARY_CATALOG`, ./library-catalog): its bundled engines and the packages its build carries. A host
  * renders a published component alone, with no catalog value above it, so the component's export is this wrapper and
  * not the component itself: the host gets the gate of the engines its build carries, and Studio's own pages, which
  * render the component inside the catalog the server serves, import it from its own module.

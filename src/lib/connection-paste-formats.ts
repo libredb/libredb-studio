@@ -9,8 +9,8 @@ import { composeServedPaste, composeServerPaste, type PasteSource } from "@/lib/
  * rows `servedPasteRows` walks, in the picker's order (`inPickerOrder`).
  *
  * An engine whose paste no reader reads adds none, so the box never names a format it would refuse: a provider
- * package's engine names its formats, whether its paste states a URL form, which Studio's reader reads (clause
- * M-95), or names a reader, which its package exports and Studio's server runs; an engine whose package states no
+ * package's engine names its formats, whether its paste states a URL form, which Studio's reader reads,
+ * or names a reader, which its package exports and Studio's server runs; an engine whose package states no
  * paste names none.
  */
 export function pasteFormatsText(engines: Iterable<PickerOrdered & PasteSource>): string {

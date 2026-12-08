@@ -13,15 +13,15 @@ const ROUTE = "api/db/cancel";
 
 /**
  * POST /api/db/cancel
- * Cancels the run `queryId` names, for any engine the server serves (docs/providers/CONTRACT.md, clause C-107), through
+ * Cancels the run `queryId` names, for any engine the server serves, through
  * the host core's cancel call on each session the caller's runs of the record may run on (`editorCancelTargets`): the
  * connection's editor session, and on a server-level connection each catalog session the caller's requests opened, a
  * provider package's own session whose `console.cancel` is sent the run id its execute was sent
  * (`cancelEditorRunOnEach`); it answers `cancelled: true` where any of them stopped the run. Where no editor session is
  * cached the cancel opens one, which finds no run and answers `cancelled: false`; it never opens a catalog session, and
  * never reaches another owner's. A session that does not offer `console.cancel` is answered the route's one refusal for
- * every engine, 400 with `cancelled: false`, calling nothing (clause C-30). A package's failure, of its open or of its cancel,
- * is answered and logged once through the request's `PackageAnswers` (clause C-112), so the route writes no second line.
+ * every engine, 400 with `cancelled: false`, calling nothing. A package's failure, of its open or of its cancel,
+ * is answered and logged once through the request's `PackageAnswers`, so the route writes no second line.
  */
 export async function POST(req: NextRequest) {
   // Moved ahead of req.json(): an unauthenticated caller no longer gets a body parsed on its

@@ -284,7 +284,7 @@ export function useTabManager({
   const [editingTabName, setEditingTabName] = useState("");
   const [isWorkspaceHydrated, setIsWorkspaceHydrated] = useState(false);
 
-  // The active connection's served engine, whose catalog entry types every tab opened here (C-116).
+  // The active connection's served engine, whose catalog entry types every tab opened here.
   const engineCatalog = useEngineCatalog();
   const activeEngine = useMemo(
     () => (activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type)),

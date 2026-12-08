@@ -16,14 +16,14 @@ const ROUTE = "api/db/monitoring";
 /**
  * POST /api/db/monitoring
  * Get comprehensive monitoring data for a database connection: every panel read through the host core's panel calls
- * by `providerMonitoring` (docs/providers/CONTRACT.md, clause C-74), each under its own deadline and the request's
+ * by `providerMonitoring`, each under its own deadline and the request's
  * signal, so a request that leaves answers 499 `QUERY_CANCELLED` and a read past its deadline 504. The panels are read
- * on the record's metadata session (clause C-66), never behind the editor's statements, for any engine the server
- * serves, on its provider package's session (clause C-107), or the session of the request's catalog on a connection
+ * on the record's metadata session, never behind the editor's statements, for any engine the server
+ * serves, on its provider package's session, or the session of the request's catalog on a connection
  * that serves catalog sessions. A catalog on any other connection, and a session that does not offer
- * `monitoring.panel`, are refused by name before any call (clause C-111).
- * A package's failure, of its open or of a read, is answered and logged once through the request's `PackageAnswers`
- * (clause C-112), so the route writes no second line for it, and the two sentences a panel answer writes, the
+ * `monitoring.panel`, are refused by name before any call.
+ * A package's failure, of its open or of a read, is answered and logged once through the request's `PackageAnswers`,
+ * so the route writes no second line for it, and the two sentences a panel answer writes, the
  * overview's table count sentence and the cache advice, reach the client under the record's grant of its words.
  */
 export async function POST(req: NextRequest) {
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
     answers = packageAnswers(engine, connectionScrub, ROUTE);
     const opening = answers;
 
-    // The panels run on the record's metadata session (docs/providers/CONTRACT.md, clause C-66), so a dashboard
+    // The panels run on the record's metadata session, so a dashboard
     // never waits for a connection the editor's statements hold. A failure of the open is the package's open's.
     const target = await metadataMonitoringTarget(guard.session, connection, engine, requestCatalog(body)).catch(
       (error: unknown) => {
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
     const { maintenanceOperations, maintenanceOperationSpecs } = target.accepted();
 
     // A failed panel's sentence is the engine's own, answered through the connection's scrub; the overview's table count
-    // sentence and the cache advice reach the client under the record's grant of its words (clause C-112).
+    // sentence and the cache advice reach the client under the record's grant of its words.
     return NextResponse.json({
       ...scrubMonitoringData(
         { scrub: connectionScrub, ownWords: engine.grants.ownWords, route: ROUTE },
