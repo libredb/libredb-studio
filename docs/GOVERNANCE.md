@@ -94,7 +94,7 @@ Nothing in the governance source can switch it on or off.
 | `GOVERNANCE_POSTGRES_SCHEMA` | `bridge` | The schema of the contract, a lowercase identifier of at most 63 characters. |
 | `GOVERNANCE_REFRESH_MS` | `30000` | How often Studio reloads when no notification arrives, from 1000 to 600000 milliseconds. |
 | `GOVERNANCE_MAX_STALENESS_MS` | `120000` | How old the snapshot may grow while reloads fail, from `GOVERNANCE_REFRESH_MS` to 3600000 milliseconds. A refresh interval above 120000 needs this raised with it. |
-| `GOVERNANCE_ALLOWED_ENGINES` | `postgres,mysql,mssql,oracle,mongodb,redis` | The connection type ids Studio admits, separated by commas. |
+| `GOVERNANCE_ALLOWED_ENGINES` | none, so every row is skipped as `ENGINE_NOT_ALLOWED` | The connection type ids Studio admits, separated by commas. |
 | `GOVERNANCE_INSTANCE_ID` | none, required | This instance's id, as the next section describes. |
 | `GOVERNANCE_PRIVATE_KEYS_FILE` | none, required | The path of the keyring file that holds Studio's private keys, as [keyring](#keyring) describes. |
 
@@ -118,17 +118,17 @@ It prints one banner that names every variable to fix and never prints a secret,
 - `ALLOW_CUSTOM_CONNECTIONS` is set to anything but empty or a value that switches custom connections off: `false`, `0`, `off` or `no`.
 - A sample's switch, any variable of the form `<ENGINE>_EMBEDDED_SAMPLE` such as `LIBREDB_EMBEDDED_SAMPLE` or `SQLITE_EMBEDDED_SAMPLE`, is set to anything but empty or `false`; the check runs before any provider package is admitted, so it reads every variable of that form, a sample's of a provider package included.
 - `SEED_CONFIG_PATH`, `SEED_DISCOVERY_PATH` or `SEED_KUBERNETES_DISCOVERY_PATH` is set.
-- `BIGQUERY_SERVER_CREDENTIALS` or `FIRESTORE_SERVER_CREDENTIALS` is `true`, because the server's own identity would stand in for the credential a grant selects.
+- A served provider package's metadata endpoint opt-in, the variable its manifest names at `runtime.metadataEndpoint.optInEnv`, is `true`, because the server's own identity would stand in for the credential a grant selects.
 - `LIBREDB_MCP_ENABLED` or `LIBREDB_AGENT_ENABLED` is set to anything but empty or a value that switches it off: `false`, `off` or `0`.
 - `GOVERNANCE_POSTGRES_URL`, `GOVERNANCE_INSTANCE_ID`, `GOVERNANCE_PRIVATE_KEYS_FILE` or `STORAGE_POSTGRES_SCHEMA` is missing.
 - The keyring file does not load, for one of the reasons [keyring](#keyring) lists.
-- A variable of the table above has an invalid value, `GOVERNANCE_SOURCE` included, or `GOVERNANCE_ALLOWED_ENGINES` names an engine this Studio has no provider for, which the banner names in the sentence Studio refuses such a connection type with, such as `No provider for the connection type "postgress" is installed in this LibreDB Studio.`
+- A variable of the table above has an invalid value, `GOVERNANCE_SOURCE` included, or `GOVERNANCE_ALLOWED_ENGINES` names an engine no admitted provider package serves, which the banner names in the sentence Studio refuses such a connection type with, such as `No provider for the connection type "postgress" is installed in this LibreDB Studio.`
 
 ### What governance mode switches off
 
 - Sign-in with a password, a passkey or a launch token: the identity provider is the only way in, for an account that holds the admin or the user role, as [sign-in](#sign-in) describes.
 - Custom connections, the embedded samples, seed files and discovery: the governance source is the only catalog of connections.
-- The server's own Google identity for BigQuery and Firestore connections.
+- The server's own cloud identity, for every provider package that offers a metadata endpoint.
 - MCP and the agent, until a later Studio release runs them under governance.
 
 A governed connection carries no agent credential: a definition holding `agentUser` or `agentPassword` is refused as `DEFINITION_HAS_SECRET` and the credential envelope has no agent key, and since the agent and MCP are off under governance in this contract version, the seed file's agent credential does not reach a governed deployment.
@@ -274,7 +274,7 @@ Studio opens a governed connection for each person separately, even when two peo
   A `SET` value, a temporary table or any other session state one person leaves behind never reaches another person's statements.
 - A person's pool opens a database session only when that person runs something, and holds at most `provider.poolMaxPerUser` sessions, 3 by default.
   So each person who uses a connection can hold that many of its database sessions per Studio instance, and the database's connection limit needs room for that.
-- A person's object tree, monitoring and health reads, and their session kills, run on a metadata session of their own beside it, which holds at most 2 more sessions and none while idle, so the database's connection limit needs room for `provider.poolMaxPerUser` plus the metadata session's 2 per person per connection, except on the engines and connections that serve one session (docs/providers/CONTRACT.md, C-66).
+- A person's object tree, monitoring and health reads, and their session kills, run on a metadata session of their own beside it, which holds at most 2 more sessions and none while idle, so the database's connection limit needs room for `provider.poolMaxPerUser` plus the metadata session's 2 per person per connection, except on the engines and connections that serve one session.
   Governance admits no server-level connection (`SERVER_LEVEL_NOT_ALLOWED`), so neither a person's pool nor their metadata session opens a session in another database, and these two counts are all the room a person needs per connection.
 - An interactive transaction belongs to the person who began it: another person neither sees it in the transaction status nor runs a statement inside it, and can begin their own beside it.
 - A cancel reaches only the statements of the person who sends it, so naming another person's query id stops nothing.
@@ -286,15 +286,14 @@ When a reload takes a person's access to a connection away or changes it, Studio
 - Access is taken away when the grant row is deleted, the connection is gone or admission now skips it, or the grant expired since the previous reload.
 - Access changes when the grant's level changes, either way, or when the control plane sealed again a credential the grant opens: the read credential for every grant, and the write credential for a write grant.
   A change that opens the connection the same way, such as a new name, closes nothing.
-- An open interactive transaction is rolled back first, and Studio waits at most 5 seconds for the rollback.
-  So a revoked person's uncommitted changes are discarded, typically within a second of the change that revoked them.
-- Then the provider's database sessions are closed, and Studio waits at most 10 seconds for that.
+- The provider's database sessions are closed at once, with no rollback step first, and Studio waits at most 10 seconds for that.
+  A transaction still open on a closed session is never committed, so a revoked person's uncommitted changes are discarded.
   Sessions that do not close in time are abandoned and logged, so a database that hangs never holds the next reload.
 - A provider of that person still opening when the reload closes their providers is closed as soon as it has connected, and never kept.
   A request that was waiting for that open is answered 503 `CONNECTION_ERROR`, saying the connection was closed while it was opening and nothing was sent.
 - The person's next request on the connection is answered from the new snapshot: 404 `CONNECTION_NOT_FOUND` without a grant, or 409 `TRANSACTION_CREDENTIAL_CHANGED` when their transaction was open under a level or credential that changed.
-- A provider idle for 30 minutes, and every provider at a shutdown Studio's handler owns ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)), is closed the same way, its open transaction rolled back first.
-  At a shutdown this holds for every provider, not only a person's own: a provider every person shares is rolled back and closed under the same deadlines.
+- A provider idle for 30 minutes, and every provider at a shutdown Studio's handler owns ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)), is closed the same way.
+  At a shutdown this holds for every provider, not only a person's own: a provider every person shares is closed under the same deadline.
 
 Without governance every person who opens a connection with the same credential shares one provider, as before.
 
@@ -562,8 +561,9 @@ A control plane reads `bridge.studio_instance` to show its Studio instances:
 Studio checks each `bridge.connections_v1` row in order and skips a row with a code instead of failing the whole snapshot:
 
 1. `connection_id` has the published format, and no id appears twice.
-2. The engine names a provider this Studio has, opens no local file (`sqlite`, `duckdb` and `libredb` are never governed), and is in `GOVERNANCE_ALLOWED_ENGINES` (by default `postgres,mysql,mssql,oracle,mongodb,redis`).
-3. A PostgreSQL definition without a `database` is skipped, because a server-level connection opens sessions to every database the credential can reach.
+2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES`, which lists none by default.
+3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
+   Where the record names no such field, every row of the engine is skipped.
 4. The definition holds only keys of the allowlist below, each with a value in its domain.
 5. The read envelope opens, and the record merged from the row and the read credential passes Studio's own connection validation.
    A NULL `environment`, `group_name` or `color` becomes absent in that record.
@@ -572,7 +572,7 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
    A write envelope that does not open, or whose record fails, keeps the row with read access only.
 
 A row reports only its first fault, checked in this order: the id, the engine, the definition, the read envelope with the record merged from it, then the write envelope with its record.
-Within the engine, one that names no provider is reported before one that opens a local file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
+Within the engine, one no admitted package serves is reported before one that opens a file on the host or keeps a single handle per file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
 Within the definition, a credential key is reported as `DEFINITION_HAS_SECRET` before any other key is checked.
 A skip at the write level, one that carries `"level": "write"`, is the only one whose row stays admitted, with read access only; every other skip leaves the row out.
 
@@ -582,10 +582,10 @@ A skip at the write level, one that carries `"level": "write"`, is the only one 
 | `WRITE_SECRET_UNOPENABLE` | The write envelope did not open, so the row is kept with read access only. |
 | `DEFINITION_INVALID` | The id, a definition key or a value is not one the contract admits. |
 | `DEFINITION_HAS_SECRET` | The definition carries a credential, which belongs in an envelope. |
-| `PROVIDER_UNKNOWN` | The engine names no provider this Studio has: it is not one of its connection type ids, such as a misspelt engine or one only a newer Studio serves. |
-| `ENGINE_UNSUPPORTED` | The engine is a Studio type id that opens a local file, which governance never serves. |
-| `ENGINE_NOT_ALLOWED` | The engine is a Studio type id outside `GOVERNANCE_ALLOWED_ENGINES`. |
-| `SERVER_LEVEL_NOT_ALLOWED` | A PostgreSQL definition has no `database`. |
+| `PROVIDER_UNKNOWN` | No admitted provider package serves the engine, such as a misspelt engine, one only a refused package names, or one no installed package serves. |
+| `ENGINE_UNSUPPORTED` | The engine opens a file on Studio's host or keeps a single handle per file, which governance never serves. |
+| `ENGINE_NOT_ALLOWED` | The engine is outside `GOVERNANCE_ALLOWED_ENGINES`. |
+| `SERVER_LEVEL_NOT_ALLOWED` | A definition leaves empty the field that selects its engine's database, or its engine names no such field. |
 | `SETTING_INVALID` | A runtime setting's value is outside its key's domain, so Studio ignores it. |
 
 The definition key allowlist, with each key's value domain:
@@ -676,10 +676,10 @@ Exactly one terminal row ends a transaction, with `statement_type` `OTHER`:
 
 - `committed`, statement `COMMIT`, for the person's commit.
 - `rolled-back`, statement `ROLLBACK`, for the person's rollback and for the rollbacks Studio makes itself: when the grant level or credential under the transaction changed (409 `TRANSACTION_CREDENTIAL_CHANGED`, with `status` `error` when Studio could not confirm the rollback), and when a reload takes the grant away and closes the person's providers.
-  A reload that closes them while a call of the person's is still running on the transaction records `unknown` instead, since that call, a `COMMIT` among them, may end the transaction before the close's rollback.
+  A reload that closes them while a call of the person's is still running on the transaction records `unknown` instead, since that call, a `COMMIT` among them, may end the transaction before the close ends it.
   A close that fails records nothing and keeps the transaction's record, because the transaction may still be open, and is logged as `Governance teardown failed` with `transactionOutcome` `unknown`; the path that later sees the transaction end records its row.
 - `timed-out`, with no statement and `status` `cancelled`, when the database driver rolled the transaction back at its five-minute limit, which Studio notices at most 1 second after the limit or at the person's next request.
-- `unknown`, when Studio cannot tell how the transaction ended (docs/providers/CONTRACT.md, C-58).
+- `unknown`, when Studio cannot tell how the transaction ended.
   With no statement and `status` `cancelled` when Studio found the transaction ended after a call it had stopped waiting for: a `COMMIT` it stopped waiting for may have committed, so neither `timed-out` nor `rolled-back` is claimed, and the same holds for any other end Studio sees in that state, its own rollbacks included.
   The same row ends a transaction a new `BEGIN` of the person's replaced before any other path recorded its end, which happens when it ended while one of their calls was still running on it.
   With statement `COMMIT` and `status` `error` when a `COMMIT` failed after it may have reached the database and left no transaction: the database may have committed it or rolled it back, so check the data before the work runs again.
