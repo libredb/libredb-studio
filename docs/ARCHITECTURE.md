@@ -17,7 +17,7 @@ Studio runs in three shapes, and each draws its own chrome around the same edito
 
 ## Boot
 
-On the standalone server, `register()` in [`src/instrumentation.ts`](../src/instrumentation.ts) runs once per process before any request is served, in this order: the uncaught-exception exit and the shutdown handler, Studio's storage location and providers directories, the auth bootstrap and the boot preflights, the provider host core, the admission of the provider packages and the install of the engine catalog, the governance check against the admitted packages, the credential re-seal when asked, and the copy of the built-in samples, which boot never waits for.
+On the standalone server, `register()` in [`src/instrumentation.ts`](../src/instrumentation.ts) runs once per process before any request is served, in this order: the uncaught-exception exit and the shutdown handler, Studio's storage location and providers directories, the auth bootstrap and the boot preflights, the provider host core, the admission of the provider packages and the install of the engine catalog, the governance check against the admitted packages, the credential re-seal when asked, the governance snapshot when governance is on, the startup banner, the agent resume sweep, and the copy of the built-in samples, which boot never waits for.
 A preflight that refuses the configuration stops the boot with exit 1 and a banner that names the setting.
 The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-extension/src/backend/main.ts), installs the same host core and admits the extension's bundled packages before it answers a request.
 

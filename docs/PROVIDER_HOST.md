@@ -17,7 +17,7 @@ The published npm library reads no directory: its build admits the bundled packa
 The VS Code extension's backend admits its VSIX's bundled directory alone and reads no operator directory.
 
 Each directory, everything in it and its lock are reserved: no connection's database file or host path may name them.
-Only [`providers-dir.ts`](../src/lib/provider-host/providers-dir.ts) reads the two variables.
+On the server, only [`providers-dir.ts`](../src/lib/provider-host/providers-dir.ts) reads the two variables.
 
 ## The lock
 
