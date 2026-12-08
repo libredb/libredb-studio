@@ -875,7 +875,7 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
   PROFILE_PRIVILEGES_TOO_NARROW:
     "The credential this connection would run the agent as, a database user or a token, is missing a privilege the read-only boundary itself needs, or the connection authenticated no user at all, so the profile refused it rather than run without that layer. Grant that credential the missing privilege named in the server log, or connect with a credential that holds it; this is the opposite of the repair for a credential that holds too much, and the two are separate codes for that reason.",
   PROFILE_SERVER_UNENFORCED:
-    "The server accepted a write it should have refused, from a user whose privileges allow none or from no user at all, so it does not enforce authorization and no user is held read-only there. Turn on the server's authorization (on MongoDB, security.authorization) and connect as a user holding only read privileges; changing the connection's user alone cannot help.",
+    "The server accepted a write it should have refused, from a user whose privileges allow none or from no user at all, so it does not enforce authorization and no user is held read-only there. Turn on the server's authorization and connect as a user holding only read privileges; changing the connection's user alone cannot help.",
   PROFILE_UNSUPPORTED_BY_PROVIDER:
     "This engine's provider implements no read-only statement path, so the profile cannot be granted on it at all.",
   // Its own sentence: the provider may implement the path, so "implements no read-only statement path" would be false.
