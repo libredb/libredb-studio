@@ -154,14 +154,13 @@ describe("the connection form layout", () => {
       "database",
     ]);
     // An engine that takes no user and fields of its own after its database, as a field list states them.
-    const own = spec(["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"]);
+    const own = spec(["host", "port", "password", "database", "apiPath", "warehouse"]);
     expect(connectionFormLayout(own, {}).body.map(word)).toEqual([
       "address",
       "login(password)",
       "database",
-      "namespaces",
       "apiPath",
-      "tlsServerName",
+      "warehouse",
     ]);
   });
 

@@ -1046,11 +1046,12 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         // `warehouse` is deliberately absent: it picks compute, not the catalog. Every warehouse of a tenant reads
         // the same databases and tables, so a held inventory stays true across them; the provider cache key frames it
         // instead, where it decides which servers a request reaches.
-        // The API path and the TLS server name pick which server answers behind one host and port, so either names
-        // another catalog; an engine that reads the API path as a path prefix picks its server the same way. The
-        // namespace list is deliberately absent: it changes what the tree draws, not which server this is.
+        // The API path picks which server answers behind one host and port, so it names another catalog; an engine
+        // that reads the API path as a path prefix picks its server the same way.
         connection.apiPath ?? "",
-        connection.tlsServerName ?? "",
+        // A place a core field once held, kept as the empty text so the identity a run stored for any connection
+        // without it keeps its bytes; an engine that frames a field of its own does so at the declared place below.
+        "",
         connection.agentUser ?? "",
         // The tunnel is part of the ROUTE and not part of the credentials: `host` and
         // `port` above are resolved at the FAR END of it, so the same `db:5432` reached

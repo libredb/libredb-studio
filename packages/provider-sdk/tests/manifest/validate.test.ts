@@ -4975,6 +4975,27 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("refused-field-declared", "/engines/0/connection/refused/1")]);
   });
 
+  test("a refused field may name a field another engine declares for itself, but no member core reads itself (#3309)", () => {
+    const refusing = (fields: string[]) =>
+      manifest((m) => (m.engines[0].connection.refused = fields.map((field) => ({ field, refusal: randomUUID() }))));
+
+    // A name of the declared field form outside the contract's vocabulary, such as one Kubernetes declares, refuses a
+    // connection that sets it, as a contract field's refusal does.
+    expect(refusalsFor(refusing(["namespaces", "tlsServerName"]))).toEqual([]);
+    // A member of a stored connection core reads itself, or a name of Object.prototype, is no field to refuse.
+    expect(refusalsFor(refusing(["namespaces", "seedId", "constructor"]))).toEqual([
+      refusal("refused-field-reserved", "/engines/0/connection/refused/1"),
+      refusal("refused-field-reserved", "/engines/0/connection/refused/2"),
+    ]);
+    expect(refusalSentence(refusal("refused-field-reserved", "/engines/0/connection/refused/1"))).toBe(
+      "The refused field at /engines/0/connection/refused/1 names a member core reads itself: a member or server marker of a stored or listed connection, or a name of Object.prototype.",
+    );
+    // A name of neither form is refused by the schema.
+    expect(refusalsFor(refusing(["Not-A-Field"]))).toEqual([
+      refusal("no-variant", "/engines/0/connection/refused/0/field"),
+    ]);
+  });
+
   test("two refused entries naming one field are refused as refused-field-duplicate at the second", () => {
     const changed = manifest(
       (m) =>
@@ -5786,6 +5807,90 @@ describe("rules the schema cannot state", () => {
     // Listed without its declaration, the name is a field of neither the contract nor the engine.
     const undeclared = manifest((m) => connectionOf(m).fields.push("region"));
     expect(refusalsFor(undeclared)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+  });
+
+  test("an engine may declare namespaces as a cosmetic field and tlsServerName for itself, names core's connection field vocabulary no longer holds", () => {
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("namespaces", "tlsServerName");
+      connection.declaredFields = [
+        {
+          name: "namespaces",
+          class: "public",
+          cacheKey: true,
+          cosmetic: true,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+        {
+          name: "tlsServerName",
+          class: "identity",
+          cacheKey: false,
+          resolvable: true,
+          fingerprint: true,
+          agentIdentity: true,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+      dialogIn(connection).labels = [
+        { field: "namespaces", text: "Namespaces" },
+        { field: "tlsServerName", text: "TLS server name" },
+      ];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+    // Listed without its declaration, the name is a field of neither the contract nor the engine.
+    const undeclared = manifest((m) => connectionOf(m).fields.push("tlsServerName"));
+    expect(refusalsFor(undeclared)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+  });
+
+  test("a cosmetic declared field is public and framed in neither the server fingerprint nor the agent identity", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const cosmetic = { class: "public", cacheKey: true, cosmetic: true, fingerprint: false, agentIdentity: false };
+
+    expect(
+      refusalsFor(
+        declaringFields([
+          { name: "shownList", ...cosmetic, dialog: TEXT_DIALOG },
+          { name: "shownNote", ...cosmetic, cacheKey: false, dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([]);
+    // A field Studio stores as identity or as secret decides which server or as whom, so it is never only cosmetic.
+    expect(
+      refusalsFor(
+        declaringFields([
+          { name: "shownList", ...cosmetic, class: "identity", dialog: TEXT_DIALOG },
+          { name: "shownSeal", ...cosmetic, class: "secret", dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([
+      refusal("declared-cosmetic-class", `${DECLARED}/0/cosmetic`),
+      refusal("declared-cosmetic-class", `${DECLARED}/1/cosmetic`),
+    ]);
+    // Another value of a field the fingerprint or the agent identity frames reaches another server or another catalog.
+    expect(
+      refusalsFor(
+        declaringFields([
+          { name: "shownList", ...cosmetic, fingerprint: true, dialog: TEXT_DIALOG },
+          { name: "shownNote", ...cosmetic, agentIdentity: true, dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([
+      refusal("declared-cosmetic-framed", `${DECLARED}/0/cosmetic`),
+      refusal("declared-cosmetic-framed", `${DECLARED}/1/cosmetic`),
+    ]);
+    expect(refusalSentence(refusal("declared-cosmetic-class", `${DECLARED}/0/cosmetic`))).toBe(
+      `The declared field at ${DECLARED}/0/cosmetic is cosmetic but not declared public: a field Studio stores as identity or as secret decides which server a connection reaches or as whom.`,
+    );
+    expect(refusalSentence(refusal("declared-cosmetic-framed", `${DECLARED}/0/cosmetic`))).toBe(
+      `The declared field at ${DECLARED}/0/cosmetic is cosmetic and states that the server fingerprint or the agent's connection identity frames it, but another value of a framed field reaches another server or another catalog.`,
+    );
+    // A field that is not cosmetic leaves the member out, and a stated cosmetic is true.
+    expect(
+      refusalsFor(declaringFields([{ name: "shownList", ...cosmetic, cosmetic: "yes", dialog: TEXT_DIALOG }])),
+    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/cosmetic`)]);
   });
 
   test("an engine may declare securityMode and serverCertificateThumbprint for itself, names core's connection field vocabulary no longer holds", () => {
@@ -14170,6 +14275,7 @@ describe("the optional facts of the connection", () => {
   const leftOutWhereNone: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
     ["declaredFields", (m) => delete connectionOf(m).declaredFields, (m) => (connectionOf(m).declaredFields = [])],
     ["declaredFields/0/resolvable", (m) => declaringOwnField(m), (m) => declaringOwnField(m, { resolvable: false })],
+    ["declaredFields/0/cosmetic", (m) => declaringOwnField(m), (m) => declaringOwnField(m, { cosmetic: false })],
     ["seedOnly", (m) => delete connectionOf(m).seedOnly, (m) => (connectionOf(m).seedOnly = null)],
     [
       "connectionString/dialogOffersUri",

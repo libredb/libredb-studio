@@ -672,15 +672,16 @@ export function withSaslMechanismField(
 
 /**
  * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, whether the
- * provider cache key frames it, whether a seed reference written in it is resolved, the server fingerprint frames it
- * and the agent identity frames it (each false where left out), how the dialog draws and saves it (a free text box
- * saved as typed, with no icon, where left out), and its label (its name where left out).
+ * provider cache key frames it, whether a seed reference written in it is resolved, whether it is cosmetic, the server
+ * fingerprint frames it and the agent identity frames it (each false where left out), how the dialog draws and saves it
+ * (a free text box saved as typed, with no icon, where left out), and its label (its name where left out).
  */
 export interface PlantedDeclaredField {
   readonly name: string;
   readonly class: "secret" | "public" | "identity";
   readonly cacheKey: boolean;
   readonly resolvable?: boolean;
+  readonly cosmetic?: boolean;
   readonly fingerprint?: boolean;
   readonly agentIdentity?: boolean;
   readonly dialog?: DeclaredFieldDialog;
@@ -706,6 +707,8 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
       cacheKey: entry.cacheKey,
       // A field whose references are not resolved leaves the member out, its only spelling of none (#3252).
       ...(entry.resolvable === true ? { resolvable: true } : {}),
+      // A field that is not cosmetic leaves the member out, its only spelling of none (#3309).
+      ...(entry.cosmetic === true ? { cosmetic: true } : {}),
       fingerprint: entry.fingerprint ?? false,
       agentIdentity: entry.agentIdentity ?? false,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,

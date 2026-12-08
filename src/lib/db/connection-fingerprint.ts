@@ -160,12 +160,12 @@ export async function connectionFingerprint(
     connection.instanceName ?? "",
     // The record's own tunnel route. See the `sshTunnel` bullet above.
     tunnelRoute(connection.sshTunnel),
-    // A cluster API: one host and port can serve many clusters (a management proxy by path, an ingress by TLS name), so
-    // both pick the server. Framed only when set and tagged, so every other connection's digest is unchanged.
+    // A cluster API: one host and port can serve many clusters (a management proxy by path), so the path picks the
+    // server. Framed only when set and tagged, so every other connection's digest is unchanged.
     ...(connection.apiPath ? [`apiPath=${connection.apiPath}`] : []),
-    ...(connection.tlsServerName ? [`tlsServerName=${connection.tlsServerName}`] : []),
     // Each field the engine declares for the fingerprint, only when set and tagged, after core's parts, where core
-    // framed a message broker's port before its package declared it, so its digest is unchanged.
+    // framed a message broker's port and a cluster API's TLS server name before their packages declared them, so their
+    // digests are unchanged.
     ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
   ]
     .map((value) => `${value.length}:${value}`)

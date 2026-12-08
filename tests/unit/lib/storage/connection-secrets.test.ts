@@ -155,12 +155,9 @@ describe("the classification is exhaustive by construction", () => {
         // The warehouse of Databend (design 6.1) and Snowflake. A compute NAME, which picks where a statement runs
         // and grants nothing, so `public`.
         "warehouse",
-        // Kubernetes' API path, namespace list and TLS server name: where requests go and what the tree draws. The API
-        // path and the TLS server name are `identity` (readable, and bound into the record's sealed values), the
-        // namespace list is `public`; the token and the client key that authenticate them are classified as secrets.
+        // An API path: where requests go, so `identity` (readable, and bound into the record's sealed values); the
+        // token and the client key that authenticate them are classified as secrets.
         "apiPath",
-        "namespaces",
-        "tlsServerName",
         // An AMQP port: an address, as port is, so `identity`: readable, and bound into the record's sealed values.
         // Snowflake's role: what the statements may do, so `public`. The PEM key and its passphrase are the credential
         // and are classified as secrets.
@@ -202,7 +199,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty-one identity fields are classified identity", () => {
+  test("exactly the twenty identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -228,7 +225,6 @@ describe("the classification is exhaustive by construction", () => {
         "authSource",
         "allowInsecureAuth",
         "apiPath",
-        "tlsServerName",
         "agentUser",
         "ssl.mode",
         "ssl.rejectUnauthorized",
@@ -241,7 +237,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(21);
+    expect(identity).toHaveLength(20);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -625,7 +621,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(21);
+    expect(Object.keys(outcomes)).toHaveLength(20);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 

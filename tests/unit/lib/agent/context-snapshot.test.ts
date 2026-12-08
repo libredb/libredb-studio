@@ -4069,6 +4069,22 @@ describe("the identity a held inventory is filed under", () => {
     expect(identity("")).toBe(identity());
   });
 
+  test("another Kubernetes TLS server name, a field Kubernetes declares for itself (#3309), is a different identity; an unset one and the namespace list move nothing", () => {
+    // The TLS server name picks which cluster answers behind one host and port, so Kubernetes' package declares it with
+    // the agent identity role; the namespace list changes what the tree draws, not which cluster this is.
+    const kubernetes = { ...CONNECTION, type: "kubernetes", apiPath: "/k8s/clusters/c-1" } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("kubernetes");
+    expect(fields).toEqual(["tlsServerName"]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...kubernetes, ...changes } as DatabaseConnection, fields);
+    expect(identity({ tlsServerName: "a.internal" })).not.toBe(identity({ tlsServerName: "b.internal" }));
+    expect(identity({ tlsServerName: "a.internal" })).not.toBe(identity());
+    expect(identity({ tlsServerName: "" })).toBe(identity());
+    expect(identity({ namespaces: "shop" })).toBe(identity());
+    // Its former fixed place keeps the empty text, so a connection without the name keeps the identity it had.
+    expect(identity()).toBe(connectionIdentity(kubernetes, []));
+  });
+
   test("a moved BigQuery location, a field BigQuery declares for itself (#3309), is a different identity; an unset one moves nothing", () => {
     // The location decides where a job runs and which regional datasets answer, so a moved location is another
     // catalog view. Tagged and appended only when set, so a connection without one keeps the identity it had.

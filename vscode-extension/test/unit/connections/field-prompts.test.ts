@@ -71,8 +71,6 @@ describe("FIELD_PROMPTS", () => {
       allowInsecureAuth: "Allow credentials without TLS",
       warehouse: "Warehouse",
       apiPath: "API path",
-      namespaces: "Namespaces",
-      tlsServerName: "TLS server name",
       privateKey: "Private key",
       privateKeyPassphrase: "Private key passphrase",
       role: "Role",
@@ -113,7 +111,7 @@ describe("isMaskedField", () => {
       "privateKeyPassphrase",
     ];
     for (const field of masked) assert.equal(isMaskedField(core(field)), true, field);
-    for (const field of ["host", "user", "authSource", "namespaces"] as const) {
+    for (const field of ["host", "user", "authSource", "apiPath"] as const) {
       assert.equal(isMaskedField(core(field)), false, field);
     }
   });

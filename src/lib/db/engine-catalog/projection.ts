@@ -128,7 +128,6 @@ import type {
   EditorAccent,
   EngineDeclaration,
   EngineLocation,
-  FieldName,
   HistoryMask,
   MaskingExemption,
   McpClaims,
@@ -136,6 +135,7 @@ import type {
   MonitoringPanels,
   ObjectModel,
   PolicyClaims,
+  RefusedField,
   Safeguards,
   SqlRequestFunctions,
   SqlText,
@@ -360,7 +360,7 @@ export interface ConnectionTables {
    * Each refused field mapped to its sentence, in the order the declaration lists them, which is the order core
    * checks.
    */
-  readonly refused: Readonly<Record<string, Readonly<Partial<Record<FieldName, string>>>>>;
+  readonly refused: Readonly<Record<string, Readonly<Partial<Record<RefusedField["field"], string>>>>>;
   /** A row only for an engine that declares at least one warning. */
   readonly credentialWarnings: Readonly<Record<string, readonly CredentialWarning[]>>;
   readonly readsTrustMaterial: Readonly<Record<string, boolean>>;
@@ -1081,7 +1081,7 @@ export interface ClientFactsSource {
    * The fields the engine declares for itself, as its declaration states them; empty for an engine that declares none.
    */
   readonly declaredFields: ComposedConnection["declaredFields"];
-  readonly refused: Readonly<Partial<Record<FieldName, string>>>;
+  readonly refused: Readonly<Partial<Record<RefusedField["field"], string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];
   readonly connectionStringAccepted: boolean;
   readonly dialogOffersUri: boolean;
@@ -1116,14 +1116,17 @@ export interface LanguageConfirmationEntry {
 }
 
 /**
- * A field an engine declares for itself that the connection dialog draws, as the browser reads it: its name and how the
- * dialog draws and saves it, never the class its declaration asks for, which is a claim. The class the browser reads is
+ * A field an engine declares for itself that the connection dialog draws, as the browser reads it: its name, whether it
+ * is cosmetic (`declaredFieldNames` in src/lib/catalog/client-catalog.ts leaves such a field out of the names the
+ * browser's resolution key reads) and how the dialog draws and saves it, never the class its declaration asks for,
+ * which is a claim. The class the browser reads is
  * Studio's grant, served as the engine's `connectionFieldClasses` grant (`ClientEngineGrants` in
  * src/lib/catalog/client-catalog.ts). A field the engine declares with no dialog is no entry: the browser reads only its
  * name, in the engine's `operatorOnlyFields`.
  */
 export interface ClientDeclaredField {
   readonly name: DeclaredConnectionField["name"];
+  readonly cosmetic: ComposedDeclaredField["cosmetic"];
   readonly dialog: NonNullable<ComposedDeclaredField["dialog"]>;
 }
 
@@ -1171,7 +1174,7 @@ export interface ClientFactsEntry {
     readonly fields: EngineDeclaration["connection"]["fields"];
     readonly declaredFields: readonly ClientDeclaredField[];
     readonly operatorOnlyFields: readonly string[];
-    readonly refused: Readonly<Partial<Record<FieldName, string>>>;
+    readonly refused: Readonly<Partial<Record<RefusedField["field"], string>>>;
     readonly credentialWarnings: readonly CredentialWarning[];
     readonly connectionStringAccepted: boolean;
     readonly dialogOffersUri: boolean;
@@ -1251,8 +1254,8 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       form: source.form,
       fields: source.fields,
       declaredFields: Object.freeze(
-        source.declaredFields.flatMap(({ name, dialog }) =>
-          dialog === null ? [] : [Object.freeze({ name, dialog: frozenCopy(dialog) })],
+        source.declaredFields.flatMap(({ name, cosmetic, dialog }) =>
+          dialog === null ? [] : [Object.freeze({ name, cosmetic, dialog: frozenCopy(dialog) })],
         ),
       ),
       operatorOnlyFields: Object.freeze(

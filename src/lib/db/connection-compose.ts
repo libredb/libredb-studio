@@ -59,11 +59,12 @@ export interface ComposedDeclaredFieldDialog extends Omit<DeclaredFieldDialog, "
 }
 
 /**
- * A field an engine declares for itself, with whether a reference written in it is resolved composed, false where
- * unstated, and its dialog's icon composed (`ComposedDeclaredFieldDialog`).
+ * A field an engine declares for itself, with whether a reference written in it is resolved and whether it is cosmetic
+ * composed, each false where unstated, and its dialog's icon composed (`ComposedDeclaredFieldDialog`).
  */
-export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable" | "dialog"> {
+export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable" | "cosmetic" | "dialog"> {
   readonly resolvable: boolean;
+  readonly cosmetic: boolean;
   readonly dialog: ComposedDeclaredFieldDialog | null;
 }
 
@@ -94,10 +95,11 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
   const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
   return Object.freeze({
     declaredFields: Object.freeze(
-      declaredFields.map(({ resolvable, dialog, ...field }) =>
+      declaredFields.map(({ resolvable, cosmetic, dialog, ...field }) =>
         Object.freeze({
           ...field,
           resolvable: resolvable ?? absentReading("engines[].connection.declaredFields[].resolvable"),
+          cosmetic: cosmetic ?? absentReading("engines[].connection.declaredFields[].cosmetic"),
           dialog:
             dialog === null
               ? null

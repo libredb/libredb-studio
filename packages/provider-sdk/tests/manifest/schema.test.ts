@@ -802,7 +802,8 @@ describe("the manifest schema", () => {
     expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
     expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
     expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);
-    expect(optional("declaredConnectionField")).toEqual(["resolvable"]);
+    // A field another value of which still reaches the same server and the same catalog states cosmetic (#3309).
+    expect(optional("declaredConnectionField")).toEqual(["cosmetic", "resolvable"]);
     expect(optional("declaredTextControl")).toEqual(["numeric"]);
     // A declared field drawn with no icon beside its label leaves the icon out (#3185).
     expect(optional("declaredFieldDialog")).toEqual(["icon"]);

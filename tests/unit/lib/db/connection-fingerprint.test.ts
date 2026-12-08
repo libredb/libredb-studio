@@ -218,6 +218,42 @@ describe("connectionFingerprint", () => {
     );
   });
 
+  test("Kubernetes' TLS server name, a field its package declares for itself (#3309), is framed tagged where core framed it, and its namespace list is not framed", async () => {
+    // An ingress can serve many clusters behind one host and port by TLS name, so the name picks the server; the
+    // namespace list only changes what the tree draws.
+    const fields = publishedServerCatalog().engines.get("kubernetes")?.connection.fingerprintFields ?? [];
+    expect(fields).toEqual(["tlsServerName"]);
+    const cluster = vary({ type: "kubernetes", apiPath: "/k8s/clusters/c-1" });
+    const at = (changes: Record<string, unknown>) =>
+      connectionFingerprint({ ...cluster, ...changes } as DatabaseConnection, fields);
+    expect(await at({ tlsServerName: "a.internal" })).not.toBe(await at({ tlsServerName: "b.internal" }));
+    expect(await at({ tlsServerName: "" })).toBe(await at({}));
+    expect(await at({ namespaces: "shop" })).toBe(await at({}));
+    // The bytes core framed: the tagged part right after the API path's, so a stored digest is the base's.
+    const framed = [
+      // The type, the address, the database and the user; then the connection string, the schema, two core places
+      // and the tunnel route, none of which the connection holds.
+      "kubernetes",
+      "db.internal",
+      "5432",
+      "app",
+      "libredb",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "apiPath=/k8s/clusters/c-1",
+      "tlsServerName=a.internal",
+    ]
+      .map((value) => `${value.length}:${value}`)
+      .join("");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(framed));
+    expect(await at({ tlsServerName: "a.internal" })).toBe(
+      [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+    );
+  });
+
   test("the framing holds, so two fields cannot slide across their boundary", async () => {
     // The whole reason the walk is length-framed. Unframed, both of these concatenate to the
     // same `...appdb1u...`: an unframed walk answers ONE digest for TWO different servers, which

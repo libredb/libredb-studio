@@ -91,6 +91,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "compatibility-endpoint-untested",
   "refused-field-declared",
   "refused-field-duplicate",
+  "refused-field-reserved",
   "seed-only-field-undeclared",
   "host-path-field-undeclared",
   "host-path-field-secret",
@@ -106,6 +107,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "declared-secret-cache-key",
   "declared-secret-fingerprint",
   "declared-secret-agent-identity",
+  "declared-cosmetic-class",
+  "declared-cosmetic-framed",
   "dialog-entry-duplicate",
   "placement-missing",
   "options-missing",
@@ -3356,7 +3359,11 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
  * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides. For
  * the same reason a field declared secret states that neither the server fingerprint (`declared-secret-fingerprint`)
  * nor the agent's connection identity (`declared-secret-agent-identity`) frames it: Studio frames no field it stores as
- * secret in either, since the fingerprint leaves the server and the identity is stored.
+ * secret in either, since the fingerprint leaves the server and the identity is stored. A cosmetic field, one whose
+ * other value changes only how the connection is presented, is declared public (`declared-cosmetic-class`), since a
+ * field stored as identity or as secret decides which server or as whom, and neither the fingerprint nor the agent
+ * identity frames it (`declared-cosmetic-framed`), since another value of a framed field reaches another server or
+ * another catalog.
  */
 function declaredFieldRefusals(
   connection: EngineDeclaration["connection"],
@@ -3386,6 +3393,13 @@ function declaredFieldRefusals(
       }
       if (declaredClass === "secret" && roles.agentIdentity) {
         refusals.push(schemaRefusal("declared-secret-agent-identity", `${entry}/agentIdentity`));
+      }
+      const cosmetic = roles.cosmetic ?? absentReading("engines[].connection.declaredFields[].cosmetic");
+      if (cosmetic && declaredClass !== "public") {
+        refusals.push(schemaRefusal("declared-cosmetic-class", `${entry}/cosmetic`));
+      }
+      if (cosmetic && (roles.fingerprint || roles.agentIdentity)) {
+        refusals.push(schemaRefusal("declared-cosmetic-framed", `${entry}/cosmetic`));
       }
       const pointer = `${entry}/name`;
       const reserved =
@@ -3418,6 +3432,12 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (fields.has(field)) refusals.push(schemaRefusal("refused-field-declared", pointer));
     if (refusedSeen.has(field)) refusals.push(schemaRefusal("refused-field-duplicate", pointer));
     refusedSeen.add(field);
+    // A refused name outside the contract's vocabulary is of the declared field form, and like a declared name it is
+    // no member core reads itself.
+    const reserved = vocabularies.recordMembers.has(field) || PROTOTYPE_NAMES.includes(field);
+    if (!vocabularies.fieldNames.has(field) && reserved) {
+      refusals.push(schemaRefusal("refused-field-reserved", pointer));
+    }
   });
   const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
   const operatorOnly = new Set<string>(declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name));
@@ -4157,6 +4177,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The refused field at ${at} is also one of the engine's connection fields.`;
     case "refused-field-duplicate":
       return `The refused field at ${at} is already refused by an earlier entry.`;
+    case "refused-field-reserved":
+      return `The refused field at ${at} names a member core reads itself: a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
     case "seed-only-field-undeclared":
       return `The seed-only field at ${at} is neither one of the engine's connection fields nor a field the engine declares with no dialog.`;
     case "host-path-field-undeclared":
@@ -4187,6 +4209,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declared field at ${at} is declared secret and states that the server fingerprint frames it, but Studio frames no field it stores as secret in the fingerprint.`;
     case "declared-secret-agent-identity":
       return `The declared field at ${at} is declared secret and states that the agent's connection identity frames it, but Studio frames no field it stores as secret in the agent identity.`;
+    case "declared-cosmetic-class":
+      return `The declared field at ${at} is cosmetic but not declared public: a field Studio stores as identity or as secret decides which server a connection reaches or as whom.`;
+    case "declared-cosmetic-framed":
+      return `The declared field at ${at} is cosmetic and states that the server fingerprint or the agent's connection identity frames it, but another value of a framed field reaches another server or another catalog.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
     case "placement-missing":

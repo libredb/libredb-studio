@@ -357,8 +357,6 @@ const CONNECTION_CENSUS = {
   allowInsecureAuth: connectionField(),
   warehouse: connectionField(),
   apiPath: connectionField(),
-  namespaces: connectionField(),
-  tlsServerName: connectionField(),
   privateKey: connectionField(),
   privateKeyPassphrase: connectionField(),
   role: connectionField(),
@@ -985,7 +983,7 @@ describe("the call surface census", () => {
       .filter(([, placement]) => placement.where === "connection")
       .map(([key]) => key);
 
-    expect(connectionFields.length).toBeGreaterThan(20);
+    expect(connectionFields).toHaveLength(fieldNames.size);
     expect(connectionFields.filter((key) => !fieldNames.has(key))).toEqual([]);
     expect([...fieldNames].filter((name) => !connectionFields.includes(name))).toEqual([]);
     expect(Object.keys(BUILD_CONTEXT_CENSUS)).toContain("egress");

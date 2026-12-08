@@ -15,10 +15,9 @@ const RESOLVABLE_FIELDS = [
   // The warehouse (I16): the compute an engine's DSN or account names, which a deployment keeps
   // beside its host, so a seeded `${WAREHOUSE}` is resolved rather than sent as a literal warehouse name.
   "warehouse",
-  // The API path prefix and TLS server name: parts of the address a deployment keeps
-  // beside its host, so a seeded `${RANCHER_CLUSTER_PATH}` is resolved rather than sent as a literal path.
+  // The API path prefix: a part of the address a deployment keeps beside its host, so a seeded
+  // `${RANCHER_CLUSTER_PATH}` is resolved rather than sent as a literal path.
   "apiPath",
-  "tlsServerName",
   // The PEM key, its passphrase and the role. The key and its passphrase are the credential a deployment keeps in a
   // Secret, and a multi-line PEM passes through unchanged, as the TLS material below does; the role sits beside them in
   // the same environment.
@@ -81,7 +80,6 @@ interface VaultResolvableConnection {
   database?: string;
   warehouse?: string;
   apiPath?: string;
-  tlsServerName?: string;
   privateKey?: string;
   privateKeyPassphrase?: string;
   role?: string;

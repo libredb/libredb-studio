@@ -2471,7 +2471,7 @@ describe("a package engine's register row", () => {
       withDeclaredFields([
         { name: "tenantRegion", class: "identity", cacheKey: false, dialog: select, label: "Region" },
         { name: "tenantPhrase", class: "secret", cacheKey: true },
-        { name: "routeMap", class: "public", cacheKey: false, dialog: textarea, label: "Route map" },
+        { name: "routeMap", class: "public", cacheKey: false, cosmetic: true, dialog: textarea, label: "Route map" },
       ])(engine);
       (engine.connection.dialog as { options: unknown[] }).options = [
         { field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] },
@@ -2480,18 +2480,18 @@ describe("a package engine's register row", () => {
     installServerCatalog(composeServerCatalog([admittedFor("acme-dialog", manifest)], [], STUDIO_GRANT_REGISTER));
 
     const { connection } = servedRecord("acmedialog").client;
-    // Each declared field in declaration order, its name and dialog as declared, its icon composed as null where the
-    // dialog draws none, never its class: the class a browser reads is Studio's grant, served beside the engine's other
-    // grants.
+    // Each declared field in declaration order, its name, whether it is cosmetic (false where its declaration leaves it
+    // out, #3309) and its dialog as declared, its icon composed as null where the dialog draws none, never its class:
+    // the class a browser reads is Studio's grant, served beside the engine's other grants.
     expect(connection.declaredFields).toEqual([
-      { name: "tenantRegion", dialog: select },
-      { name: "tenantPhrase", dialog: { ...PLANTED_TEXT_DIALOG, icon: null } },
-      { name: "routeMap", dialog: { ...textarea, icon: null } },
+      { name: "tenantRegion", cosmetic: false, dialog: select },
+      { name: "tenantPhrase", cosmetic: false, dialog: { ...PLANTED_TEXT_DIALOG, icon: null } },
+      { name: "routeMap", cosmetic: true, dialog: { ...textarea, icon: null } },
     ]);
     expect(connection.declaredFields.map((entry) => Object.keys(entry).sort())).toEqual([
-      ["dialog", "name"],
-      ["dialog", "name"],
-      ["dialog", "name"],
+      ["cosmetic", "dialog", "name"],
+      ["cosmetic", "dialog", "name"],
+      ["cosmetic", "dialog", "name"],
     ]);
     expect(Object.isFrozen(connection.declaredFields)).toBe(true);
     expect(connection.declaredFields.every((entry) => Object.isFrozen(entry) && Object.isFrozen(entry.dialog))).toBe(

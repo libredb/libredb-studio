@@ -523,12 +523,10 @@ export const SeedConnectionSchema = z
     // Read by the engine that declares it: the role every statement runs as, which its provider requires. Declared for
     // the reason skipObjectScan is.
     role: z.string().optional(),
-    // Read by each engine that declares them: the API path (a path prefix on more than one engine), the namespaces the
-    // tree lists and the TLS server name. Declared for the reason skipObjectScan is: zod strips an undeclared key
-    // silently, and a seeded connection behind a reverse proxy would reach the proxy's own API with no word.
+    // Read by each engine that declares it: the API path, a path prefix on more than one engine. Declared for the
+    // reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection behind a reverse proxy
+    // would reach the proxy's own API with no word.
     apiPath: z.string().optional(),
-    namespaces: z.string().optional(),
-    tlsServerName: z.string().optional(),
     // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
     // (a database role, a key-value store's user, an access key ID), and that principal's secret, or on a secret-only
     // engine the whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan

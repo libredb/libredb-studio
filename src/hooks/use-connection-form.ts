@@ -42,6 +42,7 @@ import { servedPasteRows } from "@/lib/db/connection-string";
 import type {
   ImportedContext,
   ImportedField,
+  ImportedFieldName,
   ImportedSsl,
   ServerImportAnswer,
   ServerImportReading,
@@ -595,7 +596,7 @@ const CLIENT_CERT_SSL_MODES: ReadonlySet<SSLMode> = new Set<SSLMode>(["verify-ca
 interface ImportedSnapshot {
   readonly name: string;
   readonly notices: readonly string[];
-  readonly fields: readonly (readonly [ImportedField, string])[];
+  readonly fields: readonly (readonly [ImportedFieldName, string])[];
   readonly ssl: Readonly<Partial<ImportedSsl>> | undefined;
 }
 
@@ -619,7 +620,7 @@ function snapshotImported(context: ImportedContext): ImportedSnapshot | undefine
     return {
       name,
       notices: noticeList as string[],
-      fields: Object.entries(fields) as [ImportedField, string][],
+      fields: Object.entries(fields) as [ImportedFieldName, string][],
       ssl: ssl === undefined ? undefined : (Object.fromEntries(Object.entries(ssl)) as Partial<ImportedSsl>),
     };
   } catch {
@@ -679,7 +680,7 @@ function readImported(
  */
 const WHOLE_VALUE_INPUTS: ReadonlySet<string> = new Set(["insertFromPaste", "insertFromDrop"]);
 
-/** A drawn field's setter by its own name, `setNamespaces` for `namespaces`. */
+/** A drawn field's setter by its own name, `setApiPath` for `apiPath`. */
 type NamedFieldSetters = { readonly [F in BodyConnectionField as `set${Capitalize<F>}`]: (value: string) => void };
 
 function setterName(field: BodyConnectionField): string {
@@ -1658,17 +1659,23 @@ export function useConnectionForm({
       setSkipObjectScan(kept.skipObjectScan);
       setQueryTimeout(kept.queryTimeout);
       setPort(formOf(engine).defaultPort);
+      const config = formOf(engine);
       const imported = initialFieldValues();
+      // Each declared field the entry does not name starts as a new form's does.
+      const declared: Record<string, string> = { ...declaredFieldStarts(config) };
       for (const [field, value] of entry.fields) {
         if (isBodyConnectionField(field)) {
           imported[field] = value;
+        } else if (isDeclaredField(config, field)) {
+          declared[field] = value;
         } else {
-          importSetters[field](value);
+          // `readImported` admitted only a field the engine takes, so a field neither drawn by core's renderer nor
+          // declared by the engine is one of the fields the dialog lays out itself.
+          importSetters[field as Exclude<ImportedField, BodyConnectionField>](value);
         }
       }
       setFieldValues(imported);
-      // An import fills core's fields only; the engine's declared fields start as a new form's do.
-      setDeclaredValues(declaredFieldStarts(formOf(engine)));
+      setDeclaredValues(declared);
       revealAdvanced(engine, imported);
       const ssl = entry.ssl;
       if (ssl?.mode !== undefined) {
@@ -1753,7 +1760,7 @@ export function useConnectionForm({
         });
 
   /**
-   * Each drawn field's value and setter by its own name (`namespaces`, `setNamespaces`), derived from the record, for
+   * Each drawn field's value and setter by its own name (`apiPath`, `setApiPath`), derived from the record, for
    * a caller that reads one field: the dialog itself reads the record through `fieldValues` and `setFieldValue`.
    */
   const fieldsByName = {

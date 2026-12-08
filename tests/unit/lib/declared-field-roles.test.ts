@@ -231,13 +231,13 @@ describe("class and frames of a declared field", () => {
     // Framed by name, so one value in either field answers two digests.
     expect(await connectionFingerprint(withFields({ brokerLane: "5672" }), fields)).not.toBe(one);
     // Tagged frames: a value whose text is another field's frame is still another server.
-    expect(await connectionFingerprint(withFields({ brokerPort: "tlsServerName=a" }), fields)).not.toBe(
-      await connectionFingerprint(withFields({ tlsServerName: "a" }), fields),
+    expect(await connectionFingerprint(withFields({ brokerPort: "apiPath=a" }), fields)).not.toBe(
+      await connectionFingerprint(withFields({ apiPath: "a" }), fields),
     );
     // In declaration order, after core's tagged parts, each tagged `name=value` and length-framed, as the base framed
     // its AMQP port: the digest a reader computes by that rule.
-    const connection = withFields({ apiPath: "/k8s", tlsServerName: "tls", brokerPort: "5672", brokerLane: "b" });
-    const parts = [ENGINE, "mq.example", "15672", "", "", "", "", "", "", "", "apiPath=/k8s", "tlsServerName=tls"];
+    const connection = withFields({ apiPath: "/k8s", brokerPort: "5672", brokerLane: "b" });
+    const parts = [ENGINE, "mq.example", "15672", "", "", "", "", "", "", "", "apiPath=/k8s"];
     const framed = [...parts, "brokerPort=5672", "brokerLane=b"].map((value) => `${value.length}:${value}`).join("");
     expect(await connectionFingerprint(connection, fields)).toBe(createHash("sha256").update(framed).digest("hex"));
   });
@@ -346,6 +346,7 @@ describe("a field declared with no dialog", () => {
     class: fieldClass,
     cacheKey: roles.cacheKey ?? false,
     resolvable: roles.resolvable ?? false,
+    cosmetic: false,
     fingerprint: roles.fingerprint ?? false,
     agentIdentity: roles.agentIdentity ?? false,
     dialog,

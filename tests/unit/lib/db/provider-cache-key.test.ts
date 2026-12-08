@@ -257,7 +257,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
     ["warehouse", { ...base, warehouse: "analytics" }, { ...base, warehouse: "etl" }],
-    ["namespaces", { ...base, namespaces: "shop" }, { ...base, namespaces: "web" }],
     [
       "agentReadRoots",
       { ...base, agentReadRoots: ["nsu=urn:plant;s=A"] },
@@ -293,17 +292,25 @@ describe("providerCacheKey frames every public field that decides who a connecti
 });
 
 /**
- * The three public fields core framed in fixed places until their engines declared them for themselves (#3309):
- * Snowflake's sign-in method, BigQuery's location and S3's region. Each package declares its field with the cache key
- * role, so each still moves its engine's key, framed among the declared fields, and its former fixed place keeps the
- * empty text.
+ * The four public fields core framed in fixed places until their engines declared them for themselves (#3309):
+ * Snowflake's sign-in method, BigQuery's location, S3's region and Kubernetes' namespace list. Each package declares its
+ * field with the cache key role, so each still moves its engine's key, framed among the declared fields, and its former
+ * fixed place keeps the empty text.
  */
-describe("providerCacheKey frames the sign-in method, the location and the region their engines declare (#3309)", () => {
-  const MOVED = servingCommittedPackages("provider-snowflake", "provider-bigquery", "provider-s3");
+describe("providerCacheKey frames the sign-in method, the location, the region and the namespace list their engines declare (#3309)", () => {
+  const MOVED = servingCommittedPackages(
+    "provider-snowflake",
+    "provider-bigquery",
+    "provider-s3",
+    "provider-kubernetes",
+  );
   const rows: [string, string, string, string][] = [
     ["snowflake", "authMethod", "keypair", "pat"],
     ["bigquery", "location", "EU", "US"],
     ["s3", "region", "eu-central-1", "us-east-1"],
+    // Kubernetes' namespace list (#3309): a cached provider holds the list it was opened with, so a connection whose
+    // list changed must not be handed one that draws the old list.
+    ["kubernetes", "namespaces", "shop", "web"],
   ];
 
   test.each(rows)(

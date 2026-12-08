@@ -256,18 +256,6 @@ export interface DatabaseConnection {
    */
   apiPath?: string;
   /**
-   * The namespaces the object tree lists, on an engine whose connection group declares it, at most 1,000 DNS-1123
-   * labels separated by commas or spaces. When set, the provider makes no namespace list call, which a
-   * namespace-bound identity may not make. It changes what is shown, not which server is asked or as whom. Absent
-   * and empty are one value.
-   */
-  namespaces?: string;
-  /**
-   * The host name the server's certificate is checked against and sent as SNI, where it differs from Host, on an
-   * engine whose connection group declares it. Absent and empty mean Host, or the SSH tunnel's far end.
-   */
-  tlsServerName?: string;
-  /**
    * The contents of a PEM private key, PKCS#8 or PKCS#1, encrypted or not, on an engine whose connection group
    * declares it: the key a key-pair JWT is signed with, or a device's SSH key (#1724), since both hold the same
    * thing, a private key and its passphrase. Never a path: the provider reads no file. A secret. `ssl.clientKey` and

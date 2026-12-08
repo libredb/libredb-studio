@@ -159,8 +159,6 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   allowInsecureAuth: true,
   warehouse: true,
   apiPath: true,
-  namespaces: true,
-  tlsServerName: true,
   privateKey: true,
   privateKeyPassphrase: true,
   role: true,

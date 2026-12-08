@@ -72,8 +72,8 @@ export function catalogField(catalog: string | undefined): { catalog?: string } 
  * Core's fields only: a field an engine declares for itself is no member of `DatabaseConnection`, so it has no row
  * here. Every such field is read as `resolution`, from the engine's entry in the page's catalog
  * (`declaredFieldNames` in src/lib/catalog/client-catalog.ts), which each caller of `connectionResolutionKey` and
- * `resolveAgentRunConnectionId` hands in: no declared field is yet only cosmetic, and reading one that is as
- * resolution only reads a connection again, never another database as this one.
+ * `resolveAgentRunConnectionId` hands in, except a field its declaration states cosmetic, which that list leaves out,
+ * as this table reads a `cosmetic` row.
  *
  * `Record<keyof T, ...>` rather than a list of names, for the reason
  * `secret-fields.ts` gives about credentials: a list fails silently. Add a field
@@ -152,12 +152,9 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   privateKey: "resolution",
   privateKeyPassphrase: "resolution",
   role: "resolution",
-  // The API path and the TLS server name pick which cluster answers behind one host and port, so a copy
-  // differing in either reaches another cluster; a broker's path prefix, the same field, picks the broker the same way.
-  // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.
+  // The API path picks which cluster answers behind one host and port, so a copy differing in it reaches another
+  // cluster; a broker's path prefix, the same field, picks the broker the same way.
   apiPath: "resolution",
-  tlsServerName: "resolution",
-  namespaces: "cosmetic",
   ssl: "nested",
   sshTunnel: "nested",
 };

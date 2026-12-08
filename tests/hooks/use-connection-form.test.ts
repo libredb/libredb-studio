@@ -103,9 +103,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The planted engine that takes core's warehouse field.
   acmeformwarehouse: ["host", "port", "user", "password", "database", "warehouse"],
   bigquery: ["database", "schema", "password"],
-  // The planted engine that takes no user, its token being the password, and core's namespace list, API path and TLS
-  // server name.
-  acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
+  // The planted engine that takes no user, its token being the password, and core's API path.
+  acmeformcluster: ["host", "port", "password", "database", "apiPath"],
   // The broker address, an optional credential, the discovery filter in the Database field, and the consent to
   // send that credential without TLS. No namespaces, no API path, no TLS server name: those are another engine's
   // fields, and this row was a copy of its neighbour until an audit read it.
@@ -3991,14 +3990,15 @@ describe("a refusal's fix statement", () => {
 });
 
 /**
- * Core's namespace list, API path and TLS server name on a planted package engine whose field list takes them and no
- * user, rendered in a catalog that serves it: the mocked form answers its fields by type, as for every other engine of
- * this file.
+ * Core's API path on a planted package engine whose field list takes it and no user, rendered in a catalog that serves
+ * it: the mocked form answers its fields by type, as for every other engine of this file. Kubernetes' namespace list and
+ * TLS server name, fields its package declares for itself, are held over the published catalog in
+ * use-connection-form-kubernetes-fields.test.ts (#3309).
  */
 const CLUSTER_ENGINE = "acmeformcluster";
 const clusterCatalog = publishedPlantedClientCatalog([CLUSTER_ENGINE]).client;
 
-describe("an engine's namespace list, API path and TLS server name", () => {
+describe("an engine's API path", () => {
   const props = {
     isOpen: true,
     onClose: mock(() => {}),
@@ -4018,26 +4018,20 @@ describe("an engine's namespace list, API path and TLS server name", () => {
     return props.onConnect.mock.calls[0][0];
   };
 
-  test("buildConnection carries the three fields, as typed, for a type that takes them", async () => {
+  test("buildConnection carries the API path, as typed, for a type that takes it", async () => {
     const { result } = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
     act(() => result.current.setType(CLUSTER_ENGINE));
-    act(() => result.current.setNamespaces("shop, web"));
     act(() => result.current.setApiPath("/prefix/c-1"));
-    act(() => result.current.setTlsServerName("api.internal"));
     const connection = await saved(result);
-    expect([connection.namespaces, connection.apiPath, connection.tlsServerName]).toEqual([
-      "shop, web",
-      "/prefix/c-1",
-      "api.internal",
-    ]);
+    expect(connection.apiPath).toBe("/prefix/c-1");
     expect(connection).not.toHaveProperty("user");
   });
 
-  test("empty boxes write no key, and a type that does not take the fields drops them", async () => {
+  test("an empty box writes no key, and a type that does not take the field drops it", async () => {
     const empty = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
     act(() => empty.result.current.setType(CLUSTER_ENGINE));
     const blank = await saved(empty.result);
-    for (const field of ["namespaces", "apiPath", "tlsServerName"]) expect(blank).not.toHaveProperty(field);
+    expect(blank).not.toHaveProperty("apiPath");
 
     props.onConnect.mockClear();
     const switched = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
@@ -4047,45 +4041,29 @@ describe("an engine's namespace list, API path and TLS server name", () => {
     expect(await saved(switched.result)).not.toHaveProperty("apiPath");
   });
 
-  test("editing loads the stored fields, a connection without them shows empty boxes, and closing resets them", () => {
+  test("editing loads the stored path, a connection without one shows an empty box, and closing resets it", () => {
     const stored: DatabaseConnection = {
       id: "k1",
       name: "Cluster",
       type: CLUSTER_ENGINE as DatabaseConnection["type"],
       host: "gateway.internal",
       port: 443,
-      namespaces: "shop",
       apiPath: "/prefix/c-1",
-      tlsServerName: "api.internal",
       createdAt: new Date(),
     };
-    const bare: DatabaseConnection = {
-      ...stored,
-      id: "k2",
-      namespaces: undefined,
-      apiPath: undefined,
-      tlsServerName: undefined,
-    };
+    const bare: DatabaseConnection = { ...stored, id: "k2", apiPath: undefined };
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, editConnection: stored as DatabaseConnection | null },
       catalog: clusterCatalog,
     });
-    expect([result.current.namespaces, result.current.apiPath, result.current.tlsServerName]).toEqual([
-      "shop",
-      "/prefix/c-1",
-      "api.internal",
-    ]);
+    expect(result.current.apiPath).toBe("/prefix/c-1");
     rerender({ ...props, editConnection: bare });
-    expect([result.current.namespaces, result.current.apiPath, result.current.tlsServerName]).toEqual(["", "", ""]);
+    expect(result.current.apiPath).toBe("");
     act(() => result.current.setApiPath("/x"));
     rerender({ ...props, isOpen: false });
     rerender({ ...props, isOpen: true, editConnection: null });
     expect(result.current.apiPath).toBe("");
-    expect([
-      CONNECTION_FORM_DEFAULTS.namespaces,
-      CONNECTION_FORM_DEFAULTS.apiPath,
-      CONNECTION_FORM_DEFAULTS.tlsServerName,
-    ]).toEqual(["", "", ""]);
+    expect(CONNECTION_FORM_DEFAULTS.apiPath).toBe("");
   });
 });
 

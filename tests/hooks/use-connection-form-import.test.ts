@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import { DECLARING_ENGINE, publishedDeclaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -279,6 +280,46 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(result.current.testResult?.tone).toBe("success");
   });
 
+  test("an engine that declares fields of its own takes them, a choice its declared select offers among them (#3309)", () => {
+    const tenantPhrase = randomUUID();
+    const { result } = renderForm(null, publishedDeclaredFieldsCatalog());
+    act(() => result.current.setType(DECLARING_ENGINE));
+    act(() =>
+      result.current.applyImported(
+        entry({ fields: { host: "db.example", tenantRegion: "us", tenantPhrase, viewNote: "imported" } as never }),
+      ),
+    );
+    expect(result.current.testResult?.tone).toBe("success");
+    expect(result.current.host).toBe("db.example");
+    // Each declared field the entry gives is filled, and each it does not give starts as a new form's does.
+    expect(result.current.declaredValues).toEqual({
+      tenantRegion: "us",
+      tenantPhrase,
+      routeMap: "",
+      viewNote: "imported",
+      planNote: "",
+    });
+  });
+
+  test("Kubernetes takes {tlsServerName}, a field its package declares for itself, and a save writes it (#3309)", async () => {
+    const { result, onConnect } = renderForm();
+    act(() => result.current.setType("kubernetes"));
+    act(() =>
+      result.current.applyImported(
+        entry({ fields: { host: "api.cluster.internal", port: "6443", tlsServerName: "kubernetes" } as never }),
+      ),
+    );
+    expect(result.current.testResult?.tone).toBe("success");
+    expect(result.current.declaredValues.tlsServerName).toBe("kubernetes");
+    expect(result.current.declaredValues.namespaces).toBe("");
+    act(() => result.current.setSSLMode("verify-system"));
+    await act(async () => {
+      await result.current.handleConnect();
+    });
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onConnect.mock.calls[0]?.[0]).toMatchObject({ tlsServerName: "kubernetes" });
+  });
+
   test("the choices about how to connect are kept: read-only, the object scan and the query timeout", async () => {
     // A guarded grant, so the form writes the mode it keeps.
     const { result, onConnect } = renderForm(
@@ -452,6 +493,19 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
     );
     expect(result.current.testResult).toEqual({ tone: "error", message: FIELD });
     expect([result.current.allowInsecureAuth, result.current.host]).toEqual([false, "kept.example"]);
+  });
+
+  test("a choice the type's declared select does not offer (#3309)", () => {
+    const { result } = renderForm(null, publishedDeclaredFieldsCatalog());
+    act(() => result.current.setType(DECLARING_ENGINE));
+    act(() => result.current.applyImported(entry({ fields: { tenantRegion: "apac" } as never })));
+    expect(result.current.testResult).toEqual({
+      tone: "error",
+      message:
+        "The imported entry gives a value that is not text, or a choice this connection type does not offer, so nothing was filled.",
+    });
+    // Nothing is filled: the select keeps a new form's start, its absent value, since it offers no None.
+    expect(result.current.declaredValues.tenantRegion).toBe("eu");
   });
 
   test("an edited connection is never filled", () => {

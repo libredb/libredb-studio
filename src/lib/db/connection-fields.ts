@@ -48,11 +48,8 @@ export type ConnectionField =
   // user's default warehouse when empty.
   | "warehouse"
   // A cluster API's server path prefix (a management proxy's per-cluster path), which a message broker also takes
-  // as its Path prefix, and, for the cluster API only, the namespaces the tree lists and the TLS server name, three
-  // text boxes.
+  // as its Path prefix, one text box.
   | "apiPath"
-  | "namespaces"
-  | "tlsServerName"
   // The pasted private key and its passphrase for a key pair, and the role every statement runs as.
   | "privateKey"
   | "privateKeyPassphrase"
@@ -223,9 +220,7 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     control: VERBATIM_MONO,
   },
   warehouse: { slot: "body", save: "typed", label: "Warehouse", icon: "server", control: VERBATIM_MONO },
-  namespaces: { slot: "body", save: "typed", label: "Namespaces", icon: "database", control: UNCHECKED_MONO },
   apiPath: { slot: "body", save: "typed", label: "API path", icon: "server", control: UNCHECKED_MONO },
-  tlsServerName: { slot: "body", save: "typed", label: "TLS server name", icon: "server", control: UNCHECKED_MONO },
   schema: {
     slot: "body",
     save: "nonEmpty",

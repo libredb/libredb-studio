@@ -174,6 +174,27 @@ describe("which connection a run may be started on", () => {
     expect(startableS3({ region: undefined })).toBeNull();
   });
 
+  test("a Kubernetes copy listing other namespaces is startable by the seed id, and one naming another TLS server name is not, since Kubernetes declares both for itself and the namespace list as cosmetic (#3309)", () => {
+    // The namespace list changes only which namespaces the tree draws; the TLS server name picks which cluster answers
+    // behind one host and port. The page's catalog leaves the cosmetic field out of the names a key reads.
+    const declared = declaredFieldNames(publishedClientCatalog(), "kubernetes");
+    expect(declared).toEqual(["tlsServerName"]);
+    const server = descriptor({
+      type: "kubernetes",
+      port: 6443,
+      namespaces: "shop",
+      tlsServerName: "api.cluster.internal",
+    } as Partial<ManagedConnectionPayload>);
+    const startableKubernetes = (edits: Record<string, unknown>) =>
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+        .id;
+    expect(startableKubernetes({})).toBe("seed:sales");
+    expect(startableKubernetes({ namespaces: "shop billing" })).toBe("seed:sales");
+    expect(startableKubernetes({ namespaces: undefined })).toBe("seed:sales");
+    expect(startableKubernetes({ tlsServerName: "other.cluster.internal" })).toBeNull();
+    expect(startableKubernetes({ tlsServerName: undefined })).toBeNull();
+  });
+
   // The field a hand-written comparison forgets: it changes which role the agent
   // executes as, which is the whole point of the least-privilege profile (#328).
   test("a copy carrying its own agent credentials is not startable", () => {

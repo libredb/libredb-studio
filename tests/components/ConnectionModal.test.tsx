@@ -143,8 +143,6 @@ const mockSetReadOnly = mock(() => {});
 const mockSetAllowInsecureAuth = mock(() => {});
 const mockSetWarehouse = mock(() => {});
 const mockSetApiPath = mock(() => {});
-const mockSetNamespaces = mock(() => {});
-const mockSetTlsServerName = mock(() => {});
 const mockSetRegion = mock(() => {});
 const mockSetAmqpPort = mock(() => {});
 const mockSetSaslMechanism = mock(() => {});
@@ -179,10 +177,6 @@ function getDefaultForm() {
     setWarehouse: mockSetWarehouse,
     apiPath: "",
     setApiPath: mockSetApiPath,
-    namespaces: "",
-    setNamespaces: mockSetNamespaces,
-    tlsServerName: "",
-    setTlsServerName: mockSetTlsServerName,
     setRegion: mockSetRegion,
     setAmqpPort: mockSetAmqpPort,
     setAuthMethod: mockSetAuthMethod,
@@ -349,8 +343,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // A planted engine that declares a region field for itself, as S3's package does (#3309), and takes the consent to
   // plain HTTP.
   acmeformregion: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
-  // A planted engine that takes core's namespace list, API path and TLS server name, and no user.
-  acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
+  // A planted engine that takes core's API path, and no user.
+  acmeformcluster: ["host", "port", "password", "database", "apiPath"],
   rabbitmq: ["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"],
   // A planted engine addressed by an account name alone, signing in by a key pair or a token chosen in a select it
   // declares for itself, as Snowflake's package does (#3309).
@@ -580,21 +574,17 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Ticked, Studio connects to this host over plain HTTP, and every name and value it reads travels in the clear.",
     },
   },
-  // A planted engine that takes core's namespace list, API path and TLS server name, with copy of its own for each.
+  // A planted engine that takes core's API path, with copy of its own for it.
   acmeformcluster: {
     fieldLabels: {
       host: "Server",
       password: "Token",
       database: "Default namespace",
-      namespaces: "Namespaces",
       apiPath: "API path",
-      tlsServerName: "TLS server name",
     },
     fieldPlaceholders: { database: "default" },
     fieldHints: {
-      namespaces: "Optional: the namespaces the tree lists, separated by commas or spaces.",
       apiPath: "Optional: a path every request goes under.",
-      tlsServerName: "Optional: the name the server's certificate is checked against, when it differs from Host.",
     },
   },
   // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one. The AMQP port is a field
@@ -2295,17 +2285,13 @@ describe("ConnectionModal", () => {
   });
 });
 
-describe("ConnectionModal: an engine's namespace list, API path and TLS server name", () => {
+describe("ConnectionModal: an engine's API path", () => {
   afterEach(() => {
     cleanup();
     mockFormOverrides = {};
   });
 
-  test.each([
-    ["namespaces", "Namespaces", "shop, web", "shop", mockSetNamespaces],
-    ["apiPath", "API path", "/prefix/c-1", "/prefix/c-2", mockSetApiPath],
-    ["tlsServerName", "TLS server name", "api.internal", "server.internal", mockSetTlsServerName],
-  ] as const)(
+  test.each([["apiPath", "API path", "/prefix/c-1", "/prefix/c-2", mockSetApiPath]] as const)(
     "draws the %s box only for an engine whose field list takes it, labelled and hinted from its declaration",
     (field, label, value, typed, setter) => {
       mockFormOverrides = { type: "acmeformcluster", [field]: value };

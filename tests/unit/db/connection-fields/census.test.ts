@@ -95,8 +95,6 @@ describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", ()
         .map((name) => [name, takers.get(name)?.[0]]),
     );
     expect(single).toEqual({
-      namespaces: "kubernetes",
-      tlsServerName: "kubernetes",
       authSource: "mongodb",
       apiKeyId: "elasticsearch",
       apiKeySecret: "elasticsearch",

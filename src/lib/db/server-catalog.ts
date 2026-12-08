@@ -162,10 +162,10 @@ import type {
   ComposedStatementLanguageData,
   CredentialWarning,
   EngineDeclaration,
-  FieldName,
   ImplicitCommit,
   Presentation,
   ProviderManifest,
+  RefusedField,
   SqlStatements,
   TlsMode,
 } from "@libredb/provider-sdk/manifest";
@@ -217,7 +217,7 @@ export interface EngineConnectionTables {
   /** The fields the engine takes, each of the contract's closed vocabulary or one the engine declares for itself. */
   readonly fields: EngineDeclaration["connection"]["fields"];
   readonly seedOnly: SeedOnlyTemplate | null;
-  readonly refused: Readonly<Partial<Record<FieldName, string>>>;
+  readonly refused: Readonly<Partial<Record<RefusedField["field"], string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];
   /** The TLS modes the engine takes, the declaration's `connection.tls.modes`, which its open context reads. */
   readonly tlsModes: readonly TlsMode[];

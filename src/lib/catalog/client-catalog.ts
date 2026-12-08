@@ -346,14 +346,17 @@ export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngi
 
 /**
  * The names of the connection fields the engine `value` names in `catalog` declares for itself
- * (`client.connection.declaredFields`), in declaration order: what a connection of that engine holds beside core's
- * fields that decides where it reaches, so the payload's resolution key reads them (`connectionResolutionKey` in
- * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, and
- * for a value `catalog` does not serve, whose connection is read by core's fields alone.
+ * (`client.connection.declaredFields`), in declaration order, less each field its declaration states cosmetic: what a
+ * connection of that engine holds beside core's fields that decides where it reaches, so the payload's resolution key
+ * reads them (`connectionResolutionKey` in src/hooks/use-connection-payload.ts). A cosmetic field changes only how the
+ * connection is presented, so an editable seed copy differing in it alone still resolves to its seed. Empty for an
+ * engine that declares none, and for a value `catalog` does not serve, whose connection is read by core's fields alone.
  */
 export function declaredFieldNames(catalog: ClientCatalog, value: unknown): readonly string[] {
   const engine = engineOf(catalog, value);
-  return engine === null ? [] : engine.client.connection.declaredFields.map(({ name }) => name);
+  return engine === null
+    ? []
+    : engine.client.connection.declaredFields.filter(({ cosmetic }) => !cosmetic).map(({ name }) => name);
 }
 
 /**

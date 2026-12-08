@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-one identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -136,13 +136,9 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // A role, a name the server itself prints in its errors and its query history. It decides what the
   // statements may do once signed in and grants nothing on its own; the key or token that signs in is the secret.
   role: "public",
-  // A cluster's or a broker's server path prefix, a list of namespace names and a certificate host
-  // name. Each says where requests go or what the tree shows; the credential that authenticates them is classified
-  // above or under ssl. The path and the certificate host name are identity: the path picks the cluster or broker
-  // behind one host, and the name is what the server certificate is checked against.
+  // A cluster's or a broker's server path prefix. It says where requests go; the credential that authenticates them is
+  // classified above or under ssl. Identity: the path picks the cluster or broker behind one host.
   apiPath: "identity",
-  namespaces: "public",
-  tlsServerName: "identity",
   managed: "public",
   seedId: "public",
   agentUser: "identity",

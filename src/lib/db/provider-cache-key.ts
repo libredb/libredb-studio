@@ -226,9 +226,6 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   and so which servers receive the password and which warehouse the cloud service resumes and bills, so a connection
  *   naming another warehouse must not be handed a provider whose requests name this one. The fingerprint does not frame
  *   it, and `connectionIdentity` leaves it out on purpose: it picks compute, not the catalog.
- * - `namespaces` decides which namespaces a cluster API provider lists as containers, and a cached provider holds the
- *   list it was opened with, so a connection whose list changed must not be handed one that draws the old list. It
- *   changes no identity: the fingerprint and `connectionIdentity` leave it out.
  * - `agentReadRoots` decides which nodes an agent or MCP read proves readable, so a connection whose root list
  *   changed must not be handed a handle opened under the old list, whatever its engine's grant states. Framed as one JSON array, so where one root ends
  *   is part of the key. It changes no identity: the fingerprint and `connectionIdentity` leave it out.
@@ -289,8 +286,8 @@ async function credentialDigest(
     // that frames a field of its own does so in the eleventh part.
     "",
     "",
-    connection.namespaces ?? "",
-    // A place a core field once held, kept as the empty text for the same reason.
+    // Two places core fields once held, kept as the empty text for the same reason.
+    "",
     "",
     connection.privateKey ?? "",
     connection.privateKeyPassphrase ?? "",

@@ -266,7 +266,7 @@ const SINGLE_ENGINE_KAFKA_SEED_IDS = SINGLE_ENGINE_NAMES.flatMap((field) => [
  * field vocabulary, so a record of one of them that holds its field is classified only by its package, and another
  * engine's record holding one of the names holds a stray text key.
  */
-const MOVED_TYPES: readonly SingleEngineType[] = ["snowflake", "bigquery", "s3"];
+const MOVED_TYPES: readonly SingleEngineType[] = ["snowflake", "bigquery", "s3", "kubernetes"];
 
 /** The names the engines of `MOVED_TYPES` declare for themselves, in the capture's order. */
 const MOVED_NAMES: readonly string[] = MOVED_TYPES.flatMap((type) => SINGLE_ENGINE_FIELDS[type]);
@@ -278,6 +278,10 @@ const movedNamesOf = (record: CorpusRecord): string[] =>
 /** Whether `record` is of an engine of `MOVED_TYPES` and holds the field it declares for itself. */
 const holdsOwnMovedField = (record: CorpusRecord): boolean =>
   (MOVED_TYPES as readonly string[]).includes(record.stored.type as string) && movedNamesOf(record).length > 0;
+
+/** Whether `record` holds a moved name core stored as identity, bound into every sealed value of the record on the base. */
+const holdsMovedIdentityName = (record: CorpusRecord): boolean =>
+  movedNamesOf(record).some((name) => (IDENTITY_SINGLE_ENGINE_NAMES as readonly string[]).includes(name));
 
 /** Whether `record` holds a moved name its engine does not declare, a stray text key of the record now. */
 const holdsStrayMovedName = (record: CorpusRecord): boolean =>
@@ -1401,10 +1405,11 @@ describe("the stored records of the eleven connection field names one engine sta
     }
   });
 
-  test("a Snowflake, BigQuery or S3 record that holds the field its engine declares for itself is kept exactly as stored while its package is not served, and opens as on the base once it is", () => {
+  test("a Snowflake, BigQuery, S3 or Kubernetes record that holds a field its engine declares for itself is kept exactly as stored while its package is not served, and opens as on the base once it is", () => {
     const records = CORPUS.records.filter(holdsOwnMovedField);
     expect(records.map((record) => record.stored.id)).toEqual([
       "corpus-bigquery",
+      "corpus-kubernetes",
       "corpus-s3",
       "corpus-snowflake",
       "snowflake-every",
@@ -1416,6 +1421,9 @@ describe("the stored records of the eleven connection field names one engine sta
       "s3-every",
       "s3-empty",
       "seed:s3",
+      "kubernetes-every",
+      "kubernetes-empty",
+      "seed:kubernetes",
     ]);
     for (const record of records) {
       const id = record.stored.id;
@@ -1445,7 +1453,7 @@ describe("the stored records of the eleven connection field names one engine sta
     }
   });
 
-  test("each record of the nine engines has the base's fingerprint, agent identity and provider cache key, except the provider cache key of a record holding a moved field and the agent identity of a Snowflake record holding a role beside its sign-in method", async () => {
+  test("each record of the nine engines has the base's fingerprint, agent identity and provider cache key, except the provider cache key of a record holding a moved field and the agent identity of a Snowflake record holding a role beside its sign-in method or a Kubernetes record holding a TLS server name", async () => {
     installBundledPackages();
     const keyMoved: string[] = [];
     const identityMoved: string[] = [];
@@ -1454,7 +1462,8 @@ describe("the stored records of the eleven connection field names one engine sta
       const { opened } = readBack(record);
       const frames = { ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) };
       const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
-      // The server fingerprint never framed a moved name, so it is the base's for every record.
+      // The server fingerprint frames Kubernetes' TLS server name tagged at the declared place, right after the API path,
+      // where the base framed it, and no other moved name, so it is the base's for every record (A4).
       expect({ id, fingerprint: frames.fingerprint }).toEqual({ id, fingerprint: base.fingerprint });
       if (frames.providerKey === base.providerKey) {
         expect({ id, providerKey: frames.providerKey }).toEqual({ id, providerKey: base.providerKey });
@@ -1473,11 +1482,15 @@ describe("the stored records of the eleven connection field names one engine sta
       "seed:bigquery",
       "s3-every",
       "seed:s3",
+      "kubernetes-every",
+      "seed:kubernetes",
     ]);
     // The agent identity frames the sign-in method and the location tagged at the declared place, before the role,
     // where the base framed both after it: a Snowflake record holding a role beside its sign-in method moves once, and a
-    // BigQuery record with a location, which takes no role, keeps the base's identity (A3). The region was never in it.
-    expect(identityMoved).toEqual(["snowflake-every", "seed:snowflake"]);
+    // BigQuery record with a location, which takes no role, keeps the base's identity (A3). The region and the namespace
+    // list were never in it. The TLS server name leaves its place of its own, now the empty text, for the tagged
+    // declared place, so a Kubernetes record holding one moves once, and one with the empty name keeps its identity.
+    expect(identityMoved).toEqual(["snowflake-every", "seed:snowflake", "kubernetes-every", "seed:kubernetes"]);
   });
 
   test("a record of another engine holding one of the eleven names keeps its digest, opens its sealed values, reads the name as stored and has the base's frames, while the name is core's", async () => {
@@ -1512,14 +1525,18 @@ describe("the stored records of the eleven connection field names one engine sta
     }
   });
 
-  test("a record of another engine holding a sign-in method, a location or a region keeps its digest and opens its password, and has the name omitted as a stray text key, an answer the corpus expects to change (A2)", async () => {
+  test("a record of another engine holding a sign-in method, a location, a region or a namespace list keeps its digest and opens its password, and has the name omitted as a stray text key, an answer the corpus expects to change (A2)", async () => {
     const records = CORPUS.records.filter(
-      (record) => SINGLE_ENGINE_STRAY_IDS.includes(record.stored.id as string) && holdsStrayMovedName(record),
+      (record) =>
+        SINGLE_ENGINE_STRAY_IDS.includes(record.stored.id as string) &&
+        holdsStrayMovedName(record) &&
+        !holdsMovedIdentityName(record),
     );
     expect(records.map((record) => record.stored.id)).toEqual([
       "postgres-authMethod",
       "postgres-location",
       "postgres-region",
+      "postgres-namespaces",
     ]);
     installBundledPackages();
     for (const record of records) {
@@ -1541,15 +1558,64 @@ describe("the stored records of the eleven connection field names one engine sta
       expect({ id, readable: Object.hasOwn(answer.readable, field as string) }).toEqual({ id, readable: false });
       // The fingerprint never framed the name. The provider cache key framed it at a place of its own, now the empty
       // text, so the key moves (A5); the agent identity framed the sign-in method and the location tagged, now
-      // nowhere, so it moves for those two and keeps the base's bytes for the region, which it never framed (A3).
+      // nowhere, so it moves for those two and keeps the base's bytes for the region and the namespace list, which it
+      // never framed (A3).
       const frames = { ...(await frameRolesOf(answer.opened)), providerKey: await providerCacheKey(answer.opened) };
       const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
       expect({ id, fingerprint: frames.fingerprint }).toEqual({ id, fingerprint: base.fingerprint });
       expect({ id, providerKeyMoved: frames.providerKey !== base.providerKey }).toEqual({ id, providerKeyMoved: true });
       expect({ id, identityMoved: frames.agentIdentity !== base.agentIdentity }).toEqual({
         id,
-        identityMoved: field !== "region",
+        identityMoved: field !== "region" && field !== "namespaces",
       });
+    }
+  });
+
+  test("a version 2 record of another engine holding a TLS server name, even the empty one, no longer matches the digest its password was sealed under, so the password does not open, an answer the corpus expects to change (A2)", async () => {
+    const records = CORPUS.records.filter(
+      (record) =>
+        SINGLE_ENGINE_STRAY_IDS.includes(record.stored.id as string) &&
+        holdsStrayMovedName(record) &&
+        holdsMovedIdentityName(record),
+    );
+    expect(records.map((record) => record.stored.id)).toEqual([
+      "postgres-tlsServerName",
+      "postgres-tlsServerName-empty",
+    ]);
+    installBundledPackages();
+    for (const record of records) {
+      const id = record.stored.id;
+      const answer = readBack(record);
+      // The base bound the name into the record's identity as core's identity field; PostgreSQL declares no such
+      // field, so the identity leaves it out and its digest is another one.
+      expect({ id, inBase: Object.hasOwn(JSON.parse(record.identity), "tlsServerName") }).toEqual({ id, inBase: true });
+      expect({ id, inIdentity: Object.hasOwn(JSON.parse(answer.identity), "tlsServerName") }).toEqual({
+        id,
+        inIdentity: false,
+      });
+      expect({ id, digestMoved: answer.digest !== record.digest }).toEqual({ id, digestMoved: true });
+      // The password, sealed under the base's digest, does not open; a name that holds text, a stray text key unsealed,
+      // is read as a plaintext value, which the retired version 1 state does not accept, so it is omitted too, and the
+      // empty name is no value to omit (measured).
+      const held = record.stored.tlsServerName !== "";
+      expect({ id, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        omitted: [
+          { id, path: "password", reason: "unopenable" },
+          ...(held ? [{ id, path: "tlsServerName", reason: "retired" as const }] : []),
+        ],
+        opened: {},
+      });
+      // The fingerprint framed the name tagged and the agent identity at a place of its own, now the empty text, so
+      // both move for a name that holds a value and keep the base's bytes for the empty one, which neither framed
+      // (A3, A4). The provider cache key frames the fingerprint, so it moves with it.
+      const frames = { ...(await frameRolesOf(answer.opened)), providerKey: await providerCacheKey(answer.opened) };
+      const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
+      expect({
+        id,
+        fingerprintMoved: frames.fingerprint !== base.fingerprint,
+        identityMoved: frames.agentIdentity !== base.agentIdentity,
+      }).toEqual({ id, fingerprintMoved: held, identityMoved: held });
     }
   });
 
