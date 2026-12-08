@@ -336,13 +336,10 @@
                 "char",
                 "varchar"
               ],
-              "integer": [],
               "numeric": [
                 "numeric",
                 "decimal"
-              ],
-              "timestamp": [],
-              "binary": []
+              ]
             },
             "floatType": {
               "source": "^(double precision|float)$",

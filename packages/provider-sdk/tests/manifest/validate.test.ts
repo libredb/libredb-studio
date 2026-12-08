@@ -1394,7 +1394,7 @@ describe("schema refusals", () => {
       "sqlWriting.export.typeVocabulary.bareTypeFamily",
       (m) => vocabularyOf(m).bareTypeFamily,
       `${VOCABULARY}/bareTypeFamily`,
-      ["text", "integer", "numeric", "timestamp", "binary"],
+      ["text", "numeric"],
     ),
     ...missingRows(
       "sqlWriting.export.typeVocabulary.floatType",
@@ -13533,6 +13533,16 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
       (engine) => delete writingFactsOf(engine).export.typeVocabulary.bareTypeFamily.boolean,
       (engine) => (writingFactsOf(engine).export.typeVocabulary.bareTypeFamily.boolean = []),
     ],
+    // An engine whose result carries every integer, timestamp or binary type's parameters, or has no such type, leaves
+    // the family out.
+    ...(["integer", "timestamp", "binary"] as const).map(
+      (kind) =>
+        [
+          `sqlWriting/export/typeVocabulary/bareTypeFamily/${kind}`,
+          (engine: Json) => delete writingFactsOf(engine).export.typeVocabulary.bareTypeFamily[kind],
+          (engine: Json) => (writingFactsOf(engine).export.typeVocabulary.bareTypeFamily[kind] = []),
+        ] as const,
+    ),
     [
       "sqlWriting/export/createTableKey",
       (engine) => delete writingFactsOf(engine).export.createTableKey,

@@ -6920,14 +6920,21 @@
       "additionalProperties": false
     },
     "typeFamilies": {
-      "description": "The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind, but boolean, which is left out where no name is a boolean.",
+      "description": "The bare declared type names of each inferred kind, each name under one kind only: an empty list where no name is text or numeric, and each of integer, boolean, timestamp and binary left out where no name is of that kind.",
       "type": "object",
       "properties": {
         "text": {
           "$ref": "#/$defs/declaredTypeNames"
         },
         "integer": {
-          "$ref": "#/$defs/declaredTypeNames"
+          "description": "The bare declared type names of the integer kind, each once; left out where no name is of the integer kind.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredTypeName"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
         },
         "numeric": {
           "$ref": "#/$defs/declaredTypeNames"
@@ -6943,13 +6950,27 @@
           "uniqueItems": true
         },
         "timestamp": {
-          "$ref": "#/$defs/declaredTypeNames"
+          "description": "The bare declared type names of the timestamp kind, each once; left out where no name is of the timestamp kind.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredTypeName"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
         },
         "binary": {
-          "$ref": "#/$defs/declaredTypeNames"
+          "description": "The bare declared type names of the binary kind, each once; left out where no name is of the binary kind.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/declaredTypeName"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
         }
       },
-      "required": ["text", "integer", "numeric", "timestamp", "binary"],
+      "required": ["text", "numeric"],
       "additionalProperties": false
     },
     "declaredTypeNames": {
