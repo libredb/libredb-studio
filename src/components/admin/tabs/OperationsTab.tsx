@@ -77,6 +77,12 @@ import {
   type UnavailableNotice,
 } from "@/lib/connection-availability";
 import { useToast } from "@/hooks/use-toast";
+import {
+  CONFIRMATION_REFUSED_TITLE,
+  confirmationRefusal,
+  raisedOn,
+  type RaisedOn,
+} from "@/lib/confirmation-connection";
 
 /**
  * The per-row maintenance controls this tab can render, in display order, with the
@@ -225,6 +231,8 @@ interface DeclaredCard {
 /** One opening of a declared card's typed dialog, keyed so that every opening mounts a fresh dialog. */
 interface TypedDialogOpening {
   card: DeclaredCard;
+  /** The connection shown when it opened: the name the dialog asks for, and the only connection it runs on. */
+  raisedOn: RaisedOn | null;
   /** False keeps the dialog in place while it animates out. */
   open: boolean;
   key: number;
@@ -325,7 +333,12 @@ export function OperationsTab() {
   if (savedNotice === undefined && connections.length > 0)
     setSavedNotice(savedConnectionNotice(engineCatalog, connections, savedId));
   const [operationLog, setOperationLog] = useState<OperationLogEntry[]>([]);
-  const [confirmKill, setConfirmKill] = useState<ActiveSessionDetails | null>(null);
+  // Each pending confirmation below records the connection shown when it opened (`raisedOn`), and its confirm handler
+  // sends nothing when the tab shows another one by then: a held connection that leaves the list is replaced during
+  // render with no act of the operator, so the dialog's answer was given about the first (U203).
+  const [confirmKill, setConfirmKill] = useState<{ session: ActiveSessionDetails; raisedOn: RaisedOn | null } | null>(
+    null,
+  );
   const confirmKillReturnFocus = useReturnFocus();
   const [killingPid, setKillingPid] = useState<number | string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -334,14 +347,19 @@ export function OperationsTab() {
   const [typedDialog, setTypedDialog] = useState<TypedDialogOpening | null>(null);
   const [typedDialogOpenings, setTypedDialogOpenings] = useState(0);
   // A whole-database run waiting for its confirmation (#1438), with the name its card gave it.
-  const [confirmGlobal, setConfirmGlobal] = useState<{ type: MaintenanceOperation; name: string } | null>(null);
+  const [confirmGlobal, setConfirmGlobal] = useState<{
+    type: MaintenanceOperation;
+    name: string;
+    raisedOn: RaisedOn | null;
+  } | null>(null);
   const confirmGlobalReturnFocus = useReturnFocus();
   // A per-row operation's dialog, keyed per opening the same way (spec 3.11).
-  const [entityDialog, setEntityDialog] = useState<EntityDialogOpening | null>(null);
+  const [entityDialog, setEntityDialog] = useState<(EntityDialogOpening & { raisedOn: RaisedOn | null }) | null>(null);
   const [entityDialogOpenings, setEntityDialogOpenings] = useState(0);
   // A confirmation asks about the connection it was opened on. When the tab draws no sections, with no connection or
   // with one whose type names no provider (FND-1), the dialogs are not drawn either, so each pending confirmation is
-  // dropped here, during render as for `shownId`: kept, it would open again over the next connection picked.
+  // dropped here, during render as for `shownId`: kept, it would open again over the next connection picked. One still
+  // drawn over another connection is refused when it is confirmed (`refusedConfirmation`).
   const drawsSections = selectedConnection !== null && selectedRefusal === null;
   if (
     !drawsSections &&
@@ -551,6 +569,13 @@ export function OperationsTab() {
     if (savedNotice) toast({ ...savedNotice, variant: "destructive", id: "saved-connection-unavailable" });
   }, [savedNotice, toast]);
 
+  // The connection a confirmation opened now is raised on. The confirmation controls are drawn only with the sections,
+  // so a connection is shown whenever one opens; the type still allows none, and `confirmationRefusal` answers that.
+  const shownRaisedOn = (): RaisedOn | null => (selectedConnection === null ? null : raisedOn(selectedConnection));
+  // Why a confirmation raised on `raised` must not run on the connection shown now, or null when it may.
+  const refusedConfirmation = (raised: RaisedOn | null): string | null =>
+    confirmationRefusal(raised, selectedConnection);
+
   const handleConnectionChange = (id: string) => {
     const conn = connections.find((c) => c.id === id);
     // A pick of a connection whose type names no provider is refused by name and changes
@@ -627,7 +652,7 @@ export function OperationsTab() {
   const handleRunMaintenance = async (type: MaintenanceOperation, target?: string, container?: string) => {
     const typedCard = target === undefined ? declaredCards.find((card) => card.type === type && card.typed) : undefined;
     if (typedCard !== undefined) {
-      setTypedDialog({ card: typedCard, open: true, key: typedDialogOpenings });
+      setTypedDialog({ card: typedCard, open: true, key: typedDialogOpenings, raisedOn: shownRaisedOn() });
       setTypedDialogOpenings(typedDialogOpenings + 1);
       return;
     }
@@ -635,37 +660,55 @@ export function OperationsTab() {
     // resource-intensive, and on one engine "Run Reindex" is REINDEX DATABASE, which locks every
     // table; terminating one session already asked, and these sent on the first click.
     if (target === undefined) {
-      setConfirmGlobal({ type, name: globalNames[type] ?? type.toUpperCase() });
+      setConfirmGlobal({ type, name: globalNames[type] ?? type.toUpperCase(), raisedOn: shownRaisedOn() });
       return;
     }
     const entity = entityRequest(capabilities, type, target, container);
     if (entity !== null) {
-      setEntityDialog({ request: entity, open: true, key: entityDialogOpenings });
+      setEntityDialog({ request: entity, open: true, key: entityDialogOpenings, raisedOn: shownRaisedOn() });
       setEntityDialogOpenings(entityDialogOpenings + 1);
       return;
     }
     await runMaintenanceNow(type, target, container);
   };
 
-  // The whole-database confirmation's own button (#1438): the run it was opened for, once.
+  // A plain confirmation closes on its own button, so a refusal is said in a notification, and the Operation Log
+  // records nothing, since nothing was sent.
+  const raiseRefusal = (refusal: string) => {
+    toast({ title: CONFIRMATION_REFUSED_TITLE, description: refusal, variant: "destructive" });
+  };
+
+  // The whole-database confirmation's own button (#1438): the run it was opened for, once, and only on the connection
+  // it was opened on.
   const handleConfirmGlobal = async () => {
     if (!confirmGlobal) return;
     setConfirmGlobal(null);
+    const refusal = refusedConfirmation(confirmGlobal.raisedOn);
+    if (refusal !== null) {
+      raiseRefusal(refusal);
+      return;
+    }
     await runMaintenanceNow(confirmGlobal.type);
   };
 
   const handleKillClick = (session: ActiveSessionDetails) => {
-    setConfirmKill(session);
+    setConfirmKill({ session, raisedOn: shownRaisedOn() });
   };
 
   const handleConfirmKill = async () => {
     if (!confirmKill) return;
-    setKillingPid(confirmKill.pid);
+    const { session } = confirmKill;
     setConfirmKill(null);
+    const refusal = refusedConfirmation(confirmKill.raisedOn);
+    if (refusal !== null) {
+      raiseRefusal(refusal);
+      return;
+    }
+    setKillingPid(session.pid);
     const start = Date.now();
-    const success = await killSession(confirmKill.pid);
+    const success = await killSession(session.pid);
     const duration = Date.now() - start;
-    addLogEntry("KILL", `PID:${confirmKill.pid}`, success ? "success" : "failure", duration);
+    addLogEntry("KILL", `PID:${session.pid}`, success ? "success" : "failure", duration);
     setKillingPid(null);
   };
 
@@ -1349,13 +1392,13 @@ export function OperationsTab() {
             <AlertDialogTitle className="text-fg">Terminate Session?</AlertDialogTitle>
             <AlertDialogDescription className="text-fg-tertiary">
               Are you sure you want to terminate session{" "}
-              <span className="font-mono font-bold text-fg">{confirmKill?.pid}</span>
+              <span className="font-mono font-bold text-fg">{confirmKill?.session.pid}</span>
               ?
               <br />
               <br />
-              User: <span className="font-medium text-fg-secondary">{confirmKill?.user}</span>
+              User: <span className="font-medium text-fg-secondary">{confirmKill?.session.user}</span>
               <br />
-              State: <span className="font-medium text-fg-secondary">{confirmKill?.state}</span>
+              State: <span className="font-medium text-fg-secondary">{confirmKill?.session.state}</span>
               <br />
               <br />
               This action will forcefully end the connection and may cause data loss if the session has uncommitted
@@ -1374,8 +1417,8 @@ export function OperationsTab() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* A whole-database run's confirmation (#1438): the operation, the connection and the database, as the
-          Terminate dialog above names the session it will end. */}
+      {/* A whole-database run's confirmation (#1438): the operation, and the connection and database it was opened on,
+          as the Terminate dialog above names the session it will end. */}
       <AlertDialog open={!!confirmGlobal} onOpenChange={() => setConfirmGlobal(null)}>
         <AlertDialogContent className="bg-surface border-hairline-strong" {...confirmGlobalReturnFocus}>
           <AlertDialogHeader>
@@ -1385,11 +1428,11 @@ export function OperationsTab() {
               the whole database.
               <br />
               <br />
-              Connection: <span className="font-medium text-fg-secondary">{selectedConnection?.name}</span>
-              {selectedConnection?.database ? (
+              Connection: <span className="font-medium text-fg-secondary">{confirmGlobal?.raisedOn?.name}</span>
+              {confirmGlobal?.raisedOn?.database ? (
                 <>
                   <br />
-                  Database: <span className="font-medium text-fg-secondary">{selectedConnection.database}</span>
+                  Database: <span className="font-medium text-fg-secondary">{confirmGlobal.raisedOn.database}</span>
                 </>
               ) : null}
               <br />
@@ -1404,7 +1447,8 @@ export function OperationsTab() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* A declared card's typed confirmation (#1089, section 7.2): the connection's name, typed exactly. */}
+      {/* A declared card's typed confirmation (#1089, section 7.2): the name of the connection it was opened on, typed
+          exactly. A refusal is shown in the dialog, as every other refusal it answers. */}
       {typedDialog && (
         <TypedConfirmDialog
           key={typedDialog.key}
@@ -1412,12 +1456,14 @@ export function OperationsTab() {
           onOpenChange={(open) => !open && setTypedDialog(closedDialog)}
           title={typedDialog.card.title}
           description={typedDialog.card.description}
-          expected={selectedConnection?.name ?? ""}
+          expected={typedDialog.raisedOn?.name ?? ""}
           match="exact"
-          unavailable={selectedConnection?.name ? undefined : UNNAMED_CONNECTION}
+          unavailable={typedDialog.raisedOn?.name ? undefined : UNNAMED_CONNECTION}
           confirmLabel={typedDialog.card.title}
           destructive
           onConfirm={async () => {
+            const refusal = refusedConfirmation(typedDialog.raisedOn);
+            if (refusal !== null) return refusal;
             // The outcome is the notification and the operation log, as for every other control on this tab, so
             // the dialog closes once the request has answered, whatever it answered.
             await runMaintenanceNow(typedDialog.card.type);
@@ -1436,6 +1482,9 @@ export function OperationsTab() {
           request={entityDialog.request}
           loadPreview={previewMaintenance}
           onConfirm={async () => {
+            // A confirmation raised on another connection is refused in the dialog, which stays open on the sentence.
+            const refusal = refusedConfirmation(entityDialog.raisedOn);
+            if (refusal !== null) return refusal;
             // A run that was sent closes the dialog on the notification and the operation log, as every other control
             // on this tab ends. A refused one keeps it open on the route's own sentence.
             const { type, target, container } = entityDialog.request;
