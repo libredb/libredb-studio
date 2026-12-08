@@ -543,13 +543,16 @@
                 "; this tool takes no offset, so narrow the read with -n, -l or --field-selector."
               ],
               "fewerFields": "Read fewer fields, without -o wide, -o yaml or -o json,",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
-                },
-                " rows returned, split the read into narrower ones, since a kubectl read is never paged."
-              ],
+              "readPastByCount": {
+                "one": "read past the 1 row returned, split the read into narrower ones, since a kubectl read is never paged.",
+                "many": [
+                  "read past the ",
+                  {
+                    "fill": "shown"
+                  },
+                  " rows returned, split the read into narrower ones, since a kubectl read is never paged."
+                ]
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read it in a shorter form, without -o yaml or -o json, and run it again."
             }
           },
@@ -2327,7 +2330,7 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "1bb4ba1eaf1d66ef019df9aa6c0861c2e4b22529d06749666076dacd98bd95c1"
+          "languageSha256": "befb27dee89f4d037edce84e37a74562ab94757caec017681f9b1c850b922010"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the request policy admits GET and the three self reviews only, before any socket (src/request-policy.ts), and the package offers no object edit and no maintenance operation.",

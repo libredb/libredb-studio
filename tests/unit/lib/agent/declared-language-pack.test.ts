@@ -58,6 +58,7 @@ import {
 } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { withCatalog } from "../../../helpers/package-catalog";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
@@ -640,6 +641,59 @@ describe("the composer of a data-declared language", () => {
     const text = mcp.text.readPast as AgentText;
     expect(one.words.readPast(1, "max_rows", "x")).toBe(written(text, { shown: "1" }));
     expect(one.words.readPast(12, "result_bytes", "x")).toBe(written(text, { shown: "12" }));
+  });
+
+  test("a declared read-past text stated by count reads one row in the singular whichever cap cut the result", () => {
+    const agent = composedAgentOf(acmereadData());
+    const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
+    // Words generated at run time, so no other text of the fixture can answer them.
+    const way = `read a narrower route ${randomUUID()}`;
+    const { title, description, fewerFields, rowOverCap } = mcp.text;
+    const facet = composeDeclaredMcpFacet({
+      ...agent,
+      mcp: {
+        ...mcp,
+        text: {
+          title,
+          description,
+          fewerFields,
+          rowOverCap,
+          readPastByCount: {
+            one: `read past the 1 row returned, ${way}.`,
+            many: ["read past the ", { fill: "shown" }, ` rows returned, ${way}.`],
+          },
+        },
+      },
+    });
+    if (facet?.fence !== "language-admission") throw new Error("acmeread states a tool fenced by its request form");
+
+    for (const cut of ["max_rows", "result_bytes"] as const) {
+      expect(facet.words.readPast(1, cut, "x")).toBe(`read past the 1 row returned, ${way}.`);
+      expect(facet.words.readPast(12, cut, "x")).toBe(`read past the 12 rows returned, ${way}.`);
+    }
+  });
+
+  test("no shipped package's way past a result cut by its size names max_rows", () => {
+    // Raising max_rows cannot help where the result's size made the cut, so no shipped package's answer to that cut
+    // offers it. Read through the host's own choice of text, for one row and for more; each offender is named by the
+    // engine id its manifest states.
+    const read: string[] = [];
+    const offenders: string[] = [];
+    for (const { id, declaration } of shippedEngines()) {
+      const data = declaration.statementLanguageData;
+      if (data == null || data.agent == null || data.agent.mcp === undefined) continue;
+      const facet = composeDeclaredMcpFacet(composedAgentOf(data));
+      if (facet?.fence !== "language-admission") throw new Error(`${id} states a tool fenced by its request form`);
+      read.push(id);
+      const sentences = [
+        facet.words.readPast(1, "result_bytes", "x"),
+        facet.words.readPast(7, "result_bytes", "x"),
+        facet.words.fewerFields,
+      ];
+      for (const sentence of sentences) if (sentence.includes("max_rows")) offenders.push(`${id}: ${sentence}`);
+    }
+    expect(read.length).toBeGreaterThan(0);
+    expect(offenders).toEqual([]);
   });
 
   test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and a tool that leaves each out composes today's facet", () => {

@@ -524,10 +524,18 @@ describe("the language's words", () => {
     expect(filled(mcp.text.description, { engines, limits })).toBe(legacy.mcp.description.text);
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
-    // Answer change A14: legacy wrote "row" for one row returned; the declared text reads "rows" for every count.
+  });
+
+  test("Kubernetes's read-past text names one row as 1 row", () => {
+    // The legacy words for each count, byte for byte: readPast in src/lib/agent/languages/kubectl/mcp.ts at 0ebdf19d0
+    // wrote row in the singular for one row returned, whichever cap cut the result.
+    const byCount = agent.mcp?.text.readPastByCount;
+    if (byCount === undefined) throw new Error("The language data states no read-past text by count.");
+    expect(agent.mcp?.text).not.toHaveProperty("readPast");
     const [many, one] = legacy.mcp.readPast;
-    expect(filled(mcp.text.readPast!, { shown: String(many?.shown) })).toBe(many?.text);
-    expect(filled(mcp.text.readPast!, { shown: String(one?.shown) })).toBe(one?.text.replace(" row ", " rows "));
+    expect(one?.shown).toBe(1);
+    expect(filled(byCount.many, { shown: String(many?.shown) })).toBe(many?.text);
+    expect(filled(byCount.one)).toBe(one?.text);
   });
 
   test("the language is written in the legacy written-in sentence, which the ported builder writes", () => {

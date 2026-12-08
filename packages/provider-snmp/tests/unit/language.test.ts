@@ -203,14 +203,20 @@ describe("the language's words", () => {
     expect(filled(text.copy.reached)).toBe(legacy.mcp.reached);
   });
 
-  test("readPast names both ways to read on", () => {
-    // A8: one sentence where the legacy tool chose its middle clause by what cut the result.
-    const readPast = filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) });
-    expect(readPast).toBe(
-      "read past the 7 rows returned, raise max_rows (at most 500) where the row limit cut the result, or walk a narrower subtree, since an SNMP read is never paged.",
-    );
-    expect(legacy.mcp.readPast.maxRows).toContain("raise max_rows (at most 500), or walk a narrower subtree");
-    expect(legacy.mcp.readPast.resultBytes).toEndWith("walk a narrower subtree, since an SNMP read is never paged.");
+  test("SNMP's read-past text offers raising max_rows only where max_rows made the cut, and names one row as 1 row", () => {
+    // The legacy words for each cut and count, byte for byte: readPast in src/lib/agent/languages/snmpget/mcp.ts at
+    // 91593a3d5 chose raise max_rows (at most 500) for a cut by rows alone, and row in the singular for one row.
+    const byCut = mcp.text.readPastByCut;
+    if (byCut === undefined) throw new Error("The language data states no read-past text by cut.");
+    expect(mcp.text).not.toHaveProperty("readPast");
+    const shown = String(legacy.mcp.readPast.shown);
+    expect(filled(byCut.maxRows.many, { shown })).toBe(legacy.mcp.readPast.maxRows);
+    expect(filled(byCut.resultBytes.many, { shown })).toBe(legacy.mcp.readPast.resultBytes);
+    expect(filled(byCut.maxRows.one)).toBe(legacy.mcp.readPast.oneRowMaxRows);
+    expect(filled(byCut.resultBytes.one)).toBe(legacy.mcp.readPast.oneRowResultBytes);
+    // A cut by bytes never offers max_rows, which cannot help there.
+    expect(legacy.mcp.readPast.resultBytes).not.toContain("max_rows");
+    expect(legacy.mcp.readPast.oneRowResultBytes).not.toContain("max_rows");
   });
 });
 

@@ -8296,9 +8296,10 @@ describe("rules the schema cannot state", () => {
     });
     expect(Object.isFrozen(AGENT_MCP_TEXT_FILLS)).toBe(true);
     for (const fills of Object.values(AGENT_MCP_TEXT_FILLS)) expect(Object.isFrozen(fills)).toBe(true);
-    // Every text but readPastByCut, whose texts are held by their own table and rules.
+    // Every text but readPastByCount and readPastByCut, whose texts are held by their own table and rules.
     expect(Object.keys(definitions.agentMcpText.properties)).toEqual([
       ...Object.keys(AGENT_MCP_TEXT_FILLS).slice(0, 4),
+      "readPastByCount",
       "readPastByCut",
       ...Object.keys(AGENT_MCP_TEXT_FILLS).slice(4),
     ]);
@@ -8360,24 +8361,53 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(cutting((t) => (t.rows = t.maxRows)))).toEqual([refusal("unknown-key", BY_CUT, "rows")]);
   });
 
-  test("a way past a cut result stated twice or not at all is refused as mcp-read-past-not-one", () => {
-    const MCP_TEXT = `${MCP_PART}/text`;
-    const both = mcpManifest((m) => {
-      m.text.readPastByCut = {
-        maxRows: { one: "read one.", many: ["read ", { fill: "shown" }, "."] },
-        resultBytes: { one: "read one.", many: ["read ", { fill: "shown" }, "."] },
-      };
-    });
-    const neither = mcpManifest((m) => delete m.text.readPast);
+  test("an MCP tool's way past a cut result may follow the count alone, a text for one row and a text for more", () => {
+    const BY_COUNT = `${MCP_PART}/text/readPastByCount`;
+    const counting = (change: (texts: Json) => void) =>
+      mcpManifest((m) => {
+        delete m.text.readPast;
+        m.text.readPastByCount = {
+          one: "read past the 1 row returned, read less.",
+          many: ["read past the ", { fill: "shown" }, " rows returned, read less."],
+        };
+        change(m.text.readPastByCount);
+      });
 
-    expect(refusalsFor(both)).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
+    expect(refusalsFor(counting(() => {}))).toEqual([]);
+    expect(validator.validateEngine(counting(() => {}).engines[0]).admitted).toBe(true);
+    // Each count is required, and nothing else is named.
+    expect(refusalsFor(counting((t) => delete t.one))).toEqual([refusal("missing-key", BY_COUNT, "one")]);
+    expect(refusalsFor(counting((t) => delete t.many))).toEqual([refusal("missing-key", BY_COUNT, "many")]);
+    expect(refusalsFor(counting((t) => (t.maxRows = t.one)))).toEqual([refusal("unknown-key", BY_COUNT, "maxRows")]);
+  });
+
+  test("a way past a cut result stated more than once or not at all is refused as mcp-read-past-not-one", () => {
+    const MCP_TEXT = `${MCP_PART}/text`;
+    const count = () => ({ one: "read one.", many: ["read ", { fill: "shown" }, "."] });
+    const byCut = () => ({ maxRows: count(), resultBytes: count() });
+    const stating = (members: { text?: boolean; byCount?: boolean; byCut?: boolean }) =>
+      mcpManifest((m) => {
+        if (members.text !== true) delete m.text.readPast;
+        if (members.byCount === true) m.text.readPastByCount = count();
+        if (members.byCut === true) m.text.readPastByCut = byCut();
+      });
+    const neither = stating({});
+
+    for (const twice of [
+      { text: true, byCut: true },
+      { text: true, byCount: true },
+      { byCount: true, byCut: true },
+      { text: true, byCount: true, byCut: true },
+    ]) {
+      expect(refusalsFor(stating(twice))).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
+    }
     expect(refusalsFor(neither)).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
     expect(validator.validateEngine(neither.engines[0])).toEqual({
       admitted: false,
       refusals: [refusal("mcp-read-past-not-one", "/statementLanguageData/agent/mcp/text")],
     });
     expect(refusalSentence(refusal("mcp-read-past-not-one", MCP_TEXT))).toBe(
-      `The MCP texts at ${MCP_TEXT} state the way past a cut result as neither or both of readPast and readPastByCut: state exactly one.`,
+      `The MCP texts at ${MCP_TEXT} state the way past a cut result as none or more than one of readPast, readPastByCount and readPastByCut: state exactly one.`,
     );
   });
 
@@ -8401,6 +8431,14 @@ describe("rules the schema cannot state", () => {
     expect(refusalSentence(refusal("mcp-read-past-fill-missing", `${BY_CUT}/maxRows/many`))).toBe(
       `The read-past text at ${BY_CUT}/maxRows/many does not fill shown, the number of rows a cut result returned.`,
     );
+
+    // The text for more rows stated by count alone is held to the same rule.
+    const BY_COUNT = `${MCP_PART}/text/readPastByCount`;
+    const uncounted = mcpManifest((m) => {
+      delete m.text.readPast;
+      m.text.readPastByCount = { one: "read past the 1 row returned.", many: "read past the rows returned." };
+    });
+    expect(refusalsFor(uncounted)).toEqual([refusal("mcp-read-past-fill-missing", `${BY_COUNT}/many`)]);
   });
 
   test("a read-past text that names a value Studio does not fill into it is refused as mcp-read-past-fill-unknown", () => {
@@ -8423,6 +8461,20 @@ describe("rules the schema cannot state", () => {
     expect(refusalSentence(refusal("mcp-read-past-fill-unknown", `${BY_CUT}/maxRows/one/1/fill`))).toBe(
       `The fill at ${BY_CUT}/maxRows/one/1/fill names a value Studio does not fill into that read-past text: the text for one row takes none, and the text for more rows takes shown alone.`,
     );
+
+    // The texts stated by count alone are held to the same rule.
+    const BY_COUNT = `${MCP_PART}/text/readPastByCount`;
+    const unknownByCount = mcpManifest((m) => {
+      delete m.text.readPast;
+      m.text.readPastByCount = {
+        one: ["read past the ", { fill: "shown" }, " row returned."],
+        many: ["read ", { fill: "shown" }, " of ", { fill: "engines" }],
+      };
+    });
+    expect(refusalsFor(unknownByCount)).toEqual([
+      refusal("mcp-read-past-fill-unknown", `${BY_COUNT}/many/3/fill`),
+      refusal("mcp-read-past-fill-unknown", `${BY_COUNT}/one/1/fill`),
+    ]);
   });
 
   test("an MCP description over the bound or without its engines part is refused at its pointer", () => {

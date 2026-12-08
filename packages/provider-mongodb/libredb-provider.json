@@ -362,13 +362,16 @@
                 "; this tool takes no offset, so page inside the command with a find's \"skip\" or a $skip stage."
               ],
               "fewerFields": "Project fewer fields",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
-                },
-                " rows returned, skip them with a find's \"skip\" or a $skip stage."
-              ],
+              "readPastByCount": {
+                "one": "read past the 1 row returned, skip it with a find's \"skip\" or a $skip stage.",
+                "many": [
+                  "read past the ",
+                  {
+                    "fill": "shown"
+                  },
+                  " rows returned, skip them with a find's \"skip\" or a $skip stage."
+                ]
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Narrow the read to fewer or smaller fields, and run it again."
             }
           },
@@ -1245,7 +1248,7 @@
           },
           "readsSqlText": false,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "b5d40b380d883e934e8b9d4b5d2d64cd8ad4c78a584ee0dc68553c9b34d41d7e"
+          "languageSha256": "e2761f0d7eacfd5ba4efe77fd13cc15e2a347aedaab8296ebe904d4e55064cd8"
         },
         "reasons": {
           "agentExecution": "This engine has no read-only session: the connection's user is the boundary, proven, when a connection that sends statements opens, by the server's own account of its privileges and by a write the server must refuse, with the provider's command reader in front of the engine and `maxTimeMS` plus Studio's kill of a read's session as its deadline.",

@@ -70,7 +70,8 @@
       "shown": 7,
       "resultBytes": "read past the 7 rows returned, read a narrower route, since a Qdrant read is never paged.",
       "maxRows": "read past the 7 rows returned, raise max_rows (at most 500), or read a narrower route, since a Qdrant read is never paged.",
-      "oneRow": "read past the 1 row returned, read a narrower route, since a Qdrant read is never paged."
+      "oneRow": "read past the 1 row returned, read a narrower route, since a Qdrant read is never paged.",
+      "oneRowMaxRows": "read past the 1 row returned, raise max_rows (at most 500), or read a narrower route, since a Qdrant read is never paged."
     },
     "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read one collection on its own, and run it again.",
     "reached": "the server"

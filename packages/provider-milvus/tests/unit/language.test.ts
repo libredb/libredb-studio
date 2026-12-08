@@ -312,13 +312,17 @@ describe("the language's words", () => {
     expect(description).toContain("before every read the server must prove the user read-only");
   });
 
-  test("says how to read past a cut result in Milvus's words, with the plural every count but one reads", () => {
-    const shown = String(legacy.mcp.readPast.shown);
-    // The data's readPast has one fill, the rows shown, rendered from the legacy words for more than one row; the
-    // legacy words for one row said "row" (answer change).
-    expect(filled(mcp.text.readPast!, { shown })).toBe(legacy.mcp.readPast.rows);
-    expect(legacy.mcp.readPast.oneRow).toContain("past the 1 row returned");
-    expect(filled(mcp.text.readPast!, { shown: "1" })).toContain("past the 1 rows returned");
+  test("Milvus's read-past text names one row as 1 row", () => {
+    // The legacy words for each count, byte for byte: readPast in src/lib/agent/languages/milvusrpc/mcp.ts at
+    // 242a431e9 wrote row in the singular for one row returned, whichever cap cut the result.
+    const byCount = mcp.text.readPastByCount;
+    if (byCount === undefined) throw new Error("The language data states no read-past text by count.");
+    expect(mcp.text).not.toHaveProperty("readPast");
+    expect(filled(byCount.many, { shown: String(legacy.mcp.readPast.shown) })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(byCount.one)).toBe(legacy.mcp.readPast.oneRow);
+  });
+
+  test("says how to read fewer fields and what one row over the cap means in Milvus's words, as the legacy facet said it", () => {
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // What a refused request never reached is the copy's, as the legacy facet's words said.

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "1bd2b3bd87daef904be921ed54153a9adcd4180031323e371b06e0e41d533a2c";
+export const MANIFEST_SCHEMA_SHA256 = "f4e80ea94a62bd5ebd6aad53fb2185bbf16a45b6b8369441adf0f4bcf0b0d1d6";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1356,12 +1356,13 @@ export interface AgentMcpLeastTimeout {
   readonly why: AgentText;
 }
 
-/** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned, one text for every cut and count; readPastByCut, the same way past a cut result as a text for each cut and count, stated in place of readPast, exactly one of the two; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
+/** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned, one text for every cut and count; readPastByCount, the same way past a cut result as a text for one row and a text for more, read for either cut; readPastByCut, the same way past a cut result as a text for each cut and count; exactly one of readPast, readPastByCount and readPastByCut is stated; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
 export interface AgentMcpText {
   readonly title: AgentText;
   readonly description: AgentText;
   readonly fewerFields: AgentText;
   readonly readPast?: AgentText;
+  readonly readPastByCount?: AgentMcpReadPastCount;
   readonly readPastByCut?: AgentMcpReadPastByCut;
   readonly rowOverCap: AgentText;
 }
@@ -1372,7 +1373,7 @@ export interface AgentMcpReadPastByCut {
   readonly resultBytes: AgentMcpReadPastCount;
 }
 
-/** One cut's way past it, by the number of rows the cut result returned: one, the text where it returned one row, filled with no value; many, the text for any other number, filled with shown, the number of rows it returned. */
+/** A way past a cut result, by the number of rows the cut result returned: one, the text where it returned one row, filled with no value; many, the text for any other number, filled with shown, the number of rows it returned. */
 export interface AgentMcpReadPastCount {
   readonly one: AgentText;
   readonly many: AgentText;

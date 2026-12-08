@@ -3621,7 +3621,7 @@
       "additionalProperties": false
     },
     "agentMcpText": {
-      "description": "The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned, one text for every cut and count; readPastByCut, the same way past a cut result as a text for each cut and count, stated in place of readPast, exactly one of the two; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached.",
+      "description": "The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned, one text for every cut and count; readPastByCount, the same way past a cut result as a text for one row and a text for more, read for either cut; readPastByCut, the same way past a cut result as a text for each cut and count; exactly one of readPast, readPastByCount and readPastByCut is stated; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached.",
       "type": "object",
       "properties": {
         "title": {
@@ -3635,6 +3635,9 @@
         },
         "readPast": {
           "$ref": "#/$defs/agentText"
+        },
+        "readPastByCount": {
+          "$ref": "#/$defs/agentMcpReadPastCount"
         },
         "readPastByCut": {
           "$ref": "#/$defs/agentMcpReadPastByCut"
@@ -3661,7 +3664,7 @@
       "additionalProperties": false
     },
     "agentMcpReadPastCount": {
-      "description": "One cut's way past it, by the number of rows the cut result returned: one, the text where it returned one row, filled with no value; many, the text for any other number, filled with shown, the number of rows it returned.",
+      "description": "A way past a cut result, by the number of rows the cut result returned: one, the text where it returned one row, filled with no value; many, the text for any other number, filled with shown, the number of rows it returned.",
       "type": "object",
       "properties": {
         "one": {

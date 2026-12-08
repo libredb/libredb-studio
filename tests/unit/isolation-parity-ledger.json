@@ -3297,8 +3297,8 @@
       "surface": "mcpReadPast",
       "openedBy": "#2934",
       "legacy": "run_qdrant_read's answer cut at max_rows advised raising max_rows (at most 500) or narrowing the read, and named a single row as one row (the MCP facet in src/lib/agent/languages/qdrantapi/mcp.ts@3752206fa).",
-      "now": "A cut answer carries the legacy words for a cut by result size, which never advise raising max_rows, and a single row reads 1 rows.",
-      "why": "A declared language's MCP read-past text has one fill and no branch by cut reason; the SDK form for a branch is backlog PP251."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCut, so a row cut offers \"raise max_rows (at most 500), or\" again, a byte cut does not, and one row reads \"the 1 row returned\": MCP clients.",
+      "why": "Until #3137 the tool's texts held one read-past text for every cut and count; the SDK's readPastByCut states a text for each cut and count, and the package restates the legacy words with it."
     },
     {
       "id": "qdrant/egressLiteralOrder",
@@ -3855,8 +3855,8 @@
       "surface": "mcpReadPast",
       "openedBy": "#2935",
       "legacy": "run_milvus_read's answer cut at max_rows advised reading past the rows returned with a narrower route, and named a single row as one row (the MCP facet's readPast in src/lib/agent/languages/milvusrpc/mcp.ts@242a431e9).",
-      "now": "A cut answer carries the same advice with one fill, so a single row reads 1 rows.",
-      "why": "A declared language's MCP read-past text has one fill and no branch by count; the SDK form for a branch is backlog PP251."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCount, so one row reads \"the 1 row returned\" again, whichever cap cut the result: MCP clients.",
+      "why": "Until #3137 the tool's texts held one read-past text for every count; the SDK's readPastByCount states a text for one row and a text for more, and the package restates the legacy words with it."
     },
     {
       "id": "milvus/agentPlainExecute",
@@ -4566,8 +4566,8 @@
       "surface": "mcpReadPast",
       "openedBy": "#2915",
       "legacy": "run_snmp_read's answer cut at max_rows chose its advice by the cut, adding raise max_rows (at most 500) for a cut by rows, and named a single row as one row (the MCP facet's readPast in src/lib/agent/languages/snmpget/mcp.ts@91593a3d5).",
-      "now": "A cut answer carries one sentence naming both ways to read on, raising max_rows or walking a narrower subtree, with one fill, so a single row reads 1 rows: run_snmp_read's answers.",
-      "why": "A declared MCP facet's readPast is one text filled with the rows shown; it reads no cut reason and no count."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCut, so a row cut offers \"raise max_rows (at most 500), or\" again, a byte cut no longer does, and one row reads \"the 1 row returned\": MCP clients.",
+      "why": "Until #3137 the tool's texts held one read-past text for every cut and count; the SDK's readPastByCut states a text for each cut and count, and the package restates the legacy words with it."
     },
     {
       "id": "snmp/agentSurfaceRefusal",
@@ -5061,8 +5061,8 @@
       "surface": "mcpReadPast",
       "openedBy": "#2920",
       "legacy": "run_opcua_read's read-past hint chose its clause by what cut the result (src/lib/agent/languages/opcuaread/mcp.ts@afbd39ad6).",
-      "now": "readPast is one sentence naming both ways to read on, fewer nodes, a narrower window or a browse further down: run_opcua_read.",
-      "why": "The MCP facet stated as data holds one readPast sentence (statementLanguageData.agent.mcp.text.readPast)."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCut, so a row cut offers \"raise max_rows (at most 500), or\" again, a byte cut does not, and one row reads \"the 1 row returned\": MCP clients.",
+      "why": "Until #3137 the tool's texts held one read-past text for every cut and count; the SDK's readPastByCut states a text for each cut and count, and the package restates the legacy words with it."
     },
     {
       "id": "opcua/readRootsRequiredKind",
@@ -6429,8 +6429,8 @@
       "surface": "mcpReadPast",
       "openedBy": "#3142",
       "legacy": "run_mongo_command's read-past advice chose row or rows and it or them by the count read (src/lib/agent/languages/mongo/mcp.ts@99045ca7a).",
-      "now": "It says rows and them at every count: MCP.",
-      "why": "The language data states the advice as one text."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCount, so one row reads \"the 1 row returned, skip it\" again and more rows \"rows\" and \"them\", whichever cap cut the result: MCP clients.",
+      "why": "Until #3137 the tool's texts held one read-past text for every count; the SDK's readPastByCount states a text for one row and a text for more, and the package restates the legacy words with it."
     },
     {
       "id": "mongodb/mcpDescription",
@@ -6663,8 +6663,8 @@
       "surface": "mcpReadPastOneRow",
       "openedBy": "#3080",
       "legacy": "run_kubectl_read's answer cut short named a single row as 1 row (src/lib/agent/languages/kubectl/mcp.ts@0ebdf19d0).",
-      "now": "It reads the 1 rows returned: MCP clients.",
-      "why": "A declared read-past text fills the count without a singular form until m13-28 (#3137) gives one."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCount, so one row reads \"the 1 row returned\" again, whichever cap cut the result: MCP clients.",
+      "why": "Until #3137 the tool's texts held one read-past text for every count; the SDK's readPastByCount states a text for one row and a text for more, and the package restates the legacy words with it."
     },
     {
       "id": "kubernetes/agentOffsetRefusal",

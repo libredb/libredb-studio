@@ -121,6 +121,20 @@ const TOKEN = "acmemcptoken";
 const TOKEN_DATA = acmereadData("acmemcptokenql", "run_acmemcptoken_read");
 const TOKEN_FORM = plantedAgentCredential("token");
 /**
+ * A package whose language states its way past a cut result by cut and count (`readPastByCut`), in words generated at
+ * run time, so no other text of the fixture can answer them.
+ */
+const CUT = "acmemcpcut";
+const CUT_WAYS = { rows: `raise max_rows ${randomUUID()}`, bytes: `read less ${randomUUID()}` } as const;
+const CUT_DATA = readingPastByCut(acmereadData("acmemcpcutql", "run_acmemcpcut_read"), CUT_WAYS);
+/**
+ * A package whose language states its way past a cut result by count alone (`readPastByCount`), in words generated at
+ * run time, so no other text of the fixture can answer them.
+ */
+const COUNT = "acmemcpcount";
+const COUNT_WAY = `read a narrower route ${randomUUID()}`;
+const COUNT_DATA = readingPastByCount(acmereadData("acmemcpcountql", "run_acmemcpcount_read"), COUNT_WAY);
+/**
  * A package engine whose statements are SQL: the loosest claims, so its statement language is `sql`, host paging and
  * its read query forms, whose statements are a marker generated at run time; its row grants `sql` under the digest of
  * the grammar it declares, agent execution and every MCP claim.
@@ -169,6 +183,8 @@ const PACKAGES = {
   [WARN_WORDS]: "acme-mcp-warn-words",
   [ONE]: "acme-mcp-one",
   [TOKEN]: "acme-mcp-token",
+  [CUT]: "acme-mcp-cut",
+  [COUNT]: "acme-mcp-count",
 } as const;
 
 /** `data` with its MCP statement tool stating that its answers carry the provider's warnings. */
@@ -177,6 +193,66 @@ function answeringWarnings(data: ReturnType<typeof acmereadData>): ReturnType<ty
   return {
     ...data,
     agent: { ...agent, mcp: { ...(agent.mcp as NonNullable<typeof agent.mcp>), answersWarnings: true } },
+  };
+}
+/**
+ * `data` with its MCP statement tool stating its way past a cut result by cut and count: `ways.rows` where max_rows made
+ * the cut, `ways.bytes` where the result's size did, each for one row and for more.
+ */
+function readingPastByCut(
+  data: ReturnType<typeof acmereadData>,
+  ways: { readonly rows: string; readonly bytes: string },
+): ReturnType<typeof acmereadData> {
+  const agent = data.agent as NonNullable<typeof data.agent>;
+  const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
+  const { title, description, fewerFields, rowOverCap } = mcp.text;
+  const byCount = (way: string) => ({
+    one: `read past the 1 row returned, ${way}.`,
+    many: ["read past the ", { fill: "shown" as const }, ` rows returned, ${way}.`],
+  });
+  return {
+    ...data,
+    agent: {
+      ...agent,
+      mcp: {
+        ...mcp,
+        text: {
+          title,
+          description,
+          fewerFields,
+          rowOverCap,
+          readPastByCut: { maxRows: byCount(ways.rows), resultBytes: byCount(ways.bytes) },
+        },
+      },
+    },
+  };
+}
+/**
+ * `data` with its MCP statement tool stating its way past a cut result by count alone: `way`, for one row and for more,
+ * whichever cap made the cut.
+ */
+function readingPastByCount(data: ReturnType<typeof acmereadData>, way: string): ReturnType<typeof acmereadData> {
+  const agent = data.agent as NonNullable<typeof data.agent>;
+  const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
+  const { title, description, fewerFields, rowOverCap } = mcp.text;
+  return {
+    ...data,
+    agent: {
+      ...agent,
+      mcp: {
+        ...mcp,
+        text: {
+          title,
+          description,
+          fewerFields,
+          rowOverCap,
+          readPastByCount: {
+            one: `read past the 1 row returned, ${way}.`,
+            many: ["read past the ", { fill: "shown" as const }, ` rows returned, ${way}.`],
+          },
+        },
+      },
+    },
   };
 }
 /** The row's grants beside the language's: an admin's full file access read with no refusal. */
@@ -230,6 +306,8 @@ beforeAll(async () => {
           TOKEN_FORM.edit(engine);
         },
       },
+      { name: PACKAGES[CUT], engine: CUT, honours: ["readOnly"], edit: withMcpPackageLanguage(CUT_DATA) },
+      { name: PACKAGES[COUNT], engine: COUNT, honours: ["readOnly"], edit: withMcpPackageLanguage(COUNT_DATA) },
       SQL_PACKAGE,
       SESSION_SQL_PACKAGE,
     ],
@@ -257,6 +335,8 @@ beforeAll(async () => {
         ...mcpPackageLanguageRow(TOKEN_DATA.name, languageDataSha256(TOKEN_DATA)),
         ...TOKEN_FORM.row,
       },
+      [CUT]: { ...OPEN, ...mcpPackageLanguageRow(CUT_DATA.name, languageDataSha256(CUT_DATA)) },
+      [COUNT]: { ...OPEN, ...mcpPackageLanguageRow(COUNT_DATA.name, languageDataSha256(COUNT_DATA)) },
       [SQL]: {
         ...OPEN,
         agentExecution: true,
@@ -333,6 +413,8 @@ function armOf(engine: string): McpStatementArm {
       [WARN_WORDS]: WARN_WORDS_DATA,
       [ONE]: ONE_DATA,
       [TOKEN]: TOKEN_DATA,
+      [CUT]: CUT_DATA,
+      [COUNT]: COUNT_DATA,
     }[engine] ?? WORDS_DATA;
   return mcpStatementArm(data.agent?.mcp?.tool as McpStatementTool);
 }
@@ -699,6 +781,56 @@ describe("a provider package's engine on its own language's MCP statement tool",
         }),
       ]);
     }
+  });
+
+  test("a package arm's hint reads the declared way past the cut that was made, and one row in the singular", async () => {
+    hooksFor(CUT, { execute: () => Promise.resolve(answerOf(["a", "b", "c"])) });
+    const byRows = await call(CUT, listedOf(CUT), '{"read":"topics"}', { max_rows: 2 });
+    expect(byRows.structuredContent).toMatchObject({ row_count: 2, truncated_by: "max_rows" });
+    expect(byRows.structuredContent?.hint as string).toEndWith(`read past the 2 rows returned, ${CUT_WAYS.rows}.`);
+
+    const oneRow = await call(CUT, listedOf(CUT), '{"read":"topics"}', { max_rows: 1 });
+    expect(oneRow.structuredContent).toMatchObject({ row_count: 1, truncated_by: "max_rows" });
+    expect(oneRow.structuredContent?.hint as string).toEndWith(`read past the 1 row returned, ${CUT_WAYS.rows}.`);
+
+    // Rows of 3 KiB each: a few fit the 32 KiB result limit, and the size of the result makes the cut.
+    const wide = Array.from({ length: 30 }, (_, index) => `${index}${"x".repeat(3 * 1024)}`);
+    hooksFor(CUT, { execute: () => Promise.resolve(answerOf(wide)) });
+    const bySize = await call(CUT, listedOf(CUT), '{"read":"topics"}', { max_rows: 100 });
+    expect(bySize.structuredContent).toMatchObject({ truncated_by: "result_bytes" });
+    const shown = bySize.structuredContent?.row_count as number;
+    expect(shown).toBeGreaterThan(1);
+    const hint = bySize.structuredContent?.hint as string;
+    expect(hint).toEndWith(`read past the ${shown} rows returned, ${CUT_WAYS.bytes}.`);
+    expect(hint).not.toContain(CUT_WAYS.rows);
+  });
+
+  test("a package arm's hint reads the declared text for one row and for more where its language states the way past by count", async () => {
+    hooksFor(COUNT, { execute: () => Promise.resolve(answerOf(["a", "b", "c"])) });
+    const byRows = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 2 });
+    expect(byRows.structuredContent).toMatchObject({ row_count: 2, truncated_by: "max_rows" });
+    expect(byRows.structuredContent?.hint as string).toEndWith(`read past the 2 rows returned, ${COUNT_WAY}.`);
+
+    const oneRow = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 1 });
+    expect(oneRow.structuredContent).toMatchObject({ row_count: 1, truncated_by: "max_rows" });
+    expect(oneRow.structuredContent?.hint as string).toEndWith(`read past the 1 row returned, ${COUNT_WAY}.`);
+
+    // Rows of 3 KiB each: a few fit the 32 KiB result limit, and the size of the result makes the cut.
+    const wide = Array.from({ length: 30 }, (_, index) => `${index}${"x".repeat(3 * 1024)}`);
+    hooksFor(COUNT, { execute: () => Promise.resolve(answerOf(wide)) });
+    const bySize = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 100 });
+    expect(bySize.structuredContent).toMatchObject({ truncated_by: "result_bytes" });
+    const shown = bySize.structuredContent?.row_count as number;
+    expect(shown).toBeGreaterThan(1);
+    expect(bySize.structuredContent?.hint as string).toEndWith(`read past the ${shown} rows returned, ${COUNT_WAY}.`);
+
+    // Rows of 10 KiB each: the answer holding one fits the 32 KiB result limit and the answer holding two does not, so
+    // the size of the result makes the cut at one row.
+    const oneWide = Array.from({ length: 3 }, (_, index) => `${index}${"x".repeat(10 * 1024)}`);
+    hooksFor(COUNT, { execute: () => Promise.resolve(answerOf(oneWide)) });
+    const oneBySize = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 100 });
+    expect(oneBySize.structuredContent).toMatchObject({ row_count: 1, truncated_by: "result_bytes" });
+    expect(oneBySize.structuredContent?.hint as string).toEndWith(`read past the 1 row returned, ${COUNT_WAY}.`);
   });
 
   test("a package's open or execute failure is answered by its grant and logged once", async () => {

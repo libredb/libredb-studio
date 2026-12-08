@@ -454,13 +454,16 @@
                 "; this tool takes no offset, so read one collection instead of a whole list."
               ],
               "fewerFields": "Read a narrower route, one collection instead of the whole list, or a collection's indexes, row count or load state instead of its full description,",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
-                },
-                " rows returned, read a narrower route, one collection instead of a whole list, since a Milvus read is never paged."
-              ],
+              "readPastByCount": {
+                "one": "read past the 1 row returned, read a narrower route, one collection instead of a whole list, since a Milvus read is never paged.",
+                "many": [
+                  "read past the ",
+                  {
+                    "fill": "shown"
+                  },
+                  " rows returned, read a narrower route, one collection instead of a whole list, since a Milvus read is never paged."
+                ]
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read one collection's indexes, row count or load state on its own, and run it again."
             }
           }
@@ -972,7 +975,7 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "64b7ee3ef9fba0e8b077aef48976b3bcb00c0417c90173f33518f9d13b384162"
+          "languageSha256": "31ec7a2c5c550b58a84e3597ca53cedb165310325c2fc45edf20bff2d224daa3"
         },
         "reasons": {
           "writeReach": "Its provider refuses Load and Release before any request while the mode holds, and every v1 console request is a read (vector-family E8).",
