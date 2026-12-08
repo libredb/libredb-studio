@@ -1,5 +1,9 @@
 import { describe, test, expect } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { postgresJsonStrategy } from "@/lib/explain/postgres-json";
+import { COSTED_PLANS_FILE, readCostedPlans } from "../../../helpers/costed-plans";
+import { WRITING_GOLDENS, writeGoldenFile } from "../../../helpers/plan-goldens";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -168,4 +172,28 @@ describe("postgresJsonStrategy grammar", () => {
       );
     },
   );
+});
+
+/** The view's test, whose `costedPlan("<name>")` calls name every case the committed file must hold. */
+const VIEW_TEST = path.resolve(import.meta.dir, "..", "..", "..", "components", "VisualExplain.test.tsx");
+
+describe("the costed view's committed plans", () => {
+  test("every committed costed view plan is what the costed format's reader draws from its rows, and the file holds no other case", () => {
+    const held = readCostedPlans();
+    const answered = JSON.parse(
+      JSON.stringify({
+        cases: held.cases.map(({ name, rows }) => ({ name, rows, plan: postgresJsonStrategy.toPlan([...rows]) })),
+      }),
+    ) as typeof held;
+    if (WRITING_GOLDENS) writeGoldenFile(COSTED_PLANS_FILE, answered);
+    const compared = WRITING_GOLDENS ? answered : held;
+    expect(Object.keys(compared)).toEqual(["cases"]);
+    for (const costedCase of compared.cases) expect(Object.keys(costedCase)).toEqual(["name", "rows", "plan"]);
+    expect(compared).toEqual(answered);
+
+    const names = compared.cases.map(({ name }) => name);
+    expect(new Set(names).size).toBe(names.length);
+    const asked = [...readFileSync(VIEW_TEST, "utf8").matchAll(/costedPlan\("([^"]+)"\)/g)].map(([, name]) => name);
+    expect([...new Set(asked)].sort()).toEqual([...names].sort());
+  });
 });
