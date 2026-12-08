@@ -19,7 +19,7 @@
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 0,
     "parity.openGaps": 0,
-    "coreSource.filesWithEngineInPath": 19,
+    "coreSource.filesWithEngineInPath": 18,
     "contract.singleConsumerMembers": 178,
     "contract.unclassifiedStampedMembers": 0,
     "contract.smallestEngineMembers": 44,
@@ -220,7 +220,6 @@
     ],
     "coreSource.filesWithEngineInPathList": [
       "src/lib/explain/bigquery-dryrun.ts",
-      "src/lib/explain/couchbase-json.ts",
       "src/lib/explain/databend-text.ts",
       "src/lib/explain/druid-native.ts",
       "src/lib/explain/duckdb-json.ts",

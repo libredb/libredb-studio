@@ -27,7 +27,7 @@ import type { ExplainStrategy } from "./types";
  * The mode parameter is therefore ignored rather than declined: the direct Explain
  * action always builds with mode "analyze" and refuses the run when the strategy
  * returns null, so declining that mode would switch the feature off instead of
- * narrowing it. The Couchbase and Druid strategies and SQLite's and ClickHouse's plan
+ * narrowing it. The Druid strategy and SQLite's, ClickHouse's and Couchbase's plan
  * statement functions all read the same way.
  */
 const EXPLAIN_PREFIX = "EXPLAIN (FORMAT JSON) ";

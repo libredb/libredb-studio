@@ -1,7 +1,6 @@
 import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { ExplainFormat } from "@/lib/db/types";
 import type { ExplainStrategy } from "./types";
-import { couchbaseJsonStrategy } from "./couchbase-json";
 import { druidNativeStrategy } from "./druid-native";
 import { trinoJsonStrategy } from "./trino-json";
 import { duckdbJsonStrategy } from "./duckdb-json";
@@ -16,7 +15,6 @@ export type { ExplainMode, ExplainStrategy } from "./types";
 // Exhaustive by construction: adding an ExplainFormat member without a
 // registry entry is a compile error.
 const registry: Record<ExplainFormat, ExplainStrategy> = {
-  "couchbase-json": couchbaseJsonStrategy,
   "druid-native": druidNativeStrategy,
   "trino-json": trinoJsonStrategy,
   "duckdb-json": duckdbJsonStrategy,

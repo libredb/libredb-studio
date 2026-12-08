@@ -664,7 +664,6 @@ export function offersSchemaDiagram(
  * provider as explain support lands.
  */
 export type ExplainFormat =
-  | "couchbase-json"
   | "druid-native"
   | "trino-json"
   | "duckdb-json"

@@ -307,9 +307,9 @@ describe("druidNativeStrategy", () => {
   // Druid's EXPLAIN never executes the statement, so analyze has no separate form
   // to build. Returning null for it would kill the Explain button outright: the
   // direct action always builds with mode "analyze" (`useQueryExecution` in use-query-execution.ts)
-  // and refuses the run when the strategy declines. SQLite's package (its src/plan.ts)
-  // and couchbase-json.ts return the estimate for both modes for the same reason.
-  test("buildSql returns the same plan in analyze mode, matching SQLite's package and the Couchbase strategy", () => {
+  // and refuses the run when the strategy declines. SQLite's and Couchbase's packages (their src/plan.ts)
+  // return the estimate for both modes for the same reason.
+  test("buildSql returns the same plan in analyze mode, matching SQLite's and Couchbase's packages", () => {
     expect(druidNativeStrategy.buildSql("SELECT id FROM libredb_demo", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN PLAN FOR SELECT id FROM libredb_demo",
     );
