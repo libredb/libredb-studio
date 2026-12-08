@@ -1541,7 +1541,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       },
     });
     const on = connectionOf(ONE);
-    // The editor's session of the connection is open first (clause C-66: a one-session connection's tree reads run on it).
+    // The editor's session of the connection is open first (a one-session connection's tree reads run on it).
     const editor = await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE), {
       allowExternalFileAccess: true,
     });
@@ -1560,7 +1560,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(run.thrown).toBeUndefined();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     expect(run.outcome?.kind).toBe("finished");
-    // A second open, under the read-only statement policy, beside the editor's (clause C-118).
+    // A second open, under the read-only statement policy, beside the editor's.
     expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
     expect(policies).toEqual([
       expect.objectContaining({ readOnly: false, sendsStatements: false }),
@@ -1582,7 +1582,7 @@ describe("an agent run's drive on a provider package's engine", () => {
   test("a plan-mode run on a one-session package engine grounds on its read-only metadata session, never the editor's", async () => {
     const seen = hooksFor(ONE_READS);
     const on = connectionOf(ONE_READS);
-    // The editor's session of the connection is open first, under the run's actor's posture (clause C-66: a
+    // The editor's session of the connection is open first, under the run's actor's posture (a
     // one-session connection's editor tree reads run on it).
     const editor = await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE_READS), {
       allowExternalFileAccess: false,

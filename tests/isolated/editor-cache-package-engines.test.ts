@@ -1,9 +1,8 @@
 /**
- * The sessions of an admitted provider package's engine in the provider factory's editor cache (src/lib/db/factory.ts;
- * docs/providers/CONTRACT.md, clauses C-109 and C-111): opened through the package's own `open` with the context core
- * builds, once per key, swept, removed and closed with every other entry, torn
- * down under the teardown's deadlines, and refused before the open by every check core holds for what it cannot hand a
- * package.
+ * The sessions of an admitted provider package's engine in the provider factory's editor cache (src/lib/db/factory.ts):
+ * opened through the package's own `open` with the context core builds, once per key, swept, removed and closed with
+ * every other entry, torn down under the teardown's deadlines, and refused before the open by every check core holds
+ * for what it cannot hand a package.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. The generated

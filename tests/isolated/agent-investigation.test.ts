@@ -891,8 +891,8 @@ describe("the model is told what a citation IS, not only that it must cite (#350
   THE INVARIANT THIS BLOCK PINS MOVED, deliberately, on 2026-08-15.
 
   It used to be "planning mode performs zero database operations", and every test in
-  it asserted that no provider was ever acquired. `docs/superpowers/specs/
-  2026-08-15-plan-mode-sql-generator-design.md` changed that on the owner's decision,
+  it asserted that no provider was ever acquired. The plan-mode grounding design of
+  2026-08-15 changed that on the owner's decision,
   for a reason a live run made concrete: a plan run could only be about a real
   database when an AGENT run had already read one on the same connection in the same
   process, so the safe mode's usefulness was conditional on having used the unsafe
@@ -2128,7 +2128,7 @@ describe("planning mode runs no statement of the user's", () => {
   });
 
   /*
-    Item 3 of `docs/superpowers/specs/2026-08-15-plan-mode-sql-generator-design.md`:
+    Item 3 of the plan-mode grounding design of 2026-08-15:
     what a plan run is asked to PRODUCE.
 
     Grounding a plan run fixes what it knows; it does not fix what it hands back. The
@@ -5527,8 +5527,8 @@ describe("the run reads its schema context through the catalog tool", () => {
 
     This test asserted the opposite until 2026-08-15 ("a planning run captures
     nothing and reaches no database"). It is rewritten rather than deleted because
-    the owner moved the invariant deliberately — see `docs/superpowers/specs/
-    2026-08-15-plan-mode-sql-generator-design.md`, item 1 — and what replaces it is
+    the owner moved the invariant deliberately — see item 1 of the plan-mode grounding
+    design of 2026-08-15 — and what replaces it is
     the narrower promise the product actually makes.
   */
   test("a planning run on a cold process captures its own context, and still sends no statement of the user's", async () => {
