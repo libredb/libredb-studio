@@ -708,7 +708,7 @@ function writesUnderExplainReading(
  * - `explainReading`: how the grammar's `explainExecutesWithAnalyze` is read. `"declared"` reads the value the grammar
  *   declares, as the gate reads every engine Studio ships. `"either"` reads an EXPLAIN under both values and asks
  *   where either asks, the only statement whose reading the value moves (`writesUnderExplainReading`), as it reads an
- *   engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value is the restrictive one,
+ *   engine a provider package serves: neither value is the restrictive one,
  *   since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`, which false reads as a
  *   plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
  */
@@ -749,7 +749,7 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row, a
  *   row that asks about every statement where the part names its package's own reader, which runs on the server only;
  * - `grammar`: the grammar of the row the entry's served SQL text composes (`sqlTextOf`), which it serves only where a
- *   register row reviewed the grammar its engine declares (docs/providers/CONTRACT.md, clause C-116), and null where it
+ *   register row reviewed the grammar its engine declares, and null where it
  *   serves none;
  * - `grants`: the entry's four gate grants as served, Studio's grants from the engine's register row, the exempt forms
  *   among them empty wherever no row reviewed the grammar;
@@ -799,7 +799,7 @@ export function readingOfRecord(
 /**
  * The host defect a reader of engine `id`'s record raises where the record's grants say a register row reviewed its
  * grammar while it holds none: an engine that states no SQL text requests no grammar digest, so no row can review one
- * for it, and such a record cannot be composed (docs/providers/CONTRACT.md, clause S-3). The confirmation gate, the
+ * for it, and such a record cannot be composed. The confirmation gate, the
  * query event builder and the redactor each raise it.
  */
 export function grantsWithoutGrammarDefect(id: string): string {
