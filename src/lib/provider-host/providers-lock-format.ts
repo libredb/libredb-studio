@@ -84,7 +84,7 @@ export const PACKAGE_VERSION_FORM: StringForm = Object.freeze({
   maxLength: 64,
 });
 
-/** An engine id (schema `/$defs/engineId`, manifest): its pattern allows at most 32 characters. */
+/** An engine id (the manifest schema's `/$defs/engineId`): its pattern allows at most 32 characters. */
 export const ENGINE_ID_FORM: StringForm = Object.freeze({ pattern: /^[a-z][a-z0-9]{0,31}$/, maxLength: 32 });
 
 /** The package-relative path of the entry module (schema `/$defs/runtime/properties/entry`). */
