@@ -291,10 +291,16 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test("every engine opens at least one workflow in agent mode", () => {
+  test("an engine opens no workflow in agent mode only where its grant gives agent mode neither statements nor a reading", () => {
     const tables = publishedTables();
-    const none = PUBLISHED_IDS.filter((id) => openWorkflows("agent", publishedAgentEngine(id), tables).length === 0);
-    expect(none).toEqual([]);
+    for (const id of PUBLISHED_IDS) {
+      const engine = publishedAgentEngine(id);
+      const grantsNone = !engine.grants.agentExecution && engine.grants.agentReadings.length === 0;
+      expect({ id, opensNone: openWorkflows("agent", engine, tables).length === 0 }).toEqual({
+        id,
+        opensNone: grantsNone,
+      });
+    }
   });
 
   test.each([["postgres", servedPostgres(), servedTables()]] as const)(

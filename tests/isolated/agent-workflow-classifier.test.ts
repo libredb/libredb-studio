@@ -36,22 +36,25 @@ import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../helpers/served-subjects";
 
 /**
- * The published engines whose grant gives agent mode no operational reading, by id. Each states its statement language
- * as data, whose pack the served catalog composes, so the cases read the workflows over the published catalog installed
- * (`servedAvailabilityTables`).
+ * The published engines whose grant gives agent mode its statements and no operational reading, by id. Each states its
+ * statement language as data, whose pack the served catalog composes, so the cases read the workflows over the
+ * published catalog installed (`servedAvailabilityTables`). An engine granted neither opens no workflow in agent mode,
+ * and the classify route refuses its connection before it asks the classifier.
  */
 const PUBLISHED = publishedServerCatalog();
 const WITHOUT_READINGS: ReadonlyMap<string, EngineRecord> = new Map(
   nonEmptySubjects(
-    "the published engines granted no agent reading",
-    [...PUBLISHED.engines.values()].filter(({ grants }) => grants.agentReadings.length === 0),
+    "the published engines granted agent execution and no agent reading",
+    [...PUBLISHED.engines.values()].filter(({ grants }) => grants.agentExecution && grants.agentReadings.length === 0),
   ).map((engine) => [engine.id, engine]),
 );
 
 /** The workflows a run of `mode` opens on the published engine `type` of {@link WITHOUT_READINGS}, over its catalog. */
 function publishedOpenWorkflows(mode: "agent" | "planning", type: string) {
   const engine = WITHOUT_READINGS.get(type);
-  if (engine === undefined) throw new Error(`${type} is no published engine granted no agent reading`);
+  if (engine === undefined) {
+    throw new Error(`${type} is no published engine granted agent execution and no agent reading`);
+  }
   installServerCatalog(PUBLISHED);
   try {
     return openWorkflows(mode, engine, servedAvailabilityTables());
@@ -259,8 +262,8 @@ describe("classifying an objective into a workflow", () => {
 
   /**
    * F2: the route hands the classifier the workflows a run on the connection opens in its mode, so an objective is
-   * never classified into a workflow Start then refuses. In agent mode the engines whose grant gives no agent reading
-   * offer agent mode no operations reading, so the operations workflow does not open there.
+   * never classified into a workflow Start then refuses. In agent mode the engines whose grant gives agent execution
+   * and no agent reading offer agent mode no operations reading, so the operations workflow does not open there.
    */
   test.each([...WITHOUT_READINGS.keys()])(
     "an agent-mode objective on %s is never classified as operations",
