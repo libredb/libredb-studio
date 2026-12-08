@@ -166,7 +166,7 @@ export const clickhouseJsonStrategy: ExplainStrategy = {
   // build for analyze. Declining that mode would disable the feature instead of
   // narrowing it - the direct Explain action always asks with mode "analyze"
   // (`useQueryExecution` in use-query-execution.ts), and the server declines it when the strategy returns null -
-  // so both modes return the estimate, as the SQLite and Couchbase strategies do.
+  // so both modes return the estimate, as SQLite's plan statement function and the Couchbase strategy do.
   buildSql(sql, _mode, grammar) {
     // ClickHouse's `EXPLAIN` describes without running, so a CTE is safe to explain. A CTE and a SELECT behind a
     // comment were both live-verified as accepted on ClickHouse 26.7 through this prefix.

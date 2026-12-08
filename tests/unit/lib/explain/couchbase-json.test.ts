@@ -55,11 +55,11 @@ describe("couchbaseJsonStrategy", () => {
 
   // SQL++ has no EXPLAIN ANALYZE, and ExplainStrategy emits SQL only so it cannot
   // reach the request-level profile parameter that would carry real timings. The
-  // estimate is therefore returned for both modes, exactly as the SQLite strategy
-  // does for EXPLAIN QUERY PLAN. Returning null for analyze instead would kill the
+  // estimate is therefore returned for both modes, exactly as SQLite's package (its
+  // src/plan.ts) does for EXPLAIN QUERY PLAN. Returning null for analyze instead would kill the
   // direct Explain action outright: `useQueryExecution` in use-query-execution.ts builds that action
   // with mode "analyze" and refuses the run when the strategy declines it.
-  test("buildSql returns the estimate plan in analyze mode, matching the SQLite strategy", () => {
+  test("buildSql returns the estimate plan in analyze mode, matching SQLite's package", () => {
     expect(couchbaseJsonStrategy.buildSql("SELECT * FROM hotel", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN SELECT * FROM hotel",
     );

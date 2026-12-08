@@ -201,7 +201,7 @@ describe("clickhouseJsonStrategy", () => {
   // (`useQueryExecution` in use-query-execution.ts) and refuses the run when the strategy declines.
   // SQLite's package (its src/plan.ts) and couchbase-json.ts return the estimate for
   // both modes for the same reason.
-  test("buildSql returns the estimate plan in analyze mode, matching the SQLite and Couchbase strategies", () => {
+  test("buildSql returns the estimate plan in analyze mode, matching SQLite's package and the Couchbase strategy", () => {
     expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT id FROM users",
     );

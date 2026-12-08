@@ -116,7 +116,7 @@ export const couchbaseJsonStrategy: ExplainStrategy = {
   // EXPLAIN produces the plan without executing the statement. SQL++ has no
   // EXPLAIN ANALYZE - real timings come only from the request-level profile
   // parameter, which ExplainStrategy cannot set because it emits SQL only - so
-  // both modes return the estimate, exactly as the SQLite strategy does for
+  // both modes return the estimate, exactly as SQLite's plan statement function does for
   // EXPLAIN QUERY PLAN. Declining analyze instead would disable the feature
   // entirely rather than narrow it: the direct Explain action always asks with
   // mode "analyze" (`useQueryExecution` in use-query-execution.ts), and the server declines it when the
