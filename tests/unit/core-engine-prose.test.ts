@@ -611,6 +611,31 @@ describe("the working tree", () => {
     expect(findings.filter((finding) => finding.kind === "worse").map((finding) => finding.message)).toEqual([]);
   }, 30_000);
 
+  test("the source tier names no engine: no counted line, no counted file and no debt entry", () => {
+    // The floor the closing sweep of #3258 reached. The baseline alone is not the floor: a fall passes without a new
+    // baseline, so the measured tree and the committed baseline are both held at zero here.
+    const lists = parseProseLists(readFileSync(path.join(ROOT, PROSE_LISTS_FILE), "utf8"));
+    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
+    const measured = measure({ files: io.list(), read: io.read }, lists);
+    const committedText = io.readBaseline();
+    if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
+    const committed = parseBaseline(committedText);
+
+    expect(lists.debt).toEqual([]);
+    expect(measured.report["source.debtLines"]).toBe(0);
+    expect(
+      measured.hits
+        .filter((hit) => hit.tier === "source")
+        .map((hit) => `${hit.file}:${hit.line} ${hit.words.join(" ")}`),
+    ).toEqual([]);
+    expect(measured.baseline.files.source).toEqual([]);
+    expect({ lines: committed.counters["source.lines"], files: committed.counters["source.files"] }).toEqual({
+      lines: 0,
+      files: 0,
+    });
+    expect(committed.files.source).toEqual([]);
+  }, 30_000);
+
   test("the two discovery exporters name no engine on any line once the debt list is emptied", () => {
     // The exporters read every engine fact from the bundled packages' manifests, so a debt entry that still covers
     // them removes no line of theirs; its lifting is left to the change that empties the entry's other files.
