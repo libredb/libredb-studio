@@ -26,9 +26,6 @@ const GENERATED_LIST = "docs/DATABASE_PROVIDERS.md";
  * change's subject. The list only shrinks: an entry whose document states no count any more fails the second test.
  */
 const NOT_YET_CORRECTED: Readonly<Record<string, string>> = {
-  "docs/AGENT_DATA_FLOW.md": "the agent documents",
-  "docs/AGENT_DEMO.md": "the agent documents",
-  "docs/AGENT_GUIDE.md": "the agent documents",
   "charts/libredb-studio/README.md": "the chart README and its operator copy",
   "operator/helm-charts/libredb-studio/README.md": "the chart README and its operator copy",
   "deploy/aws/listing/description.md": "the store listings",
