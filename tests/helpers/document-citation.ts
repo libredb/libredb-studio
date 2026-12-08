@@ -8,10 +8,12 @@
  * since the package is the root its own code and tests name paths from. A path whose first directory is no
  * top-level directory of the repository is an upstream or archive path (an upstream repository's `doc/`, a packed
  * tarball's `package/`, a packed extension's `extension/`) and is not read; a path inside a URL, a glob or a
- * template substitution is not read either. A relative Markdown link is `tests/unit/doc-links.test.ts`'s.
+ * template substitution is not read either. A path pinned at a commit (`<path>@<sha>`, the form the parity ledger
+ * records a retired file in) names the file as it stood at that commit, which `git show` reaches, and is not read
+ * either. A relative Markdown link is `tests/unit/doc-links.test.ts`'s.
  *
- * A section title cited after a document path, in the forms `docs/X.md, "Title"` and `docs/X.md ("Title"`, is a
- * heading of that document, word for word; the title of a path that names no tracked file is not read again.
+ * A section title cited after a document path, in the forms `docs/<name>.md, "Title"` and `docs/<name>.md ("Title"`,
+ * is a heading of that document, word for word; the title of a path that names no tracked file is not read again.
  *
  * The provider contract has no clause ids: it is numbered by its own sections and says where each rule lives, so a
  * clause id (`C-n`, `M-n`, `S-n`, `E-n`, `V-n`) names nothing and the rule its sentence states is written out.
@@ -73,6 +75,9 @@ export function readsText(content: string): boolean {
  * character before it is none of those a longer path, a URL or a substitution would put there.
  */
 export const DOCUMENT_PATH = /(?<![\w./<>*{}$@:\\-])((?:\.\.?\/)*(?:[\w@.-]+\/)+[\w@.-]+\.md)(?![\w/-])/g;
+
+/** A commit after a document path, `@` and seven to forty hex digits: the path names the file at that commit. */
+const PINNED = /^@[0-9a-f]{7,40}(?!\w)/;
 
 /** A section title after a document path: `, "Title"` or ` ("Title"`, past the path's closing backtick. */
 const TITLE_AFTER = /^`?(?:,\s*|\s*\(\s*)"([^"\n]+)"/;
@@ -148,10 +153,12 @@ export function documentCitationFindings(
     };
     for (const match of text.matchAll(DOCUMENT_PATH)) {
       const cited = match[1];
+      const after = text.slice(match.index + match[0].length);
+      if (PINNED.test(after)) continue;
       const document = resolveDocument(path, cited, context);
       if (document === null) add("missing-document", cited);
       if (typeof document !== "string") continue;
-      const title = TITLE_AFTER.exec(text.slice(match.index + match[0].length));
+      const title = TITLE_AFTER.exec(after);
       if (title !== null && !context.headings(document).includes(title[1]))
         add("missing-heading", `${cited}, "${title[1]}"`);
     }

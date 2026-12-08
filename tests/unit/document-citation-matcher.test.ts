@@ -88,7 +88,7 @@ describe("resolveDocument", () => {
   test("a dotted path resolves beside the citing file or from the root, and names nothing outside the repository", () => {
     expect(resolveDocument("docs/x.md", "../README.md", context)).toBe("README.md");
     expect(resolveDocument(".github/workflows/x.yml", "./README.md", context)).toBe("README.md");
-    expect(resolveDocument("CLAUDE.md", "../parked-docs/docs/AGENT.md", context)).toBeNull();
+    expect(resolveDocument("CLAUDE.md", "../elsewhere/docs/AGENT.md", context)).toBeNull();
   });
 
   test("a path whose first directory is no top-level directory is an upstream or archive path and is not read", () => {
@@ -107,8 +107,8 @@ describe("documentCitationFindings", () => {
     ["a retired document in backticks", "see `docs/PROVIDER_IMPORTS.md`", "missing-document docs/PROVIDER_IMPORTS.md"],
     [
       "a document outside the repository",
-      "# ../parked-docs/docs/AGENT.md",
-      "missing-document ../parked-docs/docs/AGENT.md",
+      "# ../elsewhere/docs/AGENT.md",
+      "missing-document ../elsewhere/docs/AGENT.md",
     ],
     [
       "a missing title after a comma",
@@ -152,6 +152,7 @@ describe("documentCitationFindings", () => {
     ["a placeholder", "packages/provider-<name>/docs/<type-id>.md"],
     ["a glob", "docs/**/*.md"],
     ["a template substitution", "`${dir}/docs/gone.md`"],
+    ["a path pinned at a commit", "docs/gone/x.md@6db7f11c0 as link target"],
     ["a bare root document", "CONTRIBUTING.md"],
     ["a quoted path then a quoted word, as code", '["docs/TOOLCHAIN.md", "Gone"]'],
     ["a hyphenated word", "re-run the E-mail test and the C-style loop on a CI-1 runner"],
