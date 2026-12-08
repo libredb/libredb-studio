@@ -1,7 +1,6 @@
 import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { ExplainFormat } from "@/lib/db/types";
 import type { ExplainStrategy } from "./types";
-import { databendTextStrategy } from "./databend-text";
 import { bigqueryDryRunStrategy } from "./bigquery-dryrun";
 import { snowflakeJsonStrategy } from "./snowflake-json";
 import { sparkTextStrategy } from "./spark-text";
@@ -12,7 +11,6 @@ export type { ExplainMode, ExplainStrategy } from "./types";
 // Exhaustive by construction: adding an ExplainFormat member without a
 // registry entry is a compile error.
 const registry: Record<ExplainFormat, ExplainStrategy> = {
-  "databend-text": databendTextStrategy,
   "bigquery-dryrun": bigqueryDryRunStrategy,
   "snowflake-json": snowflakeJsonStrategy,
   "spark-text": sparkTextStrategy,

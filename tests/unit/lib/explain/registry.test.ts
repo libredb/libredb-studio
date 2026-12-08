@@ -13,7 +13,6 @@ const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
  * itself is exhaustive.
  */
 const EVERY_FORMAT: Record<ExplainFormat, true> = {
-  "databend-text": true,
   "bigquery-dryrun": true,
   "snowflake-json": true,
   "spark-text": true,
