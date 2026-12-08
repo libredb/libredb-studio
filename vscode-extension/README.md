@@ -12,13 +12,8 @@ It requires VS Code 1.123 or later.
 
 ## Engines
 
-- Relational and analytical: PostgreSQL, MySQL, SQL Server, SQLite, ClickHouse, Apache Druid, Trino, libSQL, Databend, BigQuery, Snowflake, Apache Spark.
-- Document, key-value and wide-column: MongoDB, Couchbase, Firestore, Redis, etcd, Oxia, Apache Cassandra.
-- Search and vector: Elasticsearch, OpenSearch, Milvus, Qdrant, Weaviate.
-- Graph and time series: Neo4j, Prometheus, InfluxDB (InfluxQL), InfluxDB 3 (SQL).
-- Streams and messaging: Apache Kafka, RabbitMQ, MQTT.
-- Storage and platforms: S3-compatible object storage, Kubernetes.
-- Industrial and network: OPC UA, Sparkplug B, MTConnect, Modbus, SNMP, NETCONF.
+The extension serves the external engines of LibreDB Studio's bundled provider packages, except an engine whose package loads a native addon, since the extension carries none.
+Studio's provider list names every engine: https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md
 
 ## Getting started
 
@@ -39,14 +34,13 @@ Rows live only in the window's memory, so reloading the window empties the view.
 ## Running and cancelling
 
 **Run Query** sends the selected text, or the statement at the cursor when nothing is selected.
-A statement asks for confirmation first wherever the web editor asks: one that updates, deletes or merges rows, drops, truncates or alters an object, or changes permissions, each non-SQL engine's own destructive commands, and text the editor cannot read safely, such as MongoDB text that is not JSON.
-A plain INSERT or CREATE runs without asking, as it does in the web editor, while a form that replaces or upserts asks, such as PostgreSQL `INSERT ... ON CONFLICT DO UPDATE`, Snowflake `CREATE OR REPLACE TABLE` and Spark `INSERT OVERWRITE TABLE`.
-The question is a modal dialog that shows the statement, then, where a value must be typed, one input box: the connection's name on a production connection, or the lease or key range of an etcd range delete or lease revoke.
+A statement asks for confirmation first wherever the web editor asks: one that updates, deletes or merges rows, drops, truncates or alters an object, or changes permissions, each non-SQL engine's own destructive commands, and text the editor cannot read safely.
+A plain INSERT or CREATE runs without asking, as it does in the web editor, while a form that replaces or upserts asks.
+The question is a modal dialog that shows the statement, then, where a value must be typed, one input box: the connection's name on a production connection, or the value the statement's own confirmation names.
 The web editor's AI risk analysis is not offered.
 **Select Rows** and Load More ask too where the statement needs a confirmation, and every run asks again: nothing is remembered.
 The LibreDB backend checks the confirmation itself, so a statement that needs one never runs without it.
-**Cancel Query** stops a running statement on an engine that can cancel one, such as PostgreSQL, SQL Server and MySQL.
-A MongoDB command cannot be cancelled once it is sent.
+**Cancel Query** stops a running statement on an engine that can cancel one.
 
 ## Keyboard shortcut
 
@@ -77,10 +71,8 @@ A connection may carry `"environment"` with one of `production`, `staging`, `dev
 
 - Editing a saved connection: when a sign-in fails, LibreDB offers Enter Credentials instead.
 - Exporting results.
-- Cancelling a MongoDB command, and loading more rows of a MongoDB result.
 - Editor bindings that survive a window reload: after a reload, **Change Connection** binds the editor again.
 - SSL client certificates, a custom certificate authority and SSH tunnels.
-- Engines not listed above.
 
 ## How it works
 

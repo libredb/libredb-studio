@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-import { HELD_BACK } from "../../src/backend/channel";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONTEXT_KEYS } from "../../src/host/names";
-import { committedPackageCatalog } from "../fakes/package-catalog";
 
 const root = join(__dirname, "..", "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -30,22 +28,7 @@ const VIEW_NAMES = new Set([...views.map((view) => view.name), ...containers.map
 /** Where the README's screenshots live: media/screenshots on main, raw, so the Marketplace page can load them. */
 const SCREENSHOT_BASE = `https://raw.githubusercontent.com/libredb/libredb-studio/main/vscode-extension/media/screenshots/`;
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 describe("the Marketplace README", () => {
-  it("names no engine the channel holds back", () => {
-    // The engines the channel holds back are served from their provider packages since Db2's and DuckDB's moves, so
-    // their names are read from the packages' records.
-    const served = committedPackageCatalog("provider-db2", "provider-duckdb").engines;
-    const heldBack = Object.keys(HELD_BACK).map((type) => {
-      const record = served.get(type);
-      if (record === undefined) throw new Error(`no committed package serves the held-back engine ${type}`);
-      return record.displayName;
-    });
-    assert.ok(heldBack.length > 0);
-    for (const label of heldBack) assert.ok(!new RegExp(`\\b${escape(label)}\\b`).test(readme), label);
-  });
-
   it("calls itself a pre-release exactly when the manifest's version has an odd minor", () => {
     const preRelease = Number(manifest.version.split(".")[1]) % 2 === 1;
     assert.equal(/pre-release/i.test(readme), preRelease);
