@@ -443,13 +443,28 @@
                 "; this tool takes no offset, so name fewer nodes, narrow a history window or browse further down."
               ],
               "fewerFields": "Name fewer nodes, or browse a node further down,",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
+              "readPastByCut": {
+                "maxRows": {
+                  "one": "read past the 1 row returned, raise max_rows (at most 500), or name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, raise max_rows (at most 500), or name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged."
+                  ]
                 },
-                " rows returned, name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged."
-              ],
+                "resultBytes": {
+                  "one": "read past the 1 row returned, name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged."
+                  ]
+                }
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read that node alone, or a narrower window of its history, and run it again."
             }
           }
@@ -609,7 +624,7 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "485e2973915be2ee43512f8712bb3022631105905be5611e73a278d4d1385d17",
+          "languageSha256": "a3d51f480a64901d227eedb9ff36af38109e7a3dab565656f4bd5ea643c6283f",
           "connectionFieldClasses": [
             {
               "field": "securityMode",

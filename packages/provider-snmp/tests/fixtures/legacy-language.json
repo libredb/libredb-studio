@@ -54,7 +54,9 @@
     "readPast": {
       "shown": 7,
       "maxRows": "read past the 7 rows returned, raise max_rows (at most 500), or walk a narrower subtree, since an SNMP read is never paged.",
-      "resultBytes": "read past the 7 rows returned, walk a narrower subtree, since an SNMP read is never paged."
+      "resultBytes": "read past the 7 rows returned, walk a narrower subtree, since an SNMP read is never paged.",
+      "oneRowMaxRows": "read past the 1 row returned, raise max_rows (at most 500), or walk a narrower subtree, since an SNMP read is never paged.",
+      "oneRowResultBytes": "read past the 1 row returned, walk a narrower subtree, since an SNMP read is never paged."
     },
     "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Name that instance alone with get, and run it again.",
     "reached": "the agent"

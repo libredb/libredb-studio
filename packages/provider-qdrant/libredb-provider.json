@@ -438,13 +438,28 @@
                 "; this tool takes no offset, so read one collection instead of a whole list."
               ],
               "fewerFields": "Read a narrower route, one collection instead of a whole list, or a collection's count, aliases or cluster layout instead of its full description,",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
+              "readPastByCut": {
+                "maxRows": {
+                  "one": "read past the 1 row returned, raise max_rows (at most 500), or read a narrower route, since a Qdrant read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, raise max_rows (at most 500), or read a narrower route, since a Qdrant read is never paged."
+                  ]
                 },
-                " rows returned, read a narrower route, since a Qdrant read is never paged."
-              ],
+                "resultBytes": {
+                  "one": "read past the 1 row returned, read a narrower route, since a Qdrant read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, read a narrower route, since a Qdrant read is never paged."
+                  ]
+                }
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read one collection on its own, and run it again."
             }
           }
@@ -1099,7 +1114,7 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "85873a1b0073878d47084b5263c45c3cfa05ed6896d37c2f1a072303933f5cf5"
+          "languageSha256": "7ee6723aa1d8a1e3371af3d3c8f88da2499980725f0d021d1066ca89aba52eac"
         },
         "reasons": {
           "writeReach": "Every v1 console request is a read and the provider has no maintenance operation, and while the mode holds it refuses every route that is not a read before any request (vector-family spec 4.4).",

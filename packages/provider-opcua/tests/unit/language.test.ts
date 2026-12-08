@@ -195,13 +195,19 @@ describe("the language's words", () => {
     expect(legacy.grounding.ungroundedPlanning).toHaveLength(3);
   });
 
-  test("readPast names one way to read on for both cuts, the legacy words of a cut by bytes", () => {
-    // A7: the legacy tool added "raise max_rows (at most 500), or" to a cut by rows, which a declared text, one for
-    // both cuts, cannot say of a cut by bytes.
-    const readPast = filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) });
-    expect(readPast).toBe(legacy.mcp.readPast.bytes);
-    expect(legacy.mcp.readPast.rows).toBe(
-      legacy.mcp.readPast.bytes.replace("returned, ", "returned, raise max_rows (at most 500), or "),
-    );
+  test("OPC UA's read-past text offers raising max_rows only where max_rows made the cut, and names one row as 1 row", () => {
+    // The legacy words for each cut and count, byte for byte: readPast in src/lib/agent/languages/opcuaread/mcp.ts at
+    // afbd39ad6 chose raise max_rows (at most 500) for a cut by rows alone, and row in the singular for one row.
+    const byCut = mcp.text.readPastByCut;
+    if (byCut === undefined) throw new Error("The language data states no read-past text by cut.");
+    expect(mcp.text).not.toHaveProperty("readPast");
+    const shown = String(legacy.mcp.readPast.shown);
+    expect(filled(byCut.maxRows.many, { shown })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(byCut.resultBytes.many, { shown })).toBe(legacy.mcp.readPast.bytes);
+    expect(filled(byCut.maxRows.one)).toBe(legacy.mcp.readPast.oneRow);
+    expect(filled(byCut.resultBytes.one)).toBe(legacy.mcp.readPast.oneRowBytes);
+    // A cut by bytes never offers max_rows, which cannot help there.
+    expect(legacy.mcp.readPast.bytes).not.toContain("max_rows");
+    expect(legacy.mcp.readPast.oneRowBytes).not.toContain("max_rows");
   });
 });

@@ -333,15 +333,23 @@ describe("the language's words", () => {
     expect(description).toContain("an empty alias update and an empty point delete");
   });
 
-  test("says how to read past a cut result in Qdrant's words, as the legacy facet said it for a cut by size", () => {
+  test("Qdrant's read-past text offers raising max_rows only where max_rows made the cut, and names one row as 1 row", () => {
+    // The legacy words for each cut and count, byte for byte: readPast in src/lib/agent/languages/qdrantapi/mcp.ts at
+    // 3752206fa chose raise max_rows (at most 500) for a cut by rows alone, and row in the singular for one row.
+    const byCut = mcp.text.readPastByCut;
+    if (byCut === undefined) throw new Error("The language data states no read-past text by cut.");
+    expect(mcp.text).not.toHaveProperty("readPast");
     const shown = String(legacy.mcp.readPast.shown);
-    const readPast = filled(mcp.text.readPast!, { shown });
-    // The data's readPast has one fill, the rows shown: the legacy words for a result cut by its size. The legacy
-    // words for a cut at max_rows also told the model to raise max_rows, and for one row said "row" (answer change).
-    expect(readPast).toBe(legacy.mcp.readPast.resultBytes);
-    expect(legacy.mcp.readPast.maxRows).toBe(
-      "read past the 7 rows returned, raise max_rows (at most 500), or read a narrower route, since a Qdrant read is never paged.",
-    );
+    expect(filled(byCut.maxRows.many, { shown })).toBe(legacy.mcp.readPast.maxRows);
+    expect(filled(byCut.resultBytes.many, { shown })).toBe(legacy.mcp.readPast.resultBytes);
+    expect(filled(byCut.maxRows.one)).toBe(legacy.mcp.readPast.oneRowMaxRows);
+    expect(filled(byCut.resultBytes.one)).toBe(legacy.mcp.readPast.oneRow);
+    // A cut by bytes never offers max_rows, which cannot help there.
+    expect(legacy.mcp.readPast.resultBytes).not.toContain("max_rows");
+    expect(legacy.mcp.readPast.oneRow).not.toContain("max_rows");
+  });
+
+  test("says how to read fewer fields and what one row over the cap means in Qdrant's words, as the legacy facet said it", () => {
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // What a refused request never reached is the copy's, as the legacy facet's words said.

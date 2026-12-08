@@ -64,7 +64,9 @@
     "readPast": {
       "shown": 7,
       "rows": "read past the 7 rows returned, raise max_rows (at most 500), or name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged.",
-      "bytes": "read past the 7 rows returned, name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged."
+      "bytes": "read past the 7 rows returned, name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged.",
+      "oneRow": "read past the 1 row returned, raise max_rows (at most 500), or name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged.",
+      "oneRowBytes": "read past the 1 row returned, name fewer nodes, give a history read a narrower window or a limit, or browse a node further down, since an OPC UA read is never paged."
     },
     "rowOverCap": "One row of this result is larger than the 32 KiB result limit. Read that node alone, or a narrower window of its history, and run it again."
   },
