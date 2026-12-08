@@ -378,7 +378,8 @@ describe("AddConnectionFlow", () => {
         ["Password", "", true],
         ["Database", "", false],
       ];
-      if (type === "mongodb") expected.push(["Authentication database", "", false]);
+      // MongoDB declares its authentication database for itself, so it is asked under the engine's label (#3309).
+      if (type === "mongodb") expected.push(["Authentication Database", "", false]);
       assert.deepEqual(boxes, expected);
       assert.equal(step.kind, "test");
     });
@@ -388,7 +389,8 @@ describe("AddConnectionFlow", () => {
     const flow = flowOf();
     const steps = walk(flow, [pick("mongodb"), pick("details"), ...["localhost", "27017", "", "", ""].map(accept)]);
     const box = as(steps.at(-1) as FlowStep, "input");
-    assert.equal(suffix(box.title), "Authentication database");
+    // MongoDB declares the field for itself, so it is asked under the engine's label (#3309).
+    assert.equal(suffix(box.title), "Authentication Database");
     const hint = engineOf("mongodb").fields.find((each) => each.name === "authSource")?.hint;
     assert.ok(hint);
     assert.equal(box.prompt, hint);
@@ -830,30 +832,32 @@ describe("AddConnectionFlow", () => {
       assert.equal(as(flow.advance(OK), "input").value, "Shop on staging");
     });
 
-    it("lists an advanced field as optional and edits it in its own box (SQL Server's Instance name)", () => {
+    it("lists an advanced field as optional and edits it in its own box (SQL Server's Instance Name)", () => {
       const flow = flowOf();
       walk(flow, [pick("mssql"), pick("details"), MORE]);
       assert.deepEqual(rows(flow.step).slice(6, 8), [
         ["field:database", "Database", ""],
-        ["field:instanceName", "Instance name (optional)", ""],
+        ["field:instanceName", "Instance Name (optional)", ""],
       ]);
       const box = as(flow.advance(pick("field:instanceName")), "input");
       const hint = engineOf("mssql").fields.find((each) => each.name === "instanceName")?.hint;
       assert.ok(hint);
       assert.deepEqual(
         [box.title, box.prompt, box.value, box.password, box.step, box.totalSteps, box.back, box.moreOptions],
-        ["Add SQL Server Connection: Instance name", hint, "", false, undefined, undefined, true, false],
+        ["Add SQL Server Connection: Instance Name", hint, "", false, undefined, undefined, true, false],
       );
       assert.equal(flow.validate("54x2"), undefined);
       assert.deepEqual(rows(flow.advance(accept("SQLEXPRESS")))[7], [
         "field:instanceName",
-        "Instance name (optional)",
+        "Instance Name (optional)",
         "SQLEXPRESS",
       ]);
       const test = as(flow.advance(pick("test")), "test");
-      assert.equal(test.connection.instanceName, "SQLEXPRESS");
+      // A field SQL Server declares for itself, which neither wire type names (#3309).
+      assert.equal((test.connection as Readonly<Record<string, unknown>>).instanceName, "SQLEXPRESS");
       assert.equal(as(flow.advance(OK), "input").value, "localhost");
-      assert.equal(as(flow.advance(accept("local")), "save").entry.instanceName, "SQLEXPRESS");
+      const saved = as(flow.advance(accept("local")), "save").entry as Readonly<Record<string, unknown>>;
+      assert.equal(saved.instanceName, "SQLEXPRESS");
     });
 
     it("returns to Review from a field's box with Back, keeping the value, and checks a port there", () => {
@@ -892,7 +896,7 @@ describe("AddConnectionFlow", () => {
         { id: "separator:0", label: "", separator: true },
         { id: "connectionString", label: "Connection string", description: "set" },
         { id: "field:database", label: "Database", description: "orders" },
-        { id: "field:authSource", label: "Authentication database", description: "" },
+        { id: "field:authSource", label: "Authentication Database", description: "" },
         { id: "ssl", label: "SSL mode", description: "verify-system" },
         { id: "separator:1", label: "Check before testing", separator: true },
         { id: "caution:0", label: READ_FILE_CAUTION },

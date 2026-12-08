@@ -10,6 +10,12 @@ import type { ServerCatalog } from "@/lib/db/server-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 import { servingCommittedPackages } from "./committed-package-catalog";
 
+/**
+ * A connection that also holds fields its engine declares for itself (`connection.declaredFields`), which
+ * `DatabaseConnection` names none of since the eleven names left core's closed field vocabulary (#3309).
+ */
+export type DeclaringConnection = DatabaseConnection & Readonly<Record<string, unknown>>;
+
 /** The eleven names by the one engine that states each, in the corpus capture's order. */
 export const SINGLE_ENGINE_FIELDS = {
   snowflake: ["authMethod"],

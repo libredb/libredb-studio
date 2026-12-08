@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the seventeen identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -105,16 +105,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   group: "public",
   ssl: "nested",
   sshTunnel: "nested",
-  serviceName: "identity",
-  instanceName: "identity",
-  // A data-centre NAME (`datacenter1`), which the server publishes itself in
-  // `system.local.data_center` and prints in the driver's own error message when it
-  // is wrong. Nothing about it is a credential.
-  localDataCenter: "public",
-  // A DATABASE NAME (`admin`), not a credential. The password that authenticates
-  // against it is the secret, and it is classified above. Identity: it is the database the
-  // principal lives in, so another value names another principal.
-  authSource: "identity",
   schema: "public",
   queryTimeout: "public",
   // A display preference: whether this browser reads the catalog when the connection

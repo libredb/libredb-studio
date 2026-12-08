@@ -62,10 +62,6 @@ describe("FIELD_PROMPTS", () => {
       database: "Database",
       schema: "Schema",
       connectionString: "Connection string",
-      serviceName: "Service name",
-      instanceName: "Instance name",
-      localDataCenter: "Local data center",
-      authSource: "Authentication database",
       apiKeyId: "API key ID",
       apiKeySecret: "API key secret",
       allowInsecureAuth: "Allow credentials without TLS",
@@ -111,7 +107,7 @@ describe("isMaskedField", () => {
       "privateKeyPassphrase",
     ];
     for (const field of masked) assert.equal(isMaskedField(core(field)), true, field);
-    for (const field of ["host", "user", "authSource", "apiPath"] as const) {
+    for (const field of ["host", "user", "database", "apiPath"] as const) {
       assert.equal(isMaskedField(core(field)), false, field);
     }
   });
@@ -189,7 +185,7 @@ describe("isMaskedField", () => {
 
 describe("fieldLabel", () => {
   it("takes FIELD_PROMPTS' word where the engine gives no label", () => {
-    assert.equal(fieldLabel(core("authSource")), "Authentication database");
+    assert.equal(fieldLabel(core("apiPath")), "API path");
   });
 
   it("takes the engine's label where it gives one", () => {

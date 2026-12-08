@@ -67,7 +67,10 @@ describe("connectionFormOf", () => {
       "database",
       "serviceName",
     ]);
-    expect(form.fieldPlacement).toEqual({ serviceName: "advanced" });
+    // The field it declares behind Advanced is composed as the accordion's compact box, masked, since no register row
+    // grants it a class other than secret.
+    expect(form.fieldClasses?.serviceName).toBe("secret");
+    expect(form.declaredFields?.serviceName?.control).toEqual({ kind: "text", typing: "secret", compact: true });
     expect(form.showConnectionStringToggle).toBe(false);
   });
 
@@ -138,7 +141,7 @@ describe("connectionFormOf", () => {
     const engine = plantedClientCatalog(["acmebare"], [], {
       acmebare: (planted) => {
         withDialogFacts(planted);
-        // Fields that need neither a placement nor choices, so each of the dialog's lists has nothing to state and the
+        // Fields that need neither a declaration nor choices, so each of the dialog's lists has nothing to state and the
         // dialog is left out whole (#3252), with the Host URI schemes and the engine's own fields.
         planted.connection.fields = ["host", "port", "user", "password", "database"];
         delete planted.connection.declaredFields;
@@ -152,7 +155,7 @@ describe("connectionFormOf", () => {
 
     const form = connectionFormOf(engine);
     expect(
-      ["fieldLabels", "fieldHints", "fieldPlaceholders", "fieldPlacement", "fieldOptions", "hostAcceptsUri"].filter(
+      ["fieldLabels", "fieldHints", "fieldPlaceholders", "declaredFields", "fieldOptions", "hostAcceptsUri"].filter(
         (member) => Object.hasOwn(form, member),
       ),
     ).toEqual([]);

@@ -95,12 +95,8 @@ describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", ()
         .map((name) => [name, takers.get(name)?.[0]]),
     );
     expect(single).toEqual({
-      authSource: "mongodb",
       apiKeyId: "elasticsearch",
       apiKeySecret: "elasticsearch",
-      localDataCenter: "cassandra",
-      serviceName: "oracle",
-      instanceName: "mssql",
     });
   });
 

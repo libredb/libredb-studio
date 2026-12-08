@@ -170,15 +170,38 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(true);
   });
 
-  test("the grants equal the legacy register row, its reasons byte for byte", () => {
+  test("the manifest declares instanceName as its own connection field behind Advanced, with the class and roles core gave it", () => {
+    // The base's roles (#3309): stored identity, framed in the server fingerprint and the agent identity, and in the
+    // provider cache key through the fingerprint only, and drawn behind Advanced as the smaller free box whose save
+    // writes the text unless it is empty, under the dialog's own label and example.
+    expect(engine?.connection.fields).toContain("instanceName");
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "instanceName",
+        class: "identity",
+        cacheKey: false,
+        fingerprint: true,
+        agentIdentity: true,
+        dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+      },
+    ]);
+    expect(engine?.connection.dialog?.labels).toContainEqual({ field: "instanceName", text: "Instance Name" });
+    expect(engine?.connection.dialog?.placeholders).toContainEqual({ field: "instanceName", text: "SQLEXPRESS" });
+  });
+
+  test("the grants equal the legacy register row, its reasons byte for byte, beside the class of its own connection field", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    // The digests are of the manifest's own text, restated when #3253 left its none members out. The field's class and
+    // its reason came with its declaration (#3309).
     expect(composeEngineGrant(engine?.grants as EngineGrant).grants).toEqual({
       ...legacyRow.grants,
       ...engineDigests(engine as NonNullable<typeof engine>),
       metadataEndpoint: false,
+      connectionFieldClasses: [{ field: "instanceName", class: "identity" }],
     } as never);
-    expect(engine?.grants?.reasons).toEqual(legacyRow.reasons as never);
+    const { connectionFieldClasses: classWhy, ...reasons } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons as never);
+    expect(classWhy).toContain("before SQL Server declared it for itself");
   });
 
   test("the presentation states the legacy labels, the database mark and the sky colour", () => {

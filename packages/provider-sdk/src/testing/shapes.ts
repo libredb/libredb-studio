@@ -1326,12 +1326,8 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   apiPath: field,
   schema: field,
   role: field,
-  authSource: field,
   apiKeyId: field,
   apiKeySecret: field,
-  localDataCenter: field,
-  serviceName: field,
-  instanceName: field,
 });
 
 const callContext = record<ContextData<CallContext>>({ deadline: required(number), studioVersion: optional(text) });

@@ -67,7 +67,7 @@ input#database type=none placeholder="main" describedby="database-hint"
 p#database-hint "The vault every statement opens."
 button "Advanced"
 label[for=none] "Realm"
-input#none type=none placeholder="ORCL or XEPDB1" describedby=none
+input#none type="password" placeholder="" describedby=none
 button "SSL / TLS"
 button "Cancel"
 button "Test Connection"

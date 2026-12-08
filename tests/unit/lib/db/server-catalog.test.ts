@@ -2481,12 +2481,13 @@ describe("a package engine's register row", () => {
 
     const { connection } = servedRecord("acmedialog").client;
     // Each declared field in declaration order, its name, whether it is cosmetic (false where its declaration leaves it
-    // out, #3309) and its dialog as declared, its icon composed as null where the dialog draws none, never its class:
+    // out, #3309) and its dialog as declared, its icon composed as null where the dialog draws none and whether it is
+    // drawn behind Advanced composed as false where the dialog leaves it out, never its class:
     // the class a browser reads is Studio's grant, served beside the engine's other grants.
     expect(connection.declaredFields).toEqual([
-      { name: "tenantRegion", cosmetic: false, dialog: select },
-      { name: "tenantPhrase", cosmetic: false, dialog: { ...PLANTED_TEXT_DIALOG, icon: null } },
-      { name: "routeMap", cosmetic: true, dialog: { ...textarea, icon: null } },
+      { name: "tenantRegion", cosmetic: false, dialog: { ...select, advanced: false } },
+      { name: "tenantPhrase", cosmetic: false, dialog: { ...PLANTED_TEXT_DIALOG, icon: null, advanced: false } },
+      { name: "routeMap", cosmetic: true, dialog: { ...textarea, icon: null, advanced: false } },
     ]);
     expect(connection.declaredFields.map((entry) => Object.keys(entry).sort())).toEqual([
       ["cosmetic", "dialog", "name"],

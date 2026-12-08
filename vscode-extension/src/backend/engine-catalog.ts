@@ -6,22 +6,11 @@
 // one of Studio's own nor declared by the engine.
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
-import {
-  CONNECTION_FIELD_DESCRIPTORS,
-  type ConnectionField,
-  PLACEABLE_FIELDS,
-  type PlaceableField,
-} from "@/lib/db/connection-fields";
+import { CONNECTION_FIELD_DESCRIPTORS } from "@/lib/db/connection-fields";
 import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { DialogFieldName } from "@libredb/provider-sdk/manifest";
 import type { DeclaredEngineField, EngineCatalog, EngineField, EngineForm } from "../protocol";
-
-const PLACEABLE: ReadonlySet<ConnectionField> = new Set(PLACEABLE_FIELDS);
-
-function isPlaceable(field: string): field is PlaceableField {
-  return PLACEABLE.has(field as ConnectionField);
-}
 
 /**
  * How the flow asks and stores `field`, one of `record`'s fields: null for one of Studio's connection fields, else the
@@ -75,18 +64,13 @@ function declared(
 }
 
 /**
- * Where the dialog draws `field`: its placement in `form`, the record's composed form, for a placeable field, "open" for
- * every other one.
- *
- * @throws {Error} Naming the engine's display name and the field, for a placeable field with no declared placement,
- * the sentence the web dialog refuses it with (`connectionFieldPlacement` in src/lib/db/connection-form.ts). The SDK's
- * validator refuses such a declaration (`placement-missing`), so only a record no admission composed reaches it.
+ * Where the web dialog draws `field`, one of `record`'s fields: "advanced" for a field the engine declares behind the
+ * Advanced accordion (its composed declaration's `dialog.advanced`), "open" for every other field, each of Studio's
+ * own among them.
  */
-function placement(displayName: string, form: ComposedFormEntry, field: string): EngineField["placement"] {
-  if (!isPlaceable(field)) return "open";
-  const where = form.dialog.placement.find((entry) => entry.field === field)?.where;
-  if (where === undefined) throw new Error(`${displayName} declares no placement for ${field}`);
-  return where;
+function placement(record: EngineRecord, field: string): EngineField["placement"] {
+  const entry = record.client.connection.declaredFields.find(({ name }) => name === field);
+  return entry?.dialog.advanced === true ? "advanced" : "open";
 }
 
 /**
@@ -110,7 +94,7 @@ export function engineForm(record: EngineRecord): EngineForm {
       label: declared(form.dialog.labels, name),
       hint: declared(form.dialog.hints, name),
       placeholder: declared(form.dialog.placeholders, name),
-      placement: placement(client.displayName, form, name),
+      placement: placement(record, name),
       declared: declaredOf(record, form, name),
     })),
   };

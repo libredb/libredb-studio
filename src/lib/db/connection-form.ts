@@ -1,6 +1,6 @@
 /**
  * The connection dialog's form data for every engine: the label, the default host and port, the fields and their
- * labels, hints, placeholders, placement, rules, options and conditions, the SSL, SSH and host-URI flags, the
+ * labels, hints, placeholders, rules, options and conditions, the SSL, SSH and host-URI flags, the
  * credential warnings and the import, with the readers of them.
  *
  * Each engine's form is composed from its entry in the page's engine catalog (docs/providers/CONTRACT.md, clause
@@ -31,8 +31,6 @@ import {
   isBodyConnectionField,
   savedValueBy,
   type ConnectionField,
-  type FieldPlacement,
-  type PlaceableField,
 } from "@/lib/db/connection-fields";
 import { type ComposedFieldRule, type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
 import type { CredentialWarning } from "@/lib/db/credential-warnings";
@@ -69,7 +67,8 @@ export interface ConnectionFormSpec {
   /**
    * How the dialog draws each field the engine declares for itself, by name in declaration order: the descriptor
    * composed from its declared dialog (`composeServedForm`), labelled by its `fieldLabels` entry, which its declaration
-   * must state, drawn in the open and never in a group, and its text box masked exactly where the class Studio grants it
+   * must state, never drawn in a group, drawn behind the Advanced accordion as the compact box where its declaration
+   * states `dialog.advanced` and in the open otherwise, and its text box masked exactly where the class Studio grants it
    * (`fieldClasses`) is secret, whatever typing it declares. Absent for an engine that declares none. Read through
    * `dialogFieldDescriptor`.
    */
@@ -106,20 +105,11 @@ export interface ConnectionFormSpec {
   fieldHints?: Partial<Record<DialogField, string>>;
   /**
    * The connection dialog's placeholder for a field, where this engine's example differs from the dialog's own.
-   * Read through `connectionFieldPlaceholder`; the `host`, `user`, `password`, `database`, `schema`, `region`,
-   * `location`, `privateKey` and `connectionString` boxes and every box of a field the engine declares for itself read
-   * it. A declared `schema` example also stands in for the dialog's
+   * Read through `connectionFieldPlaceholder`; the `host`, `user`, `password`, `database`, `schema`, `privateKey` and
+   * `connectionString` boxes and every box of a field the engine declares for itself read it. A declared `schema` example also stands in for the dialog's
    * own sentence under that box, so the engine's hint is the only one drawn there.
    */
   fieldPlaceholders?: Partial<Record<DialogField, string>>;
-  /**
-   * Where the connection dialog draws each of the `PLACEABLE_FIELDS` this engine takes: `"advanced"` behind the
-   * Advanced accordion, `"open"` with the other fields. Read through `connectionFieldPlacement`. The SDK's validator
-   * requires a placement for every placeable field the engine takes and refuses one for any other field, when the
-   * declaration is admitted, so there is no default to fall through to. The dialog draws the accordion only for an
-   * engine that places one there.
-   */
-  fieldPlacement?: Readonly<Partial<Record<PlaceableField, FieldPlacement>>>;
   /**
    * The checks the connection dialog runs on a field before Test Connection and Save send anything, each refusal a
    * sentence that names the field and never repeats its value. Read through `connectionFieldRefusal` in
@@ -275,8 +265,15 @@ function grantedClasses(
   );
 }
 
-/** The control a declared dialog names, as the renderer draws it: a text box masked where `masked`, else as declared. */
-function declaredControl(control: DeclaredFieldDialog["control"], masked: boolean): ConnectionFieldInput {
+/**
+ * The control a declared dialog names, as the renderer draws it: a text box masked where `masked`, else as declared, and
+ * the compact box of the Advanced accordion where `advanced`, which the SDK's validator admits only on a text box.
+ */
+function declaredControl(
+  control: DeclaredFieldDialog["control"],
+  masked: boolean,
+  advanced: boolean,
+): ConnectionFieldInput {
   switch (control.kind) {
     case "select":
       return Object.freeze({ kind: "select", offerNone: control.offerNone });
@@ -288,6 +285,7 @@ function declaredControl(control: DeclaredFieldDialog["control"], masked: boolea
         typing: masked ? "secret" : control.typing,
         ...(control.monospace ? { monospace: true as const } : {}),
         ...(control.numeric ? { numeric: true as const } : {}),
+        ...(advanced ? { compact: true as const } : {}),
       });
   }
 }
@@ -296,7 +294,7 @@ function declaredControl(control: DeclaredFieldDialog["control"], masked: boolea
  * The descriptor of `field`, a field engine `id` declares for itself, as the renderer draws it: a body field saved by
  * its declared rule, labelled `label`, with the declared icon where it names one, an empty example of the dialog's own
  * (so the engine's declared placeholder is read), and its declared control, a text box masked where `granted` is
- * `secret`. Frozen.
+ * `secret` and drawn as the Advanced accordion's compact box where its dialog states `advanced`. Frozen.
  *
  * @throws {Error} Naming the engine and the field, where `label` is undefined: the SDK's validator requires a label for
  * every declared field, since the dialog has no word of its own for one.
@@ -308,14 +306,14 @@ function declaredDescriptor(
   granted: DeclaredFieldClass,
 ): BodyFieldDescriptor {
   if (label === undefined) throw new Error(`${id} declares the connection field ${field.name} with no label.`);
-  const { control, save, icon } = field.dialog;
+  const { control, save, icon, advanced } = field.dialog;
   return Object.freeze({
     slot: "body",
     save,
     label,
     placeholder: "",
     ...(icon === null ? {} : { icon }),
-    control: declaredControl(control, granted === "secret"),
+    control: declaredControl(control, granted === "secret", advanced),
   });
 }
 
@@ -366,7 +364,6 @@ function composedForm(
   const fieldLabels = perField(id, dialog.labels, ({ text }) => text, names);
   const fieldHints = perField(id, dialog.hints, ({ text }) => text, names);
   const fieldPlaceholders = perField(id, dialog.placeholders, ({ text }) => text, names);
-  const fieldPlacement = perField(id, dialog.placement, ({ where }) => where, names);
   const fieldRules = perField(id, entry.fieldRules, ruleOf, names);
   const fieldOptions = perField(id, dialog.options, ({ choices }) => choices, names);
   const fieldShownWhen = perField(
@@ -402,7 +399,6 @@ function composedForm(
     ...(fieldLabels === undefined ? {} : { fieldLabels }),
     ...(fieldHints === undefined ? {} : { fieldHints }),
     ...(fieldPlaceholders === undefined ? {} : { fieldPlaceholders }),
-    ...(fieldPlacement === undefined ? {} : { fieldPlacement }),
     ...(fieldRules === undefined ? {} : { fieldRules }),
     ...(fieldOptions === undefined ? {} : { fieldOptions }),
     ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
@@ -620,17 +616,6 @@ export function connectionFieldPlaceholder(config: ConnectionFormSpec, field: Di
  */
 export function connectionFieldHint(config: ConnectionFormSpec, field: DialogField): string | undefined {
   return config.fieldHints?.[field];
-}
-
-/**
- * Where the connection dialog draws one placeable field the engine takes: its declared `fieldPlacement`. A field with
- * no declaration is refused rather than drawn in the open, since the SDK's validator requires one wherever the engine
- * takes the field.
- */
-export function connectionFieldPlacement(config: ConnectionFormSpec, field: PlaceableField): FieldPlacement {
-  const placement = config.fieldPlacement?.[field];
-  if (placement === undefined) throw new Error(`${config.label} declares no placement for ${field}`);
-  return placement;
 }
 
 /**

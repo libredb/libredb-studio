@@ -119,7 +119,7 @@ export const DECLARED_FIELD_GRANTS: readonly RegisterConnectionFieldClass[] = Ob
 
 /** A text box's dialog, as a declared field states it. */
 const TEXT_BOX = Object.freeze({
-  control: { kind: "text", typing: "free", monospace: false },
+  control: { kind: "text", typing: "free" },
   save: "typed",
 });
 

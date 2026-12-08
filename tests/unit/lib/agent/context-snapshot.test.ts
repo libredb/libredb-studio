@@ -4009,8 +4009,47 @@ describe("the identity a held inventory is filed under", () => {
   test("a different auth database is a different identity, because it is a different user record", () => {
     // MongoDB looks the user up in the database `authSource` names, so the same name
     // against `admin` and against the data database is two principals with two catalog
-    // views - the same reason the user fields are keyed.
-    expect(repointed({ authSource: "admin" })).not.toBe(connectionIdentity(CONNECTION, []));
+    // views - the same reason the user fields are keyed. MongoDB's package declares it with the agent identity role
+    // (#3309).
+    const mongodb = { ...CONNECTION, type: "mongodb", port: 27017 } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("mongodb");
+    expect(fields).toEqual(["authSource"]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...mongodb, ...changes } as DatabaseConnection, fields);
+    expect(identity({ authSource: "admin" })).not.toBe(identity({ authSource: "reports" }));
+    expect(identity({ authSource: "admin" })).not.toBe(identity());
+    expect(identity({ authSource: "" })).toBe(identity());
+    // Its former fixed place keeps the empty text, so a connection without it keeps the identity it had.
+    expect(identity()).toBe(connectionIdentity(mongodb, []));
+  });
+
+  test.each([
+    ["oracle", "serviceName"],
+    ["mssql", "instanceName"],
+  ])("a different %s %s, a field the engine declares for itself (#3309), is a different identity", (type, field) => {
+    // The service or instance name picks which database answers behind one host and port.
+    const connection = { ...CONNECTION, type } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields(type);
+    expect(fields).toEqual([field]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...connection, ...changes } as DatabaseConnection, fields);
+    expect(identity({ [field]: "ONE" })).not.toBe(identity({ [field]: "TWO" }));
+    expect(identity({ [field]: "ONE" })).not.toBe(identity());
+    expect(identity()).toBe(connectionIdentity(connection, []));
+  });
+
+  test("a Cassandra local data centre is the SAME identity, because it picks a coordinator, not the data", () => {
+    // Cassandra's package declares the data centre with no agent identity role (#3309).
+    const cassandra = { ...CONNECTION, type: "cassandra", port: 9042 } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("cassandra");
+    expect(fields).not.toContain("localDataCenter");
+    const identity = (localDataCenter?: string) =>
+      connectionIdentity(
+        (localDataCenter === undefined ? cassandra : { ...cassandra, localDataCenter }) as DatabaseConnection,
+        fields,
+      );
+    expect(identity("dc1")).toBe(identity("dc2"));
+    expect(identity("dc1")).toBe(identity());
   });
 
   test("a rotated password is the SAME identity, because it is not which database this is", () => {

@@ -117,16 +117,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   database: "resolution",
   schema: "resolution",
   connectionString: "resolution",
-  serviceName: "resolution",
-  instanceName: "resolution",
-  // Which data centre the driver balances against. It decides which NODES a
-  // statement reaches, and a wrong value refuses the connection outright, so two
-  // connections differing only here are not the same connection.
-  localDataCenter: "resolution",
-  // Which database the credentials are checked against. A copy that authenticates
-  // somewhere else is authenticating as a different principal, so it does not resolve
-  // to the same connection.
-  authSource: "resolution",
   // The role a run executes as. A copy that carries its own is a different execution
   // profile even when it points at the same database (#328).
   agentUser: "resolution",
@@ -135,8 +125,8 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // so an editable copy without it is still the seed.
   agentReadRoots: "cosmetic",
   // The key ID carries its own role descriptors on the cluster, so two connections
-  // differing only here can see different indices - the same "changes which catalog
-  // it reaches" test `authSource` is classified by above, not an analogy to `user`.
+  // differing only here can see different indices - the "changes which catalog it
+  // reaches" test, not an analogy to `user`.
   // The secret half authenticates but does not itself decide the catalog view.
   apiKeyId: "resolution",
   apiKeySecret: "resolution",

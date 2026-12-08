@@ -1990,15 +1990,19 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
   });
 
   it("a reference is left to resolution only in a field the resolver resolves, and every value is judged whole in literal mode", () => {
-    install("acmeseedliteral", (engine) => {
-      withFieldRules(engine);
-      engine.connection.fields = [...(engine.connection.fields as string[]), "serviceName"];
-      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
-      (engine.connection.fieldRules as unknown[]).push({
-        field: "serviceName",
-        format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
-      });
-    });
+    install(
+      "acmeseedliteral",
+      (engine) => {
+        withFieldRules(engine);
+        // A field the engine declares for itself that the resolver does not resolve, as Oracle's service name is.
+        withDeclaredFields([{ name: "serviceName", class: "identity", cacheKey: false }])(engine);
+        (engine.connection.fieldRules as unknown[]).push({
+          field: "serviceName",
+          format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
+        });
+      },
+      { connectionFieldClasses: [{ field: "serviceName", class: "identity" }] },
+    );
     const entry = {
       id: "acme",
       name: "Acme",
@@ -2011,8 +2015,8 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       "connections.0.serviceName",
       'Seed connection "acme": serviceName is refused: Service name is lowercase letters.',
     ];
-    // serviceName is not a field the resolver resolves (RESOLVABLE_FIELDS in src/lib/seed/credential-resolver.ts), so
-    // reference text there is the literal value the package receives, judged whole as any other literal.
+    // serviceName is not a field the resolver resolves (its declaration leaves `resolvable` out), so reference text
+    // there is the literal value the package receives, judged whole as any other literal.
     expect(issues([{ ...entry, serviceName: "${ACME_SERVICE}" }])).toEqual([serviceNameRefusal]);
     expect(issues([{ ...entry, serviceName: "${vault:secret/acme#service}" }])).toEqual([serviceNameRefusal]);
     expect(issues([{ ...entry, serviceName: "acme" }])).toEqual([]);

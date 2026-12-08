@@ -467,17 +467,6 @@ export const SeedConnectionSchema = z
     roles: z.array(AllowedRoleSchema).min(1, "At least one role is required"),
     managed: z.boolean().optional(),
     ssl: SSLConfigSchema,
-    serviceName: z.string().optional(),
-    instanceName: z.string().optional(),
-    // Read by the engine that declares it, and REQUIRED by that driver rather than optional
-    // to it: a seeded connection of that engine without it cannot open at all. Optional here
-    // because the other type-ids have no use for the field; the provider is what refuses a
-    // connection that omits it.
-    localDataCenter: z.string().optional(),
-    // Read by the engine that declares it: the database its credentials live in. Optional
-    // because the driver falls back to the database being opened, which is right only when
-    // the two are the same.
-    authSource: z.string().optional(),
     // Read by the engine that declares it (#708): an API key pair, preferred over
     // user/password when both are set. Same silent-strip risk as every field on this schema -
     // see the note below. The refine below is the type gate: without it a seed of an engine

@@ -210,15 +210,21 @@ export function ConnectionFieldControl<Field extends DrawnField>({
   const change = (next: string) => onChange(field, next);
 
   if (control.kind === "text" && control.compact === true) {
+    // The Advanced accordion's smaller box, typed and masked as the descriptor says, so a field Studio stores as secret
+    // is masked behind Advanced as it is in the open.
     return (
       <div className="space-y-1.5">
         <Label className={LABEL_CLASS}>{label}</Label>
         <Input
+          {...TYPING_PROPS[control.typing]}
           value={value}
           onChange={(e) => change(e.target.value)}
           placeholder={placeholder}
           aria-describedby={describedByHint(config, field)}
-          className="h-9 bg-panel border-hairline focus:border-hue-orange-tint/50 text-xs"
+          className={cn(
+            "h-9 bg-panel border-hairline focus:border-hue-orange-tint/50 text-xs",
+            control.monospace === true && "font-mono",
+          )}
         />
         <DeclaredFieldHint config={config} field={field} />
       </div>

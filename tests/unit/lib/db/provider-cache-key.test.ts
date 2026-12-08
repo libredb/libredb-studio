@@ -254,7 +254,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["ssl.caCert", { ...base, ssl: { ...ssl, caCert: "other-ca" } }, { ...base, ssl }],
     ["ssl.clientCert", { ...base, ssl: { ...ssl, clientCert: "other-cert" } }, { ...base, ssl }],
     ["ssl.rejectUnauthorized", { ...base, ssl: { ...ssl, rejectUnauthorized: false } }, { ...base, ssl }],
-    ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
     ["warehouse", { ...base, warehouse: "analytics" }, { ...base, warehouse: "etl" }],
     [
@@ -285,24 +284,21 @@ describe("providerCacheKey frames every public field that decides who a connecti
   test.each(rows)("%s", async (_field, one, two) => {
     expect(await providerCacheKey(one)).not.toBe(await providerCacheKey(two));
   });
-
-  test("an absent authSource and a named one answer different keys", async () => {
-    expect(await providerCacheKey({ ...base, authSource: "admin" })).not.toBe(await providerCacheKey(base));
-  });
 });
 
 /**
- * The four public fields core framed in fixed places until their engines declared them for themselves (#3309):
- * Snowflake's sign-in method, BigQuery's location, S3's region and Kubernetes' namespace list. Each package declares its
- * field with the cache key role, so each still moves its engine's key, framed among the declared fields, and its former
- * fixed place keeps the empty text.
+ * The five fields core framed in fixed places until their engines declared them for themselves (#3309): Snowflake's
+ * sign-in method, BigQuery's location, S3's region, Kubernetes' namespace list and MongoDB's authentication database.
+ * Each package declares its field with the cache key role, so each still moves its engine's key, framed among the
+ * declared fields, and its former fixed place keeps the empty text.
  */
-describe("providerCacheKey frames the sign-in method, the location, the region and the namespace list their engines declare (#3309)", () => {
+describe("providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
   const MOVED = servingCommittedPackages(
     "provider-snowflake",
     "provider-bigquery",
     "provider-s3",
     "provider-kubernetes",
+    "provider-mongodb",
   );
   const rows: [string, string, string, string][] = [
     ["snowflake", "authMethod", "keypair", "pat"],
@@ -311,6 +307,9 @@ describe("providerCacheKey frames the sign-in method, the location, the region a
     // Kubernetes' namespace list (#3309): a cached provider holds the list it was opened with, so a connection whose
     // list changed must not be handed one that draws the old list.
     ["kubernetes", "namespaces", "shop", "web"],
+    // MongoDB looks the user up in the database its authentication database names, so the same user against two of
+    // them signs in as two principals.
+    ["mongodb", "authSource", "admin", "app"],
   ];
 
   test.each(rows)(

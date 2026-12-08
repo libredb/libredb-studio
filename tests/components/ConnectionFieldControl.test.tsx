@@ -102,7 +102,8 @@ describe("a text field", () => {
   });
 
   test("leaves spell check and autofill to the browser for a free field, and asks for digits for a numeric one", () => {
-    const free = draw("authSource").container.querySelector("input#authSource") as HTMLInputElement;
+    const freeSpec = declaringSpec("tenantNote", { kind: "text", typing: "free", monospace: true }, "nonEmpty");
+    const free = draw("tenantNote", "", freeSpec).container.querySelector("input#tenantNote") as HTMLInputElement;
     expect(free.hasAttribute("autocomplete")).toBe(false);
     expect(free.hasAttribute("spellcheck")).toBe(false);
     cleanup();
@@ -122,14 +123,46 @@ describe("a text field", () => {
   });
 
   test("draws a compact field with no icon and no label association", () => {
-    const { container, onChange } = draw("serviceName", "svc");
+    // A field its engine declares behind Advanced, as Oracle declares its service name (#3309).
+    const config = spec({
+      connectionFields: ["host", "tenantService"],
+      fieldLabels: { tenantService: "Service Name" },
+      fieldPlaceholders: { tenantService: "ORCL or XEPDB1" },
+      declaredFields: {
+        tenantService: {
+          slot: "body",
+          save: "nonEmpty",
+          label: "Service Name",
+          placeholder: "",
+          control: { kind: "text", typing: "free", compact: true },
+        },
+      },
+      fieldClasses: { tenantService: "identity" },
+    });
+    const { container, onChange } = draw("tenantService", "svc", config);
     expect(container.querySelector("label")?.hasAttribute("for")).toBe(false);
     const box = container.querySelector("input") as HTMLInputElement;
     expect(box.id).toBe("");
     expect(box.placeholder).toBe("ORCL or XEPDB1");
     expect(box.className).toContain("h-9");
+    expect(box.hasAttribute("autocomplete")).toBe(false);
+    expect(box.className).not.toContain("font-mono");
     fireEvent.change(box, { target: { value: "orcl" } });
-    expect(onChange).toHaveBeenCalledWith("serviceName", "orcl");
+    expect(onChange).toHaveBeenCalledWith("tenantService", "orcl");
+  });
+
+  test("masks a compact field Studio stores as secret and draws it monospace where declared", () => {
+    // A secret drawn behind Advanced is masked there as it is in the open (#3309, the class of the m11-03 S2a blocker).
+    const config = declaringSpec(
+      "tenantSeal",
+      { kind: "text", typing: "secret", monospace: true, compact: true },
+      "nonEmpty",
+    );
+    const box = draw("tenantSeal", "", config).container.querySelector("input") as HTMLInputElement;
+    expect(box.type).toBe("password");
+    expect(box.getAttribute("autocomplete")).toBe("new-password");
+    expect(box.className).toContain("font-mono");
+    expect(box.className).toContain("h-9");
   });
 
   test("draws the dialog's note only while the engine declares no example of its own", () => {

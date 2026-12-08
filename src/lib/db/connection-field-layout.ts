@@ -7,14 +7,15 @@
  * and right after the address row, empty, where it takes no credential), and the API-key pair as one row. A field the
  * engine shows only under a condition (`fieldShownWhen`) leaves its row and is drawn at its own place while the
  * condition holds. A field the engine declares for itself (`declaredFields` of its form) is drawn at its own place in
- * that order, never in a row of several fields and never behind Advanced.
+ * that order, never in a row of several fields, or behind the Advanced accordion where its declaration states
+ * `dialog.advanced`, which its form composes as the accordion's compact box.
  *
  * UI-free, like the two tables it reads, so it is tested without a render.
  */
 import {
-  connectionFieldPlacement,
   type ConnectionFormSpec,
   type DialogField,
+  dialogFieldDescriptor,
   isDeclaredField,
 } from "@/lib/db/connection-form";
 import { connectionFieldShown, type DialogFieldValues } from "@/lib/db/connection-field-rules";
@@ -27,8 +28,6 @@ import {
   type ConnectionField,
   type ConnectionFieldGroupName,
   isBodyConnectionField,
-  PLACEABLE_FIELDS,
-  type PlaceableField,
 } from "@/lib/db/connection-fields";
 
 /** A field the one renderer draws: a core field its descriptor row describes, or one its engine declares for itself. */
@@ -52,11 +51,21 @@ export interface ConnectionFormLayout {
   /** Whether the SSL / TLS panel offers the consent to send a password without TLS. */
   readonly takesInsecureAuthConsent: boolean;
   readonly body: readonly ConnectionFormSlot[];
-  /** The fields the engine places behind the Advanced accordion, in its order. */
-  readonly advanced: readonly BodyConnectionField[];
+  /**
+   * The fields the engine declares behind the Advanced accordion, in its order, each while its condition holds, where
+   * it states one.
+   */
+  readonly advanced: readonly DeclaredFieldName[];
 }
 
-const PLACEABLE: ReadonlySet<string> = new Set(PLACEABLE_FIELDS);
+/**
+ * Whether `field`, a field the engine of `config` declares for itself, is drawn behind the Advanced accordion: its form
+ * composes a field declared there (`dialog.advanced`) as the accordion's compact box, and no other field as one.
+ */
+function behindAdvanced(config: ConnectionFormSpec, field: DeclaredFieldName): boolean {
+  const { control } = dialogFieldDescriptor(config, field);
+  return control.kind === "text" && control.compact === true;
+}
 
 /** The row a field is drawn in, or undefined where it stands alone: no group, or shown only under a condition. */
 function groupOf(config: ConnectionFormSpec, field: BodyConnectionField): ConnectionFieldGroupName | undefined {
@@ -69,11 +78,13 @@ function groupOf(config: ConnectionFormSpec, field: BodyConnectionField): Connec
 export function connectionFormLayout(config: ConnectionFormSpec, values: DialogFieldValues): ConnectionFormLayout {
   const fields = drawnOrder(config);
   const body: ConnectionFormSlot[] = [];
-  const advanced: BodyConnectionField[] = [];
+  const advanced: DeclaredFieldName[] = [];
   const drawnGroups = new Set<ConnectionFieldGroupName>();
   for (const field of fields) {
     if (isDeclaredField(config, field)) {
-      if (connectionFieldShown(config, field, values)) body.push({ kind: "field", field });
+      if (!connectionFieldShown(config, field, values)) continue;
+      if (behindAdvanced(config, field)) advanced.push(field);
+      else body.push({ kind: "field", field });
       continue;
     }
     if (!isBodyConnectionField(field)) {
@@ -85,10 +96,6 @@ export function connectionFormLayout(config: ConnectionFormSpec, values: DialogF
       ) {
         body.push({ kind: "address" });
       }
-      continue;
-    }
-    if (PLACEABLE.has(field) && connectionFieldPlacement(config, field as PlaceableField) === "advanced") {
-      advanced.push(field);
       continue;
     }
     if (!connectionFieldShown(config, field, values)) continue;

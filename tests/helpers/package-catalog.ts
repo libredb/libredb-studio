@@ -641,6 +641,19 @@ const SASL_MECHANISM_DECLARATION = Object.freeze({
   dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
 });
 
+/**
+ * The declaration of `serviceName` a planted engine draws behind Advanced (`dialog.advanced`), as Oracle's manifest
+ * declares its own: identity, framed in the fingerprint and the agent identity, never in the provider cache key.
+ */
+const REALM_DECLARATION = Object.freeze({
+  name: "serviceName",
+  class: "identity",
+  cacheKey: false,
+  fingerprint: true,
+  agentIdentity: true,
+  dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+});
+
 /** The register row's grant of a planted engine that declares `saslMechanism`: the identity class it asks for. */
 export const SASL_MECHANISM_GRANTS: Partial<RegisterGrants> = {
   connectionFieldClasses: [{ field: "saslMechanism", class: "identity" }],
@@ -690,7 +703,7 @@ export interface PlantedDeclaredField {
 
 /** The dialog of a planted declared field that states none: a free text box, saved as typed, with no icon. */
 export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
-  control: Object.freeze({ kind: "text", typing: "free", monospace: false }),
+  control: Object.freeze({ kind: "text", typing: "free" }),
   save: "typed",
 });
 
@@ -1006,7 +1019,8 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
 /**
  * Every fact of an engine's connection dialog declared, under neutral names, for the tests of the dialog drawn from a
  * provider package's catalog entry: the display name "Acme Form"; eight fields in a declared order other than their
- * list's; a label, hint or placeholder on four of them; a placeable field behind Advanced; a select with two choices
+ * list's; a label, hint or placeholder on four of them; a field of its own behind Advanced (`serviceName`, as
+ * `REALM_DECLARATION` declares it); a select with two choices
  * (on `saslMechanism`, a field the engine declares for itself as `withSaslMechanismField` does, offering None, so a new
  * form starts it at None) and its absent value; a field shown
  * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
@@ -1016,7 +1030,7 @@ export function withDialogFacts(engine: EditableEngine): void {
   (engine as Record<string, unknown>).displayName = "Acme Form";
   const { connection } = engine;
   connection.fields = ["host", "port", "user", "password", "privateKey", "saslMechanism", "database", "serviceName"];
-  connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION)];
+  connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION), structuredClone(REALM_DECLARATION)];
   connection.defaults = { host: "acme.example", port: 7443 };
   connection.tls = { modes: ["disable", "verify-full"] };
   connection.hostUriSchemes = ["https"];
@@ -1037,7 +1051,6 @@ export function withDialogFacts(engine: EditableEngine): void {
       { field: "host", text: "acme.example" },
       { field: "database", text: "main" },
     ],
-    placement: [{ field: "serviceName", where: "advanced" }],
     options: [
       {
         field: "saslMechanism",

@@ -1008,7 +1008,8 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * its engine declared it, so an identity a run stored keeps its bytes when that field moved into its engine's
  * declaration, a follow-up does not read its connection as re-pointed. The two fields core framed tagged after the role
  * until their engines declared them (#3309) are framed here too, so a connection holding a role beside one of them is
- * re-pointed once.
+ * re-pointed once; so are the fields core framed at places of their own until their engines declared them (#3309),
+ * whose places stay as the empty text, so a connection holding one is re-pointed once.
  */
 export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
@@ -1027,13 +1028,13 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         connection.database ?? "",
         connection.schema ?? "",
         connection.connectionString ?? "",
-        connection.serviceName ?? "",
-        connection.instanceName ?? "",
+        // Two places core fields once held, kept as the empty text so the identity a run stored for any connection
+        // without them keeps its bytes; an engine that frames a field of its own does so at the declared place below.
+        "",
+        "",
         connection.user ?? "",
-        // The database the user is looked up in. Same name, different auth database is
-        // a different user record, so it can be a different catalog view - the reason
-        // the user fields are in here.
-        connection.authSource ?? "",
+        // A place a core field once held, kept as the empty text for the same reason.
+        "",
         // The API key id (#708) is this field's analogue of `user`: it
         // identifies WHICH pre-configured key, and a key carries its own role
         // descriptors on the cluster, so two connections differing only here can see

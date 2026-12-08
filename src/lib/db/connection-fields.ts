@@ -27,15 +27,6 @@ export type ConnectionField =
   | "database"
   | "schema"
   | "connectionString"
-  | "serviceName"
-  | "instanceName"
-  // One engine only, and it is REQUIRED rather than advanced: its driver refuses to
-  // construct a load-balancing policy without a local data centre, so a connection
-  // with this empty cannot open at all.
-  | "localDataCenter"
-  // One document engine only: the database its credentials live in, which the driver
-  // otherwise assumes is the one being opened.
-  | "authSource"
   // One search engine only (#708): an API key pair, sent in preference to user/password.
   | "apiKeyId"
   | "apiKeySecret"
@@ -54,16 +45,6 @@ export type ConnectionField =
   | "privateKey"
   | "privateKeyPassphrase"
   | "role";
-/**
- * The fields the connection dialog draws either in the open or behind its Advanced accordion, as the engine's
- * `fieldPlacement` in src/lib/db/connection-form.ts says. Every other field is drawn in the open by the dialog's own
- * layout.
- */
-export const PLACEABLE_FIELDS = ["authSource", "localDataCenter", "serviceName", "instanceName"] as const;
-export type PlaceableField = (typeof PLACEABLE_FIELDS)[number];
-/** Where the connection dialog draws a placeable field. */
-export type FieldPlacement = "open" | "advanced";
-
 /**
  * The icon drawn beside a field's label, named rather than imported so this module stays UI-free. A body field whose
  * descriptor names none, a compact box or a declared field whose declaration states no icon, is drawn with no icon.
@@ -84,7 +65,8 @@ export type ConnectionFieldTyping = "free" | "unfilled" | "unchecked" | "verbati
 export type ConnectionFieldInput =
   /**
    * A one-line box. `numeric` asks a touch keyboard for digits; `compact` is the smaller box with no icon and no
-   * label association that the Advanced accordion's fields have always had.
+   * label association that the Advanced accordion's fields have always had, the box of a field its engine declares
+   * behind Advanced (`dialog.advanced` of its declaration), masked and drawn monospace as its typing says.
    */
   | {
       readonly kind: "text";
@@ -231,14 +213,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     note: "Used for unqualified table names in queries and Create Table. Leave empty to qualify names yourself. Run SHOW SCHEMAS to list the catalog's schemas.",
   },
   role: { slot: "body", save: "typed", label: "Role", icon: "shield", control: VERBATIM_MONO },
-  authSource: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Authentication Database",
-    placeholder: "admin",
-    icon: "key",
-    control: { kind: "text", typing: "free", monospace: true },
-  },
   apiKeyId: {
     slot: "body",
     save: "nonEmpty",
@@ -256,28 +230,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     icon: "shield",
     control: { kind: "text", typing: "secret", monospace: true },
     group: "apiKey",
-  },
-  localDataCenter: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Local Data Center",
-    placeholder: "datacenter1",
-    icon: "server",
-    control: { kind: "text", typing: "free", monospace: true },
-  },
-  serviceName: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Service Name",
-    placeholder: "ORCL or XEPDB1",
-    control: { kind: "text", typing: "free", compact: true },
-  },
-  instanceName: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Instance Name",
-    placeholder: "SQLEXPRESS",
-    control: { kind: "text", typing: "free", compact: true },
   },
 } as const satisfies Record<ConnectionField, ConnectionFieldDescriptor>;
 

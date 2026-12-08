@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "fa7885882d034d8fe38b7601582f53da881da05aed0c7b8d3732bf708a462a2a";
+export const MANIFEST_SCHEMA_SHA256 = "4f2e5eb49ab5168a4c66d172a96f67a1857c8b6220fdbcd951147134bb78a7af";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -571,8 +571,6 @@ export interface ConnectionDialog {
   readonly labels?: readonly FieldLabel[];
   readonly hints?: readonly FieldHint[];
   readonly placeholders?: readonly FieldPlaceholder[];
-  /** Where each placeable field the engine takes is drawn; every one of them has an entry, and the list is left out where the engine takes none. */
-  readonly placement?: readonly FieldPlacementEntry[];
   /** The choices of each select field the engine takes; every one of them has an entry, and the list is left out where the engine takes none. */
   readonly options?: readonly FieldOptions[];
   /** The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required. Left out where the dialog draws every field. */
@@ -598,18 +596,6 @@ export interface FieldPlaceholder {
   readonly field: DialogFieldName;
   readonly text: string;
 }
-
-/** Where the dialog draws one placeable field. */
-export interface FieldPlacementEntry {
-  readonly field: PlaceableFieldName;
-  readonly where: FieldPlacement;
-}
-
-/** The fields the dialog draws either in the open or behind Advanced, by the engine's placement. */
-export type PlaceableFieldName = "authSource" | "localDataCenter" | "serviceName" | "instanceName";
-
-/** open: drawn with the other fields. advanced: drawn behind Advanced. */
-export type FieldPlacement = "open" | "advanced";
 
 /** The choices of one select field, a field the engine declares for itself and draws as a select, in the order the dialog lists them. */
 export interface FieldOptions {
@@ -795,12 +781,8 @@ export type FieldName =
   | "apiPath"
   | "schema"
   | "role"
-  | "authSource"
   | "apiKeyId"
-  | "apiKeySecret"
-  | "localDataCenter"
-  | "serviceName"
-  | "instanceName";
+  | "apiKeySecret";
 
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is neither one of fieldName nor one of connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
@@ -817,11 +799,12 @@ export interface DeclaredConnectionField {
   readonly dialog: DeclaredFieldDialog | null;
 }
 
-/** How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
+/** How the connection dialog draws and saves a field an engine declares for itself. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. advanced: true where the dialog draws the field behind its Advanced accordion, as the smaller box with no icon, so a field drawn there is a text box and names no icon; left out where it is drawn in the open with the other fields. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
 export interface DeclaredFieldDialog {
   readonly control: DeclaredSelectControl | DeclaredTextControl | DeclaredTextareaControl;
   readonly save: "always" | "nonEmpty" | "typed" | "trimmed";
   readonly icon?: "key" | "shield" | "server" | "globe" | "database";
+  readonly advanced?: true;
 }
 
 /** A select of the choices the engine declares for the field in connection.dialog.options; offerNone: whether an empty None choice that stores nothing comes first. A select that offers no None starts at the field's absent value where the engine declares one, else at its first choice. */
@@ -830,11 +813,11 @@ export interface DeclaredSelectControl {
   readonly offerNone: boolean;
 }
 
-/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: true where a touch keyboard offers digits; left out where it offers the engine's whole keyboard. */
+/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: true where it is drawn in a fixed-width font; left out where it is drawn in the dialog's own font. numeric: true where a touch keyboard offers digits; left out where it offers the engine's whole keyboard. */
 export interface DeclaredTextControl {
   readonly kind: "text";
   readonly typing: "free" | "unfilled" | "unchecked" | "verbatim";
-  readonly monospace: boolean;
+  readonly monospace?: true;
   readonly numeric?: true;
 }
 
@@ -885,19 +868,10 @@ export type SecretFieldName =
   | "apiKeySecret";
 
 /** The identity class: another value names another principal or server, so a change of it is a new connection. */
-export type IdentityFieldName =
-  | "host"
-  | "port"
-  | "allowInsecureAuth"
-  | "user"
-  | "database"
-  | "apiPath"
-  | "authSource"
-  | "serviceName"
-  | "instanceName";
+export type IdentityFieldName = "host" | "port" | "allowInsecureAuth" | "user" | "database" | "apiPath";
 
 /** The public class: a value that grants nothing. */
-export type PublicFieldName = "warehouse" | "schema" | "role" | "localDataCenter";
+export type PublicFieldName = "warehouse" | "schema" | "role";
 
 /** What the engine offers beyond its queries. */
 export interface Facets {

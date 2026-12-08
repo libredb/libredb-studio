@@ -83,6 +83,23 @@
           "connectionString",
           "serviceName"
         ],
+        "declaredFields": [
+          {
+            "name": "serviceName",
+            "class": "identity",
+            "cacheKey": false,
+            "fingerprint": true,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "free"
+              },
+              "save": "nonEmpty",
+              "advanced": true
+            }
+          }
+        ],
         "defaults": {
           "port": 1521
         },
@@ -122,16 +139,22 @@
           "supersededBy": []
         },
         "dialog": {
+          "labels": [
+            {
+              "field": "serviceName",
+              "text": "Service Name"
+            }
+          ],
           "hints": [
             {
               "field": "serviceName",
               "text": "If empty, the Database Name field is used as the service name."
             }
           ],
-          "placement": [
+          "placeholders": [
             {
               "field": "serviceName",
-              "where": "advanced"
+              "text": "ORCL or XEPDB1"
             }
           ]
         }
@@ -772,9 +795,16 @@
             "nameQuote": "\""
           },
           "readsSqlText": true,
-          "grammarSha256": "dbac7b0612238a8b497ac33b54a87b905061c0b213d10eb7a989f61dc0261e3f"
+          "grammarSha256": "dbac7b0612238a8b497ac33b54a87b905061c0b213d10eb7a989f61dc0261e3f",
+          "connectionFieldClasses": [
+            {
+              "field": "serviceName",
+              "class": "identity"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The service name names the database service the listener routes to, never a credential, and it was stored identity before Oracle declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user set READ ONLY, checked before every statement on that statement's own session to reach nothing READ ONLY leaves open and to hold no grant on a schema Oracle maintains beyond the policy catalogs (docs/providers/oracle.md section 5.7).",
           "agentExecution": "The boundary is the user's: one set READ ONLY, which the server refuses every write for, proven before every statement to reach no code, sequence, package, directory, system privilege or database link that runs outside it, with every statement in a read-only transaction the driver rolls back.",
           "redaction": "A double quote is a name under every session setting, the one quoted run a redacted statement keeps."

@@ -355,7 +355,12 @@ describe("a field declared with no dialog", () => {
   test("a field declared with no dialog is operator-only, in declaration order, whatever its class and its other roles", () => {
     const declared = [
       declaredField("acmeKeyPath", "identity", null, { cacheKey: true }),
-      declaredField("acmeLane", "public", { ...PLANTED_TEXT_DIALOG, icon: null }, { fingerprint: true }),
+      declaredField(
+        "acmeLane",
+        "public",
+        { ...PLANTED_TEXT_DIALOG, icon: null, advanced: false },
+        { fingerprint: true },
+      ),
       declaredField("acmeToken", "secret", null, { cacheKey: true, resolvable: true }),
       declaredField("acmePolicy", "public", null, { agentIdentity: true }),
     ];

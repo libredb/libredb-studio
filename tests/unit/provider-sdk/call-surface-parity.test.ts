@@ -350,10 +350,6 @@ const CONNECTION_CENSUS = {
     reason:
       "Core opens the SSH tunnel itself and hands the provider the tunnel's local endpoint as the host and port fields.",
   },
-  serviceName: connectionField(),
-  instanceName: connectionField(),
-  localDataCenter: connectionField(),
-  authSource: connectionField(),
   allowInsecureAuth: connectionField(),
   warehouse: connectionField(),
   apiPath: connectionField(),

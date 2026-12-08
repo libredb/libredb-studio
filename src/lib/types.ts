@@ -204,30 +204,6 @@ export interface DatabaseConnection {
   group?: string;
   ssl?: SSLConfig;
   sshTunnel?: SSHTunnelConfig;
-  serviceName?: string; // The service name an engine's listener routes by, where its connection group declares it.
-  instanceName?: string; // The named instance on the host, where the engine's connection group declares it.
-  /**
-   * The local data centre the driver balances against (e.g. `datacenter1`), on an engine whose connection group
-   * declares it.
-   *
-   * Not an optimisation and not an optional refinement: the one shipped driver that reads it REFUSES to
-   * connect without it, and names the data centres it did find when the value is wrong. A topology
-   * answer from the connection is a question of its own, which is why it is a field of its own rather than a
-   * reuse of `serviceName`.
-   */
-  localDataCenter?: string;
-  /**
-   * The database the credentials live in (`?authSource=admin`), on an engine whose connection group declares it.
-   *
-   * Not the same question as `database`, which is the one being opened. A document engine
-   * may store users in a database of their own, and the driver authenticates against
-   * whichever database the URI names when nothing says otherwise - so the ordinary
-   * deployment, users in `admin` and data elsewhere, could not be reached through the
-   * form fields at all: it failed as a credentials error, which is what it looks like
-   * and is not what it is. Separating the two is a question of its own, which is why this
-   * is a field of its own rather than a reuse of `database`.
-   */
-  authSource?: string;
   /**
    * Connect with no TLS although a secret then crosses the network in cleartext (#786), on an engine whose
    * connection group declares it.

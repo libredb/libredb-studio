@@ -29,10 +29,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     schema: { label: "Schema", input: "text" },
     // Asked only through the paste step.
     connectionString: { label: "Connection string", input: "none" },
-    serviceName: { label: "Service name", input: "text" },
-    instanceName: { label: "Instance name", input: "text" },
-    localDataCenter: { label: "Local data center", input: "text" },
-    authSource: { label: "Authentication database", input: "text" },
     apiKeyId: { label: "API key ID", input: "text" },
     apiKeySecret: { label: "API key secret", input: "text" },
     // A checkbox in the web dialog.

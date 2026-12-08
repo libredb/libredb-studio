@@ -36,6 +36,7 @@ import {
   initialFieldValues,
   isBodyConnectionField,
   savedFieldValue,
+  savedFieldValues,
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
 import { servedPasteRows } from "@/lib/db/connection-string";
@@ -918,14 +919,18 @@ export function useConnectionForm({
   );
 
   /**
-   * Opens the Advanced accordion where a field the type places there holds a value, so a loaded or imported value is
-   * never filled out of sight.
+   * Opens the Advanced accordion where a field the type declares there holds a value, so a loaded or imported value is
+   * never filled out of sight: `values` the core fields' values and `declared` the declared fields' values, read as a
+   * save writes them, as the dialog lays the form out.
    */
   const revealAdvanced = useCallback(
-    (forType: string, values: BodyFieldValues) => {
-      if (connectionFormLayout(formOf(forType), values).advanced.some((field) => values[field] !== "")) {
-        setShowAdvanced(true);
-      }
+    (forType: string, values: BodyFieldValues, declared: Readonly<Record<string, string>>) => {
+      const config = formOf(forType);
+      const layout = connectionFormLayout(config, {
+        ...savedFieldValues(values),
+        ...savedDeclaredValues(config, declared),
+      });
+      if (layout.advanced.some((field) => (declared[field] ?? "") !== "")) setShowAdvanced(true);
     },
     [formOf],
   );
@@ -995,8 +1000,9 @@ export function useConnectionForm({
       const loaded = initialFieldValues();
       for (const field of BODY_CONNECTION_FIELDS) loaded[field] = editConnection[field] ?? loaded[field];
       setFieldValues(loaded);
-      setDeclaredValues(declaredValuesOf(formOf(editConnection.type), editConnection));
-      revealAdvanced(editConnection.type, loaded);
+      const declared = declaredValuesOf(formOf(editConnection.type), editConnection);
+      setDeclaredValues(declared);
+      revealAdvanced(editConnection.type, loaded, declared);
       // Overwritten, not set only when true: a connection that reads its catalog has to
       // show an unticked box, or the previously edited connection's choice is saved onto
       // it and the catalog silently stops being read.
@@ -1676,7 +1682,7 @@ export function useConnectionForm({
       }
       setFieldValues(imported);
       setDeclaredValues(declared);
-      revealAdvanced(engine, imported);
+      revealAdvanced(engine, imported, declared);
       const ssl = entry.ssl;
       if (ssl?.mode !== undefined) {
         setSSLMode(ssl.mode);

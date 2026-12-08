@@ -1,4 +1,5 @@
 import type { DatabaseConnection } from "@/lib/types";
+import type { DeclaringConnection } from "../helpers/single-engine-fields";
 
 export const mockPostgresConnection: DatabaseConnection = {
   id: "test-pg-1",
@@ -47,7 +48,7 @@ export const mockMongoDBConnection: DatabaseConnection = {
   environment: "development",
 };
 
-export const mockOracleConnection: DatabaseConnection = {
+export const mockOracleConnection: DeclaringConnection = {
   id: "test-oracle-1",
   name: "Test Oracle",
   type: "oracle",
@@ -75,7 +76,7 @@ export const mockSecondPostgresConnection: DatabaseConnection = {
   environment: "staging",
 };
 
-export const mockMSSQLConnection: DatabaseConnection = {
+export const mockMSSQLConnection: DeclaringConnection = {
   id: "test-mssql-1",
   name: "Test MSSQL",
   type: "mssql",

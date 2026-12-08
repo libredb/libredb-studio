@@ -119,9 +119,6 @@ describe("the classification is exhaustive by construction", () => {
         // both halves are classified secret below.
         "apiKeyId",
         "apiKeySecret",
-        // MongoDB's auth database. A database NAME, not a credential, so `identity`: readable, and bound into the
-        // record's sealed values. The password checked against it is the secret and is classified below.
-        "authSource",
         "color",
         "connectionString",
         "createdAt",
@@ -131,10 +128,6 @@ describe("the classification is exhaustive by construction", () => {
         "group",
         "host",
         "id",
-        "instanceName",
-        // Cassandra's required data centre (#424 Phase 4). A data-centre NAME, which
-        // the server publishes itself in `system.local.data_center`, so `public`.
-        "localDataCenter",
         "managed",
         "name",
         "password",
@@ -147,7 +140,6 @@ describe("the classification is exhaustive by construction", () => {
         // Whether this browser reads the catalog when the connection opens (#765). A
         // display preference: it grants nothing and unlocks nothing.
         "skipObjectScan",
-        "serviceName",
         "ssl",
         "sshTunnel",
         "type",
@@ -199,7 +191,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty identity fields are classified identity", () => {
+  test("exactly the seventeen identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -220,9 +212,6 @@ describe("the classification is exhaustive by construction", () => {
         "port",
         "user",
         "database",
-        "serviceName",
-        "instanceName",
-        "authSource",
         "allowInsecureAuth",
         "apiPath",
         "agentUser",
@@ -237,7 +226,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(20);
+    expect(identity).toHaveLength(17);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -621,7 +610,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(20);
+    expect(Object.keys(outcomes)).toHaveLength(17);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 

@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { withDeclaredFields } from "../helpers/package-catalog";
 import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { DECLARING_ENGINE, publishedDeclaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
@@ -33,38 +34,29 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
 }
 
 /**
- * A planted package engine that takes core's service name field, placed behind Advanced: no engine Studio bundles takes
- * it since Oracle moved into its provider package.
+ * A planted package engine that declares a service name of its own behind Advanced (`dialog.advanced`), as Oracle's
+ * manifest does.
  */
 const SERVICE_ENGINE = "acmeimportservice";
 
 /** The bundled catalog beside {@link SERVICE_ENGINE}, as the browser reads it. */
 function serviceCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([SERVICE_ENGINE], [], {
-    [SERVICE_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
-      engine.connection.dialog = {
-        ...(engine.connection.dialog as Record<string, unknown>),
-        placement: [{ field: "serviceName", where: "advanced" }],
-      };
+  return publishedPlantedClientCatalog(
+    [SERVICE_ENGINE],
+    [],
+    {
+      [SERVICE_ENGINE]: withDeclaredFields([
+        {
+          name: "serviceName",
+          class: "identity",
+          cacheKey: false,
+          dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+        },
+      ]),
     },
-  }).client;
-}
-
-/** A planted package engine that takes core's authentication database field, placed in the open. */
-const AUTH_DB_ENGINE = "acmeimportauthdb";
-
-/** The bundled catalog beside {@link AUTH_DB_ENGINE}, as the browser reads it. */
-function authDbCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([AUTH_DB_ENGINE], [], {
-    [AUTH_DB_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
-      engine.connection.dialog = {
-        ...(engine.connection.dialog as Record<string, unknown>),
-        placement: [{ field: "authSource", where: "open" }],
-      };
-    },
-  }).client;
+    {},
+    { [SERVICE_ENGINE]: { connectionFieldClasses: [{ field: "serviceName", class: "identity" as const }] } },
+  ).client;
 }
 
 /** A planted package engine that takes the API key pair. */
@@ -75,22 +67,6 @@ function keyPairCatalog(): ClientCatalog {
   return publishedPlantedClientCatalog([KEY_PAIR_ENGINE], [], {
     [KEY_PAIR_ENGINE]: (engine) => {
       engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
-    },
-  }).client;
-}
-
-/** A planted package engine that takes core's local data centre field, placed in the open. */
-const DATA_CENTRE_ENGINE = "acmeimportdatacentre";
-
-/** The bundled catalog beside {@link DATA_CENTRE_ENGINE}, as the browser reads it. */
-function dataCentreCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([DATA_CENTRE_ENGINE], [], {
-    [DATA_CENTRE_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
-      engine.connection.dialog = {
-        ...(engine.connection.dialog as Record<string, unknown>),
-        placement: [{ field: "localDataCenter", where: "open" }],
-      };
     },
   }).client;
 }
@@ -247,19 +223,11 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(result.current.testResult?.tone).toBe("success");
   });
 
-  test("an engine that takes core's service name field takes {serviceName}", () => {
+  test("an engine that declares a field of its own behind Advanced takes it", () => {
     const { result } = renderForm(null, serviceCatalog());
     act(() => result.current.setType(SERVICE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
-    expect(result.current.serviceName).toBe("ORCLPDB1");
-    expect(result.current.testResult?.tone).toBe("success");
-  });
-
-  test("an engine that takes core's authentication database field takes {authSource}", () => {
-    const { result } = renderForm(null, authDbCatalog());
-    act(() => result.current.setType(AUTH_DB_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { authSource: "admin" } })));
-    expect(result.current.authSource).toBe("admin");
+    expect(result.current.declaredValues.serviceName).toBe("ORCLPDB1");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -269,14 +237,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     act(() => result.current.setType(KEY_PAIR_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { apiKeyId: "id", apiKeySecret } })));
     expect(result.current.apiKeySecret).toBe(apiKeySecret);
-    expect(result.current.testResult?.tone).toBe("success");
-  });
-
-  test("an engine that takes core's local data centre field takes {localDataCenter}", () => {
-    const { result } = renderForm(null, dataCentreCatalog());
-    act(() => result.current.setType(DATA_CENTRE_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { localDataCenter: "dc1" } })));
-    expect(result.current.localDataCenter).toBe("dc1");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -369,7 +329,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   // A connection string switching the form to its connection-string mode left: MongoDB's move took the last legacy
   // engine whose dialog offers one (backlog PP383).
 
-  test("a service or instance name opens the Advanced section, as the edit load does", () => {
+  test("a value of a field declared behind Advanced opens the Advanced section, as the edit load does", () => {
     const { result } = renderForm(null, serviceCatalog());
     act(() => result.current.setType(SERVICE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));

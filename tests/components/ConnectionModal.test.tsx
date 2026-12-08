@@ -228,15 +228,13 @@ function getDefaultForm() {
     setClientKey: mockSetClientKey,
     showAdvanced: false,
     setShowAdvanced: mockSetShowAdvanced,
-    serviceName: "",
+    // The setters of the fields four engines declare for themselves, which `setFieldValue` reaches by name; their values
+    // are `declaredValues`.
     setServiceName: mockSetServiceName,
-    instanceName: "",
     setInstanceName: mockSetInstanceName,
-    localDataCenter: "",
     setLocalDataCenter: mockSetLocalDataCenter,
     schema: "",
     setSchema: mock(() => {}),
-    authSource: "",
     setAuthSource: mockSetAuthSource,
     apiKeyId: "",
     setApiKeyId: mockSetApiKeyId,
@@ -385,7 +383,6 @@ interface MockFieldCopy {
   readonly fieldLabels?: Readonly<Record<string, string>>;
   readonly fieldHints?: Readonly<Record<string, string>>;
   readonly fieldPlaceholders?: Readonly<Record<string, string>>;
-  readonly fieldPlacement?: Readonly<Record<string, "open" | "advanced">>;
   readonly fieldOptions?: Readonly<Record<string, readonly { readonly value: string; readonly label: string }[]>>;
   readonly showSslPanel?: false;
   readonly fieldShownWhen?: Readonly<Record<string, { readonly field: string; readonly equals: string }>>;
@@ -412,9 +409,26 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
   },
   // Mirrored from the real entries (engine contract, row 8): the words the dialog chose by type id before these
   // entries declared them. tests/unit/lib/db-ui-config.test.ts pins the real ones.
+  // The four fields engines declare for themselves (#3309) mirror their packages' manifests, each composed as its form
+  // composes it: a text box in the open, or the Advanced accordion's compact box where the declaration states
+  // `dialog.advanced`.
   mongodb: {
-    fieldPlacement: { authSource: "open" },
-    fieldPlaceholders: { connectionString: "mongodb://localhost:27017/mydb  or  mongodb+srv://..." },
+    declaredFields: {
+      authSource: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Authentication Database",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "text", typing: "free", monospace: true },
+      },
+    },
+    fieldClasses: { authSource: "identity" },
+    fieldLabels: { authSource: "Authentication Database" },
+    fieldPlaceholders: {
+      connectionString: "mongodb://localhost:27017/mydb  or  mongodb+srv://...",
+      authSource: "admin",
+    },
     fieldHints: {
       authSource:
         "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",
@@ -439,9 +453,19 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     },
   },
   cassandra: {
-    fieldPlacement: { localDataCenter: "open" },
-    fieldLabels: { database: "Keyspace Name" },
-    fieldPlaceholders: { database: "probe" },
+    declaredFields: {
+      localDataCenter: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Local Data Center",
+        placeholder: "",
+        icon: "server",
+        control: { kind: "text", typing: "free", monospace: true },
+      },
+    },
+    fieldClasses: { localDataCenter: "public" },
+    fieldLabels: { database: "Keyspace Name", localDataCenter: "Local Data Center" },
+    fieldPlaceholders: { database: "probe", localDataCenter: "datacenter1" },
     fieldHints: {
       database:
         "The keyspace to open. Tables inside it are the level below; statements can still name any keyspace in full.",
@@ -450,11 +474,33 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     },
   },
   oracle: {
-    fieldPlacement: { serviceName: "advanced" },
+    declaredFields: {
+      serviceName: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Service Name",
+        placeholder: "",
+        control: { kind: "text", typing: "free", compact: true },
+      },
+    },
+    fieldClasses: { serviceName: "identity" },
+    fieldLabels: { serviceName: "Service Name" },
+    fieldPlaceholders: { serviceName: "ORCL or XEPDB1" },
     fieldHints: { serviceName: "If empty, the Database Name field is used as the service name." },
   },
   mssql: {
-    fieldPlacement: { instanceName: "advanced" },
+    declaredFields: {
+      instanceName: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Instance Name",
+        placeholder: "",
+        control: { kind: "text", typing: "free", compact: true },
+      },
+    },
+    fieldClasses: { instanceName: "identity" },
+    fieldLabels: { instanceName: "Instance Name" },
+    fieldPlaceholders: { instanceName: "SQLEXPRESS" },
     fieldHints: { instanceName: "For named instances (e.g. SQLEXPRESS). Leave empty for default instance." },
   },
   prometheus: {
@@ -725,11 +771,6 @@ mock.module("@/lib/db-ui-config", () => ({
   connectionFieldHint: (config: MockFieldCopy, field: string) => config.fieldHints?.[field],
   connectionFieldPlaceholder: (config: MockFieldCopy, field: string, fallback: string) =>
     config.fieldPlaceholders?.[field] ?? fallback,
-  connectionFieldPlacement: (config: MockFieldCopy & { readonly label: string }, field: string) => {
-    const placement = config.fieldPlacement?.[field];
-    if (placement === undefined) throw new Error(`${config.label} declares no placement for ${field}`);
-    return placement;
-  },
   // The real reader's rule: an unset controlling field reads as its first option.
   connectionFieldShown: (
     config: MockFieldCopy & { readonly fieldOptions?: MockFieldCopy["fieldOptions"] },
@@ -2169,12 +2210,11 @@ describe("ConnectionModal", () => {
       },
     );
 
-    // An Advanced field's declared label and hint: no engine Studio bundles places a field behind Advanced since Oracle
-    // moved into its provider package, and a package engine's Advanced field is drawn with its declared label
-    // in "the form draws a package engine's declared fields, labels, hints, placeholders and choices"
-    // (tests/components/ConnectionModal-package-form.test.tsx).
+    // An Advanced field's declared label and hint: a field behind Advanced is one its engine declares there for itself
+    // (#3309), drawn with its declared label in "the form draws a package engine's declared fields, labels, hints,
+    // placeholders and choices" (tests/components/ConnectionModal-package-form.test.tsx).
 
-    test("the control: with nothing declared, an Advanced field keeps its own word and points at no hint", () => {
+    test("the control: with no hint declared, an Advanced field keeps its declared label and points at no hint", () => {
       mockFormOverrides = { type: "oracle", showAdvanced: true };
       // Oracle's entry declares a service-name hint, so the control declares none in its place.
       mockDeclaredCopy = { fieldHints: {} };
@@ -2718,58 +2758,57 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
   });
 });
 
-describe("ConnectionModal: a field is drawn where its declared placement says", () => {
+describe("ConnectionModal: a field an engine declares is drawn where its declaration says", () => {
   afterEach(() => {
     cleanup();
     mockFormOverrides = {};
     mockDeclaredCopy = {};
   });
 
-  const FIELDS = [
-    ["mongodb", "authSource", "#authSource"],
-    ["cassandra", "localDataCenter", "#localDataCenter"],
-    ["oracle", "serviceName", 'input[placeholder="ORCL or XEPDB1"]'],
-    ["mssql", "instanceName", 'input[placeholder="SQLEXPRESS"]'],
-  ] as const;
-
-  test.each(FIELDS)("%s's %s declared open is drawn in the open, with no Advanced button", (type, field, selector) => {
+  test.each([
+    ["mongodb", "#authSource"],
+    ["cassandra", "#localDataCenter"],
+  ] as const)("%s's field declared in the open is drawn in the open, with no Advanced button", (type, selector) => {
     mockFormOverrides = { type, showAdvanced: false };
-    mockDeclaredCopy = { fieldPlacement: { [field]: "open" } };
     const { container, queryByRole } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
     expect(container.querySelector(selector)).not.toBeNull();
     expect(queryByRole("button", { name: /Advanced/ })).toBeNull();
   });
 
-  /** The SET mark on the Advanced button: there while a field the engine places behind it holds a value. */
+  /** The SET mark on the Advanced button: there while a field the engine declares behind it holds a value. */
   const setMark = (container: HTMLElement) =>
     Array.from(container.querySelectorAll("button span")).filter((span) => span.textContent === "SET");
 
-  test.each([
-    ["oracle", "serviceName", "XEPDB1"],
-    ["mssql", "instanceName", "SQLEXPRESS"],
-  ] as const)("%s's Advanced button is marked SET while %s holds a value, and only then", (type, field, value) => {
-    mockFormOverrides = { type, [field]: value };
-    const { container, getByRole, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(setMark(container)).toHaveLength(1);
-    expect(getByRole("button", { name: /Advanced/ }).contains(setMark(container)[0] ?? null)).toBe(true);
+  const ADVANCED = [
+    ["oracle", "serviceName", "XEPDB1", 'input[placeholder="ORCL or XEPDB1"]'],
+    ["mssql", "instanceName", "SQLEXPRESS", 'input[placeholder="SQLEXPRESS"]'],
+  ] as const;
 
-    mockFormOverrides = { type, [field]: "" };
-    rerender(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(setMark(container)).toHaveLength(0);
-  });
+  test.each(ADVANCED)(
+    "%s's Advanced button is marked SET while %s holds a value, and only then",
+    (type, field, value) => {
+      mockFormOverrides = { type, declaredValues: { [field]: value } };
+      const { container, getByRole, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
+      expect(setMark(container)).toHaveLength(1);
+      expect(getByRole("button", { name: /Advanced/ }).contains(setMark(container)[0] ?? null)).toBe(true);
+
+      mockFormOverrides = { type, declaredValues: { [field]: "" } };
+      rerender(React.createElement(ConnectionModal, createDefaultProps()));
+      expect(setMark(container)).toHaveLength(0);
+    },
+  );
 
   test("a value in a field drawn in the open does not mark the Advanced button", () => {
-    mockFormOverrides = { type: "oracle", serviceName: "", database: "ORCL", user: "scott" };
+    mockFormOverrides = { type: "oracle", declaredValues: {}, database: "ORCL", user: "scott" };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     expect(setMark(container)).toHaveLength(0);
   });
 
-  test.each(FIELDS)(
-    "%s's %s declared advanced is drawn inside the Advanced accordion only",
-    (type, field, selector) => {
+  test.each(ADVANCED)(
+    "%s's %s declared behind Advanced is drawn inside the Advanced accordion only, and typing in it reaches the form",
+    (type, field, _value, selector) => {
       mockFormOverrides = { type, showAdvanced: false };
-      mockDeclaredCopy = { fieldPlacement: { [field]: "advanced" } };
       const { container, getByRole, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
       expect(container.querySelector(selector)).toBeNull();
@@ -2779,6 +2818,10 @@ describe("ConnectionModal: a field is drawn where its declared placement says", 
       const accordion = getByRole("button", { name: /Advanced/ }).parentElement;
       expect(container.querySelectorAll(selector)).toHaveLength(1);
       expect(accordion?.contains(container.querySelector(selector))).toBe(true);
+
+      fireEvent.change(container.querySelector(selector) as HTMLInputElement, { target: { value: "typed" } });
+      const setter = field === "serviceName" ? mockSetServiceName : mockSetInstanceName;
+      expect(setter).toHaveBeenLastCalledWith("typed");
     },
   );
 });

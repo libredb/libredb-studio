@@ -20,6 +20,7 @@ import { composeConnection, type ConnectionSource } from "@/lib/db/connection-co
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
+import { withDeclaredFields } from "../../../helpers/package-catalog";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -236,24 +237,60 @@ describe("the connection form layout", () => {
     ]);
   });
 
-  test("draws a placeable field where the engine places it", () => {
-    // No engine Studio bundles places a field in the open, so a form entry placing one there.
-    const placedOpen = spec(["host", "port", "user", "password", "database", "localDataCenter"], {
-      fieldPlacement: { localDataCenter: "open" },
+  test("draws a declared field behind Advanced where its declaration says so, as the smaller box, masked where Studio stores it as secret", () => {
+    // A planted engine declaring two fields behind Advanced: a public free box its row grants, and a monospace one it
+    // declares secret, which Studio stores as secret, so the accordion's box masks it (#3309).
+    const catalog = plantedClientCatalog(
+      ["acmeadvanced"],
+      [],
+      {
+        acmeadvanced: withDeclaredFields([
+          {
+            name: "tenantNote",
+            class: "public",
+            cacheKey: false,
+            label: "Tenant note",
+            dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+          },
+          {
+            name: "tenantSeal",
+            class: "secret",
+            cacheKey: true,
+            label: "Tenant seal",
+            dialog: {
+              control: { kind: "text", typing: "unfilled", monospace: true },
+              save: "nonEmpty",
+              advanced: true,
+            },
+          },
+        ]),
+      },
+      {},
+      { acmeadvanced: { connectionFieldClasses: [{ field: "tenantNote", class: "public" }] } },
+    ).client;
+    const form = engineConnectionForm(catalog, "acmeadvanced");
+    const layout = connectionFormLayout(form, {});
+    expect(layout.advanced).toEqual(["tenantNote", "tenantSeal"]);
+    expect(layout.body.map(word)).not.toContain("tenantNote");
+    expect(layout.body.map(word)).not.toContain("tenantSeal");
+    expect(form.declaredFields?.tenantNote?.control).toEqual({ kind: "text", typing: "free", compact: true });
+    expect(form.declaredFields?.tenantSeal?.control).toEqual({
+      kind: "text",
+      typing: "secret",
+      monospace: true,
+      compact: true,
     });
-    expect(connectionFormLayout(placedOpen, {}).body.map(word)).toEqual([
-      "address",
-      "login(user,password)",
-      "database",
-      "localDataCenter",
-    ]);
-    // No engine Studio bundles places a field behind Advanced since Oracle moved into its provider package, so a
-    // form entry placing one there.
-    const placedAdvanced = spec(["host", "port", "user", "password", "database", "localDataCenter"], {
-      fieldPlacement: { localDataCenter: "advanced" },
-    });
-    expect(connectionFormLayout(placedAdvanced, {}).advanced).toEqual(["localDataCenter"]);
     expect(connectionFormLayout(POSTGRES_FORM, {}).advanced).toEqual([]);
+  });
+
+  test("draws Oracle's service name and SQL Server's instance name behind Advanced, and MongoDB's authentication database and Cassandra's local data center in the open, as their packages declare", () => {
+    const catalog = publishedClientCatalog();
+    expect(connectionFormLayout(engineConnectionForm(catalog, "oracle"), {}).advanced).toEqual(["serviceName"]);
+    expect(connectionFormLayout(engineConnectionForm(catalog, "mssql"), {}).advanced).toEqual(["instanceName"]);
+    const mongodb = connectionFormLayout(engineConnectionForm(catalog, "mongodb"), {});
+    expect([mongodb.advanced, mongodb.body.map(word).includes("authSource")]).toEqual([[], true]);
+    const cassandra = connectionFormLayout(engineConnectionForm(catalog, "cassandra"), {});
+    expect([cassandra.advanced, cassandra.body.map(word).includes("localDataCenter")]).toEqual([[], true]);
   });
 
   test("says whether the address row has a port and whether the cleartext consent is offered", () => {
@@ -286,7 +323,7 @@ describe("the connection form layout", () => {
     expect(layout.body.map(word)).toEqual(["address", "login(user,password)", "database"]);
   });
 
-  test("a declared field takes its place in the engine's field order and is never grouped or placed behind Advanced", () => {
+  test("a declared field takes its place in the engine's field order, is never grouped, and stays out of Advanced unless it states dialog.advanced", () => {
     const form = engineConnectionForm(declaredFieldsCatalog(), DECLARING_ENGINE);
     // routeMap is drawn while tenantRegion is eu, its absent value too.
     expect(connectionFormLayout(form, {}).body.map(word)).toEqual([

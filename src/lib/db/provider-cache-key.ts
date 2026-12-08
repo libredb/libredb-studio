@@ -215,10 +215,6 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under a server's certificate authentication) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `authSource` names the database a document engine looks the user up in (`buildConnectionString` in its provider
- *   package), so the same user and password under another auth
- *   database are another principal's record. `connectionIdentity` in
- *   `src/lib/agent/context-snapshot.ts` frames it for the same reason.
  * - `allowInsecureAuth` decides whether a provider that declares it sends its secret with no TLS (#786): its
  *   password, its token, or, for object storage, the connection over plain HTTP at all, so a connection whose consent
  *   was taken back must not be handed a provider opened under it.
@@ -276,7 +272,9 @@ async function credentialDigest(
     ssl?.clientKey ?? "",
     ssl === undefined ? "" : String(ssl.rejectUnauthorized ?? ""),
     declaredKeyPart(connection, declaredKeyFields),
-    connection.authSource ?? "",
+    // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own does so in the eleventh part.
+    "",
     connection.allowInsecureAuth === true ? "insecure-auth" : "",
     // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
     // frames a field of its own does so in the eleventh part.

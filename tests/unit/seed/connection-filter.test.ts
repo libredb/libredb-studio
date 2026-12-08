@@ -84,7 +84,7 @@ function withCommittedPackage<T>(directory: string, read: () => T): T {
 
 /**
  * `read` answered while a catalog serving the Apache Cassandra provider package's committed manifest is installed,
- * which is forgotten after: the engine whose connections carry core's local data centre field.
+ * which is forgotten after: the engine whose connections carry the local data centre field its package declares.
  */
 function withCassandraPackage<T>(read: () => T): T {
   installServerCatalog(servingCommittedPackages("provider-cassandra"));
@@ -210,12 +210,21 @@ describe("filterByRoles: engine-specific fields", () => {
     // exactly what a hand-written mapping loses silently. The engine is its provider package's.
     const [managed] = withCassandraPackage(() =>
       filterByRoles(
-        [{ ...baseConn, type: "cassandra", port: 9042, database: "probe", localDataCenter: "datacenter1" }],
+        // The data centre is a field Cassandra's package declares for itself (#3309), which the seed type names none of.
+        [
+          {
+            ...baseConn,
+            type: "cassandra",
+            port: 9042,
+            database: "probe",
+            localDataCenter: "datacenter1",
+          } as unknown as SeedConnection,
+        ],
         ["user"],
       ),
     );
 
-    expect(managed.localDataCenter).toBe("datacenter1");
+    expect((managed as unknown as Readonly<Record<string, unknown>>).localDataCenter).toBe("datacenter1");
   });
 
   // Held on a planted package engine that takes the API key pair (`withApiKeyPair`), the field set Elasticsearch's

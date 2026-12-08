@@ -50,8 +50,8 @@ describe("connectionFingerprint", () => {
     expect(await connectionFingerprint(vary({}), [])).toBe(digest);
   });
 
-  test("each of the ten server fields MOVES it, one field at a time", async () => {
-    // One case per field rather than one case for all ten, because a walk that dropped a single
+  test("each of the eight core server fields MOVES it, one field at a time", async () => {
+    // One case per field rather than one case for all eight, because a walk that dropped a single
     // field would still answer differently for a connection that varied two.
     const base = await connectionFingerprint(BASE, []);
     expect(await connectionFingerprint(vary({ type: "mysql" }), [])).not.toBe(base);
@@ -59,17 +59,14 @@ describe("connectionFingerprint", () => {
     expect(await connectionFingerprint(vary({ port: 5433 }), [])).not.toBe(base);
     expect(await connectionFingerprint(vary({ database: "other" }), [])).not.toBe(base);
     expect(await connectionFingerprint(vary({ user: "someone" }), [])).not.toBe(base);
-    // The four an external review of PR #831 asked for. Each one, changed ALONE, sends the same
+    // Two of the four an external review of PR #831 asked for. Each one, changed ALONE, sends the same
     // sealed plan somewhere else: `connectionString` overrides the field-by-field form outright
-    // (`buildPoolConfig` in `postgres.ts`), `schema` is Trino's `X-Trino-Schema` submission header and is what
-    // an unqualified name in the applied statement resolves against, `serviceName` is the tail of
-    // Oracle's `host:port/service` connect string, and `instanceName` selects a MSSQL named
-    // instance the Browser resolves to another process.
+    // (`buildPoolConfig` in `postgres.ts`), and `schema` is Trino's `X-Trino-Schema` submission header and is what
+    // an unqualified name in the applied statement resolves against. The other two, a service name and a named
+    // instance, are fields their engines declare for themselves (#3309), held in the case below.
     expect(await connectionFingerprint(vary({ connectionString: "postgres://u@db.other/app" }), [])).not.toBe(base);
     expect(await connectionFingerprint(vary({ schema: "other" }), [])).not.toBe(base);
-    expect(await connectionFingerprint(vary({ serviceName: "XEPDB1" }), [])).not.toBe(base);
-    expect(await connectionFingerprint(vary({ instanceName: "SQLEXPRESS" }), [])).not.toBe(base);
-    // The tenth, which the four above were audited without and which a review of THAT audit found
+    // The last, which the four above were audited without and which a review of THAT audit found
     // one field away: the bastion is the ROUTE, and the `tunnelledConnection` call in `openPackageEntry`
     // (`factory.ts`) rewrites `host` and `port`
     // to the tunnel's local endpoint before the provider is constructed, so the tunnel and not the
@@ -253,6 +250,35 @@ describe("connectionFingerprint", () => {
       [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
     );
   });
+
+  test.each([
+    ["oracle", "serviceName"],
+    ["mssql", "instanceName"],
+  ])(
+    "%s's %s, a field its package declares for itself (#3309), moves it, framed tagged after core's parts",
+    async (type, field) => {
+      // Oracle's service name is the tail of its `host:port/service` connect string, so it selects which database on the
+      // listener; MSSQL's named instance is resolved by the server's browser service to another server process.
+      const fields = publishedServerCatalog().engines.get(type)?.connection.fingerprintFields ?? [];
+      expect(fields).toEqual([field]);
+      const record = vary({ type });
+      const at = (changes: Record<string, unknown>) =>
+        connectionFingerprint({ ...record, ...changes } as DatabaseConnection, fields);
+      expect(await at({ [field]: "ONE" })).not.toBe(await at({ [field]: "TWO" }));
+      expect(await at({ [field]: "ONE" })).not.toBe(await at({}));
+      expect(await at({ [field]: "" })).toBe(await at({}));
+      // Its former fixed place keeps the empty text, so a connection without the field keeps the digest it had.
+      expect(await at({})).toBe(await connectionFingerprint(record, []));
+      // The bytes: core's parts, the two former places and the tunnel route empty, then the tagged part.
+      const framed = [type, "db.internal", "5432", "app", "libredb", "", "", "", "", "", `${field}=ONE`]
+        .map((value) => `${value.length}:${value}`)
+        .join("");
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(framed));
+      expect(await at({ [field]: "ONE" })).toBe(
+        [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+      );
+    },
+  );
 
   test("the framing holds, so two fields cannot slide across their boundary", async () => {
     // The whole reason the walk is length-framed. Unframed, both of these concatenate to the

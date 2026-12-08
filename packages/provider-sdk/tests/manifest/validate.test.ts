@@ -1104,7 +1104,7 @@ function signInShaped(m: Json): void {
 
 /** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
 const TEXT_DIALOG = {
-  control: { kind: "text", typing: "free", monospace: false },
+  control: { kind: "text", typing: "free" },
   save: "typed",
 };
 
@@ -1581,23 +1581,10 @@ describe("schema refusals", () => {
     expect(refusalsFor(changed)).toEqual([]);
   });
 
-  test("a placement for a field that is not placeable is refused as value-not-allowed", () => {
+  test("a dialog stating a placement is refused as an unknown key: a declared field states advanced in its own dialog (#3309)", () => {
     const changed = manifest((m) => (dialogOf(m).placement = [{ field: "host", where: "open" }]));
 
-    expect(refusalsFor(changed)).toEqual([
-      refusal("value-not-allowed", "/engines/0/connection/dialog/placement/0/field"),
-    ]);
-  });
-
-  test("a placement other than open or advanced is refused as value-not-allowed", () => {
-    const changed = manifest((m) => {
-      connectionOf(m).fields.push("serviceName");
-      dialogOf(m).placement = [{ field: "serviceName", where: "hidden" }];
-    });
-
-    expect(refusalsFor(changed)).toEqual([
-      refusal("value-not-allowed", "/engines/0/connection/dialog/placement/0/where"),
-    ]);
+    expect(refusalsFor(changed)).toEqual([refusal("unknown-key", "/engines/0/connection/dialog", "placement")]);
   });
 
   test("choices for a field that is not a select are refused as options-not-select", () => {
@@ -6100,10 +6087,6 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(declaring((c) => (dialogIn(c).hints = [{ field: "Other_note", text: "h" }])))).toEqual([
       refusal("no-variant", `${DIALOG}/hints/0/field`),
     ]);
-    // A placement stays a placeable field of core's: a declared field is drawn in the open.
-    expect(
-      refusalsFor(declaring((c) => (dialogIn(c).placement = [{ field: "tenantNote", where: "advanced" }]))),
-    ).toEqual([refusal("value-not-allowed", `${DIALOG}/placement/0/field`)]);
   });
 
   test("a host path field is a field the engine declares with no dialog and a class other than secret", () => {
@@ -6164,7 +6147,6 @@ describe("rules the schema cannot state", () => {
     ["a label", "labels", { field: "warehouse", text: "Warehouse" }],
     ["a hint", "hints", { field: "warehouse", text: "w" }],
     ["a placeholder", "placeholders", { field: "warehouse", text: "" }],
-    ["a placement", "placement", { field: "serviceName", where: "open" }],
     ["an options entry", "options", { field: "authMethod", choices: [{ value: "PLAIN", label: "PLAIN" }] }],
   ])("%s for a field the engine does not take is refused as field-undeclared", (_name, list, entry) => {
     const changed = manifest((m) => (dialogOf(m)[list] = [entry]));
@@ -6214,15 +6196,75 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(across)).toEqual([]);
   });
 
-  test("a placeable field the engine takes with no placement is refused as placement-missing", () => {
-    const changed = manifest((m) => connectionOf(m).fields.push("serviceName"));
-    const placed = manifest((m) => {
-      connectionOf(m).fields.push("serviceName");
-      dialogOf(m).placement = [{ field: "serviceName", where: "advanced" }];
+  test("an engine may declare authSource, localDataCenter, serviceName and instanceName for itself, two behind Advanced, names core's connection field vocabulary no longer holds", () => {
+    const open = { control: { kind: "text", typing: "free", monospace: true }, save: "nonEmpty" };
+    const advanced = { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true };
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("authSource", "localDataCenter", "serviceName", "instanceName");
+      connection.declaredFields = [
+        { name: "authSource", class: "identity", cacheKey: true, fingerprint: false, agentIdentity: true },
+        { name: "localDataCenter", class: "public", cacheKey: false, fingerprint: false, agentIdentity: false },
+        { name: "serviceName", class: "identity", cacheKey: false, fingerprint: true, agentIdentity: true },
+        { name: "instanceName", class: "identity", cacheKey: false, fingerprint: true, agentIdentity: true },
+      ].map((entry, index) => ({ ...entry, dialog: index < 2 ? { ...open, icon: "key" } : advanced }));
+      dialogIn(connection).labels = [
+        { field: "authSource", text: "Authentication Database" },
+        { field: "localDataCenter", text: "Local Data Center" },
+        { field: "serviceName", text: "Service Name" },
+        { field: "instanceName", text: "Instance Name" },
+      ];
     });
 
-    expect(refusalsFor(changed)).toEqual([refusal("placement-missing", "/engines/0/connection/fields/5")]);
-    expect(refusalsFor(placed)).toEqual([]);
+    expect(refusalsFor(declaring)).toEqual([]);
+    // Listed without its declaration, each name is a field of neither the contract nor the engine.
+    for (const name of ["authSource", "localDataCenter", "serviceName", "instanceName"]) {
+      const undeclared = manifest((m) => connectionOf(m).fields.push(name));
+      expect({ name, refusals: refusalsFor(undeclared) }).toEqual({
+        name,
+        refusals: [refusal("field-not-declared", "/engines/0/connection/fields/5")],
+      });
+    }
+  });
+
+  test("a declared field drawn behind Advanced is a text box with no icon", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const field = (name: string, dialog: Json) => ({
+      name,
+      class: "public",
+      cacheKey: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: { save: "nonEmpty", ...dialog, advanced: true },
+    });
+    const text = { kind: "text", typing: "free" };
+
+    expect(refusalsFor(declaringFields([field("tenantNote", { control: text })]))).toEqual([]);
+    // The accordion draws the smaller box with no icon: a select, a text area or an icon has no place there.
+    expect(
+      refusalsFor(
+        declaringFields([
+          field("tenantNote", { control: { kind: "textarea", rows: 4 } }),
+          field("tenantMark", { control: text, icon: "key" }),
+        ]),
+      ),
+    ).toEqual([
+      refusal("declared-advanced-control", `${DECLARED}/0/dialog/advanced`),
+      refusal("declared-advanced-icon", `${DECLARED}/1/dialog/advanced`),
+    ]);
+    const select = manifest((m) => {
+      connectionOf(m).fields.push("tenantMode");
+      connectionOf(m).declaredFields = [field("tenantMode", { control: { kind: "select", offerNone: true } })];
+      dialogOf(m).labels = [{ field: "tenantMode", text: "Mode" }];
+      dialogOf(m).options = [{ field: "tenantMode", choices: [{ value: "a", label: "A" }] }];
+    });
+    expect(refusalsFor(select)).toEqual([refusal("declared-advanced-control", `${DECLARED}/0/dialog/advanced`)]);
+    expect(refusalSentence(refusal("declared-advanced-control", `${DECLARED}/0/dialog/advanced`))).toBe(
+      `The declared field at ${DECLARED}/0/dialog/advanced is drawn behind Advanced but is not a text box: the Advanced accordion draws only the smaller text box.`,
+    );
+    expect(refusalSentence(refusal("declared-advanced-icon", `${DECLARED}/1/dialog/advanced`))).toBe(
+      `The declared field at ${DECLARED}/1/dialog/advanced is drawn behind Advanced and names an icon, but the Advanced accordion draws its boxes with no icon.`,
+    );
   });
 
   test("a select field the engine takes with no options is refused as options-missing", () => {
@@ -10379,7 +10421,7 @@ describe("an engine that reaches the whole server when its server-level field is
         fingerprint: false,
         agentIdentity: true,
         dialog: {
-          control: { kind: "text", typing: "unchecked", monospace: false },
+          control: { kind: "text", typing: "unchecked" },
           save: "typed",
         },
         ...facts,
@@ -10425,7 +10467,7 @@ describe("an engine that reaches the whole server when its server-level field is
     );
   });
 
-  test("a server level whose field names no database on the server is refused as server-level-field-role, and serviceName or a declared agent-identity field outside the fingerprint is admitted", () => {
+  test("a server level whose field names no database on the server is refused as server-level-field-role, and a declared agent-identity field outside the fingerprint is admitted", () => {
     // Fields the connection takes that pick the server or carry a credential: a listing written into one would redirect
     // the session.
     for (const field of ["host", "password"]) {
@@ -10449,10 +10491,10 @@ describe("an engine that reaches the whole server when its server-level field is
       });
       expect(refusalsFor(declared)).toEqual([refusal("server-level-field-role", FIELD)]);
     }
-    // serviceName of the vocabulary, and a declared agent-identity field outside the fingerprint, are admitted.
+    // A declared agent-identity field outside the fingerprint is admitted; serviceName is no field of the vocabulary
+    // (#3309), so an engine that names its databases by it declares it as such a field.
     const service = serverLevel((m) => {
-      connectionOf(m).fields = [...connectionOf(m).fields, "serviceName"];
-      dialogOf(m).placement = [{ field: "serviceName", where: "advanced" }];
+      declaring(m, "serviceName");
       connectionOf(m).serverLevel = {
         field: "serviceName",
         label: "Pluggable database",
@@ -10466,7 +10508,7 @@ describe("an engine that reaches the whole server when its server-level field is
     });
     expect(refusalsFor(declared)).toEqual([]);
     expect(refusalSentence(refusal("server-level-field-role", FIELD))).toBe(
-      `The server level's field at ${FIELD} is not one that names a database on the server: database or serviceName of the contract's vocabulary, or a field the engine declares as its agent identity and outside its server fingerprint.`,
+      `The server level's field at ${FIELD} is not one that names a database on the server: database of the contract's vocabulary, or a field the engine declares as its agent identity and outside its server fingerprint.`,
     );
   });
 
@@ -11039,14 +11081,14 @@ describe("one engine declaration", () => {
 
   test("an engine declaration's dialog is held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    declaration.connection.fields.push("serviceName");
     dialogIn(declaration.connection).hints = [{ field: "warehouse", text: "w" }];
+    dialogIn(declaration.connection).order = ["host", "role"];
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
       refusals: [
         refusal("field-undeclared", "/connection/dialog/hints/0/field"),
-        refusal("placement-missing", "/connection/fields/5"),
+        refusal("field-undeclared", "/connection/dialog/order/1"),
       ],
     });
   });
@@ -14186,18 +14228,32 @@ describe("the optional facts of the connection", () => {
       (m) => (connectionStringOf(m).paste = formPaste({ queryParameter: null })),
     ],
     [
+      "declaredFields/0/dialog/control/monospace",
+      // A box drawn in the dialog's own font leaves monospace out (#3309); false is no value the control admits.
+      "declaredFields/0/dialog",
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free" }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
+    ],
+    [
       "declaredFields/0/dialog/control/numeric",
       // The control is a branch of the dialog's oneOf, so a value no branch admits fails every branch.
       "declaredFields/0/dialog",
-      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
-      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false, numeric: false }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free" }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", numeric: false }),
     ],
     [
       "declaredFields/0/dialog/icon",
       // A dialog drawn with no icon leaves it out (#3185); null is no icon the dialog's shape admits.
       "declaredFields/0/dialog",
-      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
-      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }, { icon: null }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free" }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free" }, { icon: null }),
+    ],
+    [
+      "declaredFields/0/dialog/advanced",
+      // A field drawn in the open leaves advanced out (#3309); false is no value the dialog's shape admits.
+      "declaredFields/0/dialog",
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free" }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free" }, { advanced: false }),
     ],
     [
       "dialog/shownWhen",
@@ -14256,7 +14312,7 @@ describe("the optional facts of the connection", () => {
         cacheKey: false,
         fingerprint: false,
         agentIdentity: false,
-        dialog: { control: { kind: "text", typing: "free", monospace: false }, save: "typed" },
+        dialog: { control: { kind: "text", typing: "free" }, save: "typed" },
         ...members,
       },
     ];
@@ -14313,7 +14369,7 @@ describe("the optional facts of the connection", () => {
       (m) => (connectionStringOf(m).paste = bareFormPaste({ database: false })),
     ],
     ["agentCredential", (m) => delete connectionOf(m).agentCredential, (m) => (connectionOf(m).agentCredential = null)],
-    ...(["labels", "hints", "placeholders", "placement", "options"] as const).map(
+    ...(["labels", "hints", "placeholders", "options"] as const).map(
       (list) =>
         [
           `dialog/${list}`,

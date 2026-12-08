@@ -46,6 +46,24 @@
           "connectionString",
           "authSource"
         ],
+        "declaredFields": [
+          {
+            "name": "authSource",
+            "class": "identity",
+            "cacheKey": true,
+            "fingerprint": false,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "free",
+                "monospace": true
+              },
+              "save": "nonEmpty",
+              "icon": "key"
+            }
+          }
+        ],
         "defaults": {
           "port": 27017
         },
@@ -81,6 +99,12 @@
           "supersededBy": []
         },
         "dialog": {
+          "labels": [
+            {
+              "field": "authSource",
+              "text": "Authentication Database"
+            }
+          ],
           "hints": [
             {
               "field": "authSource",
@@ -91,12 +115,10 @@
             {
               "field": "connectionString",
               "text": "mongodb://localhost:27017/mydb  or  mongodb+srv://..."
-            }
-          ],
-          "placement": [
+            },
             {
               "field": "authSource",
-              "where": "open"
+              "text": "admin"
             }
           ]
         }
@@ -1248,9 +1270,16 @@
           },
           "readsSqlText": false,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "e2761f0d7eacfd5ba4efe77fd13cc15e2a347aedaab8296ebe904d4e55064cd8"
+          "languageSha256": "e2761f0d7eacfd5ba4efe77fd13cc15e2a347aedaab8296ebe904d4e55064cd8",
+          "connectionFieldClasses": [
+            {
+              "field": "authSource",
+              "class": "identity"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The authentication database names the database the user was created in, never a credential, and it was stored identity before MongoDB declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
           "agentExecution": "This engine has no read-only session: the connection's user is the boundary, proven, when a connection that sends statements opens, by the server's own account of its privileges and by a write the server must refuse, with the provider's command reader in front of the engine and `maxTimeMS` plus Studio's kill of a read's session as its deadline.",
           "redaction": "The JSON document the provider parses: its keys and the names it runs on are kept.",
           "readsSqlText": "A MongoDB command is a JSON document the provider parses, and it never reaches the SQL readers on the query path (#297).",
