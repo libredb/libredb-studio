@@ -59,7 +59,7 @@ One umbrella claim, three entry doors into it, three assurance layers underneath
 **The three doors** are three ways into that one claim. A campaign picks a door. It does not argue all three at once, because a piece that opens on three arguments has opened on none.
 
 1. You created the database. The editor is already beside it.
-2. One tab, forty-two engines.
+2. One tab, every engine.
 3. Nothing sits behind an Enterprise wall.
 
 **Door 3 is deliberately third, and stays third.** Leading with it would define LibreDB as another company's opponent rather than as a position of its own, and it would put our credibility at the mercy of their pricing page. Third, the same fact reads as reassurance rather than accusation.
@@ -80,12 +80,12 @@ Each door carries five parts. A promise whose proof does not resolve to a row in
 
 This is the sharpest of the three. It is the one claim no competitor can currently make.
 
-### Door 2: One tab, forty-two engines.
+### Door 2: One tab, every engine.
 
 - **Audience:** teams running more than one kind of database, and the engineers who join them.
 - **Pain:** four databases, four clients, four sets of credentials, and a connection-string hunt for anyone new.
-- **Promise:** forty-two engines in one interface, with the same exploration everywhere, and ER diagrams, schema diff and monitoring wherever the engine has something to show. (Not "across all of them": a search cluster declares no foreign keys, so its ER diagram has no edges, and item 4 below forbids the sentence that hides that.)
-- **Proof:** forty-two providers, each with its own reference document under `docs/providers/`.
+- **Promise:** every engine Studio ships in one interface, with the same exploration everywhere, and ER diagrams, schema diff and monitoring wherever the engine has something to show. (Not "across all of them": a search cluster declares no foreign keys, so its ER diagram has no edges, and the limits rule below forbids the sentence that hides that.)
+- **Proof:** one provider package per engine, listed with what each one does in the generated `docs/DATABASE_PROVIDERS.md`.
 - **Difference:** CloudBeaver Community bundles 18 driver modules and every one of them is SQL. MongoDB and Redis are not among them.
 
 The claim here is the span, never the count. See the honesty limits.
@@ -106,7 +106,7 @@ For the lead deciding whether a team is allowed to use this. OIDC single sign-on
 
 ### Assurance 2 — Maturity
 
-For anyone asking whether this is a weekend project. 100% line coverage enforced as a CI gate. MIT. Four releases tagged between 31 July and 3 August 2026. A Helm chart and an OpenShift operator bundle. 40 distribution channels, 33 of them live. Build provenance attestations on published artifacts.
+For anyone asking whether this is a weekend project. Line coverage enforced as a CI gate. MIT. Four releases tagged between 31 July and 3 August 2026. A Helm chart and an OpenShift operator bundle. 40 distribution channels, 33 of them live. Build provenance attestations on published artifacts.
 
 ### Assurance 3 — Founder-market fit
 
@@ -124,13 +124,13 @@ Facts drift. Provider counts, channel counts and competitor editions all change,
 
 | Claim | Evidence | Source | Verified |
 | :--- | :--- | :--- | :--- |
-| Forty-two database engines | One reference document per engine: PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Apache Cassandra, Prometheus, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B. One more, `libredb.md`, is the embedded provider and is not an external engine. The count is derived, not written: `EXTERNAL_DATABASE_TYPES` in `src/lib/db/compatibility.ts` is the engine catalog minus `libredb`, projected from the engine declarations into a record whose keys are `BundledEngineId`, so it counts exactly the bundled declarations: read the count from there | `docs/providers/`, `src/lib/db/compatibility.ts` | 2026-10-08 |
+| Every engine is served by a provider package | One package per engine under `packages/`; the engine list is generated from the packages' manifests by `bun run providers:docs`, so read the span and any count from there | `docs/DATABASE_PROVIDERS.md`, `packages/provider-*/libredb-provider.json` | 2026-12-08 |
 | Published as an embeddable npm package | `"name": "@libredb/studio"`, version 0.16.1 | `package.json` | 2026-09-19 |
 | MIT licensed | "MIT License / Copyright (c) 2025 SEKOYA GRUP BİLİŞİM VE TEKNOLOJİ LİMİTED ŞİRKETİ" | `LICENSE` | 2026-08-07 |
 | 42 distribution channels, 34 live | "42 channels · 34 live · 7 pending · 1 deprecated" | `docs/CHANNELS.md` | 2026-10-01 |
 | One-click deployment on managed platforms | Railway, Dokploy, CapRover, DigitalOcean and Sealos are listed channels | `docs/CHANNELS.md` | 2026-08-07 |
 | Usable from a phone | Dedicated mobile navigation and mobile card and table result views | `src/components/MobileNav.tsx`, `src/components/results-grid/ResultCard.tsx` | 2026-08-07 |
-| 100% line coverage enforced as a CI gate | `coverage:check` runs `scripts/check-coverage.mjs` against the merged lcov | `package.json` | 2026-08-07 |
+| Line coverage enforced as a CI gate | `coverage:check` runs `scripts/check-coverage.mjs` against the merged lcov: 99% of the report, and 90% of each workspace package and of `src/` | `package.json`, `scripts/check-coverage.mjs` | 2026-12-08 |
 | Deployable to Kubernetes and OpenShift | Helm chart and OLM operator bundle both present | `charts/libredb-studio/Chart.yaml`, `operator/bundle/` | 2026-08-07 |
 | Build provenance attestations on published artifacts | Attestation steps in the npm, container and release-artifact workflows | `.github/workflows/npm-publish.yml`, `docker-build-push.yml`, `release-artifacts.yml` | 2026-08-07 |
 | Frequent releases | 0.9.63, 0.9.64, 0.9.65 and 0.9.66 were tagged between 2026-07-31 and 2026-08-03. State the dates rather than promising a cadence | git tags | 2026-08-07 |
@@ -198,24 +198,12 @@ Documented so the message exists when it is wanted. Not part of the current camp
 An agency that knows what it may not embellish is forced to fill the remaining space with real material. That is the purpose of this section.
 
 1. **Display masking is a presentation feature, not a security control.** It was built for screen sharing, demos and screenshots. It runs in the browser, and the API returns full values to an authorized user. State this as scope, not as a shortcoming. No message may imply that display masking is data protection, access control, or compliance.
-2. **Never claim leadership on the number of SQL engines.** CloudBeaver Community bundles 18 driver modules covering 15 distinct engines, against forty-two here. The claim is the span across SQL, NoSQL, analytics and search in one interface, never the count. The count moves, so read it from `EXTERNAL_DATABASE_TYPES` in `src/lib/db/compatibility.ts` (the engine catalog, keyed by the bundled declarations' ids, `BundledEngineId`, minus the embedded `libredb`) rather than from the last campaign; but a bigger number never becomes the claim.
+2. **Never claim leadership on the number of SQL engines.** CloudBeaver Community bundles 18 driver modules covering 15 distinct engines. The claim is the span across SQL, NoSQL, analytics and search in one interface, never the count. The count moves, so read it from the generated `docs/DATABASE_PROVIDERS.md` rather than from the last campaign; but a bigger number never becomes the claim.
 3. **There is no LDAP.** Single sign-on is delivered through OIDC. Teams that require LDAP are told before they install, not after.
-4. **Elasticsearch and OpenSearch are a query surface, not a managed one.** Both ship as of [#424](https://github.com/libredb/libredb-studio/issues/424), so both belong in an engine list and in a polyglot story. What may not be implied is parity with PostgreSQL or MySQL. The query language is each product's own SQL endpoint — never ES|QL, which exists on one of the two and is deliberately unused, and never the native JSON DSL. Neither product's SQL grammar has `INSERT`, `UPDATE` or `CREATE TABLE`, so what ships is a query editor plus an index and mapped-field browser plus cluster health and per-index document counts and store sizes. There is no EXPLAIN, no maintenance operation, no slow-query panel and no session list; an ER diagram over a search cluster draws boxes and no edges, because the engine has no foreign keys to declare; aliases and data streams are not in the tree; and on Elasticsearch there is no `OFFSET`, so results after the first page cannot be requested at all. Say "query and browse", never "manage" — and never fold these two into a sentence that says a feature works "across all engines". What the story promises, the product has to hold.
-5. **Trino is a query engine, and the story must not sell it as a database.** It ships as of
-   [#424](https://github.com/libredb/libredb-studio/issues/424) Phase 2, so it belongs in an engine
-   list. What may not be implied is that it manages anything. Trino stores nothing: the bytes live
-   in the systems behind its connectors, so there is no database size to report and the storage
-   panel names catalogs instead. It declares no primary keys, no foreign keys and no indexes
-   anywhere — its `information_schema` has neither `table_constraints` nor `key_column_usage`
-   (measured) — so an ER diagram over a Trino catalog draws boxes and no edges, and inline row
-   editing is switched off. Whether a write works is the *connector's* answer, never the product's,
-   so never promise one. What is genuinely strong is the span: one editor across every catalog a
-   cluster has configured, with cross-catalog joins typed as they are. Say "query across your
-   catalogs", never "manage your lakehouse".
-6. **No unverifiable adjectives.** Replace each with the fact underneath it. Not "enterprise-grade" but: there is an audit trail, there is role-based access control, there is OIDC.
-7. **Never use competitor defects.** No bug reports, no performance complaints, no community friction, no screenshots of someone's broken session. Comparison runs on licence and feature scope, with a primary source attached to every line.
-8. **AI is not described as magic.** The assistant is schema-aware and it is useful. It is not authoritative, and verification remains the user's responsibility. Never imply a generated query is safe to run unread.
-9. **Studio's S3 provider is read-only object browsing on S3-compatible servers, verified on four of them.** Write "S3-compatible object storage", never "S3" alone as a supported product, and never "AWS S3" or "Amazon S3" as one, because Studio was verified on MinIO, Silo, Garage and RustFS and not on AWS S3 or any hosted service. Never write that Studio queries files in a bucket with SQL; it previews them.
+4. **An engine promises only what its provider package declares.** Each engine's surfaces, write reach and limits are its provider package's, listed in the generated `docs/DATABASE_PROVIDERS.md`. A query engine or a search cluster is a query surface, not a managed one: say "query and browse", never "manage", and never fold an engine into a sentence that says a feature works "across all engines" when its entry says otherwise. What the story promises, the product has to hold.
+5. **No unverifiable adjectives.** Replace each with the fact underneath it. Not "enterprise-grade" but: there is an audit trail, there is role-based access control, there is OIDC.
+6. **Never use competitor defects.** No bug reports, no performance complaints, no community friction, no screenshots of someone's broken session. Comparison runs on licence and feature scope, with a primary source attached to every line.
+7. **AI is not described as magic.** The assistant is schema-aware and it is useful. It is not authoritative, and verification remains the user's responsibility. Never imply a generated query is safe to run unread.
 
 ## Voice and tone
 
@@ -224,7 +212,7 @@ An engineer speaking to an engineer.
 - Claim plus proof. Never adjective plus adjective.
 - No emoji. No exclamation marks.
 - Competitors are never disparaged by name. A comparison is a table with sources, and the reader draws the conclusion.
-- Prefer the concrete number to the impressive word. "Forty-two engines" beats "extensive database support".
+- Prefer the concrete fact to the impressive word. "OIDC single sign-on with PKCE" beats "enterprise authentication".
 - Say the limitation out loud. Stating scope precisely is what makes the rest of the claims credible to this audience.
 - Product terms stay in English in every language. LibreDB Studio, not a translated variant.
 
@@ -244,7 +232,7 @@ Direction, not copy. This brief contains no finished copy for any surface. It sa
 
 | Surface | Leads with | Why | Current state |
 | :--- | :--- | :--- | :--- |
-| GitHub About | Door 2, in one line | The first thing a repository visitor reads, and the only place a full sentence has to work with no layout around it | Defect: it names four engines against forty-two shipped. Fix before any campaign starts |
+| GitHub About | Door 2, in one line | The first thing a repository visitor reads, and the only place a full sentence has to work with no layout around it | Defect: it names four engines rather than the span. Fix before any campaign starts |
 | README opening | Door 1, then Door 3 | Visitors arriving from search need the claim before the feature list | States a category rather than a claim. Rewrite |
 | Website hero | Door 1 | The site as a whole can carry the story; the hero carries the claim and a single proof | States a category rather than a claim. Rewrite |
 | Website story section | The brand story, both scenes | Nothing on the site currently says why LibreDB exists | Missing entirely. Add |

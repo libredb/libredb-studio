@@ -6,8 +6,8 @@ import { admitBundledProvidersAtBoot } from "@/lib/provider-host/boot";
 /**
  * The VS Code channel's packing policy: the external engines whose driver the VSIX does not carry yet, each with the
  * reason, a policy default, not engine behaviour. Every other external engine the backend serves is enabled,
- * so a new type id joins the extension unless it is listed here, and the README test fails until the Marketplace README
- * names it. The backend's start reads it once through `channelEnabledEngines`, defined here and called by `admitChannelEngines`.
+ * so a new type id joins the extension unless it is listed here; the Marketplace README names no engine and states this
+ * rule. The backend's start reads it once through `channelEnabledEngines`, defined here and called by `admitChannelEngines`.
  */
 export const HELD_BACK: Readonly<Record<string, string>> = Object.freeze({
   duckdb:
