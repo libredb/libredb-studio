@@ -88,5 +88,5 @@ Log in with the admin credentials you set above.
   passwords and query history included. Until the update, give each
   person a browser profile of their own.
 - Optional features (AI assistance, OIDC login) are configured the same
-  way as everywhere else — set the extra env vars with `fly secrets set`.
+  way as everywhere else - set the extra env vars with `fly secrets set`.
   See the [README](../README.md#environment-variables) for the list.
