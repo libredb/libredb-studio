@@ -2,7 +2,6 @@ import type { PlanOffer } from "@/lib/db/engine-catalog/projection";
 import type { ExplainFormat } from "@/lib/db/types";
 import type { ExplainStrategy } from "./types";
 import { couchbaseJsonStrategy } from "./couchbase-json";
-import { clickhouseJsonStrategy } from "./clickhouse-json";
 import { druidNativeStrategy } from "./druid-native";
 import { trinoJsonStrategy } from "./trino-json";
 import { duckdbJsonStrategy } from "./duckdb-json";
@@ -18,7 +17,6 @@ export type { ExplainMode, ExplainStrategy } from "./types";
 // registry entry is a compile error.
 const registry: Record<ExplainFormat, ExplainStrategy> = {
   "couchbase-json": couchbaseJsonStrategy,
-  "clickhouse-json": clickhouseJsonStrategy,
   "druid-native": druidNativeStrategy,
   "trino-json": trinoJsonStrategy,
   "duckdb-json": duckdbJsonStrategy,

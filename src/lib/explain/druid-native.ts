@@ -1,5 +1,5 @@
 // From the provider SDK, not the Druid provider package: an explain strategy that imported
-// from a provider would tie the registry to it (the rule clickhouse-json.ts records).
+// from a provider would tie the registry to it.
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
 import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
 import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";

@@ -665,7 +665,6 @@ export function offersSchemaDiagram(
  */
 export type ExplainFormat =
   | "couchbase-json"
-  | "clickhouse-json"
   | "druid-native"
   | "trino-json"
   | "duckdb-json"
