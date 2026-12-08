@@ -1,9 +1,9 @@
 /**
  * ClickHouse's agent overlay functions: the four catalog composers its manifest states under
- * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`CLICKHOUSE_FUNCTIONS`), which
- * Studio calls from its own copy of the table to compose agent mode's catalog reads. The estimating plan's prefix is
- * data in the manifest; the profile composition, the statistics reading and the grounding capture have no composition
- * measured on this engine, and the manifest states each as null.
+ * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`CLICKHOUSE_FUNCTIONS`) beside
+ * the two plan functions (./plan), which Studio calls from its own copy of the table to compose agent mode's catalog
+ * reads. The estimating plan's prefix is data in the manifest; the profile composition, the statistics reading and the
+ * grounding capture have no composition measured on this engine, and the manifest states each as null.
  *
  * The catalog is read from `system.columns` and `system.tables`, which ClickHouse filters to what the user may see,
  * so the least-privilege agent user reads them with no grant of its own; `system.data_skipping_indices`, the one
@@ -24,6 +24,7 @@
  * error: failed at position 38 (501): 501.`; an instant is spelled `DateTime64(6, 'UTC')` or `Date32`.
  */
 import { type AgentCatalogComposer, equalsClause } from "@libredb/provider-sdk/agent";
+import { planStatement, renderPlan } from "./plan";
 
 /** The schemas ClickHouse keeps for itself, excluded from every catalog read below. */
 const CLICKHOUSE_SCHEMA_EXCLUSION = "database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema')";
@@ -86,12 +87,17 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
   equalsClause("name", selector.table, "table", quoteLiteral) +
   " ORDER BY database, name";
 
-/** The record's function table: the four names the manifest's overlay states, for the one engine it declares. */
+/**
+ * The record's function table: the four names the manifest's overlay states and the two plan functions its
+ * `editor.plan` names (./plan), for the one engine it declares.
+ */
 export const CLICKHOUSE_FUNCTIONS = {
   clickhouse: {
     catalogColumns,
     catalogRelations,
     catalogIndexes,
     catalogStatistics,
+    planStatement,
+    renderPlan,
   },
 };

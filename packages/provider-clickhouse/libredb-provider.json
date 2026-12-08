@@ -177,6 +177,11 @@
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
         "explainFormat": "clickhouse-json",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
