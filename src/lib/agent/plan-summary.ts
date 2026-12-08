@@ -22,9 +22,11 @@
  *    holds an explain strategy for by that strategy's `agentReading`
  *    (`src/lib/explain/<format>.ts`), which it carries once its reader has been
  *    verified against that engine's grammar, and any other format by the plan reading
- *    the engine's agent overlay declares (`planReading`). Applying one format's rule
- *    to another engine's grammar would be a claim about a plan nobody has looked at,
- *    and the same fail-closed argument `composed-sql.ts` makes for refusing to compose one.
+ *    the engine's agent overlay declares (`planReading`), on a connection that states
+ *    the engine's declared explain format only. Applying one format's rule to another
+ *    engine's grammar, or an overlay's to a format its engine does not declare, would be
+ *    a claim about a plan nobody has looked at, and the same fail-closed argument
+ *    `composed-sql.ts` makes for refusing to compose one.
  *
  * These are ESTIMATES throughout, and that is not a limitation to be worked around:
  * the executing form of EXPLAIN runs the statement, so it is default-denied
@@ -32,6 +34,8 @@
  * comparison owes the reader that sentence.
  */
 
+import { recordExplainSupport } from "@/lib/db/client-capabilities";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { getExplainStrategy } from "@/lib/explain";
 import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
 import type { AgentPlanReading } from "./languages/pack";
@@ -47,18 +51,24 @@ export type { AgentPlanAccess, AgentPlanSummary } from "@libredb/provider-sdk/ag
  *   withholds the plan has no plan to read.
  * - For a format Studio holds an explain strategy for, that strategy's `agentReading`, or `"unverified"` where it
  *   carries none, a text plan among them; the engine's record is not read.
- * - For any other format, the plan reading the engine's agent overlay declares, composed in its dialect
- *   (`engineServerDialect`), which is `"unverified"` where it declares none.
+ * - For any other format, `"unverified"` where it is not the explain format the engine's record supports
+ *   (`recordExplainSupport`): an alternative of the declared format a session measured, and any format of a record
+ *   that withholds its plan. The overlay's plan estimate is written in the declared format's grammar, and a session
+ *   states an alternative only where its server refused that grammar, so the overlay's reading was never verified
+ *   against the alternative's plan.
+ * - On the format the engine's record supports, the plan reading the engine's agent overlay declares, composed in its
+ *   dialect (`engineServerDialect`), which is `"unverified"` where it declares none.
  *
  * So this seam names no format and no engine.
  *
  * @throws {UnknownProviderError | ProviderUnavailableError} For a format Studio holds no strategy for, on an id the
- *   server's engine catalog serves no record of, as `engineServerDialect` refuses it.
+ *   server's engine catalog serves no record of, as `servedEngineRecord` refuses it.
  */
 export function agentPlanReading(engineId: string, format: string | undefined): AgentPlanReading | "unverified" {
   if (format === undefined) return "unverified";
   const strategy = getExplainStrategy(format);
   if (strategy !== null) return strategy.agentReading ?? "unverified";
+  if (format !== recordExplainSupport(servedEngineRecord(engineId)).explainFormat) return "unverified";
   return engineServerDialect(engineId).planReading;
 }
 

@@ -67,7 +67,8 @@ export const AGENT_AUTO_EXECUTE_MAX_PLAN_COST = 50_000;
 export interface AgentAutoExecutePlan {
   /**
    * Whether the reading the summary came from is costed (`AgentPlanReading.costed`), absent where that reading is
-   * unverified (`agentPlanReading` in ./plan-summary.ts). A plan whose reading is unverified is risky.
+   * unverified (`agentPlanReading` in ./plan-summary.ts), as it is on a connection that states an alternative of its
+   * engine's declared explain format. A plan whose reading is unverified is risky.
    */
   readonly costed?: boolean;
   readonly summary: AgentPlanSummary;

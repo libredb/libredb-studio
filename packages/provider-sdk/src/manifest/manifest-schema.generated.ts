@@ -2792,7 +2792,7 @@ export const MANIFEST_SCHEMA_TEXT = [
   '      "additionalProperties": false',
   "    },",
   '    "planReading": {',
-  "      \"description\": \"How agent mode reads the engine's estimating plan, stated only beside a stated planEstimate and read only under the grant of the engine's statement language, on a connection that states an explain format. summarise: the function that reads the rows of an estimating plan as the access it takes and the rows and cost it reports, called on Studio's server only. costed: present where the reading's estimated rows and cost may be weighed; left out where the plan is weighed by its access alone, the stricter of the auto-execute gate's two rules. Left out where the engine states no reading: the reading is unverified, the summary unknown, and the auto-execute gate refuses.\",",
+  "      \"description\": \"How agent mode reads the engine's estimating plan, stated only beside a stated planEstimate and read only under the grant of the engine's statement language, on a connection that states the engine's declared explain format: an alternative a session measured has no reading. summarise: the function that reads the rows of an estimating plan as the access it takes and the rows and cost it reports, called on Studio's server only. costed: present where the reading's estimated rows and cost may be weighed; left out where the plan is weighed by its access alone, the stricter of the auto-execute gate's two rules. Left out where the engine states no reading: the reading is unverified, the summary unknown, and the auto-execute gate refuses.\",",
   '      "type": "object",',
   '      "properties": {',
   '        "summarise": {',

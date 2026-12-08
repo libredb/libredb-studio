@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { agentPlanReading, summarisePlan } from "@/lib/agent/plan-summary";
 import { getExplainStrategy } from "@/lib/explain";
-import { plantedPlanFormat, withCatalog } from "../../../helpers/package-catalog";
+import { recordExplainSupport } from "@/lib/db/client-capabilities";
+import { plantedPlanFormat, withCatalog, withPlan, withPlanByRequest } from "../../../helpers/package-catalog";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
@@ -65,9 +66,10 @@ describe("the reading a run weighs", () => {
     expect(planted.calls).toEqual([]);
   });
 
-  test("a format the registry does not hold is read by the overlay's reading", async () => {
+  test("a connection that states the engine's declared format is read by the overlay's reading", async () => {
     const format = plantedPlanFormat();
-    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
+    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer }, edit: withPlan(format) });
+    expect(recordExplainSupport(planted.record).explainFormat).toBe(format);
     await withCatalog(planted.catalog, () => {
       const reading = agentPlanReading(planted.id, format);
       if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
@@ -76,11 +78,48 @@ describe("the reading a run weighs", () => {
     });
     expect(planted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
 
-    const unread = plantedSqlOverlay();
+    const unread = plantedSqlOverlay({ edit: withPlan(format) });
+    expect(recordExplainSupport(unread.record).explainFormat).toBe(format);
     await withCatalog(unread.catalog, () => {
       expect(agentPlanReading(unread.id, format)).toBe("unverified");
       expect(summarisePlan(agentPlanReading(unread.id, format), [{ step: 1 }])).toEqual({ access: "unknown" });
     });
+  });
+
+  test("a connection that states an alternative of the engine's declared format has no reading", async () => {
+    // The overlay's reading is written against the declared format's plan; a session states an alternative only where
+    // its server refused that format, so the alternative's plan is one the reading was never verified against.
+    const format = plantedPlanFormat();
+    const alternative = plantedPlanFormat();
+    const planted = plantedSqlOverlay({
+      planReading: { summarise: () => answer, costed: true },
+      edit: (engine) => {
+        withPlan(format)(engine);
+        (engine.editor as Record<string, unknown>).explainFormatAlternatives = [alternative];
+      },
+    });
+    expect(recordExplainSupport(planted.record).explainFormat).toBe(format);
+    await withCatalog(planted.catalog, () => {
+      expect(agentPlanReading(planted.id, alternative)).toBe("unverified");
+      expect(summarisePlan(agentPlanReading(planted.id, alternative), [{ step: 1 }])).toEqual({ access: "unknown" });
+      // The declared format is still read by the overlay's reading.
+      expect(agentPlanReading(planted.id, format)).not.toBe("unverified");
+    });
+    expect(planted.calls).toEqual([]);
+  });
+
+  test("a record that withholds its plan has no reading on any format", async () => {
+    // A format planned by request on an execute that does not honour `plan`: the record states the format and is
+    // withheld its plan.
+    const format = plantedPlanFormat();
+    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer }, edit: withPlanByRequest(format) });
+    expect(planted.record.client.editor.explainFormat).toBe(format);
+    expect(recordExplainSupport(planted.record)).toEqual({ supportsExplain: false });
+    await withCatalog(planted.catalog, () => {
+      expect(agentPlanReading(planted.id, format)).toBe("unverified");
+      expect(agentPlanReading(planted.id, plantedPlanFormat())).toBe("unverified");
+    });
+    expect(planted.calls).toEqual([]);
   });
 });
 

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7b486520b1b6981e0c292665a73a762a6c072779450d4bcab9859db7b9a6f959";
+export const MANIFEST_SCHEMA_SHA256 = "dfbf45d0973fc3c4011938c4b15d43e2859d00ac3f95c9abfa361d42666fd565";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1055,7 +1055,7 @@ export interface PlanEstimateSessionMode {
   readonly mode: "estimate-plan";
 }
 
-/** How agent mode reads the engine's estimating plan, stated only beside a stated planEstimate and read only under the grant of the engine's statement language, on a connection that states an explain format. summarise: the function that reads the rows of an estimating plan as the access it takes and the rows and cost it reports, called on Studio's server only. costed: present where the reading's estimated rows and cost may be weighed; left out where the plan is weighed by its access alone, the stricter of the auto-execute gate's two rules. Left out where the engine states no reading: the reading is unverified, the summary unknown, and the auto-execute gate refuses. */
+/** How agent mode reads the engine's estimating plan, stated only beside a stated planEstimate and read only under the grant of the engine's statement language, on a connection that states the engine's declared explain format: an alternative a session measured has no reading. summarise: the function that reads the rows of an estimating plan as the access it takes and the rows and cost it reports, called on Studio's server only. costed: present where the reading's estimated rows and cost may be weighed; left out where the plan is weighed by its access alone, the stricter of the auto-execute gate's two rules. Left out where the engine states no reading: the reading is unverified, the summary unknown, and the auto-execute gate refuses. */
 export interface PlanReading {
   readonly summarise: FunctionName;
   readonly costed?: true;
