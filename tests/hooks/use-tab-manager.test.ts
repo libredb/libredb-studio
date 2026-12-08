@@ -2366,7 +2366,7 @@ describe("the generators follow the active connection's type, never the port its
 });
 
 /**
- * The tab type every tab opens under is read from the active engine's entry in the page's catalog (C-116), never from
+ * The tab type every tab opens under is read from the active engine's entry in the page's catalog, never from
  * the declared capabilities: a planted package engine's tabs take its entry's tab type, and a crafted entry's tab type
  * reaches each of the four places a tab is opened in the browser. A row action's tab, opened from the text the server
  * wrote, takes its engine's entry's tab type too (describe "runRowAction").

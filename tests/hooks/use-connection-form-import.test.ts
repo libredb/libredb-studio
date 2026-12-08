@@ -27,7 +27,7 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
     () => useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
     catalog === undefined ? {} : { catalog },
   );
-  // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form, which its provider
+  // A new connection names no engine until one is chosen: these start from PostgreSQL's form, which its provider
   // package serves in every catalog here (each planted one is planted beside the published engines).
   if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };

@@ -3291,7 +3291,7 @@ describe("useConnectionForm", () => {
     expect("sshTunnel" in body).toBe(false);
   });
 
-  // ── A paste a package engine's declared URL form claims (docs/providers/CONTRACT.md, clause M-95) ──
+  // ── A paste a package engine's declared URL form claims ──
 
   test("a paste a package engine's declared form claims is read in the browser and sent nowhere", () => {
     const fetchMock = mockGlobalFetch({});
