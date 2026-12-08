@@ -62,9 +62,12 @@ export interface DigestedEngine {
   readonly editor: { readonly language: { readonly consoleData?: ConsoleData } };
 }
 
-/** The members of an engine declaration its two digests read: its SQL text, its language data and its console. */
+/**
+ * The members of an engine declaration its two digests read: its SQL text, left out where it states none, its language
+ * data and its console.
+ */
 export interface DigestedDeclaration extends DigestedEngine {
-  readonly sqlText: EngineDeclaration["sqlText"];
+  readonly sqlText?: EngineDeclaration["sqlText"];
 }
 
 /**
@@ -86,7 +89,7 @@ export function engineLanguageSha256(engine: DigestedEngine): string | null {
 
 /**
  * The two digests of one validated engine declaration, in a register row's member names: `grammarSha256`, the digest
- * of its `sqlText.grammar`, null where its `sqlText` is null; and `languageSha256`, `engineLanguageSha256` of the
+ * of its `sqlText.grammar`, null where it leaves its `sqlText` out; and `languageSha256`, `engineLanguageSha256` of the
  * declaration, null where it leaves its statement language data out.
  *
  * @throws {Error} Naming the type, for a value that is no JSON value anywhere in a digested member.
@@ -96,7 +99,7 @@ export function engineDigests(engine: DigestedDeclaration): {
   readonly languageSha256: string | null;
 } {
   return {
-    grammarSha256: engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
+    grammarSha256: engine.sqlText === undefined ? null : grammarSha256(engine.sqlText.grammar),
     languageSha256: engineLanguageSha256(engine),
   };
 }

@@ -20,6 +20,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -30,6 +31,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 if (engine === undefined) throw new Error("The manifest states no engine.");
 
 /** `DatabendIcon`'s published paths in element order, with their fills; its viewBox is `22 -20 98 98`. */
@@ -128,6 +137,16 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
+  test("the SQL writing states the numeric wrapper its driver's declared types are spelled in", () => {
+    // Databend answers a nullable column's type in a wrapper's spelling, as every-type.json of each captured server
+    // under tests/fixtures/databend shows; the wrapper's one group is the wrapped type.
+    const stated = writingFacts().export.typeVocabulary.numericWrapper;
+    if (stated === undefined) throw new Error("The manifest states no numeric wrapper.");
+    const wrapper = new RegExp(stated.source, stated.flags);
+    expect(wrapper.exec("Nullable(Int64)")?.[1]).toBe("Int64");
+    expect(wrapper.exec("Int64")).toBeNull();
+  });
+
   test("a pasted DSN is read by the package's reader under the legacy name, which names the three REST schemes", () => {
     // The legacy box named databend:// alone; the reader reads databend+http:// and databend+https:// too, so the box
     // names each (the answer change databend/pasteFormats). The claims are held by tests/unit/paste.test.ts.
@@ -145,8 +164,8 @@ describe("the manifest", () => {
 
   test("the SQL INSERT export names the package's own typed literal writer, the legacy engine's own being no shared function", () => {
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
-    expect(engine.sqlWriting?.export?.typedLiteral).toBe("databendLiteral");
-    expect(engine.sqlWriting?.export?.binaryLiteral).toBe("binaryUnhex");
+    expect(writingFacts().export.typedLiteral).toBe("databendLiteral");
+    expect(writingFacts().export.binaryLiteral).toBe("binaryUnhex");
   });
 
   test("each declined migration line equals the legacy writer's", () => {

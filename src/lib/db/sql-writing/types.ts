@@ -66,7 +66,7 @@ export interface ExportTypeVocabulary {
   readonly floatType: RegExp;
   /** The exact numeric types that can hold an infinity, with or without a precision. */
   readonly exactNumericType: RegExp;
-  /** The wrappers that change nothing about whether the column holds numbers. */
+  /** The wrappers that change nothing about whether the column holds numbers; one that matches no type where the engine states none. */
   readonly numericWrapper: RegExp;
 }
 

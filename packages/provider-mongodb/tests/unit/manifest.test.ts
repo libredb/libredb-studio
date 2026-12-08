@@ -45,11 +45,10 @@ describe("the manifest", () => {
       requestFunctions: { table: "mongodbTable", select: "mongodbSelect", count: "mongodbCount" },
     });
     // The legacy declaration named Studio's document writer; the SQL writing has no such member since #3247, and the
-    // package states no writing forms, so a MongoDB collection is offered no Generate Test Data.
+    // package takes Studio's standard SQL writing by name, which states no writing forms, so a MongoDB collection is
+    // offered no Generate Test Data.
     expect(legacyDeclaration.sqlWriting.insertDocuments).toBe("insertDocuments");
-    expect(engine?.sqlWriting).not.toBeNull();
-    expect(Object.hasOwn(engine?.sqlWriting ?? {}, "insertDocuments")).toBe(false);
-    expect(Object.hasOwn(engine?.sqlWriting ?? {}, "forms")).toBe(false);
+    expect(engine?.sqlWriting).toBe("standard");
     // The legacy declaration stated no language data, since Studio's module leg spoke mongo; the package states it,
     // named as that leg was, and the editor's language stays JSON, the tokenizer and completion table stated beside it.
     expect(legacyDeclaration.statementLanguageData).toBeNull();

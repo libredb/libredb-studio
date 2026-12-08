@@ -174,10 +174,10 @@ describe("the key command", () => {
     expect(runKey(`--dir=${directory}`).stdout).toBe(run.stdout);
   });
 
-  test("a null sqlText or statementLanguageData prints null for its digest", async () => {
+  test("a left-out sqlText or statementLanguageData prints null for its digest", async () => {
     // The out-of-tree fixture, built with the options of its own build (tests/fixtures/out-of-tree-provider/build.mjs),
-    // against the workspace's SDK rather than a packed one, and placed as the pack step places it: its sqlText is null,
-    // and its statementLanguageData, its own language, has the digest the composer computes from it.
+    // against the workspace's SDK rather than a packed one, and placed as the pack step places it: it leaves its
+    // sqlText out, and its statementLanguageData, its own language, has the digest the composer computes from it.
     const fixture = readFixture(FIXTURE, (file) => fs.readFileSync(file, "utf8"));
     const providers = freshProviders();
     const artifact = artifactDirectoryOf(providers, fixture);

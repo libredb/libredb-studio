@@ -60,9 +60,6 @@
           "accent": "border-hue-blue/40"
         }
       },
-      "sqlText": null,
-      "sqlWriting": null,
-      "migrationDdl": null,
       "policy": {
         "writeReach": "open",
         "agentCredentialForm": "pair"

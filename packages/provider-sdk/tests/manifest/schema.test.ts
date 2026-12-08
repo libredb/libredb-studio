@@ -394,7 +394,7 @@ describe("the manifest schema", () => {
     ).toEqual([["too-many", `${at}/table/members`, undefined]]);
   });
 
-  test("the engine declaration's optional members are the object model, the agent and the members added after M-8's amendment", () => {
+  test("the engine declaration's optional members are the object model, the agent, the three SQL segments and the members added after M-8's amendment", () => {
     const declaration = (SCHEMA as { $defs: { engineDeclaration: { properties: object; required: string[] } } }).$defs
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
@@ -404,12 +404,48 @@ describe("the manifest schema", () => {
       "cautions",
       "discovery",
       "grants",
+      "migrationDdl",
       "objects",
       "presentation",
       "resourceDiscovery",
       "sample",
       "sqlStatements",
+      "sqlText",
+      "sqlWriting",
       "statementLanguageData",
+    ]);
+  });
+
+  test("the SQL writing is the standard word or the engine's own facts, and the facts' shape is the record an engine states", () => {
+    const defs = (SCHEMA as { $defs: Record<string, Json> }).$defs;
+
+    expect(defs.engineDeclaration.properties.sqlWriting).toEqual({ $ref: "#/$defs/sqlWriting" });
+    expect(defs.sqlWriting.oneOf).toEqual([
+      { $ref: "#/$defs/standardSqlWriting" },
+      { $ref: "#/$defs/sqlWritingFacts" },
+    ]);
+    expect(defs.sqlWriting.type).toBeUndefined();
+    expect(defs.standardSqlWriting.const).toBe("standard");
+    expect(defs.sqlWritingFacts.type).toBe("object");
+    expect(defs.sqlWritingFacts.additionalProperties).toBe(false);
+    expect(Object.keys(defs.sqlWritingFacts.properties)).toEqual([
+      "escapeLiteral",
+      "unescapeLiteral",
+      "quoteIdentifier",
+      "placeholder",
+      "temporalLiteral",
+      "inlineEdit",
+      "export",
+      "forms",
+    ]);
+    expect(defs.sqlWritingFacts.required).toEqual([
+      "escapeLiteral",
+      "unescapeLiteral",
+      "quoteIdentifier",
+      "placeholder",
+      "temporalLiteral",
+      "inlineEdit",
+      "export",
     ]);
   });
 
@@ -622,13 +658,15 @@ describe("the manifest schema", () => {
         .filter((member) => !(defs[name].required ?? []).includes(member))
         .sort();
 
-    expect(optional("sqlWriting")).toEqual(["forms"]);
+    expect(optional("sqlWritingFacts")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey", "declareFromSample"]);
     // An engine whose grammar takes no clause at the head of a select list leaves selectListHeads out, and one with no
     // bare boolean type name leaves its family out (#3247); so does one that adds no query opener or set operator to
     // the shared ones (#3253).
     expect(optional("updateTargetWords")).toEqual(["extraQueryOpeners", "extraSetOperators", "selectListHeads"]);
     expect(optional("typeFamilies")).toEqual(["boolean"]);
+    // An engine whose driver declares no type in a wrapper's spelling leaves the numeric wrapper out (#3253).
+    expect(optional("typeVocabulary")).toEqual(["numericWrapper"]);
     // An engine no tag but its id names and one that offers no explain leave the member out (#3252).
     expect(optional("editor")).toEqual([
       "explainFormat",

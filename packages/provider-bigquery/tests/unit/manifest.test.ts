@@ -21,6 +21,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -29,6 +30,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 /** The lines of the migration Studio wrote through the legacy provider's DDL functions. */
 const GOLDEN_LINES = readFileSync(path.join(import.meta.dir, "../fixtures/legacy-migration-golden.txt"), "utf8").split(
@@ -126,7 +135,7 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
-    expect(engine?.sqlWriting?.forms).toBeUndefined();
+    expect(writingFacts().forms).toBeUndefined();
     expect(engine?.editor.explainFormat).toBe("bigquery-dryrun");
     // The model as a session reads it, each member it leaves out at its absent reading (#3252).
     const objects = engine?.objects && composeObjectModel(engine.objects);

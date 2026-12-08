@@ -19,6 +19,7 @@ import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import { makeAddedTableDiff, makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
+import { withSqlWritingFacts } from "../../helpers/package-catalog";
 
 // ============================================================================
 // Helpers
@@ -1102,7 +1103,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
 
   test("a package engine's names are quoted as its entry declares", () => {
     const backticked = plantedMigrationEngine((_ddl, engine) => {
-      (engine.sqlWriting as Record<string, unknown>).quoteIdentifier = "identifierBacktickDoubled";
+      withSqlWritingFacts(engine).quoteIdentifier = "identifierBacktickDoubled";
     }).engine;
     const sql = frozenMigration(FULL_DIFF, backticked);
     expect(sql).toContain("DROP TABLE IF EXISTS `app`.`legacy`;");
@@ -1123,7 +1124,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
       `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${refusal}`,
     );
     const none = plantedMigrationEngine((_ddl, members) => {
-      members.migrationDdl = null;
+      delete members.migrationDdl;
     });
     expect(frozenMigration(FULL_DIFF, none.engine)).toBe(
       `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${none.id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${MIGRATION_DDL_NOT_STATED_REFUSAL}`,
@@ -1149,7 +1150,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
     for (const { id, declaration } of packaged) {
       const engine = engines.find((candidate) => candidate.id === id);
       if (engine === undefined) throw new Error(`the published catalog serves no ${id}`);
-      expect([id, engine.client.migrationDdl]).toEqual([id, declaration.migrationDdl]);
+      expect([id, engine.client.migrationDdl]).toEqual([id, declaration.migrationDdl ?? null]);
       const record = migrationWrittenOnServer(engine) ? records.get(id) : undefined;
       if (migrationWrittenOnServer(engine) && record === undefined) throw new Error(`no served record writes ${id}`);
       const sql = record === undefined ? frozenMigration(FULL_DIFF, engine) : frozenServerMigration(FULL_DIFF, record);

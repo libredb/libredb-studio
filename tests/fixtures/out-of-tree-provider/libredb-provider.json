@@ -255,9 +255,6 @@
           "accent": "border-hue-blue/40"
         }
       },
-      "sqlText": null,
-      "sqlWriting": null,
-      "migrationDdl": null,
       "policy": {
         "writeReach": "open",
         "deniedFileAccessRefusal": "In-memory key-value fixture connections require an administrator.",

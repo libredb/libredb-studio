@@ -219,3 +219,9 @@ describe("the manifest", () => {
     expect(manifest.compatibility.map((entry) => [entry.engine, entry.product])).toEqual([["s3", engine?.displayName]]);
   });
 });
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "s3")?.sqlWriting).toBe("standard");
+  });
+});

@@ -20,6 +20,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -28,6 +29,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 /** The legacy overlay's planning rules (CQL_PLANNING_RULES in src/lib/agent/languages/sql/engines/cassandra.ts at a3e79b594), as written there. */
 const PLANNING_RULES = [
@@ -94,8 +103,8 @@ describe("the manifest", () => {
       createTableKey: { clause: "createTableKeyClause" },
     });
     // The rewrite member is gone from the SQL writing since #3247: no package could name a function there.
-    expect(Object.hasOwn(engine?.sqlWriting?.export ?? {}, "rewriteDeclared")).toBe(false);
-    expect(engine?.sqlWriting?.export).toMatchObject({
+    expect(Object.hasOwn(writingFacts().export, "rewriteDeclared")).toBe(false);
+    expect(writingFacts().export).toMatchObject({
       declareFromSample: "cassandraFrozenDeclaration",
       typedLiteral: "cassandraLiteral",
       createTableKey: {
@@ -104,12 +113,12 @@ describe("the manifest", () => {
       },
     });
     // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
-    expect(engine?.sqlWriting?.forms).toBeUndefined();
+    expect(writingFacts().forms).toBeUndefined();
     // The rest of the writing facts are the declaration's own, each a shared function's name.
-    expect(engine?.sqlWriting?.escapeLiteral).toBe("literalStandard");
-    expect(engine?.sqlWriting?.unescapeLiteral).toBe("unquoteStandard");
-    expect(engine?.sqlWriting?.quoteIdentifier).toBe("identifierDoubleQuoted");
-    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBeNull();
+    expect(writingFacts().escapeLiteral).toBe("literalStandard");
+    expect(writingFacts().unescapeLiteral).toBe("unquoteStandard");
+    expect(writingFacts().quoteIdentifier).toBe("identifierDoubleQuoted");
+    expect(writingFacts().inlineEdit.boundEdit).toBeNull();
   });
 
   test("the migration refuses CREATE TABLE, declines foreign keys and a column's change, and adds and drops a column with the package's own functions", () => {

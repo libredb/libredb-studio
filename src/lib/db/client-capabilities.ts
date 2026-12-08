@@ -102,7 +102,7 @@ const NOT_OFFERED = Object.freeze({
  * - `createTable`, `maxIdentifierBytes`, `supportsInlineRowEdit` and `supportsTestDataGeneration`: the forms the
  *   record's SQL writing states (`client.sqlWriting.forms`, docs/providers/CONTRACT.md, clause S-26), the Create Table
  *   form in Studio's form, the identifier byte bound that form states, and the two offers as booleans
- *   (`writingFormMembers`); absent where the record states no forms or no SQL writing, which their readers read as no
+ *   (`writingFormMembers`); absent where the record states no forms, no SQL writing or the standard word, which their readers read as no
  *   Create action, no identifier limit, no inline edit and no test data, and the bound absent too where the form
  *   leaves it out.
  * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate`,
@@ -162,7 +162,7 @@ export function recordCapabilities(
     ...(engine.offers.columnProfile ? {} : { supportsColumnProfiling: false as const }),
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
     ...implicitCommitMembers(engine.implicitCommit),
-    ...writingFormMembers(engine, engine.client.sqlWriting?.forms),
+    ...writingFormMembers(engine, writingFormsOf(engine.client.sqlWriting)),
     ...sqlStatementMembers(engine.sqlStatements),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
     ...maintenanceMembers(session),
@@ -325,6 +325,15 @@ function sqlStatementMembers(
     ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),
     ...(countExpression === "COUNT(*)" ? {} : { countExpression }),
   };
+}
+
+/**
+ * The forms an engine's SQL writing states (`EngineRecord.client.sqlWriting`): none where it states no SQL writing or
+ * takes Studio's standard SQL writing by name, which states no forms, and otherwise the forms its facts state, none
+ * where they leave them out.
+ */
+function writingFormsOf(writing: EngineRecord["client"]["sqlWriting"]): WritingForms | undefined {
+  return writing === null || writing === "standard" ? undefined : writing.forms;
 }
 
 /**

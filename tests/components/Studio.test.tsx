@@ -2159,8 +2159,8 @@ describe("Studio", () => {
       ? {}
       : {
           [type]: (engine: object) => {
-            (engine as Record<string, unknown>).sqlWriting = null;
-            (engine as Record<string, unknown>).migrationDdl = null;
+            delete (engine as Record<string, unknown>).sqlWriting;
+            delete (engine as Record<string, unknown>).migrationDdl;
           },
         };
     const catalog = plantedClientCatalog([type], [], edits).client;

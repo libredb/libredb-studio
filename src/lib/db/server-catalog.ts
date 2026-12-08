@@ -47,7 +47,8 @@
  * - `sqlStatements`: the SQL statement facts its declaration states, its generator quoting, terminator, preview window,
  *   written-in words and row bound, by reference, null where it states none;
  * - `sqlWriting`: the engine's SQL writing row, composed once from the shared SQL writing functions its
- *   declaration names (`composeSharedSqlWriting`), null where it states none; no server reader reads it yet, and the
+ *   declaration names (`composeSharedSqlWriting`), Studio's standard row where it takes that by name, null where it
+ *   states none; no server reader reads it yet, and the
  *   readers move to it as the browser and the server read SQL writing from the engine catalog;
  * - `grants`: Studio's grant of each claim, the agent overlay's claim that its catalog read is a command among them,
  *   and of the four host facts it reads from no declaration, `grantEngineClaims` (./claim-grants) against the
@@ -428,7 +429,7 @@ export interface EngineRecord {
    * (`sqlText.grammar`), composed once by `grammarFromFacts` (./sql-grammar), which the confirmation gate reads with
    * the claims that loosen it its record grants for the grammar its register row reviewed, every statement asked where
    * no row reviewed it (`statementAsks` in src/lib/sql/dangerous-query.ts); null for a package whose
-   * declaration states `sqlText` as null, which no register row can review, so the gate asks about every statement,
+   * declaration leaves `sqlText` out, which no register row can review, so the gate asks about every statement,
    * unless its grants grant `readsSqlText: false` and its statement language row decides alone, which its row alone
    * then answers, and the query event log keeps none of its text. The query event builder reads a statement and its
    * error text under it too
@@ -492,8 +493,8 @@ export interface EngineRecord {
   readonly sqlStatements: SqlStatements | null;
   /**
    * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): composed once from its declaration's
-   * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names; null for a
-   * package whose declaration states `sqlWriting` as null.
+   * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names, or Studio's
+   * standard row where it states the word `standard`; null for a package whose declaration leaves `sqlWriting` out.
    * Agent mode's table profile quotes with its identifier writer, and a package dialect's composers are handed its
    * literal writer; the other readers that read SQL writing by type move to it with the engine catalog.
    */

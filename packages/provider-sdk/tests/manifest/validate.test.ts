@@ -222,11 +222,25 @@ function everyGrammarFact(m: Json): void {
   });
 }
 
-/** The SQL writing facts of the fixture's one engine. */
-const sqlWritingOf = (m: Json): Json => m.engines[0].sqlWriting;
+/** A fresh copy of the SQL writing facts fixture: Studio's standard SQL writing stated whole, as an engine's own record. */
+function sqlWritingFactsFixture(): Json {
+  return JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/sql-writing-facts.json"), "utf8"));
+}
+
+/**
+ * The SQL writing facts of `engine`, for a case to edit: the minimal fixture's engine takes Studio's standard SQL
+ * writing by name, so where it states the word, the facts fixture is stated in its place first.
+ */
+function writingFactsOf(engine: Json): Json {
+  if (engine.sqlWriting === "standard") engine.sqlWriting = sqlWritingFactsFixture();
+  return engine.sqlWriting;
+}
+
+/** The SQL writing facts of the fixture's one engine, as `writingFactsOf` answers them. */
+const sqlWritingOf = (m: Json): Json => writingFactsOf(m.engines[0]);
 
 /** The type vocabulary of the fixture's one engine's result export. */
-const vocabularyOf = (m: Json): Json => m.engines[0].sqlWriting.export.typeVocabulary;
+const vocabularyOf = (m: Json): Json => sqlWritingOf(m).export.typeVocabulary;
 
 /** The pointer of the fixture's one engine's SQL writing facts. */
 const SQL_WRITING = "/engines/0/sqlWriting";
@@ -244,6 +258,7 @@ const SCHEMA_PATH = path.join(import.meta.dir, "../../src/manifest/manifest.sche
 interface WrapperCountDeps {
   readonly compileManifestValidator: typeof compileManifestValidator;
   readonly manifest: Json;
+  readonly facts: Json;
   readonly readFileSync: typeof readFileSync;
 }
 
@@ -253,7 +268,8 @@ interface WrapperCountReport {
 }
 
 /**
- * Runs in the child, from its text, with the schema's path as its name: the minimal fixture whose wrapper pattern is
+ * Runs in the child, from its text, with the schema's path as its name: the minimal fixture, stating the SQL writing
+ * facts fixture in place of the standard word, whose wrapper pattern is
  * anchored, captures one group and fits the schema's length bound, yet takes 2 to the 50th steps to fail on the empty
  * string, since each of its 50 `(?:\B|\B)` alternations is retried before the group that can never match. Counting
  * that pattern's groups by running it against the empty string never returns, so the child is killed at its timeout.
@@ -261,6 +277,7 @@ interface WrapperCountReport {
 function runWrapperCount(deps: WrapperCountDeps, schemaPath: string): WrapperCountReport {
   const validator = deps.compileManifestValidator(deps.readFileSync(schemaPath));
   const manifest = JSON.parse(JSON.stringify(deps.manifest));
+  manifest.engines[0].sqlWriting = JSON.parse(JSON.stringify(deps.facts));
   const source = `^${"(?:\\B|\\B)".repeat(50)}((?!))$`;
   manifest.engines[0].sqlWriting.export.typeVocabulary.numericWrapper = { source, flags: "" };
   return { sourceLength: source.length, admitted: validator.validate(manifest).admitted };
@@ -274,6 +291,7 @@ const wrapperCountChild = boundedChild({
       names: ["compileManifestValidator"],
     },
     { from: path.join(import.meta.dir, "..", "fixtures", "minimal-manifest.json"), defaultAs: "manifest" },
+    { from: path.join(import.meta.dir, "..", "fixtures", "sql-writing-facts.json"), defaultAs: "facts" },
     { from: "node:fs", names: ["readFileSync"] },
   ],
   runCase: runWrapperCount,
@@ -1156,7 +1174,6 @@ describe("schema refusals", () => {
       "/engines/0/editor/dialect/historyMask",
       "credentialFlags",
     ],
-    ["sqlText", (m: Json) => delete m.engines[0].sqlText, "/engines/0", "sqlText"],
     ...["readsSqlText", "grammar", "redaction", "updateTarget", "completion"].map(
       (member) => [`sqlText.${member}`, (m: Json) => delete sqlTextOf(m)[member], SQL_TEXT, member] as const,
     ),
@@ -1210,81 +1227,6 @@ describe("schema refusals", () => {
       `${SQL_TEXT}/completion`,
       "formatSegment",
     ],
-    ["sqlWriting", (m: Json) => delete m.engines[0].sqlWriting, "/engines/0", "sqlWriting"],
-    ...missingRows("sqlWriting", sqlWritingOf, SQL_WRITING, [
-      "escapeLiteral",
-      "unescapeLiteral",
-      "quoteIdentifier",
-      "placeholder",
-      "temporalLiteral",
-      "inlineEdit",
-      "export",
-    ]),
-    ...missingRows("sqlWriting.inlineEdit", (m) => sqlWritingOf(m).inlineEdit, `${SQL_WRITING}/inlineEdit`, [
-      "instantTypeNames",
-      "exactDecimalTypeNames",
-      "float64TypeNames",
-      "boundEdit",
-    ]),
-    ...missingRows("sqlWriting.export", (m) => sqlWritingOf(m).export, `${SQL_WRITING}/export`, [
-      "ddlTypes",
-      "standsAlone",
-      "bareSpelling",
-      "typeVocabulary",
-      "binaryLiteral",
-      "nonFinite",
-      "insertForm",
-      "typedLiteral",
-    ]),
-    ...missingRows(
-      "sqlWriting.export.ddlTypes",
-      (m) => sqlWritingOf(m).export.ddlTypes,
-      `${SQL_WRITING}/export/ddlTypes`,
-      ["text", "integer", "numeric", "boolean", "timestamp", "binary"],
-    ),
-    ...missingRows(
-      "sqlWriting.export.nonFinite",
-      (m) => sqlWritingOf(m).export.nonFinite,
-      `${SQL_WRITING}/export/nonFinite`,
-      ["NaN", "Infinity", "-Infinity"],
-    ),
-    ...missingRows("sqlWriting.export.typeVocabulary", vocabularyOf, VOCABULARY, [
-      "bareTypeFamily",
-      "floatType",
-      "exactNumericType",
-      "numericWrapper",
-    ]),
-    ...missingRows(
-      "sqlWriting.export.typeVocabulary.bareTypeFamily",
-      (m) => vocabularyOf(m).bareTypeFamily,
-      `${VOCABULARY}/bareTypeFamily`,
-      ["text", "integer", "numeric", "timestamp", "binary"],
-    ),
-    ...missingRows(
-      "sqlWriting.export.typeVocabulary.floatType",
-      (m) => vocabularyOf(m).floatType,
-      `${VOCABULARY}/floatType`,
-      ["source", "flags"],
-    ),
-    ...missingRows(
-      "sqlWriting.export.bareSpelling entry",
-      (m) => {
-        sqlWritingOf(m).export.bareSpelling = [{ name: "bit", spelling: "bit(64)" }];
-        return sqlWritingOf(m).export.bareSpelling[0];
-      },
-      `${SQL_WRITING}/export/bareSpelling/0`,
-      ["name", "spelling"],
-    ),
-    ...missingRows(
-      "sqlWriting.export.createTableKey",
-      (m) => {
-        everySqlWritingHook(m);
-        return sqlWritingOf(m).export.createTableKey;
-      },
-      `${SQL_WRITING}/export/createTableKey`,
-      ["note", "clause"],
-    ),
-    ["migrationDdl", (m: Json) => delete m.engines[0].migrationDdl, "/engines/0", "migrationDdl"],
     ["editor.language", (m: Json) => delete editorOf(m).language, "/engines/0/editor", "language"],
     ...missingRows("editor.language", languageOf, LANGUAGE, ["queryLanguage", "monacoId", "accent"]),
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
@@ -1402,6 +1344,85 @@ describe("schema refusals", () => {
     ),
   ])("a missing %s is refused as missing-key", (_name, change, pointer, key) => {
     expect(refusalsFor(manifest(change))).toEqual([refusal("missing-key", pointer, key)]);
+  });
+
+  // The SQL writing is the standard word or the engine's own facts (#3253): a facts record missing a member fits
+  // neither form, so the refusal is one no-variant at the segment, as a migration DDL's is.
+  test.each([
+    ...missingRows("sqlWriting", sqlWritingOf, SQL_WRITING, [
+      "escapeLiteral",
+      "unescapeLiteral",
+      "quoteIdentifier",
+      "placeholder",
+      "temporalLiteral",
+      "inlineEdit",
+      "export",
+    ]),
+    ...missingRows("sqlWriting.inlineEdit", (m) => sqlWritingOf(m).inlineEdit, `${SQL_WRITING}/inlineEdit`, [
+      "instantTypeNames",
+      "exactDecimalTypeNames",
+      "float64TypeNames",
+      "boundEdit",
+    ]),
+    ...missingRows("sqlWriting.export", (m) => sqlWritingOf(m).export, `${SQL_WRITING}/export`, [
+      "ddlTypes",
+      "standsAlone",
+      "bareSpelling",
+      "typeVocabulary",
+      "binaryLiteral",
+      "nonFinite",
+      "insertForm",
+      "typedLiteral",
+    ]),
+    ...missingRows(
+      "sqlWriting.export.ddlTypes",
+      (m) => sqlWritingOf(m).export.ddlTypes,
+      `${SQL_WRITING}/export/ddlTypes`,
+      ["text", "integer", "numeric", "boolean", "timestamp", "binary"],
+    ),
+    ...missingRows(
+      "sqlWriting.export.nonFinite",
+      (m) => sqlWritingOf(m).export.nonFinite,
+      `${SQL_WRITING}/export/nonFinite`,
+      ["NaN", "Infinity", "-Infinity"],
+    ),
+    ...missingRows("sqlWriting.export.typeVocabulary", vocabularyOf, VOCABULARY, [
+      "bareTypeFamily",
+      "floatType",
+      "exactNumericType",
+    ]),
+    ...missingRows(
+      "sqlWriting.export.typeVocabulary.bareTypeFamily",
+      (m) => vocabularyOf(m).bareTypeFamily,
+      `${VOCABULARY}/bareTypeFamily`,
+      ["text", "integer", "numeric", "timestamp", "binary"],
+    ),
+    ...missingRows(
+      "sqlWriting.export.typeVocabulary.floatType",
+      (m) => vocabularyOf(m).floatType,
+      `${VOCABULARY}/floatType`,
+      ["source", "flags"],
+    ),
+    ...missingRows(
+      "sqlWriting.export.bareSpelling entry",
+      (m) => {
+        sqlWritingOf(m).export.bareSpelling = [{ name: "bit", spelling: "bit(64)" }];
+        return sqlWritingOf(m).export.bareSpelling[0];
+      },
+      `${SQL_WRITING}/export/bareSpelling/0`,
+      ["name", "spelling"],
+    ),
+    ...missingRows(
+      "sqlWriting.export.createTableKey",
+      (m) => {
+        everySqlWritingHook(m);
+        return sqlWritingOf(m).export.createTableKey;
+      },
+      `${SQL_WRITING}/export/createTableKey`,
+      ["note", "clause"],
+    ),
+  ])("a missing %s fits no form of the SQL writing: one no-variant refusal at the segment", (_name, change) => {
+    expect(refusalsFor(manifest(change))).toEqual([refusal("no-variant", SQL_WRITING)]);
   });
 
   test.each([
@@ -2442,7 +2463,7 @@ describe("schema refusals", () => {
         refusals: [refusal("select-row-bound-unread", "/sqlStatements/selectRowBound")],
       });
       // An engine with no SQL text has no reader to step past it either.
-      expect(refusalsFor(stating(every(), (m) => (m.engines[0].sqlText = null)))).toEqual([
+      expect(refusalsFor(stating(every(), (m) => delete m.engines[0].sqlText))).toEqual([
         refusal("select-row-bound-unread", BOUND),
       ]);
       // Beside the clause it is admitted; the clause is a fact of the grammar, stated with any bound or none.
@@ -2609,7 +2630,6 @@ describe("schema refusals", () => {
   });
 
   test("an engine's forms are optional: a Create Table form left out where it offers none, and its inline row edit and test data each offered or not", () => {
-    const FORMS = `${SQL_WRITING}/forms`;
     const stating = (forms: Json) => manifest((m) => (sqlWritingOf(m).forms = forms));
     const every = (): Json => ({ createTable: createTableForm(), inlineRowEdit: "offered", testData: "offered" });
 
@@ -2622,47 +2642,38 @@ describe("schema refusals", () => {
       delete form[member];
       expect([member, refusalsFor(stating({ ...every(), createTable: form }))]).toEqual([member, []]);
     }
+    // The SQL writing is the standard word or the engine's own facts (#3253), so forms of the wrong shape fit neither
+    // form of the writing: a member missing, an unknown key, a value outside its words and one of another type are
+    // each one no-variant refusal at the segment.
+    const misshapen: Json[] = [];
     for (const member of ["inlineRowEdit", "testData"]) {
       const forms = every();
       delete forms[member];
-      expect(refusalsFor(stating(forms))).toEqual([refusal("missing-key", FORMS, member)]);
+      misshapen.push(forms, { ...every(), [member]: "yes" });
     }
     for (const member of ["keyType", "types"]) {
       const form = createTableForm();
       delete form[member];
-      expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
-        refusal("missing-key", `${FORMS}/createTable`, member),
-      ]);
+      misshapen.push({ ...every(), createTable: form });
     }
     for (const member of ["clause", "sequence"]) {
       const form = createTableForm();
       delete form.autoIncrement[member];
-      expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
-        refusal("missing-key", `${FORMS}/createTable/autoIncrement`, member),
-      ]);
+      misshapen.push({ ...every(), createTable: form });
     }
-    expect(refusalsFor(stating({ ...every(), bogus: 1 }))).toEqual([refusal("unknown-key", FORMS, "bogus")]);
-    expect(refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), bogus: 1 } }))).toEqual([
-      refusal("unknown-key", `${FORMS}/createTable`, "bogus"),
-    ]);
-    for (const member of ["inlineRowEdit", "testData"]) {
-      expect(refusalsFor(stating({ ...every(), [member]: "yes" }))).toEqual([
-        refusal("value-not-allowed", `${FORMS}/${member}`),
-      ]);
+    misshapen.push(
+      { ...every(), bogus: 1 },
+      { ...every(), createTable: { ...createTableForm(), bogus: 1 } },
+      { ...every(), createTable: "CREATE TABLE" },
+      { ...every(), createTable: { ...createTableForm(), columnConstraints: "yes" } },
+    );
+    for (const forms of misshapen) {
+      expect([forms, refusalsFor(stating(forms))]).toEqual([forms, [refusal("no-variant", SQL_WRITING)]]);
     }
-    expect(refusalsFor(stating({ ...every(), createTable: "CREATE TABLE" }))).toEqual([
-      refusal("wrong-type", `${FORMS}/createTable`),
-    ]);
-    expect(
-      refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), columnConstraints: "yes" } })),
-    ).toEqual([
-      refusal("value-not-allowed", `${FORMS}/createTable/columnConstraints`),
-      refusal("wrong-type", `${FORMS}/createTable/columnConstraints`),
-    ]);
-    // An engine stating no SQL writing has no place to state the forms its writing would write,
+    // An engine that leaves its SQL writing out has no place to state the forms its writing would write,
     // and refuses table DDL, since it has no identifier quoting to write a migration with.
     const unwritten = manifest((m) => {
-      m.engines[0].sqlWriting = null;
+      delete m.engines[0].sqlWriting;
       m.engines[0].migrationDdl = refusedMigrationDdl();
     });
     expect(refusalsFor(unwritten)).toEqual([]);
@@ -2679,7 +2690,8 @@ describe("schema refusals", () => {
     expect(validator.validateEngine(stating(both).engines[0]).admitted).toBe(true);
     expect(refusalsFor(stating({ date: null, timestamp: "CONVERT(DATETIME2, '{text}', 120)" }))).toEqual([]);
     // A template with no fill, two fills, a statement end, a comment opener, a line break or over 128 characters, and data
-    // missing a kind or stating another, fit no form of the member: one no-variant refusal at the member's pointer.
+    // missing a kind or stating another, fit no form of the member, and so no form of the SQL writing, the standard word
+    // or the engine's facts (#3253): one no-variant refusal at the segment.
     for (const template of [
       "TO_DATE('x')",
       "TO_DATE('{text}', '{text}')",
@@ -2690,11 +2702,11 @@ describe("schema refusals", () => {
       "TO_DATE('{text}')\u2028",
       `'{text}'${"x".repeat(121)}`,
     ]) {
-      expect(refusalsFor(stating({ ...both, date: template }))).toEqual([refusal("no-variant", TEMPORAL)]);
+      expect(refusalsFor(stating({ ...both, date: template }))).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     expect(refusalsFor(stating({ ...both, date: `'{text}'${"x".repeat(120)}` }))).toEqual([]);
-    expect(refusalsFor(stating({ date: both.date }))).toEqual([refusal("no-variant", TEMPORAL)]);
-    expect(refusalsFor(stating({ ...both, time: both.date }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    expect(refusalsFor(stating({ date: both.date }))).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(stating({ ...both, time: both.date }))).toEqual([refusal("no-variant", SQL_WRITING)]);
     // Data stating neither kind states nothing, and is refused at its pointer: an engine that states none states null.
     expect(refusalsFor(stating({ date: null, timestamp: null }))).toEqual([
       refusal("temporal-literal-empty", TEMPORAL),
@@ -2705,7 +2717,6 @@ describe("schema refusals", () => {
   });
 
   test("a Create Table form's identifier byte bound, which it may leave out, is a whole number of bytes from 1 to 1024", () => {
-    const FORM = `${SQL_WRITING}/forms/createTable`;
     const bounded = (bound: unknown) =>
       manifest((m) => {
         sqlWritingOf(m).forms = {
@@ -2716,10 +2727,10 @@ describe("schema refusals", () => {
       });
     for (const bound of [1, 63, 1024]) expect(refusalsFor(bounded(bound))).toEqual([]);
     for (const bound of [0, 1025]) {
-      expect(refusalsFor(bounded(bound))).toEqual([refusal("out-of-range", `${FORM}/maxIdentifierBytes`)]);
+      expect(refusalsFor(bounded(bound))).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     for (const bound of [63.5, "63", null]) {
-      expect(refusalsFor(bounded(bound))).toEqual([refusal("wrong-type", `${FORM}/maxIdentifierBytes`)]);
+      expect(refusalsFor(bounded(bound))).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
   });
 
@@ -2734,20 +2745,18 @@ describe("schema refusals", () => {
     // A quote, a semicolon, a comment opener, a line break, a line or paragraph separator, and a second argument list.
     const ESCAPES = ["TEXT'", 'TEXT"', "TEXT;", "TEXT -- x", "TEXT /* x", "TEXT\nDROP", "TEXT\u2028", "TEXT\u2029"];
     for (const spelling of [...ESCAPES, "NUMERIC(10)(2)", "NUMERIC(10, (2))", " TEXT", "TEXT  NOT"]) {
-      expect(refusalsFor(stating((form) => (form.types[0] = spelling)))).toEqual([
-        refusal("pattern-mismatch", `${FORM}/types/0`),
-      ]);
+      expect(refusalsFor(stating((form) => (form.types[0] = spelling)))).toEqual([refusal("no-variant", SQL_WRITING)]);
       expect(refusalsFor(stating((form) => (form.autoIncrement.clause = spelling)))).toEqual([
-        refusal("pattern-mismatch", `${FORM}/autoIncrement/clause`),
+        refusal("no-variant", SQL_WRITING),
       ]);
     }
     expect(refusalsFor(stating((form) => (form.types[0] = `T${"A".repeat(64)}`)))).toEqual([
-      refusal("out-of-range", `${FORM}/types/0`),
+      refusal("no-variant", SQL_WRITING),
     ]);
     const clause = `GENERATED ALWAYS AS IDENTITY ${"A".repeat(96 - "GENERATED ALWAYS AS IDENTITY ".length)}`;
     expect(refusalsFor(stating((form) => (form.autoIncrement.clause = clause)))).toEqual([]);
     expect(refusalsFor(stating((form) => (form.autoIncrement.clause = `${clause}A`)))).toEqual([
-      refusal("out-of-range", `${FORM}/autoIncrement/clause`),
+      refusal("no-variant", SQL_WRITING),
     ]);
     // The key type is one of the listed types, read as written.
     for (const keyType of ["BIGINT", "integer"]) {
@@ -2757,13 +2766,13 @@ describe("schema refusals", () => {
     }
     expect(refusalsFor(stating((form) => (form.keyType = "TEXT")))).toEqual([]);
     expect(refusalsFor(stating((form) => (form.types = [...form.types, "TEXT"])))).toEqual([
-      refusal("duplicate", `${FORM}/types/${createTableForm().types.length}`),
+      refusal("no-variant", SQL_WRITING),
     ]);
     // The code rules read only a manifest the schema admits.
-    expect(refusalsFor(stating((form) => (form.types = [])))).toEqual([refusal("too-few", `${FORM}/types`)]);
+    expect(refusalsFor(stating((form) => (form.types = [])))).toEqual([refusal("no-variant", SQL_WRITING)]);
     const many = Array.from({ length: 33 }, (_, index) => `T${index}`);
     expect(refusalsFor(stating((form) => Object.assign(form, { types: many, keyType: "T0" })))).toEqual([
-      refusal("too-many", `${FORM}/types`),
+      refusal("no-variant", SQL_WRITING),
     ]);
     expect(refusalsFor(stating((form) => Object.assign(form, { types: many.slice(0, 32), keyType: "T0" })))).toEqual(
       [],
@@ -2993,7 +3002,7 @@ describe("schema refusals", () => {
     const flagged = ["", "i", "u", "iu"].map((flags) =>
       manifest((m) => {
         vocabularyOf(m).floatType.flags = flags;
-        vocabularyOf(m).numericWrapper.flags = flags;
+        vocabularyOf(m).numericWrapper = typePattern("^Nullable\\((.*)\\)$", flags);
       }),
     );
     const longest = manifest((m) => {
@@ -3008,110 +3017,96 @@ describe("schema refusals", () => {
     expect(refusalsFor(longest)).toEqual([]);
   });
 
-  test("an inline edit type name that is not one lower-case word is refused as pattern-mismatch", () => {
+  test("an inline edit type name that is not one lower-case word fits no form of the SQL writing", () => {
     for (const name of ["Timestamp", "timestamp with time zone", "", "1date", "date-time", `d${"a".repeat(64)}`]) {
       const instant = manifest((m) => (sqlWritingOf(m).inlineEdit.instantTypeNames = [name]));
       const exact = manifest((m) => (sqlWritingOf(m).inlineEdit.exactDecimalTypeNames = ["numeric", name]));
 
-      expect(refusalsFor(instant)).toEqual([
-        refusal("pattern-mismatch", `${SQL_WRITING}/inlineEdit/instantTypeNames/0`),
-      ]);
-      expect(refusalsFor(exact)).toEqual([
-        refusal("pattern-mismatch", `${SQL_WRITING}/inlineEdit/exactDecimalTypeNames/1`),
-      ]);
+      expect(refusalsFor(instant)).toEqual([refusal("no-variant", SQL_WRITING)]);
+      expect(refusalsFor(exact)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
   });
 
-  test("a declared type name that is not lower-case words separated by single spaces is refused as pattern-mismatch", () => {
+  test("a declared type name that is not lower-case words separated by single spaces fits no form of the SQL writing", () => {
     for (const name of ["Text", "a  b", "decimal(10)", " text", "text ", "a\tb", ""]) {
       const alone = manifest((m) => (sqlWritingOf(m).export.standsAlone = [name]));
       const spelled = manifest((m) => (sqlWritingOf(m).export.bareSpelling = [{ name, spelling: "bit(64)" }]));
       const family = manifest((m) => (vocabularyOf(m).bareTypeFamily.boolean = [name]));
 
-      expect(refusalsFor(alone)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/standsAlone/0`)]);
-      expect(refusalsFor(spelled)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/bareSpelling/0/name`)]);
-      expect(refusalsFor(family)).toEqual([refusal("pattern-mismatch", `${VOCABULARY}/bareTypeFamily/boolean/0`)]);
+      expect(refusalsFor(alone)).toEqual([refusal("no-variant", SQL_WRITING)]);
+      expect(refusalsFor(spelled)).toEqual([refusal("no-variant", SQL_WRITING)]);
+      expect(refusalsFor(family)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     const long = manifest((m) => (sqlWritingOf(m).export.standsAlone = ["a".repeat(65)]));
 
-    expect(refusalsFor(long)).toEqual([refusal("out-of-range", `${SQL_WRITING}/export/standsAlone/0`)]);
+    expect(refusalsFor(long)).toEqual([refusal("no-variant", SQL_WRITING)]);
   });
 
-  test("a DDL type, a bare spelling or a non-finite literal that would not stay on its line is refused as pattern-mismatch", () => {
+  test("a DDL type, a bare spelling or a non-finite literal that would not stay on its line fits no form of the SQL writing", () => {
     for (const spelling of ["TEXT;", "TEXT\nDROP TABLE t", "TEXT\r", "1TEXT", ""]) {
       const ddl = manifest((m) => (sqlWritingOf(m).export.ddlTypes.text = spelling));
       const bare = manifest((m) => (sqlWritingOf(m).export.bareSpelling = [{ name: "bit", spelling }]));
 
-      expect(refusalsFor(ddl)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/ddlTypes/text`)]);
-      expect(refusalsFor(bare)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/bareSpelling/0/spelling`)]);
+      expect(refusalsFor(ddl)).toEqual([refusal("no-variant", SQL_WRITING)]);
+      expect(refusalsFor(bare)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     for (const literal of ["NULL\n", " NULL", "NULL ", "NULL ", "", "é", "x".repeat(65)]) {
       const changed = manifest((m) => (sqlWritingOf(m).export.nonFinite["-Infinity"] = literal));
 
-      expect(refusalsFor(changed)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/nonFinite/-Infinity`)]);
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
   });
 
-  test("a create table key note that is not whole comment lines is refused as pattern-mismatch", () => {
+  test("a create table key note that is not whole comment lines fits no form of the SQL writing", () => {
     const keyed = (note: string) =>
       manifest((m) => (sqlWritingOf(m).export.createTableKey = { note, clause: "createTableKeyClause" }));
     for (const note of ["CREATE TABLE x;\n", "-- a", "-- a\nDROP TABLE t;\n", "-- a\r\n", "-- a b\n", "--a\n", ""]) {
-      expect(refusalsFor(keyed(note))).toEqual([
-        refusal("pattern-mismatch", `${SQL_WRITING}/export/createTableKey/note`),
-      ]);
+      expect(refusalsFor(keyed(note))).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     const long = keyed(`-- ${"a".repeat(1021)}\n`);
     const longest = keyed(`-- ${"a".repeat(1020)}\n`);
 
-    expect(refusalsFor(long)).toEqual([refusal("out-of-range", `${SQL_WRITING}/export/createTableKey/note`)]);
+    expect(refusalsFor(long)).toEqual([refusal("no-variant", SQL_WRITING)]);
     expect(refusalsFor(longest)).toEqual([]);
   });
 
-  test("a type pattern longer than 512 characters is refused as out-of-range, and one not written with ^ and $ as pattern-mismatch", () => {
+  test("a type pattern longer than 512 characters, or not written with ^ and $, fits no form of the SQL writing", () => {
     const long = manifest((m) => (vocabularyOf(m).floatType = typePattern(`^${"a".repeat(511)}$`, "i")));
     const longest = manifest((m) => (vocabularyOf(m).floatType = typePattern(`^${"a".repeat(510)}$`, "i")));
 
-    expect(refusalsFor(long)).toEqual([refusal("out-of-range", `${VOCABULARY}/floatType/source`)]);
+    expect(refusalsFor(long)).toEqual([refusal("no-variant", SQL_WRITING)]);
     expect(refusalsFor(longest)).toEqual([]);
     for (const source of ["real$", "^real", "real", "$^", "^"]) {
       const changed = manifest((m) => (vocabularyOf(m).exactNumericType = typePattern(source, "i")));
-      const expected =
-        source.length < 2
-          ? [
-              refusal("out-of-range", `${VOCABULARY}/exactNumericType/source`),
-              refusal("pattern-mismatch", `${VOCABULARY}/exactNumericType/source`),
-            ]
-          : [refusal("pattern-mismatch", `${VOCABULARY}/exactNumericType/source`)];
-
-      expect(refusalsFor(changed)).toEqual(expected);
+      expect([source, refusalsFor(changed)]).toEqual([source, [refusal("no-variant", SQL_WRITING)]]);
     }
   });
 
-  test("a type pattern whose flags are not none, i, u or iu is refused as value-not-allowed", () => {
+  test("a type pattern whose flags are not none, i, u or iu fits no form of the SQL writing", () => {
     for (const flags of ["g", "m", "y", "gi", "s", "d", "ui"]) {
-      const changed = manifest((m) => (vocabularyOf(m).numericWrapper.flags = flags));
+      const changed = manifest((m) => (vocabularyOf(m).numericWrapper = typePattern("^Nullable\\((.*)\\)$", flags)));
 
-      expect(refusalsFor(changed)).toEqual([refusal("value-not-allowed", `${VOCABULARY}/numericWrapper/flags`)]);
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
   });
 
-  test("float64 type names that are neither a list nor all are one refusal at the member", () => {
+  test("float64 type names that are neither a list nor all fit no form of the SQL writing", () => {
     for (const names of ["some", true, null, ["Double"], ["double", "double"]]) {
       const changed = manifest((m) => (sqlWritingOf(m).inlineEdit.float64TypeNames = names));
 
-      expect(refusalsFor(changed)).toEqual([refusal("no-variant", `${SQL_WRITING}/inlineEdit/float64TypeNames`)]);
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
   });
 
-  test("an insert form outside values and select is refused as value-not-allowed", () => {
+  test("an insert form outside values and select fits no form of the SQL writing", () => {
     for (const form of ["merge", "VALUES", ""]) {
       const changed = manifest((m) => (sqlWritingOf(m).export.insertForm = form));
 
-      expect(refusalsFor(changed)).toEqual([refusal("value-not-allowed", `${SQL_WRITING}/export/insertForm`)]);
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
   });
 
-  test("a hook that is not a function name or null is refused, and a type name listed twice in one list as duplicate at the later", () => {
+  test("a hook that is not a function name or null, and a type name listed twice in one list, fit no form of the SQL writing", () => {
     const hook = manifest((m) => (sqlWritingOf(m).export.typedLiteral = "Typed literal"));
     const required = manifest((m) => (sqlWritingOf(m).escapeLiteral = null));
     const instant = manifest((m) => (sqlWritingOf(m).inlineEdit.instantTypeNames = ["date", "timestamp", "date"]));
@@ -3125,12 +3120,12 @@ describe("schema refusals", () => {
         ]),
     );
 
-    expect(refusalsFor(hook)).toEqual([refusal("no-variant", `${SQL_WRITING}/export/typedLiteral`)]);
-    expect(refusalsFor(required)).toEqual([refusal("wrong-type", `${SQL_WRITING}/escapeLiteral`)]);
-    expect(refusalsFor(instant)).toEqual([refusal("duplicate", `${SQL_WRITING}/inlineEdit/instantTypeNames/2`)]);
-    expect(refusalsFor(alone)).toEqual([refusal("duplicate", `${SQL_WRITING}/export/standsAlone/1`)]);
-    expect(refusalsFor(family)).toEqual([refusal("duplicate", `${VOCABULARY}/bareTypeFamily/integer/1`)]);
-    expect(refusalsFor(spelled)).toEqual([refusal("duplicate", `${SQL_WRITING}/export/bareSpelling/1`)]);
+    expect(refusalsFor(hook)).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(required)).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(instant)).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(alone)).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(family)).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(spelled)).toEqual([refusal("no-variant", SQL_WRITING)]);
   });
 
   test("a migration DDL segment that refuses table DDL, one that writes it with a transaction wrapper, and one whose CREATE TABLE is refused are admitted", () => {
@@ -3506,9 +3501,9 @@ describe("schema refusals", () => {
   });
 
   test("a written migration DDL beside no SQL writing is refused at the segment", () => {
-    const written = manifest((m) => (m.engines[0].sqlWriting = null));
+    const written = manifest((m) => delete m.engines[0].sqlWriting);
     const refused = manifest((m) => {
-      m.engines[0].sqlWriting = null;
+      delete m.engines[0].sqlWriting;
       m.engines[0].migrationDdl = refusedMigrationDdl();
     });
     expect(refusalsFor(written)).toEqual([refusal("migration-ddl-without-sql-writing", MIGRATION_DDL)]);
@@ -3520,7 +3515,7 @@ describe("schema refusals", () => {
     expect(validator.validateEngine(refused.engines[0]).admitted).toBe(true);
   });
 
-  test("a DDL type or a bare spelling that is more than one type at the top level is refused as pattern-mismatch", () => {
+  test("a DDL type or a bare spelling that is more than one type at the top level fits no form of the SQL writing", () => {
     const ddl = (spelling: string) => manifest((m) => (sqlWritingOf(m).export.ddlTypes.text = spelling));
     const bare = (spelling: string) =>
       manifest((m) => (sqlWritingOf(m).export.bareSpelling = [{ name: "bit", spelling }]));
@@ -3538,10 +3533,8 @@ describe("schema refusals", () => {
       "INT,",
       "Array(Nullable(String))",
     ]) {
-      expect(refusalsFor(ddl(spelling))).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/ddlTypes/text`)]);
-      expect(refusalsFor(bare(spelling))).toEqual([
-        refusal("pattern-mismatch", `${SQL_WRITING}/export/bareSpelling/0/spelling`),
-      ]);
+      expect(refusalsFor(ddl(spelling))).toEqual([refusal("no-variant", SQL_WRITING)]);
+      expect(refusalsFor(bare(spelling))).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     for (const spelling of [
       "DECIMAL(38, 9)",
@@ -3555,33 +3548,29 @@ describe("schema refusals", () => {
       expect(refusalsFor(ddl(spelling))).toEqual([]);
       expect(refusalsFor(bare(spelling))).toEqual([]);
     }
-    expect(refusalsFor(ddl(`T${"A".repeat(64)}`))).toEqual([
-      refusal("out-of-range", `${SQL_WRITING}/export/ddlTypes/text`),
-    ]);
+    expect(refusalsFor(ddl(`T${"A".repeat(64)}`))).toEqual([refusal("no-variant", SQL_WRITING)]);
   });
 
-  test("an engine declaration may state sqlText, sqlWriting and migrationDdl as null", () => {
+  test("an engine declaration may leave out sqlText, sqlWriting and migrationDdl", () => {
     const members = ["sqlText", "sqlWriting", "migrationDdl"] as const;
-    const stating = (nullMembers: readonly string[]) =>
+    const leaving = (leftOut: readonly string[]) =>
       manifest((m) => {
-        for (const member of nullMembers) m.engines[0][member] = null;
+        for (const member of leftOut) delete m.engines[0][member];
       });
-    const all = stating(members);
+    const all = leaving(members);
 
     expect(refusalsFor(all)).toEqual([]);
     expect(validator.validateEngine(all.engines[0]).admitted).toBe(true);
-    // A written migration DDL quotes its names with the engine's SQL writing, so SQL writing goes null with it.
-    for (const nullMembers of [["sqlText"], ["migrationDdl"], ["sqlWriting", "migrationDdl"]]) {
-      const alone = stating(nullMembers);
+    // A written migration DDL quotes its names with the engine's SQL writing, so SQL writing leaves with it.
+    for (const leftOut of [["sqlText"], ["migrationDdl"], ["sqlWriting", "migrationDdl"]]) {
+      const alone = leaving(leftOut);
       expect(refusalsFor(alone)).toEqual([]);
       expect(validator.validateEngine(alone.engines[0]).admitted).toBe(true);
     }
-    expect(refusalsFor(manifest((m) => delete m.engines[0].sqlText))).toEqual([
-      refusal("missing-key", "/engines/0", "sqlText"),
-    ]);
     expect(refusalsFor(manifest((m) => (m.engines[0].sqlText = false)))).toEqual([refusal("wrong-type", SQL_TEXT)]);
+    // The SQL writing is the standard word or the engine's own facts, so a value of neither shape fits no form.
     expect(refusalsFor(manifest((m) => (m.engines[0].sqlWriting = false)))).toEqual([
-      refusal("wrong-type", SQL_WRITING),
+      refusal("no-variant", SQL_WRITING),
     ]);
     expect(refusalsFor(manifest((m) => (m.engines[0].migrationDdl = false)))).toEqual([
       refusal("no-variant", MIGRATION_DDL),
@@ -6530,6 +6519,27 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(wrapped("^(x)$", "i"))).toEqual([]);
   });
 
+  test("a type vocabulary that leaves its wrapper out is still held to its float and exact numeric patterns", () => {
+    const unwrapped = (change: (vocabulary: Json) => void) =>
+      manifest((m) => {
+        delete vocabularyOf(m).numericWrapper;
+        change(vocabularyOf(m));
+      });
+
+    expect(refusalsFor(unwrapped(() => {}))).toEqual([]);
+    expect(
+      refusalsFor(
+        unwrapped((vocabulary) => {
+          vocabulary.floatType = typePattern("^[$");
+          vocabulary.exactNumericType = typePattern("^)$");
+        }),
+      ),
+    ).toEqual([
+      refusal("pattern-invalid", `${VOCABULARY}/exactNumericType/source`),
+      refusal("pattern-invalid", `${VOCABULARY}/floatType/source`),
+    ]);
+  });
+
   test("a wrapper pattern that backtracks without end on the empty string is still counted at once", async () => {
     const report = await wrapperCountChild.run<WrapperCountReport>(SCHEMA_PATH);
     expect(report).toEqual({ sourceLength: 458, admitted: true });
@@ -7443,7 +7453,10 @@ describe("rules the schema cannot state", () => {
 
   test("a dialect beside no SQL writing is refused as agent-dialect-without-sql-writing", () => {
     // Migration DDL is stated only beside SQL writing too, so the case states none.
-    const changed = dialected((m) => Object.assign(m.engines[0], { sqlWriting: null, migrationDdl: null }));
+    const changed = dialected((m) => {
+      delete m.engines[0].sqlWriting;
+      delete m.engines[0].migrationDdl;
+    });
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-without-sql-writing", DIALECT)]);
     expect(refusalsFor(dialected(() => undefined))).toEqual([]);
@@ -10590,7 +10603,7 @@ describe("one engine declaration", () => {
 
   test("an engine declaration's SQL writing facts are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    const writing = declaration.sqlWriting;
+    const writing = writingFactsOf(declaration);
     writing.export.typeVocabulary.floatType = typePattern("^(x$", "i");
     writing.export.typeVocabulary.numericWrapper = typePattern("^x$");
     writing.export.typeVocabulary.bareTypeFamily.integer.push("money");
@@ -12006,29 +12019,30 @@ describe("declared composite literals and column statements", () => {
     onlyArray.row = null;
     expect(refusalsFor(composing(onlyArray))).toEqual([]);
 
-    // A text that could end a literal, end a statement or the line, or open a comment is no form of a container.
+    // A text that could end a literal, end a statement or the line, or open a comment is no form of a container, and so
+    // no form of the SQL writing (#3253): one no-variant refusal at the segment.
     const bent = (bend: (forms: Json) => void): Json => {
       const forms = callForms();
       bend(forms);
       return composing(forms);
     };
-    expect(refusalsFor(bent((f) => (f.array.open = "['")))).toEqual([refusal("no-variant", `${COMPOSITES}/array`)]);
-    expect(refusalsFor(bent((f) => (f.map.close = ")\n")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => (f.array.open = "['")))).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(bent((f) => (f.map.close = ")\n")))).toEqual([refusal("no-variant", SQL_WRITING)]);
     for (const text of ['"', "`", "\\", ";", "#", "$", "--", "/*", "*/", "\u2028"]) {
       expect([text, refusalsFor(bent((f) => (f.row.open = `tuple(${text}`)))]).toEqual([
         text,
-        [refusal("no-variant", `${COMPOSITES}/row`)],
+        [refusal("no-variant", SQL_WRITING)],
       ]);
     }
     for (const text of ["", "a".repeat(17)]) {
-      expect(refusalsFor(bent((f) => (f.row.close = text)))).toEqual([refusal("no-variant", `${COMPOSITES}/row`)]);
+      expect(refusalsFor(bent((f) => (f.row.close = text)))).toEqual([refusal("no-variant", SQL_WRITING)]);
     }
     const suffix = suffixForms();
     suffix.map.separator = " -- ";
-    expect(refusalsFor(composing(suffix))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
-    expect(refusalsFor(bent((f) => (f.map.name = "Map Of")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
-    expect(refusalsFor(bent((f) => (f.map.cell = "pairs")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
-    expect(refusalsFor(bent((f) => delete f.numberType))).toEqual([refusal("missing-key", COMPOSITES, "numberType")]);
+    expect(refusalsFor(composing(suffix))).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(bent((f) => (f.map.name = "Map Of")))).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(bent((f) => (f.map.cell = "pairs")))).toEqual([refusal("no-variant", SQL_WRITING)]);
+    expect(refusalsFor(bent((f) => delete f.numberType))).toEqual([refusal("no-variant", SQL_WRITING)]);
 
     // The rules the schema cannot state.
     // A typed literal of the package's own stands beside the forms: Studio asks it first, then the forms.
@@ -12049,7 +12063,7 @@ describe("declared composite literals and column statements", () => {
       refusal("pattern-invalid", `${COMPOSITES}/numberType/source`),
     ]);
     const declaration = composing(callForms()).engines[0];
-    declaration.sqlWriting.export.typedLiteral = "typedLiteral";
+    writingFactsOf(declaration).export.typedLiteral = "typedLiteral";
     expect(validator.validateEngine(declaration).admitted).toBe(true);
   });
 
@@ -13442,13 +13456,19 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
     ],
     [
       "sqlWriting/export/typeVocabulary/bareTypeFamily/boolean",
-      (engine) => delete engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean,
-      (engine) => (engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean = []),
+      (engine) => delete writingFactsOf(engine).export.typeVocabulary.bareTypeFamily.boolean,
+      (engine) => (writingFactsOf(engine).export.typeVocabulary.bareTypeFamily.boolean = []),
     ],
     [
       "sqlWriting/export/createTableKey",
-      (engine) => delete engine.sqlWriting.export.createTableKey,
-      (engine) => (engine.sqlWriting.export.createTableKey = null),
+      (engine) => delete writingFactsOf(engine).export.createTableKey,
+      (engine) => (writingFactsOf(engine).export.createTableKey = null),
+    ],
+    // An engine whose driver declares no type in a wrapper's spelling leaves the wrapper out (#3253).
+    [
+      "sqlWriting/export/typeVocabulary/numericWrapper",
+      (engine) => delete writingFactsOf(engine).export.typeVocabulary.numericWrapper,
+      (engine) => (writingFactsOf(engine).export.typeVocabulary.numericWrapper = null),
     ],
     // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253).
     [
@@ -13461,30 +13481,50 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
       (engine) => delete engine.sqlText.updateTarget.extraSetOperators,
       (engine) => (engine.sqlText.updateTarget.extraSetOperators = []),
     ],
+    // An engine with no SQL text, SQL writing or migration DDL leaves the segment out (#3253); a written migration
+    // stands only beside an SQL writing, so the SQL writing's rows leave the migration out with it.
+    ["sqlText", (engine) => delete engine.sqlText, (engine) => (engine.sqlText = null)],
+    [
+      "sqlWriting",
+      (engine) => {
+        delete engine.sqlWriting;
+        delete engine.migrationDdl;
+      },
+      (engine) => {
+        engine.sqlWriting = null;
+        delete engine.migrationDdl;
+      },
+    ],
+    ["migrationDdl", (engine) => delete engine.migrationDdl, (engine) => (engine.migrationDdl = null)],
   ];
 
   test.each(converted)(
     "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
     (pointer, leaveOut, stateNone) => {
       expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      // A default stated under the SQL writing's facts fits neither form of the writing, the standard word or the facts
+      // (#3253), so it stands beside the segment's no-variant refusal.
       expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        ...(pointer.startsWith("sqlWriting/") ? [refusal("no-variant", SQL_WRITING)] : []),
         refusal("default-stated", `${ENGINE}/${pointer}`),
       ]);
     },
   );
 
   // Each deleted member by the object that held it and its key: no engine stated it and no package could, so it is
-  // gone from the schema and refused as any unknown key is (#3247).
+  // gone from the schema and refused as any unknown key is (#3247); under the SQL writing's facts an unknown key fits
+  // neither form of the writing, so the refusal is the segment's no-variant (#3253).
   test.each([
     ["sqlWriting/export", "rewriteDeclared"],
     ["sqlWriting/export", "columnWriters"],
     ["sqlWriting", "insertDocuments"],
-  ])("a manifest stating %s/%s is refused as an unknown key", (owner, key) => {
+  ])("a manifest stating %s/%s fits no form of the SQL writing, as an unknown key", (owner, key) => {
     const stated = manifest((draft) => {
-      const holder = owner.split("/").reduce((node: Json, member) => node[member], draft.engines[0]);
+      const [, ...members] = owner.split("/");
+      const holder = members.reduce((node: Json, member) => node[member], writingFactsOf(draft.engines[0]));
       holder[key] = null;
     });
-    expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${ENGINE}/${owner}`, key)]);
+    expect(refusalsFor(stated)).toEqual([refusal("no-variant", SQL_WRITING)]);
   });
 
   test("a refused migration states no transaction wrapper, and one that states it matches no form of the migration", () => {
@@ -13499,6 +13539,33 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
     expect(refusalsFor(refused(false))).toEqual([]);
     // The refused form is a branch of the migration's oneOf, so a key it does not name fails every branch.
     expect(refusalsFor(refused(true))).toEqual([refusal("no-variant", `${ENGINE}/migrationDdl`)]);
+  });
+
+  // An engine whose SQL writing is Studio's standard one names it by one word in place of a record restating it (#3253).
+  test("an engine may take Studio's standard SQL writing by name", () => {
+    const standard = manifest((draft) => (draft.engines[0].sqlWriting = "standard"));
+    expect(refusalsFor(standard)).toEqual([]);
+    expect(validator.validateEngine(standard.engines[0]).admitted).toBe(true);
+  });
+
+  test("a word other than standard is refused as no-variant", () => {
+    for (const word of ["Standard", "standard ", "shared", ""]) {
+      expect([word, refusalsFor(manifest((draft) => (draft.engines[0].sqlWriting = word)))]).toEqual([
+        word,
+        [refusal("no-variant", SQL_WRITING)],
+      ]);
+    }
+  });
+
+  test("a written migration beside the standard writing is admitted", () => {
+    const written = manifest((draft) => (draft.engines[0].sqlWriting = "standard"));
+    expect(migrationDdlOf(written).tableDdl).toBe("written");
+    expect(refusalsFor(written)).toEqual([]);
+  });
+
+  test("an agent dialect beside the standard writing is admitted", () => {
+    const standard = dialected((m) => (m.engines[0].sqlWriting = "standard"));
+    expect(refusalsFor(standard)).toEqual([]);
   });
 });
 
@@ -14712,23 +14779,24 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
     ],
     [
       "sqlWriting/export/declareFromSample",
-      (engine) => delete engine.sqlWriting.export.declareFromSample,
-      (engine) => (engine.sqlWriting.export.declareFromSample = null),
+      (engine) => delete writingFactsOf(engine).export.declareFromSample,
+      (engine) => (writingFactsOf(engine).export.declareFromSample = null),
     ],
     [
       "sqlWriting/forms/createTable",
-      (engine) => (engine.sqlWriting.forms = forms()),
-      (engine) => (engine.sqlWriting.forms = forms(null)),
+      (engine) => (writingFactsOf(engine).forms = forms()),
+      (engine) => (writingFactsOf(engine).forms = forms(null)),
     ],
     [
       "sqlWriting/forms/createTable/autoIncrement",
-      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: true })),
-      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: true, autoIncrement: null })),
+      (engine) => (writingFactsOf(engine).forms = forms({ ...plainForm(), columnConstraints: true })),
+      (engine) =>
+        (writingFactsOf(engine).forms = forms({ ...plainForm(), columnConstraints: true, autoIncrement: null })),
     ],
     [
       "sqlWriting/forms/createTable/columnConstraints",
-      (engine) => (engine.sqlWriting.forms = forms(plainForm())),
-      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: false })),
+      (engine) => (writingFactsOf(engine).forms = forms(plainForm())),
+      (engine) => (writingFactsOf(engine).forms = forms({ ...plainForm(), columnConstraints: false })),
     ],
     [
       "sqlStatements/writtenIn",
@@ -14741,7 +14809,10 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
     "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
     (pointer, leaveOut, stateNone) => {
       expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      // A default stated under the SQL writing's facts fits neither form of the writing, the standard word or the facts
+      // (#3253), so it stands beside the segment's no-variant refusal.
       expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        ...(pointer.startsWith("sqlWriting/") ? [refusal("no-variant", SQL_WRITING)] : []),
         refusal("default-stated", `${ENGINE}/${pointer}`),
       ]);
     },
@@ -14776,7 +14847,7 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
     expect(refusalsFor(named)).toEqual([
       refusal("no-variant", `${COMPLETION}/formatSegment`),
       refusal("wrong-type", `${COMPLETION}/readQuotedQualifier`),
-      refusal("no-variant", `${SQL_WRITING}/temporalLiteral`),
+      refusal("no-variant", SQL_WRITING),
     ]);
     expect(validator.validateEngine(named.engines[0]).admitted).toBe(false);
   });

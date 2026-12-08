@@ -56,8 +56,9 @@
  * src/lib/db/sql-grammar/index.ts composes into each engine's grammar row. A completion reader named as text fits no
  * form of its slot, so the SDK's validator refuses it before any entry is served. Its `sqlText.redaction` is a claim, so it is never projected: Studio grants it from the engine's register row.
  *
- * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: each type name list
- * a list, each type pattern its source and flags, and each function its name, which src/lib/db/sql-writing/index.ts
+ * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: the word `standard`
+ * as it is, or its facts with each type name list a list, each type pattern its source and flags, and each function its
+ * name, which src/lib/db/sql-writing/index.ts
  * binds to Studio's own function when it composes each engine's SQL writing row. The segment holds no claim, and no SQL
  * writing fact is shared between engines, so nothing is refused across the set but a second declaration of one id.
  *
@@ -143,6 +144,7 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import { type ComposedAgent, composeAgent } from "@/lib/db/declared-agent-compose";
 import { type ComposedConnection, composeConnection } from "@/lib/db/connection-compose";
+import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
 type Connection = EngineDeclaration["connection"];
@@ -190,9 +192,9 @@ export interface AuthoredDeclaration {
     readonly dialect: Editor["dialect"];
     readonly language: Editor["language"];
   };
-  readonly sqlText: SqlTextEntry | null;
-  readonly sqlWriting: SqlWritingEntry | null;
-  readonly migrationDdl: MigrationDdlEntry | null;
+  readonly sqlText?: SqlTextEntry;
+  readonly sqlWriting?: SqlWritingEntry;
+  readonly migrationDdl?: MigrationDdlEntry;
   readonly policy: PolicyClaims;
   readonly mcp: McpClaims;
   readonly safeguards: Safeguards;
@@ -213,8 +215,9 @@ export interface SqlTextEntry {
 }
 
 /**
- * One engine's SQL writing as its declaration authors it, the SDK's `SqlWriting`: a type pattern is its source and
- * flags, each type name list a list and each function its name.
+ * One engine's SQL writing as its declaration authors it, the SDK's `SqlWriting`: the word `standard`, which takes
+ * Studio's standard SQL writing by name, or its facts (`SqlWritingFacts`), where a type pattern is its source and flags,
+ * each type name list a list and each function its name.
  */
 export type SqlWritingEntry = NonNullable<SqlWriting>;
 
@@ -1102,13 +1105,15 @@ export interface ClientDeclaredField {
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
  *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the
  *   engine names none;
- * - `sqlWriting`: the SQL writing its declaration states, each function as its name, null where it states none. The
+ * - `sqlWriting`: the SQL writing its declaration states, the standard word as it is or each function as its name,
+ *   null where it leaves it out
+ *   (`composeSqlSegments` in src/lib/db/sql-segments-compose.ts). The
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
  *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to
  *   (docs/providers/CONTRACT.md, clause S-16), but at its typed literal, type read from a sample, bound edit and
  *   CREATE TABLE key clause, where it may name a function of its own, which Studio calls on its server (src/lib/provider-host/server-sql-writing.ts);
  * - `migrationDdl`: the migration DDL its declaration states, each function as its name, each declined change as
- *   its line and each column statement as its data, null where it states none. The schema diff composes its row once
+ *   its line and each column statement as its data, null where it leaves it out. The schema diff composes its row once
  *   per entry (`migrationDdlOf`, src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared
  *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19), but at the column and
  *   drop slots where it may name a function of its own, whose migration Studio's server writes
@@ -1270,7 +1275,9 @@ export function projectClientFacts(
   const editorFacts = projectEditorFacts(ordered);
   const queryEditor = projectQueryEditorFacts(ordered, besideLanguages);
   const languageData = projectStatementLanguageData(ordered);
-  return recordOf(ordered, ({ id, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) => {
+  return recordOf(ordered, (declaration) => {
+    const { id, editor, sqlStatements, objects, facets } = declaration;
+    const { sqlWriting, migrationDdl } = composeSqlSegments(declaration);
     const { explainFormat } = composeEditorFacts(editor);
     return clientFactsOf({
       id,

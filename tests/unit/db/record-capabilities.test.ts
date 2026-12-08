@@ -706,6 +706,17 @@ describe("record capabilities", () => {
     }
   });
 
+  test("an engine on the standard writing states no writing form", () => {
+    // The standard writing has no partial form, so it states no forms: no Create action and neither offer.
+    const standard = plantedSqlEngine({
+      edit: (engine) => ((engine as Record<string, unknown>).sqlWriting = "standard"),
+    });
+    expect(standard.engine.client.sqlWriting).toBe("standard");
+    for (const member of ["createTable", "maxIdentifierBytes", "supportsInlineRowEdit", "supportsTestDataGeneration"]) {
+      expect([member, Object.hasOwn(standard.capabilities, member)]).toEqual([member, false]);
+    }
+  });
+
   test("forms that state no Create Table form offer none, and a form that leaves its auto-increment and column constraints out offers neither", () => {
     // A form and its two members an engine does not have are left out (#3252); the composition writes their none.
     const answerOf = (edit: (engine: EditableEngine) => void) => plantedSqlEngine({ edit }).capabilities;
@@ -1138,6 +1149,7 @@ describe("record capabilities", () => {
     if (
       writing === undefined ||
       writing === null ||
+      writing === "standard" ||
       writing.forms === undefined ||
       writing.forms.createTable === undefined
     ) {

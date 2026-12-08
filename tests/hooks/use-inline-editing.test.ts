@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { type EditableEngine, withWritingForms } from "../helpers/package-catalog";
+import { type EditableEngine, withWritingForms, withSqlWritingFacts } from "../helpers/package-catalog";
 import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 import { CELL_BIG_DIGITS, packageBodyRows } from "../helpers/package-cells";
@@ -1210,8 +1210,8 @@ describe("useInlineEditing", () => {
     test("an engine whose entry states no SQL writing is refused the apply by name", async () => {
       const { catalog, engine } = plantedSqlEngine({
         edit: (declared) => {
-          (declared as Record<string, unknown>).sqlWriting = null;
-          (declared as Record<string, unknown>).migrationDdl = null;
+          delete (declared as Record<string, unknown>).sqlWriting;
+          delete (declared as Record<string, unknown>).migrationDdl;
         },
       });
       const { result } = renderHook(
@@ -1450,7 +1450,7 @@ describe("useInlineEditing", () => {
     // #290 when a dialect like it gains row editing.
     const { catalog, engine } = plantedSqlEngine({
       edit: (planted) => {
-        const writing = planted.sqlWriting as Record<string, unknown>;
+        const writing = withSqlWritingFacts(planted);
         writing.escapeLiteral = "literalDoubleAndBackslash";
         writing.unescapeLiteral = "unquoteDoubleAndBackslash";
         writing.quoteIdentifier = "identifierDoubleQuoted";

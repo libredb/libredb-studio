@@ -769,8 +769,8 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/statementLanguageData/confirmation/safetyAnalysis": undefined,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
-      // No SQL text: Studio reads every SQL text claim at its restrictive value (S-3).
-      "/engines/0/sqlText": null,
+      // Left out, no SQL text: Studio reads every SQL text claim at its restrictive value (S-3, #3253).
+      "/engines/0/sqlText": undefined,
       "/engines/0/safeguards/writePaths/editor/reach": "open",
       "/engines/0/safeguards/writePaths/objectEdit/reach": "open",
       "/engines/0/safeguards/writePaths/maintenance/reach": "open",
@@ -846,13 +846,13 @@ describe("the out-of-tree fixture", () => {
     expect(ids).not.toContain(fixture.language.name.toLowerCase());
   });
 
-  test("its manifest states no SQL-family member: sqlText, sqlWriting and migrationDdl are null", () => {
+  test("its manifest states no SQL-family member: sqlText, sqlWriting and migrationDdl are left out", () => {
     const engine = (JSON.parse(manifestText) as { engines: Record<string, unknown>[] }).engines[0] as Record<
       string,
       unknown
     >;
     for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
-      expect([member, engine[member]]).toEqual([member, null]);
+      expect([member, Object.hasOwn(engine, member)]).toEqual([member, false]);
     }
     // So it names no type name of another engine, as an SQL writing segment would.
     for (const name of ["datetime64", "varchar2", "nvarchar", "LowCardinality"]) {

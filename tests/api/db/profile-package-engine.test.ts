@@ -121,7 +121,7 @@ const writesDocumentRequests = (engine: EditableEngine) => {
     language: { queryLanguage: "json", monacoId: "json", accent: held.accent },
   };
   for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
-    (engine as Record<string, unknown>)[member] = null;
+    delete (engine as Record<string, unknown>)[member];
   }
 };
 

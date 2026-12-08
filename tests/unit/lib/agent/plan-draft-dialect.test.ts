@@ -159,7 +159,7 @@ describe("a package SQL engine's plan draft reads its record's grammar", () => {
       (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
     });
     const undeclared = plantedDraftEngine((engine) => {
-      engine.sqlText = null as unknown as Record<string, unknown>;
+      delete engine.sqlText;
     });
     expect(undeclared.engine.statementGrammar).toBeNull();
 

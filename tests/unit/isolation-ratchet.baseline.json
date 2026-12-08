@@ -22,7 +22,7 @@
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 177,
     "contract.unclassifiedStampedMembers": 0,
-    "contract.smallestEngineMembers": 47,
+    "contract.smallestEngineMembers": 44,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -456,7 +456,6 @@
       "engines[].location",
       "engines[].mcp",
       "engines[].mcp.agentCredentialRequired",
-      "engines[].migrationDdl",
       "engines[].policy",
       "engines[].policy.agentCredentialForm",
       "engines[].policy.writeReach",
@@ -470,9 +469,7 @@
       "engines[].safeguards.writePaths.objectEdit",
       "engines[].safeguards.writePaths.objectEdit.reach",
       "engines[].safeguards.writePaths.transaction",
-      "engines[].safeguards.writePaths.transaction.reach",
-      "engines[].sqlText",
-      "engines[].sqlWriting"
+      "engines[].safeguards.writePaths.transaction.reach"
     ]
   }
 }

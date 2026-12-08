@@ -13,8 +13,8 @@
  *   `registerRefusals`), keyed by the package.json name and version and a digest generated at run time, since nothing
  *   is keyed by a package digest any more, each refusal named by its rule and its manifest pointer;
  * - holds the `grammarSha256` of its composed grant (`composeEngineGrant`, which reads a left-out member at its absent
- *   reading) to the digest of the engine's own `sqlText.grammar` (null where `sqlText` is null) and its
- *   `languageSha256` to the digest of its own `statementLanguageData` (null where that is null), each mismatch naming
+ *   reading) to the digest of the engine's own `sqlText.grammar` (null where it leaves `sqlText` out) and its
+ *   `languageSha256` to the digest of its own `statementLanguageData` (null where it leaves that out), each mismatch naming
  *   both values as JSON.
  * Every engine of every listed package states `grants`, so a bundled engine never ships at its restrictive values by
  * omission. It packs nothing and reads no package digest: the pack's reproducibility is held by
@@ -116,7 +116,7 @@ function firstPartyGrantCensus(root: string): Census {
       compare(
         "grammarSha256",
         grants.grammarSha256,
-        engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
+        engine.sqlText === undefined ? null : grammarSha256(engine.sqlText.grammar),
       );
       compare("languageSha256", grants.languageSha256, engineLanguageSha256(engine));
     }

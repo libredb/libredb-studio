@@ -294,6 +294,19 @@ describe("readFunctionSlots", () => {
     }
   });
 
+  test("an engine that takes the standard SQL writing states no function name at an SQL writing slot, and nothing of it is unread", () => {
+    expect(readFunctionSlots({ sqlWriting: "standard" })).toEqual({ names: [], unread: [] });
+    // Beside a written migration, which names its own functions at its slots, the word adds no name and no unread entry.
+    expect(
+      readFunctionSlots({ sqlWriting: "standard", migrationDdl: { tableDdl: "written", dropIndex: "acmeDropIndex" } }),
+    ).toEqual({ names: [{ slot: DROP_INDEX, name: "acmeDropIndex" }], unread: [] });
+    // Any other text is no form of the SQL writing, and is reported unread.
+    expect(readFunctionSlots({ sqlWriting: "shared" })).toEqual({
+      names: [],
+      unread: [{ kind: "unreadable", pointer: "/sqlWriting" }],
+    });
+  });
+
   test("an accessor is reported once and its getter never called, and a value of another type is reported unread", () => {
     let calls = 0;
     const dialect = { catalogRead: "catalogRead", statistics: { build: 5 } };

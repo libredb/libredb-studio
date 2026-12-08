@@ -48,7 +48,7 @@ import {
   type OpenPolicy,
   type ReadBudget,
 } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type { ProviderManifest, SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -88,6 +88,14 @@ import { fetchHandlerServer, type HttpServer } from "../helpers/http-server";
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 // ============================================================================
 // Connection
@@ -682,14 +690,14 @@ describe("DruidProvider metadata", () => {
     // line 1, column 1" - the parser lists the statements it expected, and no
     // form of CREATE is among them. Datasources are created by ingestion. A
     // manifest that states no writing forms is offered none of them.
-    expect(engine?.sqlWriting?.forms).toBeUndefined();
+    expect(writingFacts().forms).toBeUndefined();
   });
 
   test("keeps supportsInlineRowEdit false because UPDATE is not in Druid's grammar either", () => {
     // Same class of answer as CREATE: `UPDATE t SET ...` is rejected as
     // `Unsupported SQL statement [UPDATE]`, so the inline row editor's statement
     // could never run. Druid SQL has no row-level DML at all.
-    expect(engine?.sqlWriting?.forms).toBeUndefined();
+    expect(writingFacts().forms).toBeUndefined();
     expect(engine?.objects?.objectKinds.some((kind) => kind.acceptsRowWrites === true)).toBe(false);
   });
 

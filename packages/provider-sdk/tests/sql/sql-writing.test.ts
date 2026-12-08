@@ -1,6 +1,6 @@
 /**
  * The vocabulary of Studio's shared SQL writing functions (docs/providers/CONTRACT.md, clause S-16): total over the
- * function slots of `sqlWriting`, which the schema states, each name once per slot in the schema's `functionName` form
+ * function slots of `sqlWriting`'s facts (`sqlWritingFacts`), which the schema states, each name once per slot in the schema's `functionName` form
  * and none of them a slot's own name.
  */
 import { describe, expect, test } from "bun:test";
@@ -53,7 +53,8 @@ function functionSlots(member: SchemaMember, at: readonly string[] = []): string
 
 describe("the vocabulary of Studio's shared SQL writing functions", () => {
   test("SHARED_SQL_WRITING_FUNCTIONS lists every function slot of sqlWriting, each name once in the functionName form and none a slot's own name", () => {
-    const slots = functionSlots(SCHEMA.$defs.sqlWriting as SchemaMember);
+    // The standard word names no function, so the slots are the facts' (#3253).
+    const slots = functionSlots(SCHEMA.$defs.sqlWritingFacts as SchemaMember);
     // Vacuity: the walk reaches the slots under inlineEdit, export and a create table key.
     expect(slots).toContain("boundEdit");
     expect(slots).toContain("binaryLiteral");

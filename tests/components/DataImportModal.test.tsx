@@ -274,8 +274,8 @@ describe("DataImportModal", () => {
     test("an engine whose entry states no SQL writing is refused the import by name, before any statement is written", () => {
       const { engine, catalog } = plantedSqlEngine({
         edit: (declared) => {
-          (declared as Record<string, unknown>).sqlWriting = null;
-          (declared as Record<string, unknown>).migrationDdl = null;
+          delete (declared as Record<string, unknown>).sqlWriting;
+          delete (declared as Record<string, unknown>).migrationDdl;
         },
       });
       expect(engine.client.sqlWriting).toBeNull();

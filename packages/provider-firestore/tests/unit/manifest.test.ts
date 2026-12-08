@@ -257,3 +257,9 @@ describe("the manifest", () => {
     expect(manifest.compatibility[0]?.product).toBe(engine?.displayName);
   });
 });
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "firestore")?.sqlWriting).toBe("standard");
+  });
+});

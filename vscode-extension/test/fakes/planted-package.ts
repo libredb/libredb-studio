@@ -286,14 +286,14 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
 }
 
 /**
- * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS` and states no SQL text,
- * writing and DDL (`withJsonDialect`).
+ * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, and leaves out its SQL
+ * text, writing and DDL (`withJsonDialect`).
  */
 function withRequestDialect(engine: Record<string, unknown>, id: string): void {
   withJsonDialect(engine, id, REQUEST_FUNCTIONS);
-  engine.sqlText = null;
-  engine.sqlWriting = null;
-  engine.migrationDdl = null;
+  delete engine.sqlText;
+  delete engine.sqlWriting;
+  delete engine.migrationDdl;
 }
 
 /**

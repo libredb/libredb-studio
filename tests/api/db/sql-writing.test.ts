@@ -19,7 +19,7 @@ import { logger } from "@/lib/logger";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
 import { SQL_WRITING_BODY_MAX_BYTES, SQL_WRITTEN_IN_BROWSER_SENTENCE } from "@/lib/provider-host/server-sql-writing";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { withCatalog, type EditableEngine } from "../../helpers/package-catalog";
+import { withCatalog, type EditableEngine, withSqlWritingFacts } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 const realAuth = await import("@/lib/auth");
@@ -71,8 +71,8 @@ function plantedWriting(own: OwnNames, functions: Readonly<Record<string, Provid
   return plantedSqlEngine({
     functions,
     edit: (engine: EditableEngine) => {
-      const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
-      (writing as Record<string, unknown>).placeholder = "placeholderDollar";
+      const writing = withSqlWritingFacts(engine);
+      writing.placeholder = "placeholderDollar";
       if (own.typedLiteral !== undefined) writing.export.typedLiteral = own.typedLiteral;
       if (own.declareFromSample !== undefined) writing.export.declareFromSample = own.declareFromSample;
       if (own.boundEdit !== undefined) writing.inlineEdit.boundEdit = own.boundEdit;
@@ -422,6 +422,31 @@ describe("the SQL writing route", () => {
     ]) {
       const answer = await post(writing.server, body);
       expect({ body, status: answer.status }).toEqual({ body, status: 400 });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("an export and a bound edit of an engine on the standard writing are refused 400 as written in the browser, and no function of its package is called", async () => {
+    let calls = 0;
+    const counting: ProviderFunction = () => {
+      calls += 1;
+      return null;
+    };
+    const standard = plantedSqlEngine({
+      functions: { acmeTyped: counting, acmeBound: counting },
+      edit: (engine: EditableEngine) => {
+        (engine as Record<string, unknown>).sqlWriting = "standard";
+      },
+    });
+    const connection = connectionOf(standard.engine.id);
+    for (const body of [
+      { connection, form: "export", format: "sql-insert", fields: ["a"], rows: [{ a: 1 }], firstRow: 0, tabName: "t" },
+      { connection, form: "bound-edit", edits: [{ text: randomUUID(), declaredType: null }] },
+    ]) {
+      expect({ form: body.form, answer: await post(standard.server, body) }).toEqual({
+        form: body.form,
+        answer: { status: 400, body: { error: SQL_WRITTEN_IN_BROWSER_SENTENCE } },
+      });
     }
     expect(calls).toBe(0);
   });

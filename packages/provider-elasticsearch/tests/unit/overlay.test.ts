@@ -66,12 +66,13 @@ describe("the function table", () => {
     },
   );
 
-  test("serves the two engines the manifest declares, in its order, and the literal writer each names", () => {
+  test("serves the two engines the manifest declares, in its order, Elasticsearch on Studio's standard SQL writing and OpenSearch naming its own literal writer", () => {
     expect(Object.keys(SEARCH_FUNCTIONS)).toEqual(manifestJson.engines.map((engine) => engine.id));
-    expect(manifestJson.engines.map((engine) => engine.sqlWriting.escapeLiteral)).toEqual([
-      "literalStandard",
-      "literalDoubleAndBackslash",
-    ]);
+    expect(
+      manifestJson.engines.map(({ sqlWriting }) =>
+        typeof sqlWriting === "string" ? sqlWriting : sqlWriting.escapeLiteral,
+      ),
+    ).toEqual(["standard", "literalDoubleAndBackslash"]);
   });
 });
 

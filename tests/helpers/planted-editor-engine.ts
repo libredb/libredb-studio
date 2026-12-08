@@ -303,9 +303,9 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
         },
         language: plantedLanguage(options),
       };
-      (engine as Record<string, unknown>).sqlText = null;
-      (engine as Record<string, unknown>).sqlWriting = null;
-      (engine as Record<string, unknown>).migrationDdl = null;
+      delete (engine as Record<string, unknown>).sqlText;
+      delete (engine as Record<string, unknown>).sqlWriting;
+      delete (engine as Record<string, unknown>).migrationDdl;
       if (options.grantedLanguage === true) withStatementLanguageData(engine, options.languageData);
     },
     options.model,

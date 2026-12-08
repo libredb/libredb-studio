@@ -15,6 +15,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
@@ -26,6 +27,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine db2", () => {
@@ -101,7 +110,7 @@ describe("the manifest", () => {
     // An implicit commit with no exception leaves its exceptions out, their only spelling of none (#3252).
     expect(engine?.editor.implicitCommit).toStrictEqual({ statements: ["BEGIN", "CALL"] });
     // An engine that offers no Create Table form leaves it out (#3252).
-    expect(engine?.sqlWriting?.forms).toEqual({ inlineRowEdit: "offered", testData: "offered" });
+    expect(writingFacts().forms).toEqual({ inlineRowEdit: "offered", testData: "offered" });
     expect(Object.hasOwn(engine?.editor ?? {}, "explainFormat")).toBe(false);
     expect(engine?.connection.defaults).toEqual({ port: 50000 });
     expect(engine?.safeguards.inlineEditRefusedColumns).toEqual({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { composeSqlWriting, sqlWritingFor } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import { binaryStandardHex } from "@/lib/db/sql-writing/export-shared";
 import {
@@ -17,6 +17,8 @@ import {
   STANDARD_TYPE_VOCABULARY,
 } from "@/lib/db/sql-writing/shared";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import { shippedEngines } from "../../../helpers/shipped-engines";
+import { writesAlike } from "./writes-alike";
 
 /** The export hooks Studio's `ExportSpec` holds, each defined only by an engine that states it. */
 const EXPORT_HOOKS = ["createTableKey", "declareFromSample", "typedLiteral"] as const;
@@ -57,5 +59,18 @@ describe("SQL writing with no connection", () => {
     for (const hook of EXPORT_HOOKS) {
       expect((spec.export as unknown as Record<string, unknown>)[hook]).toBeUndefined();
     }
+  });
+});
+
+describe("the standard SQL writing of the shipped engines", () => {
+  // An engine whose own record writes as Studio's standard row writes takes the standard by name instead: the SDK
+  // holds no copy of the standard's members, so no rule refuses such a record, and this census holds the shipped ones.
+  test("no shipped engine restates the standard SQL writing as a record", () => {
+    const restating = shippedEngines().flatMap(({ id, declaration: { sqlWriting } }) =>
+      typeof sqlWriting === "object" && writesAlike(composeSqlWriting(id, sqlWriting, {}), NO_CONNECTION_SQL_WRITING)
+        ? [id]
+        : [],
+    );
+    expect(restating).toEqual([]);
   });
 });

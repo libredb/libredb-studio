@@ -107,6 +107,7 @@ import {
   planByRequestFormat,
   withStatementLanguageData,
   withUrlForm,
+  withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { plantedDialect } from "../../../helpers/package-engine-capabilities";
@@ -509,9 +510,9 @@ describe("one engine record for every engine", () => {
     const stating = admittedManifest("acmesqltextrecord");
     const silent = admittedManifest("acmenosqltextrecord", (engine) => {
       const members = engine as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     });
     installServerCatalog(
       composeServerCatalog(
@@ -1244,7 +1245,7 @@ describe("what the catalog composes", () => {
     // No state directory: its manifest states none.
     expect(engine.stateDirectory).toBeNull();
     // Its migration DDL is its declaration's, as declared data the browser composes, never a composed row.
-    expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
+    expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl ?? null);
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);
     expect(Object.keys(engine.connection).sort()).toEqual([
       "agentIdentityFields",
@@ -1332,7 +1333,7 @@ describe("what the catalog composes", () => {
     ];
     for (const [change, name, slot] of cases) {
       const manifest = admittedManifest("acmeunshared", (engine) => {
-        const writing = structuredClone(engine.sqlWriting) as Record<string, Record<string, unknown>>;
+        const writing = structuredClone(withSqlWritingFacts(engine)) as Record<string, Record<string, unknown>>;
         change(writing);
         engine.sqlWriting = writing;
       });
@@ -1343,7 +1344,7 @@ describe("what the catalog composes", () => {
     // A name of the package's own at its typed literal composes: the record's row binds Studio's refusal there, since
     // Studio's server writes that SQL with the package's function (src/lib/provider-host/server-sql-writing.ts).
     const typed = admittedManifest("acmeownliteral", (engine) => {
-      const writing = structuredClone(engine.sqlWriting) as Record<string, Record<string, unknown>>;
+      const writing = structuredClone(withSqlWritingFacts(engine)) as Record<string, Record<string, unknown>>;
       writing.export.typedLiteral = own;
       engine.sqlWriting = writing;
     });
@@ -1532,9 +1533,9 @@ describe("the set rules", () => {
           accent,
           tokenizerData: structuredClone(tokenizerData),
         };
-        (engine as Record<string, unknown>).sqlText = null;
-        (engine as Record<string, unknown>).sqlWriting = null;
-        (engine as Record<string, unknown>).migrationDdl = null;
+        delete (engine as Record<string, unknown>).sqlText;
+        delete (engine as Record<string, unknown>).sqlWriting;
+        delete (engine as Record<string, unknown>).migrationDdl;
       };
     const first = admittedFor(
       "acme-first",
@@ -1577,9 +1578,9 @@ describe("the set rules", () => {
       completionData: structuredClone(completionData),
     };
     (engine as Record<string, unknown>).objects = structuredClone(PLANTED_COMPLETION_MODEL);
-    (engine as Record<string, unknown>).sqlText = null;
-    (engine as Record<string, unknown>).sqlWriting = null;
-    (engine as Record<string, unknown>).migrationDdl = null;
+    delete (engine as Record<string, unknown>).sqlText;
+    delete (engine as Record<string, unknown>).sqlWriting;
+    delete (engine as Record<string, unknown>).migrationDdl;
   };
   /** A manifest edit offering the object tree, which a declared object model asks for. */
   const offeringTree = (manifest: EditableManifest) => {
@@ -2690,7 +2691,7 @@ describe("a package engine's register row", () => {
     ).toMatchObject({ statementLanguage: null, ownWords: "scrubbed" });
   });
 
-  test("a package engine whose sqlText is null has no statement grammar, and a register row reviewing a grammar grants it the restrictive value of every SQL text claim", () => {
+  test("a package engine that leaves its sqlText out has no statement grammar, and a register row reviewing a grammar grants it the restrictive value of every SQL text claim", () => {
     const form = ["ALTER", "SESSION", "SET"];
     // Both engines state the same statement language data, so the row may grant the two loosening claims under its
     // digest, and only the grammar tells the two apart.
@@ -2698,11 +2699,11 @@ describe("a package engine's register row", () => {
     const none = admittedManifest("acmenosql", (engine) => {
       withStatementLanguageData(engine);
       const members = engine as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     });
-    // The digest of the grammar the minimal manifest states, which the null engine does not have.
+    // The digest of the grammar the minimal manifest states, which the engine leaving its SQL text out does not have.
     const reviewed = grammarSha256((stated.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar);
     const granting = {
       redaction: { kind: "sql", nameQuote: '"' },
@@ -2741,6 +2742,115 @@ describe("a package engine's register row", () => {
     expect(statedRecord.statementGrammar).not.toBeNull();
     expect(statedRecord.grants.reviewedGrammar).toBe(true);
     expect(statedRecord.grants.decidesAlone).toBe(true);
+  });
+
+  /** The grants an engine with no SQL text is given under each row the register admits, its record's SQL members none. */
+  const RESTRICTIVE = {
+    redaction: { kind: "none" },
+    readsSqlText: true,
+    confirmExemptForms: [],
+    decidesAlone: false,
+    reviewedGrammar: false,
+    reviewedLanguage: false,
+    statementLanguage: null,
+  } as const;
+  const REFUSED = "package-language-unreviewed at /0/grants/languageSha256";
+  // Every kind of register row over an engine that leaves its SQL text out, with and without statement language data:
+  // the grants each composes, or the register's refusal of a row that loosens a claim under no language digest.
+  test.each([
+    ["the engine's own language data", "no row", RESTRICTIVE],
+    [
+      "the engine's own language data",
+      "a row reviewing a grammar and the language",
+      { ...RESTRICTIVE, reviewedLanguage: true },
+    ],
+    [
+      "the engine's own language data",
+      "a row reviewing no grammar and the language",
+      { ...RESTRICTIVE, readsSqlText: false, decidesAlone: true, reviewedLanguage: true },
+    ],
+    ["the engine's own language data", "a row reviewing no grammar and another language", RESTRICTIVE],
+    ["the engine's own language data", "a row reviewing no grammar and no language", REFUSED],
+    ["no language data", "no row", RESTRICTIVE],
+    ["no language data", "a row reviewing a grammar and the language", REFUSED],
+    ["no language data", "a row reviewing no grammar and the language", REFUSED],
+    ["no language data", "a row reviewing no grammar and another language", RESTRICTIVE],
+    ["no language data", "a row reviewing no grammar and no language", REFUSED],
+  ] as const)("an engine that leaves its SQL text out, with %s, is granted under %s", (variant, rowName, expected) => {
+    const speaks = variant === "the engine's own language data";
+    const manifest = admittedManifest("acmenosqlrow", (engine) => {
+      if (speaks) withStatementLanguageData(engine);
+      const members = engine as Record<string, unknown>;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
+    });
+    const reviewed = grammarSha256(
+      (admittedManifest("acmenosqlrow").engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar,
+    );
+    const language = speaks ? declaredLanguageSha256(manifest) : null;
+    const loosest = {
+      redaction: { kind: "sql", nameQuote: '"' },
+      readsSqlText: false,
+      confirmExemptForms: [["ALTER", "SESSION", "SET"]],
+      decidesAlone: true,
+      statementLanguage: speaks ? "sql" : null,
+    } as const;
+    const rows = {
+      "no row": null,
+      "a row reviewing a grammar and the language": { ...loosest, grammarSha256: reviewed, languageSha256: language },
+      "a row reviewing no grammar and the language": { ...loosest, grammarSha256: null, languageSha256: language },
+      "a row reviewing no grammar and another language": {
+        ...loosest,
+        grammarSha256: null,
+        languageSha256: "0".repeat(64),
+      },
+      "a row reviewing no grammar and no language": { ...loosest, grammarSha256: null, languageSha256: null },
+    } as const;
+    const pkg = admittedFor("acme-nosqlrow", manifest);
+    const grants = rows[rowName];
+    const register = () => registerOf(...(grants === null ? [] : [packageRow(pkg, "acmenosqlrow", grants)]));
+    if (typeof expected === "string") {
+      expect(register).toThrow(expected);
+      return;
+    }
+
+    expect(declaredSqlTextRequest(manifest.engines[0] as EngineDeclaration)).toEqual({
+      readsSqlText: true,
+      confirmExemptForms: [],
+      redaction: { kind: "none" },
+      grammarSha256: null,
+    });
+    const record = composeServerCatalog([pkg], [], register()).engines.get("acmenosqlrow");
+    if (record === undefined) throw new Error("the catalog composed no record of the planted engine");
+    const { redaction, readsSqlText, confirmExemptForms, decidesAlone, reviewedGrammar, reviewedLanguage } =
+      record.grants;
+    expect({
+      redaction,
+      readsSqlText,
+      confirmExemptForms,
+      decidesAlone,
+      reviewedGrammar,
+      reviewedLanguage,
+      statementLanguage: record.grants.statementLanguage,
+    }).toEqual(expected);
+    expect({
+      statementGrammar: record.statementGrammar,
+      sqlText: record.sqlText,
+      sqlWriting: record.sqlWriting,
+      clientSqlWriting: record.client.sqlWriting,
+      clientMigrationDdl: record.client.migrationDdl,
+      paging: record.paging,
+      readQueryForms: record.readQueryForms,
+    }).toEqual({
+      statementGrammar: null,
+      sqlText: null,
+      sqlWriting: null,
+      clientSqlWriting: null,
+      clientMigrationDdl: null,
+      paging: null,
+      readQueryForms: null,
+    });
   });
 
   test("a package engine's schema refresh pattern is its declared source, and null where it states none", () => {

@@ -28,15 +28,17 @@ import {
   type EditableManifest,
   generatedDigest,
   packageRow,
+  withSqlWritingFacts,
 } from "./package-catalog";
 
 /**
- * An engine's SQL writing changed, in Studio's shared names, at each slot a browser writer reads, so that it differs
+ * An engine's SQL writing, the SQL writing facts fixture's record stated in place of the standard word, changed in
+ * Studio's shared names at each slot a browser writer reads, so that it differs
  * from Studio's no-connection writing at each: an `N'...'` literal, a backticked name and a `?` bind prove a writer
  * read the engine's entry, and neither the no-connection writing nor another engine's.
  */
 export function withPlantedSqlWriting(engine: EditableEngine): void {
-  const writing = engine.sqlWriting as Record<string, unknown>;
+  const writing = withSqlWritingFacts(engine);
   writing.escapeLiteral = "literalUnicode";
   writing.unescapeLiteral = "unquoteUnicode";
   writing.quoteIdentifier = "identifierBacktickDoubled";
@@ -50,7 +52,7 @@ export function withPlantedSqlWriting(engine: EditableEngine): void {
  * it plants it.
  */
 export function withBacktickSqlWriting(engine: EditableEngine): void {
-  const writing = engine.sqlWriting as Record<string, unknown>;
+  const writing = withSqlWritingFacts(engine);
   writing.escapeLiteral = "literalDoubleAndBackslash";
   writing.unescapeLiteral = "unquoteDoubleAndBackslash";
   writing.quoteIdentifier = "identifierBacktickDoubled";

@@ -19,6 +19,7 @@ import type {
   Presentation,
   ProviderManifest,
   SqlStatements,
+  SqlWritingFacts,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import {
@@ -42,6 +43,10 @@ import { publishedServerCatalog } from "./planted-client-catalog";
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
 const MINIMAL_MANIFEST_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
+const SQL_WRITING_FACTS_FILE = path.join(
+  REPOSITORY_ROOT,
+  "packages/provider-sdk/tests/fixtures/sql-writing-facts.json",
+);
 
 /** The host's validator, compiled once for the file. */
 export const VALIDATOR = hostManifestValidator(readFileSync(SCHEMA_FILE));
@@ -58,6 +63,37 @@ export function rawManifest(id: string): { engines: EditableEngine[] } & Record<
   (manifest.engines[0] as EditableEngine).id = id;
   (manifest.compatibility[0] as Record<string, unknown>).engine = id;
   return manifest;
+}
+
+/**
+ * A fresh copy of the SDK's SQL writing facts fixture: Studio's standard SQL writing stated whole as an engine's own
+ * record, which the minimal manifest takes by name (`"sqlWriting": "standard"`).
+ */
+export function sqlWritingFacts(): SqlWritingFacts {
+  return JSON.parse(readFileSync(SQL_WRITING_FACTS_FILE, "utf8")) as SqlWritingFacts;
+}
+
+/** An engine's SQL writing facts as a case edits them, every member loosely typed. */
+export type EditableSqlWriting = Record<string, unknown> & {
+  inlineEdit: Record<string, unknown>;
+  export: Record<string, unknown> & { typeVocabulary: Record<string, unknown> };
+};
+
+/**
+ * The SQL writing facts `engine` states, for a case to edit a member of its record: where it takes the standard word,
+ * as the minimal manifest does, a fresh copy of the SQL writing facts fixture is stated in its place first, so the
+ * edits of two helpers land on one record.
+ *
+ * @throws {Error} Where `engine` states neither the standard word nor a record of its own.
+ */
+export function withSqlWritingFacts(engine: object): EditableSqlWriting {
+  const members = engine as Record<string, unknown>;
+  if (members.sqlWriting === "standard") members.sqlWriting = sqlWritingFacts();
+  const facts = members.sqlWriting;
+  if (typeof facts !== "object" || facts === null) {
+    throw new Error("the engine states no SQL writing facts to edit: neither the standard word nor a record");
+  }
+  return facts as EditableSqlWriting;
 }
 
 /** `value` frozen with every object and array it holds. */
@@ -248,7 +284,7 @@ export function withWritingForms(
   },
 ): (engine: EditableEngine) => void {
   return (engine) => {
-    engine.sqlWriting.forms = structuredClone(forms) as unknown as Record<string, unknown>;
+    withSqlWritingFacts(engine).forms = structuredClone(forms);
   };
 }
 

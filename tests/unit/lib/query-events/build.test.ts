@@ -208,14 +208,14 @@ interface EnginesCase {
 function installEngines({ declare, row, grants = {}, statementGrammar = {}, functions }: EnginesCase = {}): void {
   const manifest = admittedManifest("acmeevents", declare);
   const pkg = admittedFor("acmeevents-package", manifest, { functions });
-  const declared = (manifest.engines[0] as { sqlText: { grammar: unknown } | null }).sqlText;
+  const declared = (manifest.engines[0] as { sqlText?: { grammar: unknown } }).sqlText;
   const register =
     row === undefined
       ? STUDIO_GRANT_REGISTER
       : parseGrantRegister(
           [
             packageRow(pkg, "acmeevents", {
-              grammarSha256: declared === null ? null : grammarSha256(declared.grammar),
+              grammarSha256: declared === undefined ? null : grammarSha256(declared.grammar),
               languageSha256: manifest.engines[0]?.statementLanguageData ? declaredLanguageSha256(manifest) : null,
               ...row,
             }),
@@ -369,9 +369,9 @@ describe("buildQueryEvent", () => {
     const statesNoSqlText = (engine: EditableEngine) => {
       withStatementLanguageData(engine);
       const members = engine as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     };
 
     // Composed: a declaration with no SQL text, its row granting SQL text claims, which review no grammar of it. Under

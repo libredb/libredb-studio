@@ -18,20 +18,23 @@ import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { buildResultExport } from "@/lib/export/result-export";
 import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
-import type { EditableEngine } from "../../../helpers/package-catalog";
+import { type EditableEngine, withSqlWritingFacts } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 type Json = Record<string, unknown>;
 
 /** The SQL writing of `engine` changed by `facts` at its top level and `exported` under its export. */
 function stating(engine: EditableEngine, facts: Json, exported: Json): void {
-  const writing = engine.sqlWriting as Json & { export: Json & { typeVocabulary: Json } };
+  const writing = withSqlWritingFacts(engine);
   Object.assign(writing, facts);
   Object.assign(writing.export, exported);
 }
 
 /** The float pattern every planted engine reads, with `bfloat16` added for the engine whose server reports one. */
 const FLOAT_TYPE = { source: "^(double( precision)?|real|float\\d*|bfloat16|binary_(double|float))$", flags: "i" };
+
+/** The wrapper ClickHouse's declared types are spelled in, which the call-form engine states as ClickHouse does. */
+const CALL_WRAPPER = { source: "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$", flags: "" };
 
 /** Containers by call name, a map of interleaved arguments and a positional tuple. */
 const CALL_FORMS = {
@@ -74,7 +77,9 @@ function callEngine(): ClientEngine {
           compositeLiterals: CALL_FORMS,
         },
       );
-      (engine.sqlWriting as { export: { typeVocabulary: Json } }).export.typeVocabulary.floatType = FLOAT_TYPE;
+      const { typeVocabulary } = (engine.sqlWriting as { export: { typeVocabulary: Json } }).export;
+      typeVocabulary.floatType = FLOAT_TYPE;
+      typeVocabulary.numericWrapper = CALL_WRAPPER;
     },
   }).engine;
 }

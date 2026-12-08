@@ -15,6 +15,7 @@ import {
   composeObjectModel,
   type EngineGrant,
   type ProviderManifest,
+  type SqlWritingFacts,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
@@ -24,6 +25,14 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
+
+/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
+function writingFacts(): SqlWritingFacts {
+  const writing = engine?.sqlWriting;
+  if (writing === undefined || writing === "standard")
+    throw new Error("the manifest states no SQL writing facts of its own");
+  return writing;
+}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine mysql", () => {
@@ -69,12 +78,12 @@ describe("the manifest", () => {
   });
 
   test("the SQL writing names the shared functions the declaration named", () => {
-    expect(engine?.sqlWriting?.escapeLiteral).toBe("literalDoubleAndBackslash");
-    expect(engine?.sqlWriting?.unescapeLiteral).toBe("unquoteDoubleAndBackslash");
-    expect(engine?.sqlWriting?.quoteIdentifier).toBe("identifierBacktickDoubled");
-    expect(engine?.sqlWriting?.placeholder).toBe("placeholderQuestion");
-    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBeNull();
-    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
+    expect(writingFacts().escapeLiteral).toBe("literalDoubleAndBackslash");
+    expect(writingFacts().unescapeLiteral).toBe("unquoteDoubleAndBackslash");
+    expect(writingFacts().quoteIdentifier).toBe("identifierBacktickDoubled");
+    expect(writingFacts().placeholder).toBe("placeholderQuestion");
+    expect(writingFacts().inlineEdit.boundEdit).toBeNull();
+    expect(writingFacts().export.typedLiteral).toBeNull();
   });
 
   test("the migration restates a column under MODIFY COLUMN and drops an index and a foreign key with the package's own functions", () => {
@@ -124,7 +133,7 @@ describe("the manifest", () => {
       ],
       exceptions: ["CREATE TEMPORARY", "DROP TEMPORARY", "ANALYZE SELECT", "ANALYZE FORMAT"],
     });
-    expect(engine?.sqlWriting?.forms).toEqual({
+    expect(writingFacts().forms).toEqual({
       createTable: {
         autoIncrement: { clause: "INT AUTO_INCREMENT PRIMARY KEY", sequence: false },
         columnConstraints: true,

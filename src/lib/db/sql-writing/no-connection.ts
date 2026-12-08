@@ -15,25 +15,29 @@ import {
 import type { SqlWritingSpec } from "./types";
 
 /**
- * What a generator with no connection to name an engine writes.
+ * What a generator with no connection to name an engine writes, and Studio's standard SQL
+ * writing, the row of every engine whose manifest takes it by name (`"sqlWriting": "standard"`).
  *
  * It gets the standard literal, matching the standard identifier quoting such a generator
  * already emits: doubling the backslash there would corrupt the value on every dialect that
  * reads it as data, which is the larger group. A generator with no connection to name one
  * can claim only the standard.
+ *
+ * One row serves all of them, so it and every record in it are frozen, a type pattern apart,
+ * as a composed row is.
  */
-export const NO_CONNECTION_SQL_WRITING: SqlWritingSpec = {
+export const NO_CONNECTION_SQL_WRITING: SqlWritingSpec = Object.freeze({
   escapeLiteral: literalStandard,
   unescapeLiteral: unquoteStandard,
   quoteIdentifier: identifierDoubleQuoted,
   placeholder: null,
   temporalLiteral: null,
-  inlineEdit: {
+  inlineEdit: Object.freeze({
     instantTypeNames: INSTANT_TYPE_NAMES,
     exactDecimalTypeNames: EXACT_DECIMAL_TYPE_NAMES,
     float64TypeNames: FLOAT64_TYPE_NAMES,
-  },
-  export: {
+  }),
+  export: Object.freeze({
     ddlTypes: STANDARD_DDL_TYPES,
     standsAlone: NOTHING_STANDS_ALONE,
     bareSpelling: NO_BARE_SPELLING,
@@ -41,5 +45,5 @@ export const NO_CONNECTION_SQL_WRITING: SqlWritingSpec = {
     binaryLiteral: binaryStandardHex,
     nonFinite: NULL_NON_FINITE,
     insertForm: "values",
-  },
-};
+  }),
+});
