@@ -31,12 +31,12 @@ LibreDB Studio
 **Search results summary** (limit 100):
 
 <!-- limit:100 -->
-Open-source SQL IDE for 42 engines: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and more
+Open-source SQL IDE for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and many more engines
 
 **Short description** (limit 256):
 
 <!-- limit:256 -->
-SQL IDE for 42 engines, among them PostgreSQL, MySQL, SQL Server, Oracle, Db2 LUW, SQLite, DuckDB, MongoDB, Redis, ClickHouse, Trino, Cassandra, Prometheus, InfluxDB, Kafka, Neo4j and Qdrant, Weaviate, with read-only AI.
+SQL IDE for PostgreSQL, MySQL, SQL Server, Oracle, SQLite, MongoDB, Redis, ClickHouse, Cassandra, Kafka and many more engines, with read-only AI.
 
 **Description** (limit 5000, HTML): see [description.html](description.html) —
 the limit is asserted by the unit test.
@@ -75,7 +75,7 @@ Planned captions:
 1. `hero-editor` — "Write and run SQL with schema-aware autocomplete and a virtualized result grid."
 2. `agent-rail` — "Ask the read-only agent a question; every claim in its answer cites the result it came from."
 3. `erd-diagram` — "Explore relationships with an automatically generated ERD."
-4. `connection-modal`: "Connect to forty-two engines, from PostgreSQL and SQL Server to Apache Cassandra."
+4. `connection-modal`: "Connect to PostgreSQL, SQL Server, Apache Cassandra and many more engines."
 5. `data-profiler` — "Profile table data: distributions, null ratios and outliers at a glance."
 
 ## Plan (§7.6)

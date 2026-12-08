@@ -17,9 +17,9 @@
  * one that does not.
  *
  * The gates that held the engines a listing names in its explanation and data-management
- * claims to the providers' declarations left the repository with the documents parked until
- * M18b (owner, 2026-12-04): an engine sentence in a kept document is no longer pinned to the
- * engine set, so an engine switch edits no listing.
+ * claims to the providers' declarations left the repository (owner, 2026-12-04) and did not
+ * return: a listing names a few engines and no count, and states the explanation and the agent
+ * by the rule that decides them, so an engine switch edits no listing.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";

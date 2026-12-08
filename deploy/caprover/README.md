@@ -67,7 +67,7 @@ What it adds to the plain template:
 - **The `-discovery` companion.**
   It runs the same image with `command: ['node', '/usr/local/lib/libredb-studio/discover.mjs']`.
   A one-click `command` replaces the image entrypoint, so the exporter runs as root, which the Docker socket needs.
-  Every 10 seconds it lists the services on `captain-overlay-network` and writes their names, hosts, images and the values of ten allow-listed database environment keys to `/app/discovery/services.json`, mode 0600, owned by uid 1001.
+  Every 10 seconds it lists the services on `captain-overlay-network` and writes their names, hosts, images and the values of the database environment keys the bundled provider packages declare for container discovery (each engine's `discovery.envKeys`) to `/app/discovery/services.json`, mode 0600, owned by uid 1001.
   It has no port and is not exposed as a web app.
 - **The Docker socket.**
   `/var/run/docker.sock` is mounted into the companion only.
@@ -82,7 +82,7 @@ What it adds to the plain template:
 - **Studio settings.**
   `SEED_DISCOVERY_PATH` turns the discovery source on, `SEED_CACHE_TTL_MS=5000` re-reads the export at most every 5 seconds, and both built-in samples are off, so only the CapRover databases are listed.
   Discovered connections are listed for the admin login only.
-  The standard login cannot read the export file through a DuckDB connection: a non-admin DuckDB handle opens with statement-level file access closed (control 3.17 in [`docs/SECURITY.md`](../../docs/SECURITY.md)), and the export is JSON, which DuckDB refuses to open as a database.
+  A non-admin handle of an engine whose grant reads the file-access posture opens with file access denied (control 3.17 in [`docs/SECURITY.md`](../../docs/SECURITY.md)); what such a handle can still read is that engine's own claim, so do not count on it to keep the export from the standard login.
   The admin login can read it, so treat that login as holding every discovered database's password.
   Still give the standard login only to someone you trust: it reaches each connection's own database as the connection's DB user, and a connection that names a database file on the server is not limited to a directory (issue [#125](https://github.com/libredb/libredb-studio/issues/125)).
 - **Apps to skip.**

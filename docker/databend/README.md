@@ -1,7 +1,8 @@
 # Databend fixture
 
 The live Databend server of `database-compose.yml` that the databend provider talks to over Databend's own HTTP API, and the fixture that seeds it.
-The provider's captures (`tests/fixtures/databend/`), the evidence harness and the live check run against this server.
+The Databend package's captures (`packages/provider-databend/tests/fixtures/databend/`) were taken against this server.
+The evidence harness that took them and the live check left the repository with Databend's legacy provider (#3156), so `seed.sh` is the only tool here that writes to it.
 The compat `databend` service of the same file is the mysql provider's MySQL-wire probe; it is a different service and is left alone.
 
 ## The server
@@ -52,45 +53,12 @@ docker compose -f database-compose.yml rm -sf databend-http databend-http-seed
 
 | Object | What it is for |
 |---|---|
-| `libredb_demo.every_type` | One column of every type of design section 4: the signed integers, `UInt8` to `UInt64` with `UInt16`, `UInt32` and `UInt64` at their maximum, `Int64` past 2^53 and at both ends, `Float32` and `Float64` with `NaN` and both infinities, `Decimal(38, 10)`, `Boolean`, `String` with a quote, a backslash and a double quote, `Binary` whose hex has letters, `Date`, `Timestamp`, `Timestamp_Tz` with three offsets, `Interval`, `Geometry`, `Geography`, `Variant`, `Array`, `Map` and `Tuple` holding nested NULLs, `Vector(2)` and `Bitmap`; row 4 is NULL in every nullable column |
+| `libredb_demo.every_type` | One column of every type the provider reads: the signed integers, `UInt8` to `UInt64` with `UInt16`, `UInt32` and `UInt64` at their maximum, `Int64` past 2^53 and at both ends, `Float32` and `Float64` with `NaN` and both infinities, `Decimal(38, 10)`, `Boolean`, `String` with a quote, a backslash and a double quote, `Binary` whose hex has letters, `Date`, `Timestamp`, `Timestamp_Tz` with three offsets, `Interval`, `Geometry`, `Geography`, `Variant`, `Array`, `Map` and `Tuple` holding nested NULLs, `Vector(2)` and `Bitmap`; row 4 is NULL in every nullable column |
 | `libredb_demo.every_type_view` | A view over three of its columns |
 | `libredb_demo.every_type_mv` | A materialized view over two of its columns; the pinned image creates one without a license |
 | `libredb_demo.wide_60` | A table of 60 `INT` columns and one row |
-| `studio_demo.notes` | The table S15 of the live check counts around `studio_reader`'s refused write and S16 describes; the evidence plan's `insert` scenario adds three rows to it each time it runs |
+| `studio_demo.notes` | A small table a check may write to, and count around a refused write of `studio_reader` |
 | role `studio_ro` | `SELECT` on `libredb_demo.*`, nothing else |
 | user `studio_reader` | Password `Reader123pass!`, a fixed test value; holds `studio_ro` as its default role and no other grant (the `public` role every Databend user has aside), the least-privilege user agent plan mode needs, since it refuses a superuser |
 
-The only writers of this server are `seed.sh`, `tests/live/databend-live-check.ts` and the evidence harness `tests/live/databend-evidence.ts`.
-The live check writes only to `studio_demo` and `libredb_demo`, plus the user `studio_scratch` and its password policy `studio_scratch_policy`, which S7 creates and drops.
-The evidence harness writes nothing but temporary tables it created, which end with their client session, plus the `insert` scenario's rows in `studio_demo.notes` of the local fixture, which `seed.sh` resets.
-No check counts that table's rows against a fixed number: S15 compares the count before and after its refused write.
-`tests/unit/db/databend/live-environment.test.ts` holds each of these rules.
-
-## The live check
-
-`tests/live/databend-live-check.ts` runs scenarios S1 to S16 and S3b of the delivery plan through a real `DatabendProvider`, reads every pinned session setting back from the server's echo, and replays the every-type table through Studio's SQL INSERT export.
-Run it from the repository root with the fixture up and seeded:
-
-```sh
-bun tests/live/databend-live-check.ts --target local
-```
-
-Besides the tables and views it creates and drops in `studio_demo`, it creates the user `studio_scratch` under the password policy `studio_scratch_policy` for its one wrong password, and drops both before S7 ends, so no lockout can reach `libredb` or `studio_reader`.
-
-The floor build runs the same check on another port, by digest, and is removed by name afterwards:
-
-```sh
-DATABEND_PASSWORD='Probe123pass!'
-docker run -d --name databend-881 --memory 2g -p 127.0.0.1:18009:8000 \
-  -e QUERY_DEFAULT_USER=libredb -e QUERY_DEFAULT_PASSWORD="$DATABEND_PASSWORD" -e QUERY_STORAGE_TYPE=fs \
-  datafuselabs/databend:v1.2.881@sha256:847b20b0cfbadaa8dd87fc5c023db1d07042e9be6231dfc8303e75feefd94bf8
-P="$(mktemp -d)"
-cp docker/databend/seed.sh "$P/"
-grep -v 'MATERIALIZED VIEW' docker/databend/fixture.jsonl >"$P/fixture.jsonl"
-sh "$P/seed.sh" http://127.0.0.1:18009
-bun tests/live/databend-live-check.ts --target v1.2.881
-docker rm -f databend-881
-```
-
-v1.2.881 has no materialized views: `seed.sh` stops at the `DROP MATERIALIZED VIEW` line with 1005, so that build is seeded from a copy of `fixture.jsonl` without its two materialized-view lines, as above.
-The check skips the materialized-view scenario there.
+No check may count the rows of `studio_demo.notes` against a fixed number, since a check's own writes and a reseed change it.
