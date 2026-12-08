@@ -96,7 +96,6 @@ describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", ()
     );
     expect(single).toEqual({
       authMethod: "snowflake",
-      role: "snowflake",
       location: "bigquery",
       region: "s3",
       namespaces: "kubernetes",
