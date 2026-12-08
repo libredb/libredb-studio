@@ -433,13 +433,19 @@ export function OperationsTab() {
     error: catalogsError,
     retry: retryCatalogs,
   } = useCatalogs(selectedConnection, metadata?.capabilities);
-  const [pickedCatalog, setPickedCatalog] = useState<string | null>(null);
+  // The database the operator picked, with the connection it was picked on. It is read only while that connection is
+  // shown: a held connection that leaves the list is replaced during render, and the replacement reads its own
+  // database, never one of the connection before it (U206). Read by id, so no render computes another connection's
+  // database, not even one React discards while `shownId` is adjusted.
+  const [pickedCatalog, setPickedCatalog] = useState<{ connectionId: string; catalog: string } | null>(null);
+  const pickedHere =
+    pickedCatalog !== null && pickedCatalog.connectionId === selectedConnection?.id ? pickedCatalog.catalog : undefined;
   const linkedCatalog =
     metadata === null || deepLinkedPath === null ? undefined : catalogOfPath(metadata.capabilities, deepLinkedPath);
   const catalog =
-    pickedCatalog ?? (linkedCatalog !== undefined && catalogs.includes(linkedCatalog) ? linkedCatalog : storedCatalog);
-  const chooseCatalog = (next: string) => {
-    setPickedCatalog(next);
+    pickedHere ?? (linkedCatalog !== undefined && catalogs.includes(linkedCatalog) ? linkedCatalog : storedCatalog);
+  const chooseCatalog = (connectionId: string, next: string) => {
+    setPickedCatalog({ connectionId, catalog: next });
     setCatalog(next);
   };
   // Nothing is read before the database is known, nor while the declaration that says whether
@@ -586,7 +592,8 @@ export function OperationsTab() {
       return;
     }
     if (conn) setShownId(conn.id);
-    // A database picked for one connection is not a database of the next.
+    // A database picked for one connection is not a database of the next. The pick is also read only on its own
+    // connection (`pickedHere`), which covers a replacement the operator did not make.
     setPickedCatalog(null);
   };
 
@@ -828,28 +835,6 @@ export function OperationsTab() {
       </SelectContent>
     </Select>
   );
-  const connectionSelector = (
-    <div className="flex items-center justify-between">
-      {connectionPicker}
-      <CatalogSelect
-        catalogs={catalogs}
-        value={catalog}
-        onChange={chooseCatalog}
-        className="h-9 w-full sm:w-[220px] ml-2 bg-panel border-hairline-strong text-fg-secondary"
-      />
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-8 text-fg-muted hover:text-fg-secondary"
-        // A refused database list holds every read, so Refresh lists the databases again (#1530).
-        onClick={catalogsError === null ? refresh : retryCatalogs}
-        disabled={loading}
-      >
-        <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
-        Refresh
-      </Button>
-    </div>
-  );
 
   if (connections.length === 0) {
     return (
@@ -890,6 +875,30 @@ export function OperationsTab() {
       </div>
     );
   }
+
+  // Built here, where a connection is shown, so a database picked is recorded with the connection it was picked on.
+  const connectionSelector = (
+    <div className="flex items-center justify-between">
+      {connectionPicker}
+      <CatalogSelect
+        catalogs={catalogs}
+        value={catalog}
+        onChange={(next) => chooseCatalog(selectedConnection.id, next)}
+        className="h-9 w-full sm:w-[220px] ml-2 bg-panel border-hairline-strong text-fg-secondary"
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-8 text-fg-muted hover:text-fg-secondary"
+        // A refused database list holds every read, so Refresh lists the databases again (#1530).
+        onClick={catalogsError === null ? refresh : retryCatalogs}
+        disabled={loading}
+      >
+        <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+        Refresh
+      </Button>
+    </div>
+  );
 
   return (
     <div className="space-y-6">

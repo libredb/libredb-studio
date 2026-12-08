@@ -12,7 +12,8 @@ import type { DatabaseConnection } from "@/lib/types";
  * while the picker was closed. `use-all-connections` is mocked here with the list each case sets, so the cases of this
  * slice stay apart from `OperationsTab.test.tsx`, which reads its list through the real hook. The same list also takes
  * the held connection away while a confirmation is open, so the cases of the second block confirm with another
- * connection shown and assert that nothing is sent (U203).
+ * connection shown and assert that nothing is sent (U203), and that a picked database stays with its own connection
+ * (U206).
  */
 
 let listedConnections: DatabaseConnection[] = [];
@@ -74,7 +75,8 @@ mock.module("@/lib/storage", () => ({
 }));
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { CONFIRMATION_REFUSED_TITLE, confirmationRefusal, raisedOn } from "@/lib/confirmation-connection";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
@@ -384,6 +386,10 @@ describe("the Operations tab and a held connection that leaves the list", () => 
   const ORDERS: DatabaseConnection = { ...P, database: "orders_db" };
   const shownNow = () => monitoredCatalogs.at(-1)?.[0];
 
+  afterEach(() => {
+    restoreGlobalFetch();
+  });
+
   test("a Terminate confirmation open when the held connection leaves the list ends no session on the replacement, and says why", async () => {
     declaredCapabilities = MAINTAINED;
     monitoredData = { activeSessions: [SESSION], tables: [] };
@@ -465,6 +471,31 @@ describe("the Operations tab and a held connection that leaves the list", () => 
 
     expect(maintenanceRuns).toEqual([]);
     expect(within(dialog).getByRole("alert").textContent).toBe(REFUSAL);
+  });
+
+  test("a database picked on a held connection that leaves the list is not read on the replacement, which reads its own", async () => {
+    declaredCapabilities = { catalogSessions: true, containerLevels: [{ id: "catalog" }, { id: "schema" }] };
+    monitoredData = { activeSessions: [], tables: [] };
+    // Each connection lists its own databases, so a database read on the wrong connection is told apart by name.
+    mockGlobalFetch({
+      "/api/db/objects/containers": async (request) => {
+        const body = (await request.json()) as { id?: string; connection?: { id?: string } };
+        const names = (body.id ?? body.connection?.id) === "p" ? ["alpha", "beta"] : ["gamma", "delta"];
+        return { json: names.map((name) => ({ path: [name], name, level: 0 })) };
+      },
+    });
+    const view = renderTab([P, P2], "p");
+    await waitFor(() => expect(view.queryByRole("combobox", { name: "Database" })).not.toBeNull());
+    fireEvent.keyDown(view.getByRole("combobox", { name: "Database" }), { key: "ArrowDown" });
+    fireEvent.keyDown(view.getByRole("option", { name: "beta" }), { key: "Enter" });
+    await waitFor(() => expect(monitoredCatalogs.at(-1)).toEqual(["p", "beta"]));
+
+    listedConnections = [P2];
+    view.rerender(<OperationsTab />);
+    await waitFor(() => expect(monitoredCatalogs.at(-1)).toEqual(["p2", "gamma"]));
+
+    expect(monitoredCatalogs).not.toContainEqual(["p2", "beta"]);
+    expect(view.getByRole("combobox", { name: "Database" }).textContent).toContain("gamma");
   });
 
   test("a Terminate confirmed while its connection is still shown ends the session", async () => {
