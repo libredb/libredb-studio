@@ -1,5 +1,5 @@
 /**
- * The client configuration the settings screen renders and docs/MCP.md repeats (#246), one
+ * The client configuration the settings screen renders, which docs/MCP.md sends the reader to (#246), one
  * snippet per client in that client's own documented keys, with the token read from the
  * environment where the client expands a variable and a plain placeholder where it does not.
  */
@@ -65,7 +65,7 @@ describe("the snippets", () => {
   });
 
   // Under mcp.servers, the shape OpenCode 2 documents, which OpenCode 1 reads as well; no
-  // `enabled`, which OpenCode 2 replaced with `disabled` (docs/MCP.md, OpenCode).
+  // `enabled`, which OpenCode 2 replaced with `disabled` in its own configuration documentation.
   test("OpenCode takes a remote server under mcp.servers with OAuth off and a header from {env:LIBREDB_MCP_TOKEN}", () => {
     expect(configs.find((config) => config.id === "opencode")?.file).toBe("opencode.json");
     expect(JSON.parse(snippet("opencode"))).toEqual({

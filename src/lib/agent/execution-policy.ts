@@ -68,7 +68,7 @@ const HANDOVER_STATEMENT_TIMEOUT_MS = 2_147_483_647;
  *   number the checkbox names and the number the server enforces have to be one
  *   value. It refuses rather than truncates, like every other read on this path
  *   (the "Handing the answer to the editor (auto-execute)" section of `docs/AGENT.md`
- *   argues at length against injecting a `LIMIT`, and a server-side truncation would
+ *   says why no `LIMIT` is injected, and a server-side truncation would
  *   be the same lie with a different author). Condition 1 of the gate has already
  *   established that this statement
  *   returned 200 rows or fewer on the agent's own path, so the headroom to 500 is
