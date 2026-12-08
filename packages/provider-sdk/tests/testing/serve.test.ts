@@ -254,7 +254,6 @@ function fixture(
       warnings: [{ message: marker(), code: 1 }],
       executionTimeMs: 3,
       pageApplied: false,
-      explainPlan: { plan: [marker()] },
     }),
     cancel: () => ({ cancelled: true }),
     endScope: () => ({ openTransaction: "none" }),
@@ -757,8 +756,6 @@ describe("serve", () => {
     expect(Object.keys(opened).sort()).toEqual(["handle", "serverVersion"]);
     expect(answer.warnings).toEqual(provided.warnings);
     expect(answer.warnings).not.toBe(provided.warnings);
-    expect(answer.explainPlan).toEqual(provided.explainPlan);
-    expect(answer.explainPlan).not.toBe(provided.explainPlan);
     expect({ ...answer, results: [] }).toEqual({ ...provided, results: [] });
     expect(cancelled).toEqual(cancelAnswer);
     expect(cancelled).not.toBe(cancelAnswer);

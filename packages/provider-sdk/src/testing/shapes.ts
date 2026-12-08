@@ -1449,7 +1449,6 @@ const executeAnswer = record<ExecuteAnswerFrame>({
   executionTimeMs: required(number),
   pageApplied: required(boolean),
   boundApplied: optional(exactlyTrue),
-  explainPlan: optional(anyValue),
   sessionState: optional(vocabulary(SESSION_STATE_WORDS)),
 });
 

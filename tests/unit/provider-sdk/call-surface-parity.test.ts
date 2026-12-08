@@ -436,7 +436,11 @@ const RESULT_CENSUS = {
   fields: { where: "column", member: "name" },
   rowCount: { where: "result-source", member: "rowCount", note: "the provider's own count, never the host's recount" },
   executionTime: { where: "execute-answer", member: "executionTimeMs" },
-  explainPlan: { where: "execute-answer", member: "explainPlan" },
+  explainPlan: {
+    where: "host",
+    reason:
+      "No provider answers a plan in an execute answer: the query route answers the plan drawn on Studio's server beside the result, and nothing sets this member.",
+  },
   rolledBack: {
     where: "host",
     reason: "The client sets it when a sandbox run's rollback was confirmed; no provider sets it.",

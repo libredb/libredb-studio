@@ -85,7 +85,6 @@ function executeAnswer(change: (draft: Json) => void = () => {}): Json {
     executionTimeMs: 3,
     pageApplied: false,
     boundApplied: true,
-    explainPlan: { plan: [marker()] },
   };
   change(draft);
   return draft;
@@ -466,7 +465,6 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
         a.results = [];
         a.warnings = [];
         delete a.boundApplied;
-        delete a.explainPlan;
       }),
     ],
     ["console.cancel", "context", { deadline: 1 }],
@@ -755,6 +753,13 @@ describe("readFrame", () => {
       refusal("frame-key-unknown", "console.execute", "answer", "/results/0/columns/1/vector/extra", "extra"),
       refusal("frame-key-unknown", "console.execute", "answer", "/warnings/1/extra", "extra"),
     ]);
+    expect(
+      readFrame(
+        "console.execute",
+        "answer",
+        executeAnswer((a) => (a.explainPlan = { plan: [marker()] })),
+      ),
+    ).toEqual([refusal("frame-key-unknown", "console.execute", "answer", "/explainPlan", "explainPlan")]);
     expect(readFrame("result.next", "request", { maxRows: 1, maxBytes: 1, rows: 1 })).toEqual([
       refusal("frame-key-unknown", "result.next", "request", "/rows", "rows"),
     ]);

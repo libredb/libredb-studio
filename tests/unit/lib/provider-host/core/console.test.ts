@@ -352,7 +352,6 @@ describe("executeCall", () => {
       warnings: [{ message: marker() }],
       executionTimeMs: 7,
       boundApplied: true,
-      explainPlan: { plan: marker() },
     });
     const fx = sessionOf(async () => answer);
     const pumpLimits = mock<(answer: ExecuteAnswer) => PumpLimits>(() => LIMITS);
@@ -371,7 +370,6 @@ describe("executeCall", () => {
       boundApplied: true,
       executionTimeMs: 7,
       warnings: answer.warnings,
-      explainPlan: answer.explainPlan,
       release: expect.any(Function),
     });
     expect((record as { readonly warnings: unknown }).warnings).not.toBe(answer.warnings);
@@ -394,6 +392,34 @@ describe("executeCall", () => {
       warnings: [],
       release: expect.any(Function),
     });
+  });
+
+  test("an answer member the host does not read is not carried into the page record", async () => {
+    const { ports } = portsOf();
+    const answer = Object.assign(answerOf([rowsSource([{ name: "v" }], [[1]])]), {
+      explainPlan: { plan: marker() },
+      [marker()]: marker(),
+    });
+
+    const record = await executeCall(
+      sessionOf(async () => answer).session,
+      requestOf(),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+
+    expect(record).toEqual({
+      kind: "page",
+      page: { rows: [[1]], bytes: 3, end: "done" },
+      resultCount: 1,
+      pageApplied: true,
+      executionTimeMs: 4,
+      warnings: [],
+      release: expect.any(Function),
+    });
+    if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+    record.release();
   });
 
   test("a page record carries sparseRows only for a first result that stated it", async () => {

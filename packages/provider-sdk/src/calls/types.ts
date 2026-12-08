@@ -655,7 +655,6 @@ export interface ExecuteAnswer {
   readonly pageApplied: boolean;
   /** Set when the provider applied a bound of its own. */
   readonly boundApplied?: true;
-  readonly explainPlan?: unknown;
   /** The session state after the statement; answered to every statement sent with `transaction`. */
   readonly sessionState?: SessionState;
 }
