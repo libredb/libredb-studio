@@ -1,7 +1,8 @@
 /**
  * Couchbase's agent overlay functions: the four catalog composers its manifest states under
- * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`COUCHBASE_FUNCTIONS`), which
- * Studio calls from its own copy of the table to compose agent mode's catalog reads. Studio hands each composer the
+ * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`COUCHBASE_FUNCTIONS`) beside
+ * the two request functions (./requests) and the two plan functions (./plan), which Studio calls from its own copy of
+ * the table to compose agent mode's catalog reads. Studio hands each composer the
  * literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`, `literalBackslash`).
  *
  * A Couchbase collection declares no columns, so the column inventory is read from its documents: a SELECT of at most
@@ -16,6 +17,7 @@
  * each as null, and it states no grounding of its own, so a plan run on Couchbase is told the SQL family's grounding.
  */
 import { type AgentCatalogComposer, AgentComposedSqlError, assertSelector } from "@libredb/provider-sdk/agent";
+import { planStatement, renderPlan } from "./plan";
 import { couchbaseSelect, couchbaseTable } from "./requests";
 
 /**
@@ -66,8 +68,9 @@ export const catalogIndexes: AgentCatalogComposer = refusing("index list a user 
 export const catalogStatistics: AgentCatalogComposer = refusing("row count it can vouch for");
 
 /**
- * The record's function table, for the one engine it declares: the four names the manifest's overlay states, and the
- * two request functions its SQL statement facts name (`requests.ts`).
+ * The record's function table, for the one engine it declares: the four names the manifest's overlay states, the two
+ * request functions its SQL statement facts name (`requests.ts`), and the two plan functions its `editor.plan` names
+ * (`plan.ts`).
  */
 export const COUCHBASE_FUNCTIONS = {
   couchbase: {
@@ -77,5 +80,7 @@ export const COUCHBASE_FUNCTIONS = {
     catalogStatistics,
     couchbaseTable,
     couchbaseSelect,
+    planStatement,
+    renderPlan,
   },
 };

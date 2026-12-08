@@ -22,6 +22,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyDeclaration from "../fixtures/legacy-declaration-couchbase.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -42,6 +44,15 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["couchbase"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // Couchbase's EXPLAIN never runs what it explains, so the plan is asked beside a run; no plan reading is stated, so
+    // an agent run reads Couchbase's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.couchbase?.planStatement).toBe(planStatement);
+    expect(record.functions?.couchbase?.renderPlan).toBe(renderPlan);
   });
 
   test("the SQL generator forms are not stated, and every name Studio writes is quoted in backticks", () => {
