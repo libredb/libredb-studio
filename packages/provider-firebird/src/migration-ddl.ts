@@ -7,19 +7,18 @@
 import type { MigrationColumn } from "@libredb/provider-sdk/sql";
 
 /**
+ * The type a column with no type the schema read is written as: Firebird's text type, the one the export's
+ * `ddlTypes.text` states, as Studio's migration writes such a column as the engine's text type on every engine.
+ */
+const UNTYPED_COLUMN_TYPE = "BLOB SUB_TYPE TEXT";
+
+/**
  * A column's definition, `<name> <type> [DEFAULT ...] [NOT NULL]`. The text after DEFAULT is the engine's own SQL where
  * the schema read measured it, and the raw field otherwise; the empty string is a default a column really has, so
  * presence decides.
- *
- * @throws {Error} For a column with no type, which has no Firebird definition.
  */
 export const firebirdColumnDef = (column: MigrationColumn, quoted: string): string => {
-  const type = column.targetType || column.sourceType;
-  if (!type) {
-    throw new Error(
-      `The column "${column.columnName}" has no type the schema read, so its Firebird definition is not written.`,
-    );
-  }
+  const type = column.targetType || column.sourceType || UNTYPED_COLUMN_TYPE;
   const value = column.targetDefaultSql ?? column.targetDefault;
   const defaultClause = value === undefined ? "" : ` DEFAULT ${value}`;
   const notNull = column.targetNullable === false ? " NOT NULL" : "";

@@ -416,9 +416,12 @@
       },
       "policy": {
         "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "readRootsRequired": false,
         "agentCredentialForm": "pair"
       },
       "mcp": {
+        "metadataReadChangesState": false,
         "agentCredentialRequired": false
       },
       "safeguards": {

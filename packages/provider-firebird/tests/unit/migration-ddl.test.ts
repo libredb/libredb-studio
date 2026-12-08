@@ -60,10 +60,12 @@ describe("Firebird's migration DDL", () => {
     }
   });
 
-  test("a column with no type is refused by name, never written with a type Firebird lacks", () => {
-    expect(() => firebirdColumnDef(COLUMNS.bare, '"bare"')).toThrow(
-      'The column "bare" has no type the schema read, so its Firebird definition is not written.',
-    );
+  test("a column with no type the schema read is written as Firebird's text type, as the export writes text", () => {
+    // Studio's migration contract writes such a column as the engine's text type, as every engine's writer does;
+    // Firebird has no TEXT, and its text type is the one the manifest's export states.
+    expect(firebirdColumnDef(COLUMNS.bare, '"bare"')).toBe('"bare" BLOB SUB_TYPE TEXT');
+    expect(manifestJson.engines[0].sqlWriting.export.ddlTypes.text).toBe("BLOB SUB_TYPE TEXT");
+    held("/migrationDdl/columnDef", '"bare" BLOB SUB_TYPE TEXT', [COLUMNS.bare, '"bare"']);
   });
 
   test("a column is added with ADD and dropped with DROP, neither with COLUMN", () => {
