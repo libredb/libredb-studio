@@ -1,5 +1,5 @@
 /**
- * Where a type-id's provider triad lives (CLAUDE.md, the provider triad under "Rules & patterns"): the provider
+ * Where a type-id's provider triad lives (CLAUDE.md, "Rules & patterns"): the provider
  * package `packages/provider-<name>/` whose provider manifest (`libredb-provider.json`) declares the type-id among its
  * `engines[].id`, with its code under `src/`, shared by every type-id it serves, and the type-id's integration test
  * `tests/integration/<type-id>-provider.test.ts`. A package serves exactly the type-ids its manifest declares, `<name>`
@@ -8,8 +8,8 @@
  * named. Only the provider manifests are read: every engine is served by a provider package, and Studio keeps no
  * provider code of its own.
  *
- * The document leg is paused until the documentation is written end to end in M18b (owner, 2026-12-04): the package
- * documents under `packages/provider-<name>/docs/` stay as written, neither required nor read here.
+ * A package's document under `packages/provider-<name>/docs/` is its own and optional: Studio requires none, and
+ * nothing here reads one.
  *
  * Each refusal names the paths it is about, so a failing test says what to add, move or delete:
  * - a type-id no provider package declares is refused, because nothing serves it;

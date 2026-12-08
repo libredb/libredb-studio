@@ -1,7 +1,7 @@
 /**
- * Every shipped type-id keeps its provider triad (CLAUDE.md, the provider triad under "Rules & patterns"): its code
- * and its integration test in the workspace package `packages/provider-<name>/` whose provider manifest declares it.
- * The document leg is paused until M18b (tests/helpers/provider-layout.ts says why).
+ * Every shipped type-id keeps its provider triad (CLAUDE.md, "Rules & patterns"): its code and its integration test
+ * in the workspace package `packages/provider-<name>/` whose provider manifest declares it. A package's document is
+ * its own and optional, so Studio requires none.
  *
  * `tests/helpers/provider-layout.ts` says where each leg is and why each refusal exists; this test runs it over every
  * engine a provider package of the repository declares, read from the manifests, so a provider that lands without its
