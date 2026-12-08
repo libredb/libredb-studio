@@ -28,10 +28,10 @@
  *    a fallback, it is a statement nobody verified.
  *
  * On the plan side: the composed form is the ESTIMATING one on both engines, never
- * the executing one. The matching strategy of `src/lib/explain` is deliberately not
- * reused for this. Its `buildSql` honours the mode since #1311 (`estimate` builds
- * `EXPLAIN (FORMAT JSON)`, `analyze` the executing `EXPLAIN (ANALYZE, BUFFERS, FORMAT
- * JSON)`), but it is the EDITOR's strategy, selected by a capability the provider
+ * the executing one. The matching plan function of the engine's provider package
+ * (`editor.plan.statement`) is deliberately not reused for this. It honours the mode since #1311
+ * (`estimate` builds `EXPLAIN (FORMAT JSON)`, `analyze` the executing `EXPLAIN (ANALYZE, BUFFERS, FORMAT
+ * JSON)`), but it is the EDITOR's plan statement, selected by the explain format the provider
  * measures at connect, and the agent path needs a form fixed per dialect that the
  * approval-gated `sql.explain.analyze` descriptor alone may turn into an executing one.
  */
