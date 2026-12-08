@@ -104,7 +104,8 @@ export function assertMaintenanceOffered(
 
 /**
  * Refuses an operation the session's server does not accept: what the open session accepts, a
- * provider package's narrowed maintenance (MySQL's narrows to what the server has in its open's refinement). A session that reports `supportsMaintenance` false accepts none.
+ * provider package's narrowed maintenance (one narrows to what the server has in its open's refinement). A session
+ * that reports `supportsMaintenance` false accepts none.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the session does not accept `operation`.
  */

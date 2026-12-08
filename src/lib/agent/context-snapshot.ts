@@ -28,13 +28,13 @@
  *    without denying any other agent read. So a snapshot still costs the run
  *    something, is still refusable, and there is still no seam for a faster path.
  *
- *    The two paths are a real asymmetry rather than a transitional state, and
- *    PostgreSQL and SQLite deliberately do NOT converge on the provider one. Three
- *    reasons, all of them properties the composed path has and this one cannot:
+ *    The two paths are a real asymmetry rather than a transitional state, and the
+ *    engines with a `catalogCapture` deliberately do NOT converge on the provider one.
+ *    Three reasons, all of them properties the composed path has and this one cannot:
  *    the composed reads are audited STATEMENT BY STATEMENT rather than as one opaque
  *    call; they carry foreign keys, which the provider path cannot on any engine that
- *    does not declare them; and SQLite's inventory is parsed out of the DDL text the
- *    engine stored, which its provider does not expose in the same shape.
+ *    does not declare them; and one such engine's inventory is parsed out of the DDL
+ *    text the engine stored, which its provider does not expose in the same shape.
  *  - **The catalog path's rows come back out of the run's artifact store**, keyed by
  *    the correlation id the tool returned — the same store a later claim cites. A
  *    result that has been released or has expired yields no snapshot rather than a
@@ -66,12 +66,12 @@
  * all. The fingerprint is the key: the recorded entry is trusted only when the
  * identity it advertises is the one its own inventory produces.
  *
- * SQLite and PostgreSQL answer differently and the asymmetry is structural, not
- * cosmetic: PostgreSQL aggregates its columns into one projection per table and
- * keeps its relation and index projections flat, while SQLite has no structured
- * catalog on this path at all (the guard refuses every `pragma_*` function) and
+ * The engines with a `catalogCapture` answer differently and the asymmetry is
+ * structural, not cosmetic: one aggregates its columns into one projection per table
+ * and keeps its relation and index projections flat, while another has no structured
+ * catalog on this path at all (the read-only guard refuses its catalog functions) and
  * its columns, keys and relations are read out of the DDL text the engine stored, by
- * its provider package's DDL reader (`packages/provider-sqlite/src/ddl.ts`).
+ * its provider package's DDL reader.
  */
 
 import { createHash } from "node:crypto";
@@ -143,7 +143,7 @@ export type AgentContextUnavailableCode =
    * ask an operator for different things: a refusal is a decision somebody made about
    * this run, while this one says the engine is slower to describe itself than a run
    * of this workflow has to spend — which is a fact about the database, and on a large
-   * MongoDB or MySQL schema an ordinary one.
+   * schema an ordinary one.
    */
   | "PROVIDER_INVENTORY_TIMED_OUT";
 
@@ -236,8 +236,8 @@ export type AgentContextCapture =
        * the run. `operations` holds no `inspect_schema`, so a caller for it composes
        * this half with advice of its own instead of forwarding `modelText`, and #411
        * found the alternative: substituting a whole sentence of the caller's own threw
-       * the diagnosis away and told an operator "no inventory could be read on this
-       * postgres connection" when the real cause was a denied catalog read.
+       * the diagnosis away and told an operator that no inventory could be read on the
+       * connection when the real cause was a denied catalog read.
        */
       readonly detail: string;
       /** What the model is told, so it inspects the schema itself instead. */
@@ -308,11 +308,11 @@ function composedKinds(
       label: spec.label,
       labelPlural: spec.labelPlural,
       // The relation kinds only, which is where `walkObjectInventory` attaches it too: a
-      // Redis Function Library is a named object and a Redis key pattern is not.
+      // function library is a named object and a key pattern is not.
       //
       // The role test cannot be mutated ON THIS PATH and that is said rather than hidden:
-      // no composed reading produces a non-relation kind today. PostgreSQL's statement
-      // reads `information_schema.columns`, which holds no sequence, and SQLite's index
+      // no composed reading produces a non-relation kind today. One engine's statement
+      // reads a column catalog, which holds no sequence, and another's index
       // statement feeds each table's index list rather than the inventory, so `present`
       // only ever holds relation ids and the condition is behaviour-identical here. It is
       // written anyway, because it is the same declaration the other path reads and an
@@ -591,7 +591,7 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
   const plan = engineServerDialect(context.connection.type).catalogCapture;
   const nowMs = context.clock?.() ?? Date.now();
   // No composed catalog for this dialect, which used to end the capture here with
-  // "no schema inventory can be read for a mongodb connection". One can: the product
+  // "no schema inventory can be read" for the connection's type. One can: the product
   // reads it every time the sidebar lists a table. See `captureFromProvider`.
   if (plan === "unsupported") return captureFromProvider(context, nowMs);
 
@@ -600,9 +600,9 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
   // The same catch the provider path has, and B48 is the record of it having been
   // absent here: a failure raised BEFORE the statement left — an unreachable host, a
   // wrong password, a refused execution profile — propagates out of
-  // `readCatalogForGrounding` by design (`tools.ts`), so on PostgreSQL and SQLite it
+  // `readCatalogForGrounding` by design (`tools.ts`), so on the composed path it
   // ended the whole run `internal`, or `engine-unsupported` on the profile error,
-  // where the same environment on the other nine engines lost only the grounding.
+  // where the same environment on the provider path lost only the grounding.
   // `environmentFailure` is shared with `captureFromProvider` so the two paths cannot
   // come to answer one environment in two voices.
   try {
@@ -634,21 +634,21 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     `provider.query`: none routes them through `queryReadOnly`, so there is no read-only
     transaction for them to arrive inside. A dialect with a `catalogCapture` is precisely
     one whose provider HAS that path, and the run's posture on it is that every statement
-    it sends arrives inside `BEGIN READ ONLY` - `packages/provider-postgres/src/session.ts`'s connect declines even a
+    it sends arrives inside `BEGIN READ ONLY` - the provider's connect declines even a
     bare EXPLAIN-format probe to keep that true. Taking the object read here acquired a
     second provider under `agent-operations` and sent the walk's catalog SQL outside that
     envelope, which `tests/isolated/agent-investigation-e2e.test.ts` caught as two bare
     `listContainers` statements.
 
-    But the run must still be told what each entry IS. PostgreSQL and SQLite are the two
-    engines agent mode executes on, and an inventory that hands a model a view under the
+    But the run must still be told what each entry IS. The engines with a `catalogCapture`
+    are engines agent mode executes on, and an inventory that hands a model a view under the
     word table, or under no word where every other engine has one, is the defect #414
     measured. So the kind is composed the way this path carries every other fact: the
-    catalog statement selects the engine's own word for the relation - `pg_class.relkind`,
-    joined in PostgreSQL's overlay (packages/provider-postgres/src/overlay.ts), and `sqlite_schema.type`, which that statement already
-    selected and this module used to discard - and `composedKindResolver` maps it onto the
-    kind id the PROVIDER declares. No provider method is called, no second provider is
-    acquired, and the envelope is untouched.
+    catalog statement the package's overlay declares selects the engine's own word for the
+    relation (on one engine a column that statement already selected and this module used
+    to discard), and `composedKindResolver` maps it onto the kind id the PROVIDER declares.
+    No provider method is called, no second provider is acquired, and the envelope is
+    untouched.
 
     What a composed reading cannot know, it does not say: see `composedKinds`.
   */
@@ -678,8 +678,8 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
  * dropping them is the point rather than tidiness. The fingerprint is over the
  * schema; a row estimate is not schema, so keeping it would make an inventory change
  * identity every time somebody inserted a row — and each provider means something
- * different by the number anyway (`estimatedDocumentCount` on MongoDB, a scanned key
- * sample on Redis, `TABLE_ROWS` on MySQL). Worse, it would arrive unlabelled through
+ * different by the number anyway (a driver's estimate, a scanned key sample, a
+ * catalog's approximate row count). Worse, it would arrive unlabelled through
  * a path that never announced it had one, which is exactly the kind of silent claim
  * this run is not allowed to make. Statistics have their own read and their own
  * honest "this engine holds none" answer (`schema-stats.ts`).
@@ -712,8 +712,8 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
  * property of their database.
  *
  * The COMPOSED path answers the same environment the same way, which it did not when
- * this was written: #414 left PostgreSQL and SQLite propagating such a failure on the
- * argument that they had never reached this line, and B48 is the record of a reader
+ * this was written: #414 left the composed path propagating such a failure on the
+ * argument that it had never reached this line, and B48 is the record of a reader
  * tripping over the asymmetry. Both paths now read it through `environmentFailure`.
  *
  * Neither sentence carries the error's own message. `detail` is spliced into the note
@@ -767,8 +767,8 @@ async function captureFromProvider(context: AgentToolContext, nowMs: number): Pr
  * `name` becomes the ADDRESS - the segments joined - because four consumers resolve a model's
  * spelling against it, and a run told `orders` in a database holding four schemas cannot write
  * a statement against it. The engine's own display label is carried BESIDE it and only where
- * the two differ, which ruling 2 of #789 requires: a PostgreSQL routine's last path segment
- * carries its overload form while its label is the bare name.
+ * the two differ, which ruling 2 of #789 requires: an overloaded routine's last path segment
+ * can carry its overload form while its label is the bare name.
  *
  * The order is the name a reader sees, so two captures of one database serialise identically
  * whatever order the containers were walked in, which is what lets `reusableSnapshot` compare a
@@ -857,11 +857,12 @@ function displayName(object: AgentInventoryObject): string {
  * speak in, and speaking in it is the difference between a refusal somebody can act on
  * and one they cannot.
  *
- * Measured, and the reason this exists: a SQL Server connection saved as `sa`, which is
- * how most SQL Server connections are saved, is refused by the profile, correctly,
- * because that principal can write from inside any envelope. What the run reported was
- * "could not open a connection ... under the execution profile", which names no cause and
- * suggests the server is down. The operator's actual next step is one `CREATE LOGIN`.
+ * Measured, and the reason this exists: a connection saved as the server's built-in
+ * administrator login, which is how most connections of that engine are saved, is refused
+ * by the profile, correctly, because that principal can write from inside any envelope.
+ * What the run reported was "could not open a connection ... under the execution profile",
+ * which names no cause and suggests the server is down. The operator's actual next step is
+ * one login created for the run.
  *
  * A total record, so a reason code added later is a compile error here rather than a
  * silently missing sentence.
@@ -901,8 +902,8 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
  * An environment failure read as an unavailable capture, or `null` when it is not one.
  *
  * BOTH grounding paths ask this, which is the whole of B48: the same unreachable host
- * lost only the grounding on the nine provider-path engines and lost the RUN on
- * PostgreSQL and SQLite, and the difference was one catch block. One reading rather
+ * lost only the grounding on the provider-path engines and lost the RUN on the
+ * composed-path ones, and the difference was one catch block. One reading rather
  * than two also means the sentence a plan run is shown does not depend on which route
  * its dialect takes.
  *
@@ -996,8 +997,8 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * Over-keying is deliberately the safe direction. A miss costs ONE catalog read, because
  * a plan run captures its own inventory when the hold has nothing for it; a false hit
  * costs a confident answer about a database nobody looked at. So the user fields are in
- * here too, since a least-privilege user sees a different catalog, and so are Snowflake's
- * role and sign-in method, while the password is not: rotating a credential does not
+ * here too, since a least-privilege user sees a different catalog, and so are the role
+ * and the sign-in method, while the password is not: rotating a credential does not
  * change which database this is.
  *
  * Hashed rather than concatenated because `connectionString` can carry a password, and a
@@ -1007,8 +1008,8 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * another catalog: `declaredFields` is the engine record's `connection.agentIdentityFields` (src/lib/db/server-catalog.ts),
  * which holds no field Studio stores as secret. Each that holds a truthy value is a tagged `<name>=<value>` part, in
  * declaration order, after the tunnel and before the role, the sign-in method and the location: the place core framed
- * RabbitMQ's AMQP port in, so an identity a run stored keeps its bytes when the field moves into its engine's
- * declaration, a follow-up does not read its connection as re-pointed.
+ * an engine's own port field in before its engine declared it, so an identity a run stored keeps its bytes when the
+ * field moves into its engine's declaration, a follow-up does not read its connection as re-pointed.
  */
 export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
@@ -1034,7 +1035,7 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         // a different user record, so it can be a different catalog view - the reason
         // the user fields are in here.
         connection.authSource ?? "",
-        // Elasticsearch's API key id (#708) is this field's analogue of `user`: it
+        // The API key id (#708) is this field's analogue of `user`: it
         // identifies WHICH pre-configured key, and a key carries its own role
         // descriptors on the cluster, so two connections differing only here can see
         // different indices. `apiKeySecret` is excluded on the password rule two lines
@@ -1043,16 +1044,14 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         // A place a core field once held, kept as the empty text so the identity a run stored for any connection keeps
         // its bytes; an engine that frames a field of its own does so at the declared place below.
         "",
-        // Databend's `warehouse` is deliberately absent: it picks compute, not the catalog. Every warehouse of a
-        // tenant reads the same databases and tables, so a held inventory stays true across them; the provider
-        // cache key frames it instead, because there it decides which servers a request reaches.
-        // Snowflake's `warehouse` is deliberately absent for the same reason: it picks the compute every request runs
-        // on, not the catalog.
-        // S3's `region` is deliberately absent: it is the scope a request is signed for, not the catalog; a wrong region
-        // is refused rather than answered with other buckets.
-        // Kubernetes' API path and TLS server name pick which cluster answers behind one host and port, so either
-        // names another catalog; RabbitMQ's Path prefix, the same field, picks the broker the same way. Kubernetes'
-        // namespace list is deliberately absent: it changes what the tree draws, not which cluster this is.
+        // `warehouse` is deliberately absent: it picks compute, not the catalog. Every warehouse of a tenant reads
+        // the same databases and tables, so a held inventory stays true across them; the provider cache key frames it
+        // instead, where it decides which servers a request reaches.
+        // `region` is deliberately absent: it is the scope a request is signed for, not the catalog; a wrong region
+        // is refused rather than answered with other objects.
+        // The API path and the TLS server name pick which server answers behind one host and port, so either names
+        // another catalog; an engine that reads the API path as a path prefix picks its server the same way. The
+        // namespace list is deliberately absent: it changes what the tree draws, not which server this is.
         connection.apiPath ?? "",
         connection.tlsServerName ?? "",
         connection.agentUser ?? "",
@@ -1073,14 +1072,14 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
               connection.sshTunnel.username,
             ],
         // Each field the engine declares for the agent identity, only when set and tagged, in the place core framed
-        // RabbitMQ's AMQP port in before RabbitMQ declared it, so an identity a run stored keeps its bytes.
+        // an engine's own port field in before its engine declared it, so an identity a run stored keeps its bytes.
         ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
-        // Snowflake's role and sign-in method, tagged and only when set, so no connection that has neither moves: a
-        // role sees another catalog, and a method signs in as another principal. Its key and passphrase are excluded
-        // on the password rule.
+        // The role and the sign-in method, tagged and only when set, so no connection that has neither moves: a
+        // role sees another catalog, and a method signs in as another principal. A private key and its passphrase are
+        // excluded on the password rule.
         ...(connection.role ? [`role=${connection.role}`] : []),
         ...(connection.authMethod ? [`authMethod=${connection.authMethod}`] : []),
-        // BigQuery's location decides where a job runs and which regional datasets answer, so a moved location is
+        // The location decides where a job runs and which regional datasets answer, so a moved location is
         // another catalog view; the provider cache key frames it too. Tagged and only when set, so no connection
         // without one moves.
         ...(connection.location ? [`location=${connection.location}`] : []),
@@ -1253,9 +1252,9 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    number is still load-bearing and stays in the sentence: a run told 5000 objects were read
  *    can narrow its selector, and a run told nothing cannot.
  *  - **A sampled kind.** `KindCount`'s fourth state says a number is REAL but BOUNDED:
- *    Redis counts its key groupings from one `SCAN` walk, LibreDB its keyspaces from a
- *    bounded key walk. A floor reported as a total is the same defect one level down, so
- *    the kind is named with the provider's own sentence for what bounded it.
+ *    a key-value engine counts its key groupings from one bounded key walk. A floor
+ *    reported as a total is the same defect one level down, so the kind is named with
+ *    the provider's own sentence for what bounded it.
  *  - **A derived grouping.** `tablesAreDerivedGroupings` says these rows are prefix
  *    groupings this server derived, not objects anybody named, so no command can be given
  *    such a name. It is the refusal the old row menu carried, said in the one place the
@@ -1264,12 +1263,12 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    measured drafting `KEYS user:*`.
  *  - **A kind that could not be read.** A kind whose count and listing are one read
  *    (`countIsListing`) and whose count was refused reaches here with the provider's sentence
- *    and no object (#1089 4.7): an etcd user who is not root may not list users, roles or
- *    leases. It is the one note not gated on what was rendered, because nothing of that kind
+ *    and no object (#1089 4.7): a user without the engine's administrative role may not
+ *    list its users or roles. It is the one note not gated on what was rendered, because nothing of that kind
  *    is ever below it, and an absence the model is not told about is read as an absence in the
  *    database, which is the incompleteness sentence one kind narrower.
  *  - **An object read in part.** An object marked `partlyReadable` is one this connection may
- *    read only part of (#1089 4.7), so a read of the whole of it is refused: an etcd group the
+ *    read only part of (#1089 4.7), so a read of the whole of it is refused: a key group the
  *    user's grants do not cover. Each such line carries the mark and this note says what it
  *    means, and neither names what the grants read, which may be a key (E13).
  *  - **A kind whose names are withheld.** `ObjectKindSpec.machineNames` keeps a kind's object names off
@@ -1305,7 +1304,7 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
       unlistedParentsNotNamed: notNamed,
     } = unreadContainers;
     // The containers read are named here, not left to the entries: a read that lists nothing names none. They are
-    // not counted under the level's label, because a container the provider names (Kubernetes' `Cluster`) may not
+    // not counted under the level's label, because a container the provider names (a whole cluster, say) may not
     // be one of what the label calls the others.
     const names = read.map((path) => JSON.stringify(path)).join(", ");
     notes.push(
@@ -1374,8 +1373,8 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
     }
   }
   // What the mark on a line below means (#1089 4.7), gated on a marked object being rendered for the
-  // kind notes' reason. Without it an etcd reader granted one key of a group was handed the group like
-  // any other, and plan mode drafted a read of all of it, which etcd refuses.
+  // kind notes' reason. Without it a reader granted one key of a group was handed the group like
+  // any other, and plan mode drafted a read of all of it, which the server refuses.
   if (shown.some((object) => object.partlyReadable === true)) {
     notes.push(
       "Each object marked partly readable below may be read by this connection only in part: a read of the whole object is refused, so do not draft or run one, and say that the object is only partly readable for this connection.",
@@ -1387,7 +1386,7 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
 /**
  * The last line of an inventory that holds no object. "Reported no" only where the engine was asked: an inventory its
  * provider could not list without configuration the connection lacks asked the engine nothing (U189), and a run told
- * "This database reported no tables" there answered that a Modbus device with no register map held nothing.
+ * "This database reported no tables" there answered that a device with no register map held nothing.
  */
 function emptyInventorySentence(inventory: AgentInventory, noun: AgentInventoryNoun): string {
   return unlistedInventoryReason(inventory) === undefined
@@ -1430,7 +1429,7 @@ function renderTable(table: AgentInventoryObject, inventory: AgentInventory, sam
       ? ""
       : `; indexes: ${indexes.join(", ")}`;
   // The sentence about a stored definition is about a relation; an object of a kind that is not one, such as a
-  // Kubernetes resource or an etcd group, has no columns to derive, so its line says nothing about columns.
+  // cluster resource or a key group, has no columns to derive, so its line says nothing about columns.
   const role = (inventory.kinds ?? []).find((kind) => kind.id === table.kind)?.role;
   if (shown.length === 0 && indexes.length === 0 && role !== undefined && role !== "relation") return head;
   const columnText = shown.length === 0 ? "no columns derivable from the stored definition" : shown.join(", ");
@@ -1477,7 +1476,7 @@ const SAMPLED_FIELDS_NOTE =
  * same reason the preface is: this function keeps the bound, so the header it counts
  * has to be the header it writes. Defaulting to `TABLE_INVENTORY_NOUN` keeps every
  * SQL engine's prompt exactly as it was — see the type's own docblock for what a
- * wrong noun cost on Redis.
+ * wrong noun cost on a key-value engine.
  */
 export function packContextForTask(
   snapshot: AgentContextSnapshot,
@@ -1490,8 +1489,8 @@ export function packContextForTask(
     readonly noun?: AgentInventoryNoun;
     /**
      * The fields were inferred from sampled records, not declared, so none is rendered NOT NULL: on SQL that word is a
-     * constraint, and written for a field the first sampled records all held it read as one. A live MongoDB run on
-     * 2026-10-17 was shown `email string NOT NULL` for a field six of 1000 documents hold as null.
+     * constraint, and written for a field the first sampled records all held it read as one. A live run on a
+     * document engine on 2026-10-17 was shown `email string NOT NULL` for a field six of 1000 documents hold as null.
      */
     readonly sampledFields?: boolean;
   } = {},

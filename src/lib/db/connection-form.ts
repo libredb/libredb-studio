@@ -59,7 +59,7 @@ export interface ConnectionFormSpec {
   defaultPort: string;
   /**
    * What the Host box holds when this engine is chosen after another one, where the previous engine's host means
-   * nothing here: a Snowflake account is not a host name, so a carried `localhost` would sign in to an account of
+   * nothing here: an account name is not a host name, so a carried `localhost` would sign in to an account of
    * that name. Absent, the box keeps what it held, as it always has.
    */
   defaultHost?: string;
@@ -143,8 +143,8 @@ export interface ConnectionFormSpec {
    */
   fieldOptions?: Partial<Record<DialogField, readonly { readonly value: string; readonly label: string }[]>>;
   /**
-   * A field the connection dialog draws only while another field holds one value, such as Snowflake's private key,
-   * drawn only while Sign-in is Key pair. Read through `connectionFieldShown` in ./connection-field-rules: the dialog
+   * A field the connection dialog draws only while another field holds one value, such as a private key drawn only
+   * while Sign-in is Key pair. Read through `connectionFieldShown` in ./connection-field-rules: the dialog
    * draws such a field only while the condition holds, `buildConnection` writes it only then, and
    * `connectionFieldRefusal` checks its rules only then, so a hidden field is neither saved nor required. A
    * controlling field the connection leaves absent reads as its `fieldDefaults` value. Absent means every field the
@@ -154,7 +154,7 @@ export interface ConnectionFormSpec {
   /**
    * The value the provider reads for a field a connection leaves absent (undefined or null), declared for a field a
    * `fieldShownWhen` condition reads, so the dialog and core decide which fields such a connection shows, and so
-   * requires, as the provider does: Snowflake's absent Sign-in is the key pair, `SNOWFLAKE_SIGN_IN_DEFAULT`. Where the
+   * requires, as the provider does: an absent Sign-in may read as the key pair, the provider's own default. Where the
    * field has `fieldOptions`, the value is one of them; tests/unit/lib/db-ui-config.test.ts holds both. Absent, an
    * absent controlling field meets no condition.
    */
@@ -174,7 +174,7 @@ export interface ConnectionFormSpec {
    * The schemes the connection dialog's Host box takes as a whole address, split into Host and Port on paste
    * and at save (src/lib/connection-host-uri.ts), absent meaning the box takes a host alone, as it always has.
    * Read through `hostUriSchemes`, never directly. The connection-string box is a different reader and keeps
-   * `http://` and `https://` for ClickHouse.
+   * `http://` and `https://` for an engine reached over HTTP.
    */
   hostAcceptsUri?: readonly HostUriScheme[];
   /**

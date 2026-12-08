@@ -527,6 +527,38 @@
       "reason": "the published query language union of the contract's vocabulary: language names, not engines (N1 Q4)"
     },
     {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "json: \"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "the tab type Studio stores for the JSON query language, a stored name that saved tabs carry and only a migration renames (backlog PP465)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "promql: \"promql\",",
+      "words": [
+        "promql"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "cypher: \"cypher\",",
+      "words": [
+        "cypher"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "influxql: \"influxql\",",
+      "words": [
+        "influxql"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
       "file": "src/lib/db/types.ts",
       "line": "* (K24 in `docs/providers/db2.md`).",
       "words": [

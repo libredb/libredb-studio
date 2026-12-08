@@ -1,7 +1,7 @@
 /**
  * A provider package engine's server dialect, composed from its record (docs/providers/CONTRACT.md, clauses M-32, M-67
- * and M-68): the members of the SQL server facet its admitted declaration states at `agent.overlay.dialect`, each a
- * composition Studio reads.
+ * and M-68): the members of the server facet of its SQL dialect that its admitted declaration states at
+ * `agent.overlay.dialect`, each a composition Studio reads.
  *
  * Server tier, read through `engineServerDialect` below, which every core reader of an engine's dialect calls,
  * `servedPackageDialects`, which a rule across engines reads, and the requirement lists of ./languages/server.ts. Only a provider package's engine whose register row grants the

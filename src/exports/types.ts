@@ -33,7 +33,7 @@ export type {
 } from "../lib/db/types";
 
 /**
- * The server-side execution context the provider factories take (non-admin DuckDB file access).
+ * The server-side execution context the provider factories take (a non-admin user's file access).
  *
  * Exported because an ABSENT context denies file access: `createDatabaseProvider` and `getOrCreateProvider` called
  * without one open a provider whose engine reads the posture with file access denied.

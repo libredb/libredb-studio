@@ -518,10 +518,11 @@ export function ConnectionModal({
           {/*
             THE ANSWER COMES TO THE PRESS. This panel is the last child of the dialog's SCROLLING
             body while the buttons that produce it are pinned to the bottom, so on a form as long as
-            this one the answer was painted under the footer: measured in a browser on OPC UA, 24 of
-            its 163 pixels were on screen and not one character was readable, at every window size
-            and in both themes - the reader pressed Test Connection and the screen did not change.
-            It is no one engine's defect (the same measurement reproduces on Redis and MQTT), and
+            this one the answer was painted under the footer: measured in a browser on one engine's
+            form, 24 of its 163 pixels were on screen and not one character was readable, at every
+            window size and in both themes - the reader pressed Test Connection and the screen did
+            not change. It is no one engine's defect (the same measurement reproduces on two other
+            engines' forms), and
             it is the only feedback the connect path has, so it is fixed here rather than recorded:
             when a result arrives, the panel scrolls itself into view.
           */}
@@ -970,7 +971,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           // An engine whose address is not a bare host name says so: where an engine's
                           // whole address is one endpoint URL, "localhost" would be a wrong example.
                           placeholder={connectionFieldPlaceholder(uiConfig, "host", "localhost")}
-                          // An engine's Host box can take a pasted URL, Snowflake's an account URL among them.
+                          // An engine's Host box can take a pasted URL, an account URL among them.
                           autoComplete="off"
                           /*
                            * AN ADDRESS IS NOT PROSE. A host box is never spell checked, corrected or
@@ -997,11 +998,11 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                                 THE PORT BOX IS DRAWN ONLY WHERE THE ENGINE TAKES ONE, by the same rule as
                                 every other field rather than for every engine with a host. An engine whose
                                 whole address is one endpoint URL carries its port in it, and this box was
-                                drawn beside OPC UA's holding 4840: measured in a browser, a reader could type
-                                54840 into it and the dial went to the port in the URL, so the box offered a
-                                correction it could not make. The host takes the full row where it is gone,
-                                and an engine that declares a port label of its own still gets it. Snowflake
-                                takes none either: an account is reached on 443 alone.
+                                drawn beside such a URL holding its port: measured in a browser, a reader could
+                                type another port into it and the dial went to the port in the URL, so the box
+                                offered a correction it could not make. The host takes the full row where it is
+                                gone, and an engine that declares a port label of its own still gets it. An
+                                engine reached on one fixed port takes none either.
                               */}
                         {takesPort &&
                           (portLabel === "" ? (
@@ -1193,7 +1194,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                 The consent to a cleartext password (#786), outside the accordion so it is seen while
                 SSL Mode is disable: the provider of a type that takes it refuses such a connection
                 without it, and the refusal names this box. The sentence under it is the type's own
-                declared hint (InfluxDB spec R4), never a fallback; tests/unit/lib/db-ui-config.test.ts
+                declared hint, never a fallback; tests/unit/lib/db-ui-config.test.ts
                 holds every type that takes the field to declaring one.
               */}
           {takesInsecureAuthConsent && sslMode === "disable" && (
@@ -1216,8 +1217,8 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           )}
 
           {/*
-                The SSH half only where the engine offers a tunnel (#1088). A Kafka client reaches
-                every broker at the address that broker advertises, which a tunnel does not carry,
+                The SSH half only where the engine offers a tunnel (#1088). A client of a broker
+                cluster reaches every broker at the address that broker advertises, which a tunnel does not carry,
                 so its TLS panel above stays and this does not; `buildConnection` reads the same
                 rule, so a tunnel switched on under another engine is not sent either.
               */}
