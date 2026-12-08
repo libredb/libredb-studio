@@ -24,6 +24,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration-databend.json" with { type: "json" };
 import legacyMigration from "../fixtures/legacy-migration-ddl.json" with { type: "json" };
@@ -135,6 +137,23 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["databend"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // Databend's plain EXPLAIN plans without draining the pipeline, and the statement function declines what the binder
+    // runs while it plans, so the plan is asked beside a run; no plan reading is stated, so an agent run reads
+    // Databend's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.databend?.planStatement).toBe(planStatement);
+    expect(record.functions?.databend?.renderPlan).toBe(renderPlan);
+  });
+
+  test("the execute honours no bound params, so none rides a plan statement", () => {
+    // Studio binds params to a plan statement only for an engine whose execute honours them; every statement the plan
+    // function builds is the statement behind EXPLAIN (./plan.test.ts). The manifest states no `honours`, whose absent
+    // reading is that the execute honours nothing.
+    expect(manifest.calls.console.execute.honours).toBeUndefined();
   });
 
   test("the SQL writing states the numeric wrapper its driver's declared types are spelled in", () => {
