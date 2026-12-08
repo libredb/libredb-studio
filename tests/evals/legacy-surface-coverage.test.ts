@@ -35,7 +35,7 @@ afterAll(async () => {
  * The other half is the honest one and it is not omitted: the last describe block
  * asserts what these runs CANNOT do that the panels did, in the same vocabulary, and
  * `docs/AGENT.md` § "What the removed AI panels did that a run does not" carries the
- * whole list with the code that proves each entry. An uncovered scenario is a reason
+ * list for an operator. An uncovered scenario is a reason
  * somebody had for keeping a surface, so it is recorded as a finding rather than left
  * out of the measurement.
  *
@@ -429,7 +429,7 @@ describe("Autopilot's happy path, as an agent run", () => {
  * in `tests/unit/agent-package-boundary.test.ts` and
  * `tests/isolated/agent-capability-gate.test.ts`, and they head the list in
  * `docs/AGENT.md` § "What the removed AI panels did that a run does not", which is
- * where the whole list lives with the code that proves each entry.
+ * where the list lives for an operator.
  */
 describe("what the removed panels did that these runs do not", () => {
   test("the monitoring member EXISTS now, and reaches exactly one workflow (B17, B27 resolved)", () => {
@@ -486,7 +486,7 @@ describe("what the removed panels did that these runs do not", () => {
     // The runtime half of the same fact: the refusal a model actually meets. The
     // run is NOT statement-free — it captured its own context first, which is three
     // catalog reads on this engine — so what is asserted is that it sent nothing of
-    // its own, which is the true sentence and the one `docs/AGENT.md` now carries.
+    // its own, which is the true sentence.
     const run = await openAssessment("postgres");
 
     const drive = await run.drive([
@@ -518,8 +518,8 @@ describe("what the removed panels did that these runs do not", () => {
     //
     // What it does NOT check is the claim's TEXT. A fabricated score citing a real
     // artifact would be accepted, so the honest statement is "a number cited to
-    // nothing cannot be reported", not "a number nobody read cannot be reported" —
-    // the sentence `docs/AGENT.md` used to carry.
+    // nothing cannot be reported", not "a number nobody read cannot be reported", and
+    // `docs/AGENT.md` says the server checks the citation, not the claim's text.
     const run = await openQuestion("postgres");
 
     const drive = await run.drive([

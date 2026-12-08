@@ -14,7 +14,7 @@ import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/depl
  *
  * A count rather than the engine names: the names used to be listed here, and each engine
  * that joined agent mode added a word until the hero no longer fit a 1280x800 screen
- * without scrolling. The names stay in the posture popover and in docs/AGENT.md.
+ * without scrolling. The names stay in the posture popover.
  *
  * `tests/components/LoginPage.test.tsx` pins the claim rather than the wording: dropping a
  * mode, or naming an engine agent mode cannot execute on, fails CI.

@@ -964,8 +964,8 @@ export type EngineGrants = EngineGrant & {
    * written, and tests/unit/lib/agent/engine-support.test.ts holds the first-party providers to the rows in both
    * directions.
    *
-   * Two things it deliberately does not say, because copy that compresses them overclaims (docs/AGENT.md, the "Agent
-   * mode requires" paragraph): plan mode opens on every engine and runs no statement of the model's anywhere, and the
+   * Two things it deliberately does not say, because copy that compresses them overclaims (docs/AGENT.md, "Plan mode
+   * and Agent mode"): plan mode opens on every engine and runs no statement of the model's anywhere, and the
    * `operations` workflow opens without it in both modes, on every engine whose grants hold a curated reading
    * (`agentReadings`), because it composes no SQL. On an engine whose catalog read is a composed statement, both send
    * their grounding read under `agent-read-only`, so it passes this grant like any other statement; off the grant that

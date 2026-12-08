@@ -1,8 +1,8 @@
 /**
  * How each MCP client is pointed at this server (#246), one snippet per client in the keys its own
  * documentation gives: Claude Code, Codex, Cursor, VS Code, Gemini CLI and OpenCode. The settings screen
- * renders these for the deployment's canonical URL, and docs/MCP.md repeats them for an example
- * URL under a guard, so the two cannot drift.
+ * renders these for the deployment's canonical URL, and docs/MCP.md sends the reader to that screen
+ * rather than repeating them, so there is one copy.
  *
  * The token is read from LIBREDB_MCP_TOKEN wherever the client expands a variable: a name of
  * Studio's own, because Claude Code reads a set of well-known credential variables as empty toward

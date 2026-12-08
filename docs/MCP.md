@@ -1,0 +1,132 @@
+# MCP server
+
+Studio serves the Model Context Protocol at `/api/mcp`, so an AI client of your own reads schemas and runs bounded, read-only statements, each in its engine's own language, on the connections an operator opts in.
+The database credentials stay on the server, and no answer carries them.
+Studio runs no model for MCP: the model runs in your client, so MCP needs no LLM provider.
+MCP is separate from Studio's in-app agent ([AGENT.md](./AGENT.md)); the two share the read-only execution path.
+
+## Enabling it
+
+MCP is off by default and is set by four variables, read on every request:
+
+| Variable | What it sets |
+| --- | --- |
+| `LIBREDB_MCP_ENABLED` | `true`, `on` or `1` serves `/api/mcp`; unset, empty, `false`, `off` or `0` leaves it off; any other value answers every authenticated request with HTTP 500 naming the variable. |
+| `LIBREDB_MCP_URL` | The address clients use: an absolute http or https URL ending in `/api/mcp`, with `BASE_PATH` when one is set, and no user name, password, query or fragment. Every token is bound to it. |
+| `LIBREDB_MCP_TOKEN_LABEL` | Any non-empty value; the token signing key is derived from `JWT_SECRET` under it. |
+| `LIBREDB_MCP_TOKEN_TTL_DAYS` | How many days a token is valid, 1 to 365, 30 by default. |
+
+The npx launcher derives `LIBREDB_MCP_URL` from `--host` and `--port` when it is unset.
+The Helm chart writes all four from `mcp.enabled`, `mcp.url`, `mcp.tokenLabel` and `mcp.tokenTtlDays`, and refuses to render with `mcp.enabled=true` and no URL or label.
+Governance mode, the Kubernetes access review and a sign-in mode other than `local` or `oidc` in `NEXT_PUBLIC_AUTH_PROVIDER` each hold MCP off, whatever the variables say.
+
+## Opting connections in
+
+MCP reaches seed connections only, and only those whose entry says `mcp: true` and whose `roles` admit the role of the caller's token:
+
+```yaml
+version: "1"
+connections:
+  - id: "orders"
+    name: "Orders"
+    type: postgres
+    host: db.internal
+    port: 5432
+    database: orders
+    user: "${ORDERS_USER}"
+    password: "${ORDERS_PASSWORD}"
+    agentUser: "${ORDERS_READER_USER}"
+    agentPassword: "${ORDERS_READER_PASSWORD}"
+    roles: ["admin", "user"]
+    mcp: true
+```
+
+The opt-in is per connection; `defaults.mcp` is refused.
+The seed file refuses `mcp: true` on an engine whose record does not expose it to MCP clients, and on an engine whose record requires a read credential (`agentUser` and `agentPassword`) or read roots (`agentReadRoots`) the entry does not give.
+Where a connection has an agent credential, MCP reads under it.
+Which engines are exposed, and which run statements for MCP clients, is in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md); the seed fields are in [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md).
+
+A connection no MCP read can serve is still listed, with `unavailable` set to a sentence saying what an operator changes.
+After the seed file changes, a client reconnects to read the new tool list.
+
+## Getting a token
+
+A signed-in user mints a token on the MCP settings screen, `/settings/mcp`, which also shows whether MCP is ready and, when it is not, which variable is wrong.
+The screen calls `POST /api/mcp/token`, which:
+
+- mints only for a browser session signed in within the last ten minutes, and answers 403 otherwise;
+- answers 409 with the configuration's problems while MCP is not ready;
+- records the mint in the audit log, then shows the token once.
+
+A token carries its owner's role at minting time and is valid until it expires or the label changes.
+Nothing about a token is stored, so there is no list of tokens and no per-token revocation.
+Changing `LIBREDB_MCP_TOKEN_LABEL` revokes every token at once.
+A token outlives a deleted or disabled account, so to offboard a person, stop them signing in, then change the label once ten minutes have passed.
+A token is a bearer credential: give an https address unless Studio runs on the same computer.
+
+## Tools
+
+`tools/list` holds only the tools the caller's token can use.
+Studio serves these tools on every engine:
+
+| Tool | What it does |
+| --- | --- |
+| `list_connections` | The connections the token's role reaches, paged, with each one's engine, its `read_tool` and, where no read can serve it, `unavailable`. |
+| `inspect_schema` | One connection's schemas, tables, columns and, on request, indexes and foreign keys, paged. |
+
+Each statement tool comes from the statement language a provider package declares for its engine, and is listed only while a connection the token reaches is served by it.
+A connection's `read_tool` names the statement tool that serves it, or is null where `inspect_schema` is the only read.
+Each statement tool's description and input schema state its language, its forms and its bounds.
+
+## Client configuration
+
+The MCP settings screen shows the entry for Claude Code, Codex, Cursor, VS Code, Gemini CLI and OpenCode, filled with this server's address.
+Every entry sends the token as `Authorization: Bearer <token>`, read from the `LIBREDB_MCP_TOKEN` environment variable where the client expands one.
+Studio serves no OAuth metadata, so a client needs that static header.
+
+## Plugin and skill
+
+This repository is also a Claude Code plugin marketplace.
+Its plugin, `plugins/libredb-studio/`, installs a skill that tells the model how to use the tools, and one MCP server entry, `libredb`:
+
+```text
+/plugin marketplace add libredb/libredb-studio
+/plugin install libredb-studio@libredb
+```
+
+Claude Code asks for the MCP address and the token, and keeps the token in its credential store.
+Use the plugin or a manual `libredb` entry, not both.
+Another host that reads skills takes the directory `plugins/libredb-studio/skills/libredb-studio/`.
+The plugin's [README](../plugins/libredb-studio/README.md) is its privacy statement.
+
+## Limits
+
+- One request is one JSON-RPC message: a batch is refused.
+- A statement read answers at most `max_rows` rows, 100 by default and 500 at most, and every answer is at most 32 KiB; `truncated` and the answer's `pagination` say how to read on.
+- `list_connections` and `inspect_schema` answer one page at a time; when `has_more` is true, pass `next_offset` as `offset`.
+- `timeout_ms` bounds a call, at most 30000 ms and at least 500 ms unless a statement tool's schema states a larger least; a timeout ends the wait, not the read, which may still run on the database.
+- Every `POST` spends one slot of the per-user database rate limit (`RATE_LIMIT_QUERY_MAX` and `RATE_LIMIT_QUERY_WINDOW_SEC`), shared with the user's own sessions.
+- Nothing is written: a write is refused, by the engine's read-only session or by Studio before it is sent.
+  A read can still change state an engine keeps, such as a lock or a billed query; the engine's provider document says where.
+- A value a provider returns as a typed value, such as a binary or a large number, is answered as plain JSON or as a tagged value in the form `@libredb/provider-sdk/values` writes.
+- Every tool call is recorded in the audit log under the token's user: its decision before any provider is reached and its outcome after.
+
+## Troubleshooting
+
+| Status | Meaning |
+| --- | --- |
+| 200 `-32603` | `tools/list` answered with a JSON-RPC internal error: Studio cannot read its seed file; the server log says why. |
+| 307 | A redirect to the sign-in page: the configured address is outside `/api`, so it is not the MCP address. |
+| 400 | A malformed request: invalid JSON, a batch, or a missing or invalid MCP protocol header. |
+| 401 | The token is missing, expired, revoked or minted for another address, or the configured address is not exactly `LIBREDB_MCP_URL`. |
+| 403 | The request's `Origin`, or on a loopback bind its `Host`, is not allowed; a browser-based client needs its origin in `ALLOWED_ORIGINS`. |
+| 404 | MCP is off on that server, or the address is not its MCP address. |
+| 405 | A `GET` or `DELETE`: only `POST` is served. |
+| 413 | The request body is too large. |
+| 415 | The request is not JSON. |
+| 429 | The per-user rate limit is spent; wait as long as `Retry-After` says. |
+| 500 | `LIBREDB_MCP_ENABLED` has an unrecognized value, or the server has no version; the body names which. |
+| 503 | The account store cannot be read, so the token's owner cannot be checked. |
+
+A tool answer that starts with "The database refused or failed the call:" carries the engine's own error.
+An answer saying a statement was refused before it was sent means nothing reached the database.
