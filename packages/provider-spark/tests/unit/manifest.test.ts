@@ -23,6 +23,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyDdl from "../fixtures/legacy-migration-ddl.json" with { type: "json" };
@@ -197,6 +199,28 @@ describe("the manifest", () => {
     expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(legacyCapabilities.capabilities.maintenanceOperations).toEqual([]);
     expect(legacyCapabilities.capabilities.supportsTransactions).toBe(false);
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // No plan reading is stated, so an agent run reads Apache Spark's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan" });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.spark?.planStatement).toBe(planStatement);
+    expect(record.functions?.spark?.renderPlan).toBe(renderPlan);
+  });
+
+  test("the manifest asks no plan beside a run", () => {
+    // EXPLAIN FORMATTED starts no Spark job, but Studio's Spark strategy asked no plan beside an ordinary run, and the
+    // package keeps that: the manifest states no `editor.plan.background`, whose absent reading is false.
+    expect(engine?.editor.plan).not.toHaveProperty("background");
+    expect(engine?.editor.plan).not.toHaveProperty("liveEstimate");
+  });
+
+  test("the execute honours no bound params, so none rides a plan statement", () => {
+    // Studio binds params to a plan statement only for an engine whose execute honours them; every statement the plan
+    // function builds is the statement behind EXPLAIN FORMATTED (./plan.test.ts). The manifest states no `honours`,
+    // whose absent reading is that the execute honours nothing.
+    expect(manifest.calls.console.execute.honours).toBeUndefined();
   });
 
   test("the presentation is Studio's Spark icon and taupe", () => {
