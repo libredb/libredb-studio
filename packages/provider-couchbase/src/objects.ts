@@ -562,7 +562,7 @@ export function functionAddress(model: ComposedObjectModel, path: readonly strin
  * takes this arm. That branch is UNVERIFIABLE on the image this repository runs: Community
  * Edition refuses to create such a function ("Functions of type javascript are only supported
  * in Enterprise Edition", measured verbatim on Server 8.0.2 Community, 2026-09-13), so it is
- * driven by the suite and never by a live cluster. `docs/providers/couchbase.md` says so.
+ * driven by the suite and never by a live cluster.
  *
  * A whitespace-only body takes the same arm, because an empty definition is not a definition.
  * It is not producible on 8.0.2 either: `CREATE FUNCTION f() {   }` is error 3000, a syntax

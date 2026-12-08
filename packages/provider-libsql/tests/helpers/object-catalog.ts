@@ -121,7 +121,7 @@ export const SQLITE_SCHEMA_ROWS: readonly { type: string; name: string; tbl_name
  * NULL on exactly one entry, `index/sqlite_autoindex_badges_1`. That is the only shape in
  * which this engine answers a row with no definition, and the listings exclude every
  * `sqlite_`-prefixed name, so no path the tree produces can address it: the Source read has
- * no reachable refusal here, which Studio's docs/providers/libsql.md stated as a CANNOT at the parent of the move.
+ * no reachable refusal here, which Studio's libSQL provider document stated as a CANNOT at the parent of the move.
  *
  * Captured 2026-09-13 against a self-hosted sqld 0.24.33 (40a151bd 2025-12-19) started from
  * `docker/sqlite-init/02-libsql-object-fixture.sql`.
@@ -417,7 +417,7 @@ function parentKey(parent: string, seq: number): string | null {
  * point of the fake is that they cut the SAME set: the target is derived here once and the
  * four detail statements are answered against it. What this arm cannot see is a rewrite of
  * the SQL itself (standing ruling 5b), which is why the whole method was also run against a
- * live `ghcr.io/tursodatabase/libsql-server:v0.24.33` - see Studio's docs/providers/libsql.md at the parent of the move.
+ * live `ghcr.io/tursodatabase/libsql-server:v0.24.33` - see Studio's libSQL provider document at the parent of the move.
  */
 function bulkRows(sql: string, args: unknown[], catalog: Catalog): Cell | null {
   if (!/WITH described AS/.test(sql)) return null;

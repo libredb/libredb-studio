@@ -1531,8 +1531,7 @@ describe("Trino object containers, listings and detail", () => {
  * listings publish, so every "the two readings agree" assertion compares two answers the
  * provider produced. What a double keyed on statement text cannot see is a rewrite of that
  * text (standing ruling 5b), so the whole method was also run against a live Trino 476
- * holding `docker/trino-init/01-object-fixture.sql`; what that measured is in
- * docs/providers/trino.md.
+ * holding `docker/trino-init/01-object-fixture.sql`.
  */
 describe("Trino bulk column read", () => {
   test("describes every table in a CATALOG, across both its schemas, and each detail is the single read's", async () => {
@@ -1967,8 +1966,7 @@ describe("Trino path ordering", () => {
  *
  * Every payload these drive was captured verbatim from a live trinodb/trino:476 on
  * 2026-09-13 after applying `docker/trino-init/01-object-fixture.sql`, plus one materialized
- * view built on the Hive-metastore cluster `docs/providers/trino.md` writes out in full,
- * because the compose cluster cannot hold one.
+ * view built on a Hive-metastore cluster, because the compose cluster cannot hold one.
  *
  * The population of every per-kind assertion below comes from the DECLARATION and never from
  * a number typed here: a wrong reply column reads as `undefined`, the provider correctly

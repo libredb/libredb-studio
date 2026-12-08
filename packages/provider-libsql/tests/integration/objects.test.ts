@@ -771,7 +771,7 @@ describe("LibSQLProvider object surface (#789)", () => {
  * readings agree" assertion compares two answers the provider produced. What it cannot see
  * is a rewrite of the SQL itself (standing ruling 5b), which is why the whole method was
  * also run against a live `ghcr.io/tursodatabase/libsql-server:v0.24.33` - the measurements
- * and what that run caught are in Studio's docs/providers/libsql.md at the parent of the move.
+ * and what that run caught are in Studio's libSQL provider document at the parent of the move.
  */
 /**
  * The Source read, against the catalog the live server built (#789 Phase 2).

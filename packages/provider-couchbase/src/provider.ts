@@ -1106,8 +1106,7 @@ function sourceRefusal(path: readonly string[], kind: string, unavailable: strin
  * user reading the whole catalog is answered the two `travel` functions and NOT the global
  * one, and a `ro_admin` user is answered zero rows with `"status": "success"`. So a caller
  * who may not see a function meets ABSENCE, indistinguishable from a function that was
- * never created, and the raise is the honest answer to both. `docs/providers/couchbase.md`
- * records it.
+ * never created, and the raise is the honest answer to both.
  *
  * A REFUSED STATEMENT RAISES TOO, through `objectRows`, rather than becoming a refusal
  * part. The read is namespace-wide and says nothing about this object in particular, and
@@ -1166,8 +1165,7 @@ export async function readObjectSource(
   if (body === undefined) {
     // OUR sentence and not the cluster's, declared rather than smuggled: the read SUCCEEDED
     // and the row it answered carries no body, so Couchbase said nothing there is anything
-    // to carry. `docs/providers/couchbase.md` records it as ours and records that this arm
-    // cannot be driven against Community Edition.
+    // to carry. This arm cannot be driven against Community Edition.
     return sourceRefusal(
       path,
       kind,
@@ -1332,7 +1330,7 @@ async function readOverview(reader: CouchbaseMonitoringReader): Promise<Database
  *
  * The absences are ordinary here rather than exotic: `degradeTo` turns an RBAC
  * denial on `/pools/default/buckets/<bucket>/stats` into an empty sample set
- * (`docs/providers/couchbase.md` §3.9), and a bucket that is not a Couchbase
+ * (measured), and a bucket that is not a Couchbase
  * bucket publishes no `ep_*` series at all.
  *
  * A measured 0 is kept in every case: a cold cache with no misses really is at

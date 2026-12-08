@@ -1,6 +1,5 @@
 /**
- * The Test Connection cautions an editor open of Sparkplug B names (docs/providers/CONTRACT.md, clauses M-93 and
- * C-120), each declared as a sentence in the manifest (`cautions` of the engine).
+ * The Test Connection cautions an editor open of Sparkplug B names, each declared as a sentence in the manifest (`cautions` of the engine).
  *
  * `quiet-plant`: the broker answered and the window passed in silence, no birth certificate and no data message on the
  * subscribed filters. NOT AN ERROR, and that is the measured part: the CONNACK came, so the address and the port are

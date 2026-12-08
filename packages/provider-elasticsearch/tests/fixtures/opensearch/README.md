@@ -1,7 +1,7 @@
 # OpenSearch captures
 
 Each capture is what a stock single node answered one request sent raw over HTTP, with no credential and no Studio check in front of it.
-Every node ran with security disabled (`DISABLE_SECURITY_PLUGIN=true`), seeded per section 11.4 of `docs/providers/opensearch.md` (`probe_orders`, `probe_shapes`, `probe_buckets` and the alias `probe_orders_alias`).
+Every node ran with security disabled (`DISABLE_SECURITY_PLUGIN=true`), seeded per section 11.4 of the OpenSearch provider document Studio held before the move (`probe_orders`, `probe_shapes`, `probe_buckets` and the alias `probe_orders_alias`).
 
 ## Write refusals (`<version>/write-refusal/`)
 

@@ -246,7 +246,7 @@ describe("refusals", () => {
       SERVED,
     );
     expect(reviewed.packageRows()[0]?.grants.statementLanguage).toBe(language);
-    // SQL is stated as no statement language data (M-85), so a package row grants it with a null digest.
+    // SQL is stated as no statement language data, so a package row grants it with a null digest.
     expect(() => parseGrantRegister(packageWith({ statementLanguage: "sql" }), SERVED)).not.toThrow();
     // A legacy row's language is Studio's own module, reviewed with Studio's code.
     expect(() =>

@@ -1639,7 +1639,7 @@ const SOURCE_PART_ID = "definition";
  * same class, both MEASURED on 18.4 as in-place replaces: adding `numeric(10,2)` to a parameter
  * already rendered `numeric` left `oid = 16385` with `xmin` moving 754 -> 779. What the refusal
  * must NOT do is state a fork it cannot know, which is what its sentence did until the wave 5
- * measurement, and `docs/providers/postgres.md` carries both directions of the limit.
+ * measurement; both directions of the limit are stated here.
  *
  * WHY THIS IS A SECOND SCANNER AND NOT A SHARED ONE with `trinoFunctionSegmentParts`, which counts
  * nesting and quotes for the same reason: the two scans differ in every dimension that would have
@@ -2019,8 +2019,7 @@ const OBJECT_DETAIL_SQL = withoutMaterializedHint(`
  *
  * The plan COST estimate says the opposite on the small schema, 1301.35 stripped against
  * 1287.54 with the hints, which is why the decision is recorded from ANALYZE and not from
- * the estimate. The commands that rebuild that 200-table schema are in
- * `docs/providers/postgres.md`, so the number is re-runnable rather than asserted.
+ * the estimate.
  *
  * `described` is referenced twice, so PostgreSQL materialises it on its own whatever the
  * hints say and the LIMIT is applied exactly once.
@@ -4742,8 +4741,7 @@ export class PostgresSession {
    * is why the unit is ONE step and why `applyObjectEdit` sends `plan.unit.steps[0].text` in a
    * single parameterless `client.query()`.
    *
-   * WHY `search_path` IS PINNED AT ALL, and the cost, which `docs/providers/postgres.md` carries
-   * in full. MEASURED on 18.4 with `check_function_bodies` at its default `on`: a `LANGUAGE
+   * WHY `search_path` IS PINNED AT ALL, and the cost. MEASURED on 18.4 with `check_function_bodies` at its default `on`: a `LANGUAGE
    * plpgsql` body creates under ANY path, while a `LANGUAGE sql` body and a `BEGIN ATOMIC` body
    * are name-resolved at CREATE time and fail under the wrong one. `pg_proc.proconfig` is NULL for
    * a function that does not declare its own `SET search_path`, so the value the object was
@@ -4848,8 +4846,8 @@ export class PostgresSession {
     //    cannot change anything spends a write path, an audit row and a lock on nothing.
     //
     //    WHAT THIS REFUSAL DOES NOT BUY, corrected after the wave 5 review measured it: it does
-    //    NOT empty the post-condition's false-positive population, which is what this comment and
-    //    `docs/providers/postgres.md` both claimed. `pg_get_functiondef` is a CANONICAL rendering,
+    //    NOT empty the post-condition's false-positive population, which is what this comment once
+    //    claimed. `pg_get_functiondef` is a CANONICAL rendering,
     //    so an edit that differs from the server's bytes and re-renders to the same bytes passes
     //    here. MEASURED on 18.4: a re-indented header with `sql` upper-cased built, applied, and
     //    was reported `applied-elsewhere` and rolled back. The post-condition below now asks

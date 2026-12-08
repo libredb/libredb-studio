@@ -2221,7 +2221,7 @@ describe("a non-admin editor handle has no statement-level file or network reach
 //
 // The denied editor and the agent read-only handle each open with a private temp directory under
 // the operating system's temp directory, which the engine then allow-lists in place of the shared
-// default (docs/providers/duckdb.md section 3.16). These pin where it is made, that it is removed
+// default. These pin where it is made, that it is removed
 // when the handle closes or fails to open, what an unusable temp directory does, and what the
 // handle can still reach because of it.
 // ============================================================================
@@ -4150,7 +4150,7 @@ describe("DuckDB object source", () => {
    * shapes that are facts about the ROW. Measured on v1.5.5: zero `duckdb_tables()` rows,
    * zero of 47 `duckdb_views()` rows, zero `duckdb_sequences()` rows and zero of 136 macros
    * carry a NULL or whitespace-only text, and even `CREATE MACRO no_body() AS NULL` publishes
-   * the four characters `NULL`. So `docs/providers/duckdb.md` states the absence of a refusal
+   * the four characters `NULL`. So the absence of a refusal is stated
    * as a CANNOT. The remaining shapes are facts about the READ, a reply carrying no definition
    * column at all and the driver handing that column back as something other than a text, and
    * no scan of the engine's own rows could have observed either of those. The arms exist

@@ -1,5 +1,5 @@
 /**
- * The deterministic generator of the S3 seed's own sample files (docker/s3/README.md).
+ * The deterministic generator of the S3 seed's own sample files (tests/fixtures/docker/s3/README.md).
  *
  * It writes only what the package's tests/fixtures/s3/preview/ (the committed preview fixtures) does not provide, and
  * last data/SHA256SUMS beside this file, which also holds the derived digest of the multipart object the seed assembles

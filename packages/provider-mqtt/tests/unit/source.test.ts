@@ -1,8 +1,7 @@
 /**
  * A topic's Source tab: the document `mqttSourceDocument` builds from one read of that topic, and the source call that
  * answers it through `serve` of `@libredb/provider-sdk/testing`, so the answer crosses as the contract's frames and is
- * read by the SDK's source checks, the ones Studio's core runs on a source answer (docs/providers/CONTRACT.md, clause
- * C-115).
+ * read by the SDK's source checks, the ones Studio's core runs on a source answer.
  *
  * The transport seam answers a script of the broker's packets, hand-encoded, and opens no socket.
  */
@@ -154,7 +153,7 @@ describe("a topic's Source tab", () => {
   /**
    * A broker delivers a live publish of 0 bytes as a message (a retained one of 0 bytes clears the retained message
    * instead), and a payload may be only whitespace. Neither is a text to show: the source facet never answers an empty
-   * part (docs/providers/CONTRACT.md, clause C-115), so the payload part is the engine's statement of what it read.
+   * part, so the payload part is the engine's statement of what it read.
    */
   test("an empty or blank payload is answered as the engine's statement, never an empty part, and its document passes the served source call's checks", async () => {
     const topic = "plant/line1/empty";

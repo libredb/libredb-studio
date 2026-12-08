@@ -7,8 +7,8 @@
  *
  * Everything below was measured on 2026-09-11 against a live Apache Cassandra 5.0.9
  * (`system.local.release_version`) holding the fixture in
- * `tests/fixtures/docker/cassandra-init/01-object-fixture.cql`. That fixture is committed and the
- * recipe that applies it is in `docs/providers/cassandra.md`, so every claim here can
+ * `tests/fixtures/docker/cassandra-init/01-object-fixture.cql`. That fixture is committed and its
+ * header holds the recipe that applies it, so every claim here can
  * be re-measured rather than trusted.
  *
  * Seven measurements shape this file, and each one produces a wrong tree if forgotten:
@@ -160,8 +160,8 @@ export const CASSANDRA_CONTAINER_LEVELS: ContainerLevels = Object.freeze([
  * id degrades to plain text with no throw and nothing observable. `sql` is the closest
  * registered dialect, so a `CREATE TABLE` renders correctly and CQL-only spellings
  * (`PRIMARY KEY ((a), b)`, `frozen<address>`, a `$$ ... $$` function body) are highlighted as
- * whatever the SQL tokenizer makes of them. `docs/providers/cassandra.md` says so as a
- * limitation rather than implying the text is highlighted as CQL.
+ * whatever the SQL tokenizer makes of them. That is a stated limitation, not a claim that the
+ * text is highlighted as CQL.
  */
 const CASSANDRA_SOURCE_LANGUAGE = "sql" as const;
 
@@ -1402,8 +1402,8 @@ async function resolveOverloadedRow(
  * A FUNCTION'S BODY IS NOT CQL and the part does not pretend otherwise. `DESCRIBE FUNCTION`
  * answers a CQL envelope wrapping a body verbatim in `$$ ... $$`, whose language comes from
  * the catalog (`java` on 5.0). The part's `language` is the kind's declared `sql` because the
- * part IS the envelope, and `docs/providers/cassandra.md` says that plainly rather than
- * implying the body is highlighted correctly.
+ * part IS the envelope, a stated limitation rather than a claim that the body is highlighted
+ * correctly.
  *
  * ABSENCE RAISES AND IT IS THE SERVER'S OWN SENTENCE. Measured on 5.0.9, `DESCRIBE` NAMES THE
  * KIND IT LOOKED FOR in every one of them - "Table 'no_such_table' not found in keyspace
@@ -1480,8 +1480,8 @@ export async function readObjectSource(
  *
  * The refusal sentence is OURS and says so, which is a declared deviation from "the engine's
  * own sentence, unprefixed": there is no engine sentence to carry, because the read SUCCEEDED
- * and the server simply put nothing in the column. `docs/providers/cassandra.md` records both
- * halves - that this is our wording, and that no measured build has produced it.
+ * and the server simply put nothing in the column. Both halves are stated: this is our
+ * wording, and no measured build has produced it.
  */
 function sourcePart(text: string, language: string, limit: number | undefined): ObjectSourcePart {
   if (text.trim() === "") {

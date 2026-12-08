@@ -10,7 +10,7 @@
  * end as it ends, and Db2 rolls back the unit of work of a connection that closes. The errors are the package's own
  * classes (./errors), each carrying the contract kind Studio answers it as, in the legacy provider's words.
  *
- * The driver's known defects are listed in `docs/providers/db2.md` under "Known issues"; the ones
+ * The driver's known defects are probed by `tests/live/db2-known-issues.ts`; the ones
  * 1.0.22 had were fixed in 1.0.24 (gurungabit/db2-node#12) and most of the rest in 1.0.25
  * (gurungabit/db2-node#19 to #25). This class contains what a provider still can:
  *

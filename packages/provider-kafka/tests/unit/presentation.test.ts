@@ -1,5 +1,5 @@
 /**
- * Kafka's presentation, as its manifest states it (docs/providers/CONTRACT.md, clause M-92): the labels, the icon and
+ * Kafka's presentation, as its manifest states it: the labels, the icon and
  * the identity colour Studio drew for it before it moved into this package, so the move took none of its display away.
  * The legacy values are copied here from Studio's tree at the parent of the move (6db7f11c0): `KafkaProvider.getLabels`
  * less its statement language sentence (src/lib/db/providers/stream/kafka/index.ts), the `KafkaIcon` component's shapes

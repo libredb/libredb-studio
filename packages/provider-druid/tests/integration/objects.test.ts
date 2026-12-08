@@ -466,8 +466,7 @@ describe("object surface", () => {
    * answer that decides whether a Source tab can be opened at all.
    *
    * The pairing itself - a declaration and a method that must agree - is the module's:
-   * src/objects.ts exports no source read. Which of the three reasons each kind's absence is,
-   * is in `docs/providers/druid.md` section 6.1.
+   * src/objects.ts exports no source read. Each kind's absence has one of three reasons.
    */
   test("declares no source-bearing kind and implements no source read", async () => {
     const provider = objectProvider();

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The agent's least-privilege user (docs/providers/db2.md section 10.1). Every file in /var/custom runs on every
+# The agent's least-privilege user. Every file in /var/custom runs on every
 # container start, after 01-object-fixture.sh, so this one is idempotent: the operating-system user is created once,
 # and the .sql beside the fixture's runs until AGENT_RO reads APP.ORDERS. That is checked rather than CONNECT, because
 # the fixture check can fail on a start (D160), and the grants on its tables then wait for a start that has

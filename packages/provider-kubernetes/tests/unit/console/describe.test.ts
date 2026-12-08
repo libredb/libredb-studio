@@ -155,7 +155,7 @@ describe("describe", () => {
       SECTION: "Events",
       FIELD: "Events",
       VALUE:
-        "The API server saw an anonymous request, which may not list events in the namespace shop (403 Forbidden): this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field, as docs/providers/kubernetes.md shows.",
+        "The API server saw an anonymous request, which may not list events in the namespace shop (403 Forbidden): this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field.",
     });
   });
 

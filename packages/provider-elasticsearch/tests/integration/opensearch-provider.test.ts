@@ -424,8 +424,7 @@ const CAT_INDICES_BODY = JSON.stringify([
 /**
  * The same listing with one OPEN index and one CLOSED one, so the cluster-wide
  * aggregate has both inputs. Constructed from this product's measured closed-index
- * shape (status word `close`, counts as JSON `null` - docs/providers/opensearch.md
- * §6); the open row is the captured `probe_orders` verbatim.
+ * shape (status word `close`, counts as JSON `null`); the open row is the captured `probe_orders` verbatim.
  */
 const CAT_INDICES_MIXED_BODY = JSON.stringify([
   {
@@ -787,7 +786,7 @@ function defaultReply(path: string, body: Record<string, unknown> | null): Reply
 }
 
 /**
- * What a stock 3.8.0 node seeded per docs/providers/opensearch.md section 11.4 resolves `*` to with the SQL endpoint's
+ * What a stock 3.8.0 node seeded per section 11.4 of the OpenSearch provider document Studio held before the move resolves `*` to with the SQL endpoint's
  * expansion (measured 2026-11-02): visible indices whose names start with a dot among them, and its field
  * capabilities read the same concrete indices.
  */
@@ -1535,8 +1534,7 @@ describe("OpenSearch monitoring", () => {
   });
 
   test("omits the optional size fields for a closed index, which takes the cluster's Data figure away", async () => {
-    // The closed row's shape is this product's own, documented in docs/providers/opensearch.md
-    // §6: the status word is `close` and `docs.count` / `pri.store.size` arrive as JSON null
+    // The closed row's shape is this product's own, measured: the status word is `close` and `docs.count` / `pri.store.size` arrive as JSON null
     // while the listing still names the index. `TableStats.rowCount`, `totalSize` and
     // `totalSizeBytes` are required, so a closed index has nowhere to read but zero there;
     // `tableSize` and `tableSizeBytes` are OPTIONAL and are omitted, because a 0 would be a
@@ -2058,7 +2056,7 @@ describe("OpenSearch object source", () => {
     // Not producible against the compose service: the security plugin is DISABLED there
     // and a bogus Basic header is ignored (measured, HTTP 200), so this drives the shape
     // the transport builds from the one status HTTP itself fixes.
-    // `docs/providers/opensearch.md` says CANNOT rather than reporting around it.
+    // That is stated as a CANNOT rather than reported around.
     const provider = await connectProvider();
     replyFor = (path, body) =>
       path.startsWith("/_ingest/pipeline/") ? { status: 403, body: "" } : defaultReply(path, body);

@@ -114,7 +114,7 @@ const V16 = "[0.1, -0.2, 0.3, 0.4, -0.5, 0.6, 0.7, -0.8, 0.9, 0.1, 0.2, -0.3, 0.
 /**
  * The searches and aggregates the path parity sends to every server, each written in the REST shape: every search
  * kind the console runs, the where operators of each value type, and the aggregate with and without groupBy. A filter
- * by `WithinGeoRange` is left out, since 1.37 counts such an aggregate as 0 (docs/weaviate.md, "Known limitations").
+ * by `WithinGeoRange` is left out, since 1.37 counts such an aggregate as 0 (measured).
  * A search for `article`, which every title holds, scores its matches alike, and a limit below their number picks any
  * of the ties on each server, so those two ask for every one of the 500 articles a filter admits.
  */

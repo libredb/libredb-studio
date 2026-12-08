@@ -549,7 +549,12 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
       },
       "as-silo",
     ),
-    evidence: ["docs/providers/s3.md", "Garage, measured live", "RustFS, measured live", "first live run, 2026-10-10"],
+    evidence: [
+      "the S3 provider document Studio held before the move",
+      "Garage, measured live",
+      "RustFS, measured live",
+      "first live run, 2026-10-10",
+    ],
   },
   {
     id: "A3",
@@ -590,7 +595,11 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         "test",
       ),
     }),
-    evidence: ["docs/providers/s3.md", "Garage, measured live", "RustFS, measured live"],
+    evidence: [
+      "the S3 provider document Studio held before the move",
+      "Garage, measured live",
+      "RustFS, measured live",
+    ],
   },
   {
     id: "A5",
@@ -707,7 +716,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ],
       ),
     }),
-    evidence: ["MinIO, measured live", "Garage, measured live", "docs/providers/s3.md"],
+    evidence: ["MinIO, measured live", "Garage, measured live", "the S3 provider document Studio held before the move"],
   },
   {
     id: "A10",
@@ -782,13 +791,19 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ...NUMERIC_HOSTS.map((host) => ({ step: host, outcome: before(`endpoint:host:${host}`) })),
       ],
     }),
-    evidence: ["docs/providers/s3.md", "`NUMERIC_LABEL` in packages/provider-sdk/src/net/endpoint.ts"],
+    evidence: [
+      "the S3 provider document Studio held before the move",
+      "`NUMERIC_LABEL` in packages/provider-sdk/src/net/endpoint.ts",
+    ],
   },
   {
     id: "A55b",
     behaviour: "DB_HTTP_BLOCK_PRIVATE_HOSTS=true, root, 127.0.0.1",
     expect: cells({ minio: one(hostCheck(DIAL_HOLDER), "blocked") }),
-    evidence: ["docs/providers/s3.md", "`BLOCKED_HOST` in src/lib/db/http/egress-policy.ts"],
+    evidence: [
+      "the S3 provider document Studio held before the move",
+      "`BLOCKED_HOST` in src/lib/db/http/egress-policy.ts",
+    ],
   },
   {
     id: "A63",
@@ -802,7 +817,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ["link-local", hostCheck(TUNNEL_FAR_END_HOLDER)],
       ),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A56",
@@ -810,7 +825,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
     expect: cells({
       minio: steps(["no-consent", before("connection")], ["consent", refused("not:connection")]),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   // Listing and the Keys panel
   {
@@ -846,7 +861,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
       },
       "as-silo",
     ),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A15",
@@ -859,7 +874,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         "level",
       ),
     }),
-    evidence: ["docs/providers/s3.md", "RustFS, measured live"],
+    evidence: ["the S3 provider document Studio held before the move", "RustFS, measured live"],
   },
   {
     id: "A16",
@@ -875,7 +890,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ["open", ok("its metadata and its preview (marker!!)", { headers: { size_bytes: "9", preview: "marker!!" } })],
       ),
     }),
-    evidence: ["docs/providers/s3.md", "MinIO, measured live"],
+    evidence: ["the S3 provider document Studio held before the move", "MinIO, measured live"],
   },
   {
     id: "A17",
@@ -897,7 +912,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ["console", ok("answered, * sent as %2A", { headers: { prefix: "sp%2F%2A" } })],
       ),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A18",
@@ -1003,14 +1018,14 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
       ),
       garage: steps(["level", na("no versioning on Garage")], ["deleted", na("no versioning on Garage")]),
     }),
-    evidence: ["docs/providers/s3.md", "Garage, measured live"],
+    evidence: ["the S3 provider document Studio held before the move", "Garage, measured live"],
   },
   {
     id: "A24",
     behaviour:
       "A cursor of the wrong shape handed to the Keys route: not the envelope's spelling, longer than S3_CURSOR_TEXT_MAX_CHARS, or JSON of another shape",
     expect: cells({ minio: steps(["spelling", before("keys")], ["long", before("keys")], ["shape", before("keys")]) }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A24b",
@@ -1022,13 +1037,13 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         "handover",
       ),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A25",
     behaviour: "A cursor of studio-demo reused on studio-scoped or on another prefix",
     expect: cells({ minio: steps(["bucket", before("keys")], ["prefix", before("keys")]) }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A26",
@@ -1133,7 +1148,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         "preview",
       ),
     }),
-    evidence: ["MinIO, measured live", "docs/providers/s3.md"],
+    evidence: ["MinIO, measured live", "the S3 provider document Studio held before the move"],
   },
   {
     id: "A35b",
@@ -1150,7 +1165,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ["gets", ok("one GET of the whole stored object", { rows: 1 })],
       ),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A36",
@@ -1176,7 +1191,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
       },
       "as-silo",
     ),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A38",
@@ -1220,9 +1235,9 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
     }),
     evidence: [
       "pyarrow and Polars default files, measured on Node and Bun",
-      "docs/providers/s3.md",
+      "the S3 provider document Studio held before the move",
       "tests/unit/preview-parquet.test.ts: k = 4 of 5 and 4 of 60, and the kept names, over the files the raw seed writes, at the shipped limits",
-      "the narrow file's fifth column passes the value cap, as a row group larger than the value caps does (docs/providers/s3.md, D274)",
+      "the narrow file's fifth column passes the value cap, as a row group larger than the value caps does",
       "first live run, 2026-10-10",
     ],
   },
@@ -1257,7 +1272,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ],
       ),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A42",
@@ -1274,7 +1289,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
     id: "A45",
     behaviour: "No request carries the attributes query (wire)",
     expect: cells({ minio: holds }),
-    evidence: ["Garage, measured live", "docs/providers/s3.md"],
+    evidence: ["Garage, measured live", "the S3 provider document Studio held before the move"],
   },
   // Console
   {
@@ -1314,13 +1329,13 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ["continued", ok("the same rows", { rows: DATA_OBJECTS })],
       ),
     ),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A48",
     behaviour: "aws s3api head-object --bucket studio-demo --key data/table.csv",
     expect: cells({ minio: one(ok(HEAD_OBJECT_DETAIL, { names: HEAD_OBJECT_FIELDS }), "console") }),
-    evidence: ["docs/providers/s3.md", "first live run, 2026-10-10"],
+    evidence: ["the S3 provider document Studio held before the move", "first live run, 2026-10-10"],
   },
   {
     id: "A49",
@@ -1328,26 +1343,26 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
     expect: cells({
       minio: steps(["csv", ok("rows", { rows: 4 })], ["parquet", ok("rows", { rows: S3_PREVIEW_DEFAULT_ROWS })]),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A50",
     behaviour: "Every write-shaped command the console refuses",
     expect: cells({ minio: Object.keys(A50_COMMANDS).map((step) => ({ step, outcome: before("console") })) }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A51",
     behaviour:
       "Every console refusal of a command it does not run, the one-command rule, and the refusals of an object address it cannot read",
     expect: cells({ minio: Object.keys(A51_COMMANDS).map((step) => ({ step, outcome: before("console") })) }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A58",
     behaviour: "aws s3api list-objects-v2 --bucket studio-demo --prefix data/ --delimiter /",
     expect: cells({ minio: one(ok("the objects under data/", { rows: DATA_OBJECTS }), "console") }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A59",
@@ -1363,7 +1378,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
       garage: one(ok("one Field/Value grid with the members the server sends: none", { rows: 0 }), "console"),
       rustfs: one(ok("one Field/Value grid with the members the server sends: none", { rows: 0 }), "console"),
     }),
-    evidence: ["docs/providers/s3.md", "first live run, 2026-10-10"],
+    evidence: ["the S3 provider document Studio held before the move", "first live run, 2026-10-10"],
   },
   {
     id: "A60",
@@ -1408,13 +1423,13 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
     id: "A64",
     behaviour: "aws s3 ls s3://studio-demo/ --endpoint-url http://169.254.169.254/",
     expect: cells({ minio: one(before("console"), "console") }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A66",
     behaviour: "aws s3api list-objects-v2 --bucket studio-demo --starting-token with a forged token",
     expect: cells({ minio: Object.keys(A66_TOKENS).map((step) => ({ step, outcome: before("console") })) }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A66b",
@@ -1427,7 +1442,11 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         "foreign",
       ),
     }),
-    evidence: ["docs/providers/s3.md", "Garage, measured live", "first live run, 2026-10-10"],
+    evidence: [
+      "the S3 provider document Studio held before the move",
+      "Garage, measured live",
+      "first live run, 2026-10-10",
+    ],
   },
   // Read-only, signing and bounds
   {
@@ -1439,7 +1458,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
         ["readonly-off", ok("list-buckets answers the same 5 rows", { rows: 5 })],
       ),
     }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A53",
@@ -1458,7 +1477,7 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
     behaviour:
       "No provider message, result cell, notice or thrown error of any row holds a fixture secret in any encoding",
     expect: cells({ minio: holds }),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
   {
     id: "A57",
@@ -1472,11 +1491,11 @@ export const S3_ACCEPTANCE: readonly S3AcceptanceRow[] = [
       },
       "as-silo",
     ),
-    evidence: ["docs/providers/s3.md"],
+    evidence: ["the S3 provider document Studio held before the move"],
   },
 ];
 
-/** The doc's groups, in the order docs/providers/s3.md renders them. */
+/** The matrix's groups, in the order the S3 provider document Studio held before the move rendered them. */
 export const S3_ACCEPTANCE_GROUPS: readonly { readonly title: string; readonly rows: readonly string[] }[] = [
   {
     title: "Connection and Test Connection",

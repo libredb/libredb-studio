@@ -4,8 +4,8 @@
  *
  * WHY THIS EXISTS. The provider was first measured against db2-node 1.0.22, whose defects K1 to
  * K22 were reported upstream as gurungabit/db2-node#12 and fixed in 1.0.24, and moved to 1.0.25,
- * which fixed K4, K15, K16, K17 and K23 (gurungabit/db2-node#19 to #25); docs/providers/db2.md
- * lists what is still PRESENT and what was fixed. Every workaround is a bet that a defect is
+ * which fixed K4, K15, K16, K17 and K23 (gurungabit/db2-node#19 to #25); this probe
+ * reports what is still PRESENT and what was fixed. Every workaround is a bet that a defect is
  * still there, and every lifted one a bet that it stays gone, so a driver bump starts here: run
  * this against the old and the new version and compare the lines. On 1.0.25 the expected report
  * is GONE for every row but K24, and PRESENT for M3, which is not a defect but the reason the
@@ -13,7 +13,7 @@
  * provider no longer guards against. It drives db2-node directly, never the provider, because
  * the question is what the driver does on its own. K23 needs a Db2 user whose password holds
  * ! ^ [ ] and |, named by DB2_K23_USER and DB2_K23_PASSWORD, and reports "not probed" without
- * one; section 13 of docs/providers/db2.md says how to make it.
+ * one; any Db2 user whose password holds those characters will do.
  *
  * It is a REPORT and exits 0 whatever it finds: one line per known issue,
  * `K<n> <short name>: PRESENT | GONE | ERROR <message>`, under a header naming the driver version
@@ -497,8 +497,7 @@ const probes: Array<[string, (c: Client) => Promise<Verdict>]> = [
     "K23 a password holding ! ^ [ ] or | is sent wrongly",
     async () => {
       // Needs a Db2 user whose password holds those characters, which the compose service has
-      // not: DB2_K23_USER names one, and DB2_K23_PASSWORD its password. Section 4 of
-      // docs/providers/db2.md says how to make one.
+      // not: DB2_K23_USER names one, and DB2_K23_PASSWORD its password.
       const user = process.env.DB2_K23_USER;
       const password = process.env.DB2_K23_PASSWORD;
       if (user === undefined || password === undefined) return "PRESENT (not probed: DB2_K23_USER is not set)";

@@ -55,7 +55,7 @@ function isLoopbackHost(host: string): boolean {
 
 /** The legacy provider's sentence for a secret refused in the clear, which never repeats the host (I7). */
 export const PLAINTEXT_REFUSAL =
-  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS (docs/providers/influxdb.md has a TLS recipe for each version), connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
+  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS, connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
 
 /** The refusal of a secret that would travel in the clear, or undefined where it may go. */
 export function plaintextSecretRefusal(connection: {

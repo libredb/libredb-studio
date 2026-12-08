@@ -1,6 +1,6 @@
 version: "1"
 
-# Seed connections for the S3 fixtures of docker/s3/README.md: one per target and principal, for the browser pass and
+# Seed connections for the S3 fixtures of tests/fixtures/docker/s3/README.md: one per target and principal, for the browser pass and
 # agent plan mode (a connection made in the browser cannot be rebuilt on the server for an agent run). Load it with
 # SEED_CONFIG_PATH=packages/provider-s3/tests/fixtures/docker/s3/seed-connections.yaml. Every connection is managed and read-only, and every target is
 # loopback, so none needs allowInsecureAuth. The MinIO, MinIO region, Silo and RustFS passwords are the committed

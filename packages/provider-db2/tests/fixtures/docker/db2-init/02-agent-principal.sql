@@ -3,7 +3,7 @@
 -- creates it. It gets CONNECT and SELECT on two fixture tables, and nothing else.
 --
 -- The agent's check before each statement refuses a user whose groups, roles or PUBLIC hold anything that writes or
--- runs outside the read (docs/providers/db2.md, "The agent user"). A fresh 12.1 database gives PUBLIC exactly these,
+-- runs outside the read (`src/agent-read.ts`). A fresh 12.1 database gives PUBLIC exactly these,
 -- so they are revoked here, from every user of this database: UPDATE on the statistics views, SELECT on the catalog's
 -- distribution statistics, whose COLVALUE column holds stored values of every table's columns, SELECT on the seven
 -- column catalog objects whose HIGH2KEY and LOW2KEY columns hold the second highest and lowest stored value of every

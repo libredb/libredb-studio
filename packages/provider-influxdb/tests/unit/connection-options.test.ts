@@ -35,7 +35,7 @@ const SECRET_FIELD = { influxdb: "Password or token", influxdb3: "Token" } as co
 const SCHEME = { influxdb: "Token", influxdb3: "Bearer" } as const;
 
 const PLAINTEXT =
-  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS (docs/providers/influxdb.md has a TLS recipe for each version), connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
+  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS, connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
 
 /**
  * The open's context as the legacy tests wrote a connection: `ssl` is the SSL / TLS settings, `readOnly` the

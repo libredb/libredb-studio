@@ -1,17 +1,17 @@
 /**
- * The grant register's reader (docs/providers/CONTRACT.md, clauses M-54 and M-84), without the committed register: the
+ * The grant register's reader, without the committed register: the
  * package's root (`./index`) re-exports it and adds the read of `./register.json`, and a module that reads grants from
  * elsewhere, a providers lock's entries among them, imports this one as `@libredb/grant-register/parse` and carries no
  * row of the committed register.
  *
  * A row is keyed by the engine and exactly one of:
  * - `package`: a package's name, version and digest, in the forms of Studio's providers lock, so a new version or
- *   digest of a package has no row until LibreDB reviews it. The digest is the one the lock entry pins (clause C-93),
+ *   digest of a package has no row until LibreDB reviews it. The digest is the one the lock entry pins,
  *   over the package's files as the host walks them, which lists no file mode, so a package version has one digest on
  *   every platform. A row author prints a package's name, version and digest, and each engine's `grammarSha256` and
  *   `languageSha256`, with the repository's key command, `bun run providers:key -- --dir <artifact directory>`. A
  *   package row is never in the committed register; it comes from one place, decided by the directory the package is
- *   admitted from (clause M-84): for a package of Studio's bundled providers directory, each engine's `grants` member
+ *   admitted from: for a package of Studio's bundled providers directory, each engine's `grants` member
  *   in its own manifest, composed by the provider SDK with each member it leaves out written at its none before this
  *   reader reads the row, which boot keys by the verified lock entry's name, version and digest and which
  *   tests/unit/db/register-package-row-census.test.ts holds to the digests of the manifest's own grammar and language
@@ -64,8 +64,8 @@ import schema from "./register.schema.json";
 import { schemaRefusals, where } from "./schema-subset";
 
 /**
- * The SQL family's statement language. An engine that speaks it states no statement language data (CONTRACT.md M-85,
- * the SDK's `statement-language-data-sql`), so a null `languageSha256` is the review of a package row granting it.
+ * The SQL family's statement language. An engine that speaks it states no statement language data (the SDK's
+ * `statement-language-data-sql`), so a null `languageSha256` is the review of a package row granting it.
  */
 const SQL_LANGUAGE = "sql";
 

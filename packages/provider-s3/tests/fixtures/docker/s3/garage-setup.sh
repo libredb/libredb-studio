@@ -1,6 +1,6 @@
 #!/bin/sh
 # Layout, buckets, keys, grants and the local alias of the Garage fixture, through Garage's admin API v2
-# (docker/s3/README.md; request bodies from the v2.4.1 OpenAPI document). Every step reads first and writes only
+# (tests/fixtures/docker/s3/README.md; request bodies from the v2.4.1 OpenAPI document). Every step reads first and writes only
 # what is missing, so a second run changes nothing. POSIX sh in alpine/curl, which carries no jq: values are read
 # with sed from the answers, which api() flattens to compact JSON, and checked to be hex before use.
 #

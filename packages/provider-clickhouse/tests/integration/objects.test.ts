@@ -284,7 +284,7 @@ function literalFor(sql: string, column: string): string | undefined {
  *
  * What it cannot see is a rewrite of the SQL itself (standing ruling 5b), which is why the
  * whole method was also run against a live clickhouse-server 26.7.1.1315 holding
- * `docker/clickhouse-init/01-object-fixture.sql` - see Studio's docs/providers/clickhouse.md at a2b360bb6, the
+ * `docker/clickhouse-init/01-object-fixture.sql` - see Studio's ClickHouse provider document at a2b360bb6, the
  * parent of the switch that deleted it.
  */
 function bulkObjectReply(sql: string): Reply | null {
@@ -1246,7 +1246,7 @@ describe("object surface internals", () => {
  * two readings agree" assertion compares two answers the provider produced. The whole
  * method was also run against a live clickhouse-server 26.7.1.1315 holding
  * `docker/clickhouse-init/01-object-fixture.sql`; what that run measured is in Studio's
- * docs/providers/clickhouse.md at a2b360bb6, the parent of the switch that deleted it.
+ * ClickHouse provider document at a2b360bb6, the parent of the switch that deleted it.
  */
 describe("ClickHouse bulk column read", () => {
   test("describes every table in the folder, and each detail is what the single read answers", async () => {
@@ -1640,7 +1640,7 @@ describe("ClickHouse bulk column read", () => {
 // database: the pretty multi-line spelling, the backquoted column names, the
 // `SETTINGS index_granularity = 8192` the server appends to a MergeTree table nobody
 // typed it on, and the `PASSWORD '[HIDDEN]'` it substitutes for a dictionary's
-// credential. What the live run measured is in Studio's docs/providers/clickhouse.md at a2b360bb6, the parent of the
+// credential. What the live run measured is in Studio's ClickHouse provider document at a2b360bb6, the parent of the
 // switch that deleted it.
 // ============================================================================
 

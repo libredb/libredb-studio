@@ -1,6 +1,6 @@
 #!/bin/sh
 # Garage's RPC secret, admin and metrics tokens and the four key secrets of the S3 fixtures, each 32 random bytes
-# as 64 hex digits, written into <dir> only when missing, mode 0600 (docker/s3/README.md). Garage runs as root in
+# as 64 hex digits, written into <dir> only when missing, mode 0600 (tests/fixtures/docker/s3/README.md). Garage runs as root in
 # its image, so root ownership is what it reads. Never prints a secret.
 #
 #   garage-keys.sh <dir>

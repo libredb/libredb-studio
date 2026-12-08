@@ -1,5 +1,5 @@
 # The last community MinIO server and client, built from their exact release commits, because MinIO
-# publishes no community image any more (docker/minio/README.md). Frozen and unpatched on purpose.
+# publishes no community image any more (tests/fixtures/docker/minio/README.md). Frozen and unpatched on purpose.
 FROM golang:1.24.13-alpine3.22@sha256:3641e0d9b931dc4f2f185dcd669c4679670e9277c8166a838ddb98a2d4389cb5 AS build-minio
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 # RELEASE.2025-10-15T17-29-55Z, by commit so a moved tag cannot change the build.

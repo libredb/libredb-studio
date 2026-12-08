@@ -154,8 +154,8 @@ function tableTypesFor(kind: string): readonly string[] {
  *
  * NOTHING ELSE is excluded, and that is deliberate. A connector may publish a schema of its
  * own - measured, an Iceberg catalog carries `system` holding `iceberg_tables` - and a name
- * denylist is exactly the boundary #424 found cannot be maintained (`docs/providers/duckdb.md`
- * records the same conclusion for a read-only denylist). Those schemas are real and
+ * denylist is exactly the boundary #424 found cannot be maintained (the DuckDB provider reached
+ * the same conclusion for a read-only denylist). Those schemas are real and
  * queryable, so they are listed.
  */
 export function trinoSchemaListSql(catalog: string): string {

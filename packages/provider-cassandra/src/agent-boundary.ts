@@ -45,7 +45,7 @@
  *
  * One write no grant stops is a role changing its own password (`ALTER ROLE <role> WITH PASSWORD`, capture 02), so the
  * agent path sends nothing but one SELECT (`cassandraAgentStatementRefusal`), refused before any session is opened.
- * The other is named in `docs/providers/cassandra.md` as a residual: after a REVOKE the server keeps enforcing the
+ * The other is a stated residual: after a REVOKE the server keeps enforcing the
  * revoked permission from its permission cache for up to `permissions_validity`, while the listing this check reads
  * shows the revoke at once (capture 05). A fresh role, rather than a revoke, is the remedy.
  */

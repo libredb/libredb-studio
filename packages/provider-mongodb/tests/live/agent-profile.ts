@@ -1219,8 +1219,8 @@ const mib = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 
 /**
  * Cursor reads and a near-16 MiB document are refused within the ceiling, under the investigation budget. A near-16 MiB
- * distinct is decoded whole before either budget is read (docs/providers/mongodb.md, and its backlog entry), so its
- * growth is printed for the record rather than held to the ceiling until that entry is closed.
+ * distinct is decoded whole before either budget is read (`src/agent-read.ts`), so its
+ * growth is printed for the record rather than held to the ceiling.
  */
 function checkMemory(server: Server): void {
   for (const key of ["aggregate", "find", "document"]) {

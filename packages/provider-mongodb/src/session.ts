@@ -232,7 +232,7 @@ function isSupportedMaintenance(type: MaintenanceOperation): type is Maintenance
 // the model are the shared ones and the catalog is not a query: `listDatabases` and
 // `listCollections` are COMMANDS, and everything below was measured against a live
 // MongoDB 8.3.9 holding `tests/fixtures/docker/mongodb-init/01-object-fixture.js`. That fixture is
-// committed and the recipe that applies it is in `docs/providers/mongodb.md`, so every
+// committed and its header says how it is applied, so every
 // claim here can be re-measured rather than trusted.
 //
 // WHERE THE 5f SEAM IS ON A COMMAND CATALOG. The rule is that the LISTING must contain
@@ -2577,7 +2577,7 @@ export class MongoDBSession {
     if (rendered === undefined) {
       // OUR sentence and not the server's, and that is declared rather than smuggled: the
       // read SUCCEEDED and the row it answered carried no definition, so MongoDB said
-      // nothing there is anything to carry. `docs/providers/mongodb.md` records it as ours.
+      // nothing there is anything to carry.
       return this.sourceRefusal(
         path,
         kind,

@@ -103,7 +103,7 @@ const FAULT_SENTENCES: Readonly<Record<InfluxqlLexFault, (at: string) => string>
 /** Every sentence the policy answers with. */
 export const INFLUXQL_POLICY_SENTENCES = {
   empty: "There is no statement to run.",
-  flux: "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL; docs/providers/influxdb.md, section Coming from InfluxDB 2.x and Flux, has a translation table.",
+  flux: "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL.",
   boundParameter: "Studio does not send bound parameters; write the value in the statement.",
   into: "SELECT ... INTO writes into a measurement, which Studio does not do.",
   tooLong: (bytes: number): string =>

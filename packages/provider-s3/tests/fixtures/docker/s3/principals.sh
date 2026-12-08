@@ -1,5 +1,5 @@
 #!/bin/sh
-# Users and policies of the S3 fixtures (docker/s3/README.md) on a MinIO-lineage or RustFS server, through mc admin.
+# Users and policies of the S3 fixtures (tests/fixtures/docker/s3/README.md) on a MinIO-lineage or RustFS server, through mc admin.
 #
 #   principals.sh <endpoint>
 #

@@ -152,7 +152,7 @@
                 },
                 {
                   "code": "flux",
-                  "sentence": "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL; docs/providers/influxdb.md, section Coming from InfluxDB 2.x and Flux, has a translation table."
+                  "sentence": "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL."
                 },
                 {
                   "code": "lexical",
@@ -1543,7 +1543,7 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "b0b6ec5ef96728e2e332e13a2946fb7cf5eca99894a9c7a31a627f1dc9d410ba"
+          "languageSha256": "a4805a1c353c5a15e37a54d3c2bc86d52bd9c3bd7808d315a76855d3a013bc9a"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: on 1.x and 2.x the package's InfluxQL read policy (`src/policy.ts`) is the only boundary between a Studio user and `DROP DATABASE`, so it refuses every statement that is not one `SELECT`, `SHOW` or `EXPLAIN` before any request; the route table reaches no write endpoint.",

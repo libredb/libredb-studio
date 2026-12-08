@@ -21,12 +21,12 @@ const LEFT_OUT_TYPE = /^(CLOB|DBCLOB|BLOB)\(/;
 /** Why a left-out column is not read, written after the list of them in the preview's comment. */
 export const DB2_PREVIEW_OMITTED_NOTE =
   "db2-node writes nothing, and reports no error, for an inline edit of a CLOB, DBCLOB or BLOB column, so this " +
-  "preview does not offer one; select such a column in a query of your own to read it (docs/providers/db2.md, K24).";
+  "preview does not offer one; select such a column in a query of your own to read it.";
 
 /** The comment above a preview whose column list was not loaded, so nothing could be projected. */
 export const DB2_PREVIEW_UNPROJECTED_NOTE =
   "The column list is not loaded, so this reads every column; the grid does not edit a CLOB, DBCLOB or BLOB column " +
-  "inline (docs/providers/db2.md, K24).";
+  "inline.";
 
 /**
  * A name as Studio's double quoting wrote it (`identifierQuoting: "double"`): bare where it reads back bare in lower

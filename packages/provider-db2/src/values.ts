@@ -93,7 +93,7 @@ const LARGE_OBJECT_TYPE = new RegExp(LARGE_OBJECT_TYPE_SOURCE);
 /** Why the grid's editor refuses such a column, shown on each of its cells. */
 export const LARGE_OBJECT_EDIT_REASON =
   "Not editable inline: db2-node writes nothing, and reports no error, for a value bound to a CLOB, DBCLOB or " +
-  "BLOB column declared 32768 bytes or longer (docs/providers/db2.md, K24). Change it with an UPDATE of your own " +
+  "BLOB column declared 32768 bytes or longer. Change it with an UPDATE of your own " +
   "that writes the value as a literal.";
 
 /**
