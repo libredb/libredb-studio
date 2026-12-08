@@ -6,7 +6,7 @@ Guidance for Claude Code in this repo — conventions, rules, and gotchas only. 
 
 ## Project Overview
 
-Web-based SQL IDE for cloud-native teams: forty-three external engines, plus the embedded LibreDB store (the type-ids the provider packages' manifests declare, `engines[].id` in `packages/provider-*/libredb-provider.json`, are the engine list, never a prose enumeration), plus AI query assistance.
+Web-based SQL IDE for cloud-native teams: the engines its bundled provider packages declare (the type-ids in `engines[].id` of `packages/provider-*/libredb-provider.json` are the engine list, listed by the generated `docs/DATABASE_PROVIDERS.md`, never a prose enumeration), plus AI query assistance.
 It runs **two ways**, as a standalone Next.js app and as a published npm package, and the two render different chrome, so a UI change verified in one is not verified in the other.
 
 ## Branching & PRs
@@ -41,10 +41,11 @@ bun run test:coverage    # coverage report (merged lcov)
 bun run coverage:check   # enforce the line coverage floors on the merged lcov: 99% of the report, 90% of each package and of src/
 bun run build:lib        # tsup → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
-# drift guards — all four run inside the required "Lint, Typecheck and Build" check:
+# drift guards, all five run inside the required "Lint, Typecheck and Build" check:
 bun run chart:check              # chart version sync guard (#138; CI sets CHART_SYNC_STRICT=1 and fetches origin/main)
 bun run channels:showcase:check  # login channel showcase drift guard (#425)
 bun run readme:check             # localized README drift guard (#317)
+bun run providers:docs:check     # generated provider list and README engine blocks (providers:docs writes them)
 bun run security:check           # security posture drift guard
 # VS Code extension (vscode-extension/, npm; after the root bun install; docs/TOOLCHAIN.md "VS Code extension")
 (cd vscode-extension && npm ci --ignore-scripts && npm run build)   # host and child bundles, metafile checks, notices
@@ -69,7 +70,7 @@ Run the required-check gate set locally before claiming done. [`.github/workflow
 (cd vscode-extension && npm ci --ignore-scripts) \
   && bun run format && bun run lint && bun run typecheck && bun run knip \
   && bun run chart:check && bun run channels:showcase:check \
-  && bun run readme:check && bun run security:check \
+  && bun run readme:check && bun run providers:docs:check && bun run security:check \
   && bun run test && bun run build
 ```
 
@@ -80,7 +81,7 @@ A clean local pass is still not a guarantee: the same job also runs `build:lib`,
 ## Architecture
 
 - **DB drivers:** the two build configs do NOT externalize the same set, so read [`next.config.ts`](next.config.ts) and [`tsup.config.ts`](tsup.config.ts) rather than any prose list. A driver one build bundles is not always harmless: bundling rewrote a driver's `__dirname` to `/ROOT/...`, so its native addon could never load until #538 made that driver external. The storage layer's SQLite driver is `better-sqlite3`, Studio's own and no provider's.
-- **Layout:** `docs/ARCHITECTURE.md` is the map, `docs/API_DOCS.md` the route reference and `docs/PROVIDER_HOST.md` Studio's side of a provider package. The provider contract `docs/providers/CONTRACT.md` is parked outside the repository at `../parked-docs/` and is rewritten from scratch in M18b (#3320), so until then no change writes a contract clause. The documents engine switches edited are parked there too until M18b writes the documentation end to end (owner, 2026-12-04): `docs/AGENT.md`, `docs/DATABASE_PROVIDERS.md`, `docs/FEATURES.md`, `docs/MCP.md`, `docs/PROVIDER_IMPORTS.md`, `docs/providers/` and `docs/editor/`, each at its repository path under `../parked-docs/` (`docs/AGENT.md` is `../parked-docs/docs/AGENT.md`), with the restore rule in `../parked-docs/README.md` and the tests parked with them in `../parked-docs/parked-tests-2026-12-04.md`. A citation of a parked document's repository path in code, a docblock, a runtime message, a YAML comment or a test title names that copy and stays as written; no change edits a parked document, links one from a tracked file, or adds a test that reads one. Key dirs: `packages/provider-<name>` (the provider packages), `src/lib/db` (the engine-neutral database layer), `src/lib/llm`, `src/lib/storage`, `src/workspace` + `src/exports` (the npm-package library surface), `src/proxy.ts` (RBAC middleware).
+- **Layout:** `docs/ARCHITECTURE.md` is the map, `docs/API_DOCS.md` the route reference and `docs/PROVIDER_HOST.md` Studio's side of a provider package. The provider contract `docs/providers/CONTRACT.md` is parked outside the repository at `../parked-docs/` and is rewritten from scratch in M18b (#3320), so until then no change writes a contract clause. The documents engine switches edited are parked there too until M18b writes the documentation end to end (owner, 2026-12-04): `docs/AGENT.md`, `docs/FEATURES.md`, `docs/MCP.md`, `docs/PROVIDER_IMPORTS.md`, `docs/providers/` and `docs/editor/`, each at its repository path under `../parked-docs/` (`docs/AGENT.md` is `../parked-docs/docs/AGENT.md`), with the restore rule in `../parked-docs/README.md` and the tests parked with them in `../parked-docs/parked-tests-2026-12-04.md`. A citation of a parked document's repository path in code, a docblock, a runtime message, a YAML comment or a test title names that copy and stays as written; no change edits a parked document, links one from a tracked file, or adds a test that reads one. Key dirs: `packages/provider-<name>` (the provider packages), `src/lib/db` (the engine-neutral database layer), `src/lib/llm`, `src/lib/storage`, `src/workspace` + `src/exports` (the npm-package library surface), `src/proxy.ts` (RBAC middleware).
 
 ### Rules & patterns
 
