@@ -130,9 +130,10 @@ export USER_PASSWORD="${USER_PASSWORD:-build}"
 echo "==> Building standalone server (version ${VERSION}, ${OS}-${ARCH})"
 # next build type-checks the whole tree, and on a fresh checkout that outgrows the default heap of
 # the smaller release runners: the 0.18.0 tag stopped on macos-14 and macos-15-intel with "JavaScript
-# heap out of memory" at about 2 GB. Raised for the build only; the smoke test below starts the server
+# heap out of memory" at about 2 GB, and on 2026-12-08 the Linux runner's build outgrew 6 GB. Raised for
+# the build only (tests/unit/ci-node-heap.test.ts says why 8 GB); the smoke test below starts the server
 # with the defaults a user gets.
-NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=6144" NEXT_TELEMETRY_DISABLED=1 DOCKER_BUILD=true bun run build
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" NEXT_TELEMETRY_DISABLED=1 DOCKER_BUILD=true bun run build
 
 if [ ! -f .next/standalone/server.js ]; then
   echo "Standalone output missing (.next/standalone/server.js) - is DOCKER_BUILD=true wired in next.config.ts?" >&2

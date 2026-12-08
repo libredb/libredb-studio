@@ -86,7 +86,7 @@ BUILD=$(dirname "$CHECKOUT")/wt-basic-e2e-build
 avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo); [ "$avail" -ge 14 ] || { echo "only ${avail} GiB free"; exit 1; }
 flock "$CHECKOUT/.team/fullsuite.lock" \
   systemd-run --user --scope -p MemoryMax=20G -p MemorySwapMax=0 \
-  bash -c 'cd "$1" && bun install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=6144 bun run build' _ "$BUILD"
+  bash -c 'cd "$1" && bun install --frozen-lockfile && bun run build' _ "$BUILD"
 ```
 
 Drop the `flock` when the checkout has no `.team/` directory.
