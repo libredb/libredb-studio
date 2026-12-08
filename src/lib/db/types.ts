@@ -665,7 +665,6 @@ export function offersSchemaDiagram(
  */
 export type ExplainFormat =
   | "trino-json"
-  | "duckdb-json"
   | "databend-text"
   | "bigquery-dryrun"
   | "snowflake-json"
