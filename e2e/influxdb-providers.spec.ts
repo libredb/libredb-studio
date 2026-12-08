@@ -4,7 +4,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /** The plaintext refusal as the user reads it, the provider package's `PLAINTEXT_REFUSAL` (its src/plaintext.ts). */
 const PLAINTEXT_REFUSAL =
-  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS (docs/providers/influxdb.md has a TLS recipe for each version), connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
+  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS, connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
 
 /**
  * Gate 5 for the two InfluxDB connection types (InfluxDB spec, SPEC-delivery D), one spec for the pair as
