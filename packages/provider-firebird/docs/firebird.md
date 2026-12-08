@@ -5,7 +5,7 @@ The manifest, `libredb-provider.json`, is the source of every fact it states; th
 
 ## Versions
 
-The package was measured on Firebird 5.0.4, the image `database-compose.yml` pins as its `firebird` service.
+The package was measured on Firebird 5.0.4, the official image `firebirdsql/firebird:5.0.4`.
 Its catalog reads use columns Firebird has from version 3 on.
 
 ## Connection
@@ -66,4 +66,5 @@ That would be a write a read-only run cannot undo, so Studio grants neither path
 
 The package's tests run against a stand-in of the driver.
 The checks against a real server are under `tests/live/`, each with its run instructions in its docblock.
-The compose service takes the server's password from `FIREBIRD_PASSWORD` and has none committed.
+They ran against that image started with `FIREBIRD_USER`, `FIREBIRD_PASSWORD`, `FIREBIRD_DATABASE=libredb.fdb` and `FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8`, and with the package's `tests/fixtures/docker/firebird-init/` mounted at `/docker-entrypoint-initdb.d`, which the image runs once as that user on a new database.
+No password is committed: choose one, since the image refuses to start with `FIREBIRD_USER` set and `FIREBIRD_PASSWORD` empty.

@@ -8,7 +8,9 @@
  * A link is an inline Markdown link, `[text](target)`; it is relative when its target has no URL scheme. A specifier
  * is read wherever the text names `@libredb/provider-sdk`, its subpath ending at the last letter, digit, `_` or `-`,
  * so a full stop that ends a sentence is not read as part of it. The guide's entry point table is the table under its
- * heading "Entry points": each row's first cell is one specifier in backticks.
+ * heading "Entry points": each row's first cell is one specifier in backticks. Its row for the package root names, as
+ * specifiers, exactly the module entries (every exports key but the root and the JSON files) one of whose runtime
+ * exports the root does not re-export as the same value.
  *
  * The test compares text only, so it reaches the same step on Linux, macOS and Windows.
  */
@@ -68,6 +70,13 @@ function entryPointTableSpecifiers(text: string): string[] {
   return specifiers;
 }
 
+/** The second cell of the guide's entry point table row for the package root, `@libredb/provider-sdk`. */
+function rootRowDescription(text: string): string {
+  const row = text.split("\n").find((line) => line.startsWith(`| \`${SDK_NAME}\` |`));
+  expect(row).toBeDefined();
+  return (row as string).split(" | ")[1] as string;
+}
+
 describe("the SDK's documents", () => {
   test("every relative link of the SDK's two documents names the other document", () => {
     for (const name of DOCUMENTS) {
@@ -93,6 +102,24 @@ describe("the SDK's documents", () => {
         unknown: [...new Set(named)].filter((specifier) => !keys.has(keyOf(specifier))),
       }).toEqual({ document: name, unknown: [] });
     }
+  });
+
+  test("the guide's package root row names exactly the module entries the root does not re-export", async () => {
+    const manifest = JSON.parse(readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf8")) as {
+      exports: Record<string, string>;
+    };
+    const root = (await import(path.join(PACKAGE_ROOT, manifest.exports["."] as string))) as Record<string, unknown>;
+    const notReExported: string[] = [];
+    for (const [key, file] of Object.entries(manifest.exports)) {
+      if (key === "." || file.endsWith(".json")) continue;
+      const entry = (await import(path.join(PACKAGE_ROOT, file))) as Record<string, unknown>;
+      if (Object.keys(entry).some((name) => root[name] !== entry[name])) notReExported.push(key);
+    }
+
+    expect(notReExported.length).toBeGreaterThan(0);
+    expect([...new Set(specifiersNamed(rootRowDescription(documentText(GUIDE))))].map(keyOf).sort()).toEqual(
+      notReExported.sort(),
+    );
   });
 
   test("every exports key is named by the guide's entry point table", () => {

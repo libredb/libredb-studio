@@ -28,7 +28,8 @@ build.mjs                the build the "build" script runs
 ```
 
 `package.json` names the package and its version, both of which become path segments of the directory Studio reads it from.
-Its `build` script is `node <file>` for a JavaScript module the package holds, which takes `--outdir <absolute directory>` and writes the bundle there.
+Its `build` script is any command that takes `--outdir <absolute directory>` and writes the bundle there; the pack step runs it with Bun's shell from the package's directory.
+Studio's own provider packages hold their build to `node <file>` for a JavaScript module the package holds, a rule of Studio's repository and not of the pack step.
 The package declares the SDK and its drivers as its own dependencies; Studio installs none of them for it.
 
 ## 2. Start from the smallest manifest
@@ -149,7 +150,8 @@ Test against a real server as well: the manifest states what the engine does, an
 ## 7. Install it in Studio
 
 1. Place the artifact in a providers directory as `<name>/<version>/`, or `@<scope>/<name>/<version>/` for a scoped name.
-   In a checkout of Studio, `bun scripts/providers-pack.ts --out <directory> <package directory>` runs your build and places the artifact with the checks admission runs.
+   In a checkout of Studio, `bun scripts/providers-pack.ts --out <absolute directory> <absolute package directory>` runs your build and places the artifact with the checks admission runs.
+   Both paths are absolute, and the output directory already exists outside the checkout; the command refuses a relative path with exit code 2.
 2. Write the directory's lock, which pins every file by its SHA-256 digest: `npx @libredb/studio providers lock --dir <absolute directory>`.
    Write it again after every change in the directory.
 3. Start Studio with `LIBREDB_PROVIDERS_DIR` set to the directory.
@@ -162,11 +164,10 @@ The grammar and language digests a grant row names are the ones `engineDigests` 
 ## Entry points
 
 Import the SDK by these specifiers only.
-The package root carries every entry but the testing and gRPC ones.
 
 | Specifier | What it holds |
 |---|---|
-| `@libredb/provider-sdk` | Every entry below but the testing and gRPC ones. |
+| `@libredb/provider-sdk` | Every export of the module entries below except `@libredb/provider-sdk/manifest-schema`, `@libredb/provider-sdk/grpc` and `@libredb/provider-sdk/testing`; the two JSON files are read by their own specifiers. |
 | `@libredb/provider-sdk/manifest` | The manifest types, the schema digest, the validator and its refusals. |
 | `@libredb/provider-sdk/manifest.schema.json` | The manifest's JSON Schema, which the validator compiles. |
 | `@libredb/provider-sdk/smallest-manifest.json` | The smallest valid manifest, the starting point of a new package. |

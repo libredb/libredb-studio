@@ -46,7 +46,7 @@ A refusal names its rule and a JSON Pointer, never a value of the manifest; `SCH
 Its top-level members:
 
 - `contract`: section 1.
-- `runtime`: `entry`, the bundle's package-relative path; `env`, every environment variable the package reads, each with its purpose; and the optional `native`, `stateDirectory` and `metadataEndpoint`.
+- `runtime`: the required `entry`, the bundle's package-relative path, and the optional `env`, every environment variable the package reads, each with its purpose, `native`, `stateDirectory` and `metadataEndpoint`.
 - `calls`: what the package's code answers beyond the mandatory calls, a fact of the package and not of an engine (section 5).
 - `engines`: one declaration per engine the package serves, at most 64, each engine id unique.
 - `compatibility`: the products the package was measured against, each naming a declared engine, its versions and the versions tested.
@@ -169,17 +169,34 @@ Whether a client receives the package's words is the engine's grant (`ownWords`)
 
 ## 10. What a host refuses
 
+A host does not start when a providers directory is missing, it or its lock cannot be read, or the lock is not in its format (`PROVIDER_LOCK_INVALID`): it names the lock and the rule and exits.
+
 At boot, before any of the package's code runs, a host refuses a package whose:
 
+- directory resolves outside the providers directory, holds a symbolic link or an entry that is neither a file nor a directory, or whose `runtime.entry` is not a regular file of it (`PROVIDER_PATH_OUTSIDE`);
 - files do not match its lock entry (`PROVIDER_DIGEST_MISMATCH`);
+- `package.json` name or version, or manifest engine ids or entry, differ from what its lock entry names (`PROVIDER_IDENTITY_MISMATCH`);
+- engine id or package name another admitted package already holds (`PROVIDER_ID_COLLISION`);
 - contract is not the host's (`PROVIDER_CONTRACT_UNSUPPORTED`);
 - manifest the validator refuses, or that names a query, editor or formatter language or a shared SQL writing function the host does not hold (`PROVIDER_SCHEMA_INVALID`);
-- engine id or package name another admitted package already holds (`PROVIDER_ID_COLLISION`);
 - entry is not an ES module, or whose files include a TypeScript file (`PROVIDER_MODULE_FORMAT`);
 - import closure leaves the package (`PROVIDER_LOAD_FAILED`);
 - native addons the directory does not admit (`PROVIDER_NATIVE_UNSUPPORTED`).
 
-Then it imports the entry and refuses a record whose import throws (`PROVIDER_LOAD_FAILED`), whose manifest differs from the file, or that `checkProviderModule` refuses (`PROVIDER_RECORD_INVALID`).
+Then it imports the entry and refuses a record whose import throws or passes its deadline (`PROVIDER_LOAD_FAILED`), whose manifest differs from the file, or that `checkProviderModule` refuses (`PROVIDER_RECORD_INVALID`).
+
+Last, it reads every admitted package together with the host's own catalog, and refuses as `PROVIDER_CATALOG_CONFLICT` each package that, against the host's catalog or another admitted package:
+
+- serves the same engine id;
+- states the same fence alias, or a fence alias that is another package's engine id;
+- states a query dialect, a tab type or an editor language under the same name with another value; a name the host holds must be stated exactly as the host holds it;
+- is granted a statement language the host holds or another engine is granted, or one whose MCP statement tool has the name of another's;
+- states the same paste URL scheme, or a paste prefix that is a prefix of another package's or starts with it;
+- states the same state directory name or environment variable.
+
+So every name a package declares in these places is its own, unless it states a shared editor fact exactly as every other holder does.
+Every package of such a conflict is refused, a package the host's own distribution ships included.
+
 A refused package serves no engine; the host logs the reason and keeps running.
 
 At each call, a host refuses a request the session does not offer before the package is called, and an answer outside its form after.
