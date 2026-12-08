@@ -18,7 +18,7 @@ const smoke = script.slice(smokeStart);
 describe("the standalone payload build", () => {
   test("raises the Node heap for next build, keeping any NODE_OPTIONS the caller set", () => {
     expect(build).toMatch(
-      /NODE_OPTIONS="\$\{NODE_OPTIONS:\+\$NODE_OPTIONS \}--max-old-space-size=6144"[^\n]* bun run build\n/,
+      /NODE_OPTIONS="\$\{NODE_OPTIONS:\+\$NODE_OPTIONS \}--max-old-space-size=8192"[^\n]* bun run build\n/,
     );
   });
 
