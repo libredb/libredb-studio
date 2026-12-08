@@ -1,5 +1,5 @@
 /**
- * The host's reading of the session state a transaction answers (docs/providers/CONTRACT.md, clauses C-57 and C-58).
+ * The host's reading of the session state a transaction answers.
  *
  * Every `console.transaction` answer carries `sessionState`, the state of the session after the call, and only a begin
  * may carry `stateReported`, whether the server reported the transaction state; every answer to a statement sent with

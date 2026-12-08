@@ -1,6 +1,6 @@
 /**
  * One deadline and a signal that aborts at it, no call started after either ended, and the host's wait that ends at
- * the signal while the abandoned answer keeps its handler (docs/providers/CONTRACT.md, clauses C-26 to C-28).
+ * the signal while the abandoned answer keeps its handler.
  *
  * The only timers are the deadline signals of the first title, waited on through their abort event. Every other case
  * uses a deadline already past or one an hour ahead, and every answer is a promise the test settles itself, so no

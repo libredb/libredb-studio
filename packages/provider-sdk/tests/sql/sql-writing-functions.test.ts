@@ -1,5 +1,5 @@
 /**
- * Studio's shared SQL writing functions (docs/providers/CONTRACT.md, clause S-16): the SDK exports one function under
+ * Studio's shared SQL writing functions: the SDK exports one function under
  * each name its vocabulary lists, and `binaryText`, the byte text the binary forms cut their hex from. Each case is
  * labelled by the function's vocabulary name; the expected text is what Studio's SQL writing writes today.
  */

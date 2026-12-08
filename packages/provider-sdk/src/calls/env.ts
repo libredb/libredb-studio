@@ -1,5 +1,5 @@
 /**
- * A package's declared environment (docs/providers/CONTRACT.md, clause M-22).
+ * A package's declared environment.
  *
  * A package reads an environment variable only through `ctx.env.get`, and only one its manifest declares in
  * `runtime.env`, so every setting a package reads is listable before its code runs. There is no denylist and no

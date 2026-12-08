@@ -1,6 +1,5 @@
 /**
- * The byte budgets, the row measure, the batch holder for rows already in memory and the result pump
- * (docs/providers/CONTRACT.md, clauses C-13 to C-16).
+ * The byte budgets, the row measure, the batch holder for rows already in memory and the result pump.
  *
  * The sources here are plain objects over arrays, honest (`rowsSource`) or scripted to answer what a source should not.
  * A row the pump measures once is told by its cells' reads: a row behind `counted` records every index read of it.

@@ -1,5 +1,5 @@
 /**
- * The result pump cannot be pulled forever (docs/providers/CONTRACT.md, clause C-15), proven where a failure is bounded.
+ * The result pump cannot be pulled forever, proven where a failure is bounded.
  *
  * A pump without its guards would pull a source that never progresses forever, or hold the rows of a source that
  * never ends until the heap is gone. So neither case runs in this process: each runs in a Node child, as production

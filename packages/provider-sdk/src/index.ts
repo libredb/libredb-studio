@@ -1,5 +1,5 @@
 /**
- * `@libredb/provider-sdk`: the provider contract of LibreDB Studio (docs/providers/CONTRACT.md). This entry is the whole
+ * `@libredb/provider-sdk`: the provider contract of LibreDB Studio (CONTRACT.md). This entry is the whole
  * contract surface: the manifest (`@libredb/provider-sdk/manifest`), the value codec (`@libredb/provider-sdk/values`),
  * the error record's contract (`@libredb/provider-sdk/errors`), the calls (`@libredb/provider-sdk/calls`), the SQL
  * grammar facts, Studio's shared SQL writing functions, the vocabulary of its shared migration DDL functions, the

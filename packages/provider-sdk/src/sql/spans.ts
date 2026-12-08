@@ -788,7 +788,7 @@ export function hasUnterminatedSpan(sql: string, grammar: SqlGrammar = DEFAULT_S
  * both groups (a wire-compatible server reached through another engine's connection type ends it elsewhere than that
  * engine, as the engine's package states), so no grammar row can settle it, and the caller whose mistake would be a
  * write run unconfirmed or a bound written into a comment treats
- * the text as ambiguous instead (docs/editor/query-optimization.md has the measured engines).
+ * the text as ambiguous instead.
  *
  * The comment is read as running on to the line feed whatever `grammar` declares, which is the reading under which it
  * can hold the carriage return at all. That makes the answer the same in both directions: where the grammar ends the

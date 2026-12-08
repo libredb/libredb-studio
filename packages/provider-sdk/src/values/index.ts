@@ -1,5 +1,5 @@
 /**
- * The value codec: the one form a value takes when it crosses a JSON boundary (docs/providers/CONTRACT.md, Values).
+ * The value codec: the one form a value takes when it crosses a JSON boundary (CONTRACT.md, "8. Values").
  * `ValueTag` is the schema's `$defs/valueTag`, the type generated from it, so the tag list is stated once.
  *
  * Beside the codec, three readers of a value's text: `quoteUnsafeIntegers` and `carriesLossyNumber` find the 64-bit

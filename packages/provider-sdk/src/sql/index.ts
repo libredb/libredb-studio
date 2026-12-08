@@ -1,10 +1,10 @@
 /**
  * The SQL grammar facts: the `SqlGrammar` type and its member types, the compatibility default
- * `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous` (docs/providers/CONTRACT.md, "SQL grammar"); the vocabulary of
- * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types (clause S-16);
+ * `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous`; the vocabulary of
+ * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types;
  * and the functions themselves, one under each name the vocabulary lists, with `binaryText`; and the vocabulary of
  * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
- * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19), and the fills of a dropped default a column
+ * `MIGRATION_DECLINE_FILLS`, and their slot and name types, and the fills of a dropped default a column
  * restatement does not remove, `MIGRATION_REMOVAL_FILLS`; and the slots of each at which a package's engine may name a
  * function of its own, `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`, with the parts a migration
  * function is handed, `MigrationColumn` and `MigrationIndex`.

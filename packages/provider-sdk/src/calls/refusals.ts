@@ -1,7 +1,6 @@
 /**
- * What the host refuses of a call or of its answer (docs/providers/CONTRACT.md, clauses C-9, C-10, C-15, C-17, C-27,
- * C-57, C-62, C-67, C-71, C-78, C-112, C-115, C-117, C-120, M-62 and M-89), of a Test Connection check's answer, and of
- * an agent reading's request and answer.
+ * What the host refuses of a call or of its answer, of a Test Connection check's answer, and of an agent reading's
+ * request and answer.
  *
  * One vocabulary for every such refusal, each naming its rule and a JSON Pointer rooted at the thing it names, stated
  * beside each rule. No refusal and no sentence carries a value of a request, a refinement or a row: a sentence names
@@ -146,7 +145,7 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * requires it or behind an accessor, a key the form cannot have, a list's key that is no index included (`name` the
    * key), a value not of the SDK's object tree types there, a list whose length is no count or that is longer than its
    * bound (its `ANSWER_LIST_MAX`, or a `describeMany` request's limit for its details), a list's first hole,
-   * `needsConfiguration` where C-61 does not allow it, or a value whose reading throws; the pointer is into the answer.
+   * `needsConfiguration` with a `parent` or beside a container, or a value whose reading throws; the pointer is into the answer.
    */
   "tree-answer-unreadable",
   /**
@@ -205,7 +204,7 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    */
   "end-scope-answer-unreadable",
   /**
-   * A read-only execute answer of a session whose engine's declaration states `safeguards.metadataOnly` (clause M-62)
+   * A read-only execute answer of a session whose engine's declaration states `safeguards.metadataOnly`
    * that is not one stated operation's answer: no first result (the pointer `/results`), a first result whose column
    * names are not one stated operation's columns in order (`/results/0/columns`), or a page cell that is a hole, an
    * accessor, or neither null nor of its column's kind (`/rows/<row>/<column>`, `name` the declared column); the
@@ -234,7 +233,7 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    */
   "edit-answer-unreadable",
   /**
-   * An open answer's `cautions` the host reads that are not the cautions the engine's declaration states (clause C-120):
+   * An open answer's `cautions` the host reads that are not the cautions the engine's declaration states:
    * no own data list, or one longer than the declared cautions (the pointer `/cautions`); an item that is a hole, an
    * accessor or no plain record, a key other than `id` and `values` (`name` the key), an `id` that is missing, an
    * accessor, no text, no declared caution's or one an earlier item named; `values` where the caution declares none,

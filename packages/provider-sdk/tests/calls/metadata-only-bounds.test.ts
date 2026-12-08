@@ -1,6 +1,5 @@
 /**
- * The metadata-only rows check reads each cell of a page once, by its own descriptor, and never descends into a cell
- * (docs/providers/CONTRACT.md, clause M-62), proven where a failure is bounded.
+ * The metadata-only rows check reads each cell of a page once, by its own descriptor, and never descends into a cell, proven where a failure is bounded.
  *
  * A check that walked a cell would take 2^200 steps over a name cell built as 200 levels of `[x, x]` over one array per
  * level, and one that read a row through its `get` or more than once would read rows that share one array by

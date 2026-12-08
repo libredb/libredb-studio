@@ -1,5 +1,5 @@
 /**
- * The building blocks every composed agent statement shares (docs/providers/CONTRACT.md, clauses M-67 and M-68): the
+ * The building blocks every composed agent statement shares: the
  * refusal a composer throws and its reason codes, the catalog selector and its validation, the catalog read and plan
  * estimate shapes, and `equalsClause`, which writes a selector's narrowing with the literal writer it is handed.
  *
@@ -100,7 +100,7 @@ export interface AgentCatalogRead {
   };
   /**
    * Declared by an engine whose catalog answers only to a command, never to a SELECT. The statement fence admits such a
-   * command only by identity, on the catalog read alone (clauses M-53 and M-69). A claim, granted only where the
+   * command only by identity, on the catalog read alone. A claim, granted only where the
    * engine's register row grants it as well.
    */
   readonly commandShaped?: true;

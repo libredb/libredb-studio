@@ -1,15 +1,15 @@
 /**
- * The call vocabularies are stated once, in the manifest schema (docs/providers/CONTRACT.md, clause C-4), and the SDK's
+ * The call vocabularies are stated once, in the manifest schema, and the SDK's
  * runtime constants are their copy: `CONSOLE_FACETS` holds the optional console facets `$defs/consoleCalls` declares,
  * and `EXECUTE_REQUEST_FIELDS` the optional request fields `$defs/executeRequestField` names, each in schema order.
- * `READ_ONLY_MODES` names the modes a read-only execute may carry (clause C-78).
- * `TRANSACTION_ACTIONS` names the actions a `console.transaction` request may carry (clause C-57). `OBJECTS_FACETS`
+ * `READ_ONLY_MODES` names the modes a read-only execute may carry.
+ * `TRANSACTION_ACTIONS` names the actions a `console.transaction` request may carry. `OBJECTS_FACETS`
  * holds the object facets `$defs/objectsCalls` declares, and `TREE_ACTIONS` names the actions an `objects.tree` request
- * may carry (clause C-61). `MAINTENANCE_FACETS` holds the maintenance facets `$defs/maintenanceCalls` declares, and
- * `MAINTENANCE_OPERATIONS` the operations `$defs/maintenanceOperation` names (clause C-67). `MONITORING_FACETS` holds
- * the monitoring facets `$defs/monitoringCalls` declares (clause C-71), and `AGENT_READING_PANELS` names, for each
+ * may carry. `MAINTENANCE_FACETS` holds the maintenance facets `$defs/maintenanceCalls` declares, and
+ * `MAINTENANCE_OPERATIONS` the operations `$defs/maintenanceOperation` names. `MONITORING_FACETS` holds
+ * the monitoring facets `$defs/monitoringCalls` declares, and `AGENT_READING_PANELS` names, for each
  * agent reading `$defs/agentReading` names, the monitoring panel of `$defs/monitoringPanels` that serves it, or none
- * for health, which the health call serves (clause C-4). `TEST_CONNECTION_FACETS` holds the Test Connection facets
+ * for health, which the health call serves. `TEST_CONNECTION_FACETS` holds the Test Connection facets
  * `$defs/testConnectionCalls` declares, and `AGENT_FACETS` the agent facets `$defs/agentCalls` declares.
  */
 import { describe, expect, test } from "bun:test";

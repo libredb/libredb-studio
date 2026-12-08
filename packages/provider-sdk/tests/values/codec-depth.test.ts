@@ -1,5 +1,5 @@
 /**
- * The value codec's depth bound (CONTRACT.md V-8) past any stack: a value nested 100,000 deep, and a cyclic one, is
+ * The value codec's depth bound, `MAX_VALUE_DEPTH`, past any stack: a value nested 100,000 deep, and a cyclic one, is
  * refused by the bound with a `ValueCodecError`, on Node, the production runtime, and never overflows the stack.
  *
  * The cases run in a Node child with its old space limited to `HEAP_LIMIT_MIB` and a timeout of `CHILD_TIMEOUT_MS`,

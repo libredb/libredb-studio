@@ -1,5 +1,5 @@
 /**
- * The defensive readers the calls share (docs/providers/CONTRACT.md, clauses C-1, C-10 and C-15).
+ * The defensive readers the calls share.
  *
  * A provider module record, a refinement `open` answers and a batch a result source answers are values a package
  * built, read by the host's copy of the SDK. Each is read here by its own property descriptors: a key a reader needs is read only when it is an own data property, and an accessor is reported

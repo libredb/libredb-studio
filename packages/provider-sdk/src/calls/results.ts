@@ -1,6 +1,5 @@
 /**
- * The byte budgets of a result, the row measure, a batch holder for rows already in memory and the result pump
- * (docs/providers/CONTRACT.md, clauses C-13 to C-16 and C-27).
+ * The byte budgets of a result, the row measure, a batch holder for rows already in memory and the result pump.
  *
  * A result crosses from a provider in batches: the host asks a `ResultSource` for at most so many rows and bytes, and
  * the source answers within that, never splitting a row, so a batch of one row may be larger. A row's size is the

@@ -8,7 +8,7 @@
  */
 
 /**
- * The vocabulary of Studio's shared SQL writing functions (docs/providers/CONTRACT.md, clause S-16): for each function
+ * The vocabulary of Studio's shared SQL writing functions: for each function
  * slot of an engine declaration's `sqlWriting`, the names of the functions Studio holds for every engine alike, which
  * a declaration names at that slot and Studio binds with no engine. A package's engine names only these, but at the
  * slots of `PACKAGE_SQL_WRITING_SLOTS`, where it may also name a function of its own; admission refuses any other name

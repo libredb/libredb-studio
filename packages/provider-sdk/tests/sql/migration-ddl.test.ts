@@ -1,6 +1,6 @@
 /**
- * The vocabulary of Studio's shared migration DDL functions and the fills of a declined change (docs/providers/CONTRACT.md,
- * clause S-19): total over the function slots of `migrationDdl`, which the schema states, each name once per slot in the
+ * The vocabulary of Studio's shared migration DDL functions and the fills of a declined change:
+ * total over the function slots of `migrationDdl`, which the schema states, each name once per slot in the
  * schema's `functionName` form and none of them a slot's own name; and the fills, by every slot but `columnDef`, each in
  * the form of a caution's slot.
  */
