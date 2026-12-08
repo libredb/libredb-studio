@@ -916,6 +916,47 @@ describe("splitStatements: bodies a BEGIN opens and an END closes", () => {
     expect(sqlsOf(splitStatements(`${procedure};\n${NEXT};`, BODIES))).toEqual([procedure, NEXT]);
   });
 
+  test("a sub-routine's declarations are held inside the declarations that declare it", () => {
+    const block = [
+      "EXECUTE BLOCK RETURNS (o INTEGER) AS",
+      "  DECLARE FUNCTION f1 (i INTEGER) RETURNS INTEGER AS BEGIN RETURN i; END",
+      "  DECLARE VARIABLE x INTEGER;",
+      "BEGIN",
+      "  x = f1(1); o = x; SUSPEND;",
+      "END",
+    ].join("\n");
+    const procedure = [
+      "CREATE OR ALTER PROCEDURE p RETURNS (o INTEGER) AS",
+      "  DECLARE FUNCTION f1 (i INTEGER) RETURNS INTEGER AS BEGIN RETURN i + 1; END",
+      "  DECLARE FUNCTION f2 (i INTEGER) RETURNS INTEGER AS",
+      "    DECLARE VARIABLE y INTEGER;",
+      "  BEGIN y = f1(i); RETURN y * 2; END",
+      "  DECLARE VARIABLE x INTEGER;",
+      "BEGIN",
+      "  x = f2(1); o = x; SUSPEND;",
+      "END",
+    ].join("\n");
+
+    expect(sqlsOf(splitStatements(`${block};\n${NEXT};`, BODIES))).toEqual([block, NEXT]);
+    expect(sqlsOf(splitStatements(`${procedure};\n${NEXT};`, BODIES))).toEqual([procedure, NEXT]);
+  });
+
+  test("an AS inside a body opens nothing", () => {
+    const block = [
+      "EXECUTE BLOCK RETURNS (o INTEGER) AS",
+      "  DECLARE FUNCTION f1 RETURNS INTEGER AS DECLARE VARIABLE r INTEGER;",
+      "  BEGIN SELECT a AS b FROM t INTO :r; RETURN r; END",
+      "BEGIN",
+      "  SELECT a AS b FROM t INTO :o;",
+      "  o = f1();",
+      "END",
+    ].join("\n");
+
+    // Were either AS to open declarations, the END after it would leave a level open and the
+    // next statement would be held into the block.
+    expect(sqlsOf(splitStatements(`${block};\n${NEXT};`, BODIES))).toEqual([block, NEXT]);
+  });
+
   test("an AS inside parentheses opens nothing", () => {
     const external = "ALTER PROCEDURE p (a INTEGER = CAST(1 AS INTEGER)) EXTERNAL NAME 'm!p' ENGINE udr";
 

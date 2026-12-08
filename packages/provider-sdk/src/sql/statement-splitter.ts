@@ -293,10 +293,13 @@ class BodyReader {
     }
 
     if (this.rule === "pl-sql" && this.parens === 0) return this.plsqlWord(word, peek);
+    // A body form's declarations open where nothing was opened yet, and again inside open
+    // declarations, where the word starts a sub-routine's own; inside a body or a CASE it is
+    // part of a statement and opens nothing.
     if (
       typeof this.rule === "object" &&
       this.parens === 0 &&
-      !this.opened &&
+      (!this.opened || this.frames.at(-1) === "declare") &&
       word.text === this.rule.declarationsAfter
     ) {
       this.open("declare");

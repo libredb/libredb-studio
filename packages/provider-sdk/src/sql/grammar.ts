@@ -93,7 +93,10 @@ export type ProceduralBlockGrammar = "none" | "trigger-body" | "pl-sql" | Proced
  *   under `none`.
  * - `declarationsAfter` - the word that opens a body's declarations
  *   (`AS DECLARE VARIABLE x INTEGER; BEGIN … END`), read only outside parentheses and
- *   before the first `BEGIN`; left out where declarations hold no `;`.
+ *   before the first `BEGIN`; left out where declarations hold no `;`. Read again inside
+ *   open declarations it opens a sub-routine's own (`DECLARE FUNCTION f AS BEGIN … END`),
+ *   whose `BEGIN` and `END` close only them, so the outer declarations still run; inside
+ *   a body or a `CASE` it opens nothing.
  *
  * Inside a body statement a `BEGIN` and a `CASE` each open one level and an `END` closes
  * one: `END IF` is an `END` that closes a level and an `IF` that starts the body's next
