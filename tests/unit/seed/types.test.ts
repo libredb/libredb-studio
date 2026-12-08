@@ -1375,36 +1375,29 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
-  // Held on PostgreSQL's record crafted so it declares the API key pair among its connection fields and its agent
-  // credential grant names the pair as fields its provider signs in with in preference to a user and password, as
-  // Elasticsearch's package states for its own.
+  // Held on Elasticsearch's package, which declares the API key pair for itself and names both halves as fields its
+  // provider signs in with in preference to a user and password (#3309).
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
-    const superseding = withEngineRecord(SERVING_POSTGRES, "postgres", (engine) => ({
-      ...engine,
-      connection: Object.freeze({
-        ...engine.connection,
-        fields: Object.freeze([...engine.connection.fields, "apiKeyId", "apiKeySecret"]),
-      }),
-      grants: Object.freeze({
-        ...engine.grants,
-        agentCredential: Object.freeze({
-          form: "pair",
-          supersededBy: Object.freeze(["apiKeyId", "apiKeySecret"] as const),
-        }),
-      }),
-    })) as ServerCatalog;
-    const pair = { agentUser: "agent", agentPassword: "${MYSQL_AGENT_PASSWORD}" };
-    installedWhile(superseding, () => {
-      expect(issues("postgres", { ...pair, apiKeyId: "${PG_API_KEY_ID}" })).toEqual([
+    const search = servingCommittedPackages("provider-elasticsearch");
+    expect(search.engines.get("elasticsearch")?.grants.agentCredential?.supersededBy).toEqual([
+      "apiKeyId",
+      "apiKeySecret",
+    ]);
+    const pair = {
+      agentUser: "agent",
+      agentPassword: "${ES_AGENT_PASSWORD}",
+    };
+    installedWhile(search, () => {
+      expect(issues("elasticsearch", { ...pair, apiKeyId: "${ES_API_KEY_ID}" })).toEqual([
         [
           "agentUser",
-          'Seed connection "store" sets an agent credential beside apiKeyId, which the postgres provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
+          'Seed connection "store" sets an agent credential beside apiKeyId, which the elasticsearch provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
         ],
       ]);
-      expect(issues("postgres", { ...pair, apiKeySecret: "${PG_API_KEY_SECRET}" })[0]?.[1]).toContain(
+      expect(issues("elasticsearch", { ...pair, apiKeySecret: "${ES_API_KEY_SECRET}" })[0]?.[1]).toContain(
         "beside apiKeySecret,",
       );
-      expect(issues("postgres", pair)).toEqual([]);
+      expect(issues("elasticsearch", pair)).toEqual([]);
     });
   });
 

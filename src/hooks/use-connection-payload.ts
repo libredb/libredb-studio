@@ -124,12 +124,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The browser never holds it: the managed listing strips it, and a run resolves the seed's own roots on the server,
   // so an editable copy without it is still the seed.
   agentReadRoots: "cosmetic",
-  // The key ID carries its own role descriptors on the cluster, so two connections
-  // differing only here can see different indices - the "changes which catalog it
-  // reaches" test, not an analogy to `user`.
-  // The secret half authenticates but does not itself decide the catalog view.
-  apiKeyId: "resolution",
-  apiKeySecret: "resolution",
   // Whether a connection may connect with no TLS at all (#786): like every transport field
   // below, it decides whether, and how, the connection connects.
   allowInsecureAuth: "resolution",

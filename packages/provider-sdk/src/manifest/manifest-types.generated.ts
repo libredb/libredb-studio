@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4f2e5eb49ab5168a4c66d172a96f67a1857c8b6220fdbcd951147134bb78a7af";
+export const MANIFEST_SCHEMA_SHA256 = "704b80410c9897a0e02bc076f3c58198fe7d6dfab0d0139424ea350276276702";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -762,8 +762,8 @@ export interface SshTunnelRefused {
 
 /** The agent credential a seed connection of the engine may carry, in the form the engine's agent credential form claim names (policy.agentCredentialForm): a user and a password for pair, a user other than the connection's own and its password for dedicated-user, and a password alone for token and service-account-key; left out where it carries none, and refused beside a claim of none. */
 export interface AgentCredential {
-  /** Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused. */
-  readonly supersededBy: readonly FieldName[];
+  /** Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused: each a field of the contract's closed vocabulary or one the engine declares for itself. */
+  readonly supersededBy: readonly (FieldName | DeclaredFieldName)[];
 }
 
 /** A connection field, from the contract's closed vocabulary. Its class is the contract's: each name is in exactly one of secretFieldName, identityFieldName and publicFieldName. */
@@ -780,9 +780,7 @@ export type FieldName =
   | "warehouse"
   | "apiPath"
   | "schema"
-  | "role"
-  | "apiKeyId"
-  | "apiKeySecret";
+  | "role";
 
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is neither one of fieldName nor one of connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
@@ -859,13 +857,7 @@ export type ConnectionRecordMember =
   | "secretFields";
 
 /** The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key. */
-export type SecretFieldName =
-  | "connectionString"
-  | "password"
-  | "privateKey"
-  | "privateKeyPassphrase"
-  | "apiKeyId"
-  | "apiKeySecret";
+export type SecretFieldName = "connectionString" | "password" | "privateKey" | "privateKeyPassphrase";
 
 /** The identity class: another value names another principal or server, so a change of it is a new connection. */
 export type IdentityFieldName = "host" | "port" | "allowInsecureAuth" | "user" | "database" | "apiPath";

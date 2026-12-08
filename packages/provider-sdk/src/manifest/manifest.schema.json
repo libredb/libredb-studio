@@ -2164,10 +2164,17 @@
       "type": "object",
       "properties": {
         "supersededBy": {
-          "description": "Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused.",
+          "description": "Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused: each a field of the contract's closed vocabulary or one the engine declares for itself.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/fieldName"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/fieldName"
+              },
+              {
+                "$ref": "#/$defs/declaredFieldName"
+              }
+            ]
           },
           "uniqueItems": true
         }
@@ -2191,9 +2198,7 @@
         "warehouse",
         "apiPath",
         "schema",
-        "role",
-        "apiKeyId",
-        "apiKeySecret"
+        "role"
       ]
     },
     "declaredFieldName": {
@@ -2368,7 +2373,7 @@
     "secretFieldName": {
       "description": "The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key.",
       "type": "string",
-      "enum": ["connectionString", "password", "privateKey", "privateKeyPassphrase", "apiKeyId", "apiKeySecret"]
+      "enum": ["connectionString", "password", "privateKey", "privateKeyPassphrase"]
     },
     "identityFieldName": {
       "description": "The identity class: another value names another principal or server, so a change of it is a new connection.",

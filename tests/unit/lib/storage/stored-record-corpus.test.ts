@@ -262,9 +262,9 @@ const SINGLE_ENGINE_KAFKA_SEED_IDS = SINGLE_ENGINE_NAMES.flatMap((field) => [
 ]);
 
 /**
- * The engines of the nine that declare their field for themselves so far (#3309): the names they state left core's
- * field vocabulary, so a record of one of them that holds its field is classified only by its package, and another
- * engine's record holding one of the names holds a stray text key.
+ * The nine engines, each of which declares its field for itself (#3309): the names they state left core's field
+ * vocabulary, so a record of one of them that holds its field is classified only by its package, and another engine's
+ * record holding one of the names holds a stray text key.
  */
 const MOVED_TYPES: readonly SingleEngineType[] = [
   "snowflake",
@@ -275,6 +275,7 @@ const MOVED_TYPES: readonly SingleEngineType[] = [
   "cassandra",
   "oracle",
   "mssql",
+  "elasticsearch",
 ];
 
 /** The names the engines of `MOVED_TYPES` declare for themselves, in the capture's order. */
@@ -291,6 +292,13 @@ const holdsOwnMovedField = (record: CorpusRecord): boolean =>
 /** Whether `record` holds a moved name core stored as identity, bound into every sealed value of the record on the base. */
 const holdsMovedIdentityName = (record: CorpusRecord): boolean =>
   movedNamesOf(record).some((name) => (IDENTITY_SINGLE_ENGINE_NAMES as readonly string[]).includes(name));
+
+/** The two of the eleven the base classified secret: a record holding one was captured with the value sealed. */
+const SECRET_SINGLE_ENGINE_NAMES = ["apiKeyId", "apiKeySecret"] as const;
+
+/** Whether `record` holds a moved name core sealed on the base, as it sealed a password. */
+const holdsMovedSecretName = (record: CorpusRecord): boolean =>
+  movedNamesOf(record).some((name) => (SECRET_SINGLE_ENGINE_NAMES as readonly string[]).includes(name));
 
 /** Whether `record` holds a moved name its engine does not declare, a stray text key of the record now. */
 const holdsStrayMovedName = (record: CorpusRecord): boolean =>
@@ -1419,6 +1427,7 @@ describe("the stored records of the eleven connection field names one engine sta
     expect(records.map((record) => record.stored.id)).toEqual([
       "corpus-bigquery",
       "corpus-cassandra",
+      "corpus-elasticsearch",
       "corpus-kubernetes",
       "corpus-mongodb",
       "corpus-mssql",
@@ -1449,6 +1458,9 @@ describe("the stored records of the eleven connection field names one engine sta
       "mssql-every",
       "mssql-empty",
       "seed:mssql",
+      "elasticsearch-every",
+      "elasticsearch-empty",
+      "seed:elasticsearch",
     ]);
     for (const record of records) {
       const id = record.stored.id;
@@ -1460,7 +1472,8 @@ describe("the stored records of the eleven connection field names one engine sta
         omitted: movedNamesOf(record).map((path) => ({ id, path, reason: "engine-unserved" })),
       });
     }
-    // Served again, each keeps its digest, opens its sealed values and reads its field as stored.
+    // Served again, each keeps its digest, opens its sealed values and reads its field as stored, or opens it to the
+    // plaintext the capture hashed where the field is sealed.
     installBundledPackages();
     for (const record of records) {
       const answer = readBack(record);
@@ -1473,7 +1486,15 @@ describe("the stored records of the eleven connection field names one engine sta
       });
       for (const field of movedNamesOf(record)) {
         const value = (answer.opened as unknown as Record<string, unknown>)[field];
-        expect({ id, field, value }).toEqual({ id, field, value: record.stored[field] });
+        if (Object.hasOwn(record.plaintextSha256, field)) {
+          expect({ id, field, value: sha256Tagged(value as string) }).toEqual({
+            id,
+            field,
+            value: record.plaintextSha256[field],
+          });
+        } else {
+          expect({ id, field, value }).toEqual({ id, field, value: record.stored[field] });
+        }
       }
     }
   });
@@ -1522,6 +1543,8 @@ describe("the stored records of the eleven connection field names one engine sta
       "seed:oracle",
       "mssql-every",
       "seed:mssql",
+      "elasticsearch-every",
+      "seed:elasticsearch",
     ]);
     // The agent identity frames the sign-in method and the location tagged at the declared place, before the role,
     // where the base framed both after it: a Snowflake record holding a role beside its sign-in method moves once, and a
@@ -1529,7 +1552,8 @@ describe("the stored records of the eleven connection field names one engine sta
     // list were never in it. The TLS server name leaves its place of its own, now the empty text, for the tagged
     // declared place, so a Kubernetes record holding one moves once, and one with the empty name keeps its identity; the
     // authentication database, the service name and the instance name do the same (A3). The local data center was
-    // never in it.
+    // never in it. The API key id leaves its place of its own, which stays as the empty text, and is framed nowhere, so an
+    // Elasticsearch record holding one moves once, and one with the empty id keeps its identity (A6).
     expect(identityMoved).toEqual([
       "snowflake-every",
       "seed:snowflake",
@@ -1541,39 +1565,9 @@ describe("the stored records of the eleven connection field names one engine sta
       "seed:oracle",
       "mssql-every",
       "seed:mssql",
+      "elasticsearch-every",
+      "seed:elasticsearch",
     ]);
-  });
-
-  test("a record of another engine holding one of the eleven names keeps its digest, opens its sealed values, reads the name as stored and has the base's frames, while the name is core's", async () => {
-    installBundledPackages();
-    for (const id of SINGLE_ENGINE_STRAY_IDS.filter((id) => !holdsStrayMovedName(corpusRecord(id)))) {
-      const record = corpusRecord(id);
-      const field = id.replace(/^postgres-/, "").replace(/-empty$/, "");
-      const answer = readBack(record);
-      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
-        id,
-        digest: record.digest,
-        omitted: [],
-        opened: record.plaintextSha256,
-      });
-      // The base classified each of the eleven names for every engine: the identity four are in the digest, the two API
-      // key halves sealed, and the rest readable.
-      const value = (answer.opened as unknown as Record<string, unknown>)[field];
-      if (Object.hasOwn(record.plaintextSha256, field)) {
-        expect({ id, value: sha256Tagged(value as string) }).toEqual({ id, value: record.plaintextSha256[field] });
-      } else {
-        expect({ id, value }).toEqual({ id, value: record.stored[field] });
-      }
-      expect({ id, inIdentity: Object.hasOwn(JSON.parse(answer.identity), field) }).toEqual({
-        id,
-        inIdentity: (IDENTITY_SINGLE_ENGINE_NAMES as readonly string[]).includes(field),
-      });
-      const frames = { ...(await frameRolesOf(answer.opened)), providerKey: await providerCacheKey(answer.opened) };
-      expect({ id, ...frames }).toEqual({
-        id,
-        ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
-      });
-    }
   });
 
   test("a record of another engine holding a sign-in method, a location, a region, a namespace list or a local data center keeps its digest and opens its password, and has the name omitted as a stray text key, an answer the corpus expects to change (A2)", async () => {
@@ -1581,7 +1575,8 @@ describe("the stored records of the eleven connection field names one engine sta
       (record) =>
         SINGLE_ENGINE_STRAY_IDS.includes(record.stored.id as string) &&
         holdsStrayMovedName(record) &&
-        !holdsMovedIdentityName(record),
+        !holdsMovedIdentityName(record) &&
+        !holdsMovedSecretName(record),
     );
     expect(records.map((record) => record.stored.id)).toEqual([
       "postgres-authMethod",
@@ -1623,6 +1618,52 @@ describe("the stored records of the eleven connection field names one engine sta
         id,
         identityMoved: field === "authMethod" || field === "location",
       });
+    }
+  });
+
+  test("a version 2 record of another engine holding an API key id or secret keeps its digest and opens both its password and the half, which its stored classes seal as a stray text key, an answer the corpus expects to change (A2)", async () => {
+    const records = CORPUS.records.filter(
+      (record) =>
+        SINGLE_ENGINE_STRAY_IDS.includes(record.stored.id as string) &&
+        holdsStrayMovedName(record) &&
+        holdsMovedSecretName(record),
+    );
+    expect(records.map((record) => record.stored.id)).toEqual(["postgres-apiKeyId", "postgres-apiKeySecret"]);
+    installBundledPackages();
+    for (const record of records) {
+      const id = record.stored.id;
+      const [field] = movedNamesOf(record) as [string];
+      const answer = readBack(record);
+      // The base sealed the half as core's secret, never bound it into the identity: the digest is the base's. PostgreSQL
+      // declares no such field, so the store seals it as any other text key of the record, under the same path, and it
+      // opens to the plaintext the capture hashed beside the password, with nothing omitted.
+      expect({ id, identity: answer.identity, digest: answer.digest }).toEqual({
+        id,
+        identity: record.identity,
+        digest: record.digest,
+      });
+      expect({ id, omitted: answer.omitted, password: answer.openedSecrets.password }).toEqual({
+        id,
+        omitted: [],
+        password: record.plaintextSha256.password,
+      });
+      const value = (answer.opened as unknown as Record<string, unknown>)[field];
+      expect({ id, field, value: sha256Tagged(value as string) }).toEqual({
+        id,
+        field,
+        value: record.plaintextSha256[field],
+      });
+      // The fingerprint never framed either half. The provider cache key framed both at places of their own, now the
+      // empty text, so it moves (A5); the agent identity framed the key id at a place of its own, now the empty text, so
+      // it moves for the id and keeps the base's bytes for the secret, which it never framed (A6).
+      const frames = { ...(await frameRolesOf(answer.opened)), providerKey: await providerCacheKey(answer.opened) };
+      const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
+      expect({
+        id,
+        fingerprintMoved: frames.fingerprint !== base.fingerprint,
+        providerKeyMoved: frames.providerKey !== base.providerKey,
+        identityMoved: frames.agentIdentity !== base.agentIdentity,
+      }).toEqual({ id, fingerprintMoved: false, providerKeyMoved: true, identityMoved: field === "apiKeyId" });
     }
   });
 
@@ -1702,7 +1743,7 @@ describe("the stored records of the eleven connection field names one engine sta
     expect(frames.providerKey).not.toBe(base.providerKey);
   });
 
-  test("a record of another engine whose values are version 1 envelopes, holding each of the eleven names, opens its sealed values and reads each name core still classifies with its value", () => {
+  test("a record of another engine whose values are version 1 envelopes, holding each of the eleven names, opens its sealed values and reads each name with its value", () => {
     installBundledPackages();
     const password = randomUUID();
     const values = Object.fromEntries(SINGLE_ENGINE_NAMES.map((field) => [field, `${field}-${randomUUID()}`]));

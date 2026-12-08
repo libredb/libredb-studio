@@ -4,7 +4,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withDeclaredFields } from "../helpers/package-catalog";
+import { withApiKeyPair, withDeclaredFields } from "../helpers/package-catalog";
 import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { DECLARING_ENGINE, publishedDeclaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
@@ -59,14 +59,15 @@ function serviceCatalog(): ClientCatalog {
   ).client;
 }
 
-/** A planted package engine that takes the API key pair. */
+/** A planted package engine that declares the API key pair for itself, as Elasticsearch's package does (#3309). */
 const KEY_PAIR_ENGINE = "acmeimportkeypair";
 
 /** The bundled catalog beside {@link KEY_PAIR_ENGINE}, as the browser reads it. */
 function keyPairCatalog(): ClientCatalog {
   return publishedPlantedClientCatalog([KEY_PAIR_ENGINE], [], {
     [KEY_PAIR_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
+      engine.connection.fields = ["host", "port", "user", "password"];
+      withApiKeyPair(engine);
     },
   }).client;
 }
@@ -236,7 +237,10 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     const { result } = renderForm(null, keyPairCatalog());
     act(() => result.current.setType(KEY_PAIR_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { apiKeyId: "id", apiKeySecret } })));
-    expect(result.current.apiKeySecret).toBe(apiKeySecret);
+    expect([result.current.declaredValues.apiKeyId, result.current.declaredValues.apiKeySecret]).toEqual([
+      "id",
+      apiKeySecret,
+    ]);
     expect(result.current.testResult?.tone).toBe("success");
   });
 

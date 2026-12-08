@@ -467,13 +467,6 @@ export const SeedConnectionSchema = z
     roles: z.array(AllowedRoleSchema).min(1, "At least one role is required"),
     managed: z.boolean().optional(),
     ssl: SSLConfigSchema,
-    // Read by the engine that declares it (#708): an API key pair, preferred over
-    // user/password when both are set. Same silent-strip risk as every field on this schema -
-    // see the note below. The refine below is the type gate: without it a seed of an engine
-    // that does not take the pair validates, is copied through, and the transport would have
-    // dropped it with no error. Refuse at parse instead.
-    apiKeyId: z.string().optional(),
-    apiKeySecret: z.string().optional(),
     schema: z.string().optional(),
     // Read no catalog when this connection opens (#765). Declarable in the seed file
     // because the deployment that ships a 40,000-object owner is the one that knows, and

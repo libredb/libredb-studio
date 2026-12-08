@@ -198,17 +198,13 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *
  * Every field `src/lib/storage/secret-fields.ts` classifies as `secret` has to move this digest
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
- * because this list is hand-kept and the API key pair was once missing from it. The public fields
+ * because this list is hand-kept and a search engine's API key pair was once missing from it. The public fields
  * below (the agent user, what TLS presents and trusts, the auth database, the consent,
  * the warehouse, the role, the tunnel's auth method and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
  *
  * - `password` is the connection's own secret. `connectionString` is NOT here because the
  *   fingerprint already frames it whole, credentials and all.
- * - `apiKeyId` and `apiKeySecret` are who a search engine's connection authenticates as: its
- *   transport sends `Authorization: ApiKey` built from the pair in preference to `user` and
- *   `password` (the `http-transport.ts` of its provider package), so a connection differing
- *   only in either half must not be handed a provider opened with the other.
  * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles and a
  *   provider package's read-only sessions open as (#328). They are an identity, so a connection differing only in them must not be handed a
  *   pool opened as the privileged user.
@@ -262,8 +258,10 @@ async function credentialDigest(
   const tunnel = connection.sshTunnel;
   const framed = [
     connection.password ?? "",
-    connection.apiKeyId ?? "",
-    connection.apiKeySecret ?? "",
+    // Two places core fields once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own, such as a search engine's API key pair, does so in the eleventh part.
+    "",
+    "",
     connection.agentUser ?? "",
     connection.agentPassword ?? "",
     ssl?.mode ?? "",

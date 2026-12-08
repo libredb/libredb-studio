@@ -1009,15 +1009,14 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * declaration, a follow-up does not read its connection as re-pointed. The two fields core framed tagged after the role
  * until their engines declared them (#3309) are framed here too, so a connection holding a role beside one of them is
  * re-pointed once; so are the fields core framed at places of their own until their engines declared them (#3309),
- * whose places stay as the empty text, so a connection holding one is re-pointed once.
+ * whose places stay as the empty text, so a connection holding one is re-pointed once. A search engine's API key id,
+ * framed at a place of its own until its engine declared it secret (#3309), is framed nowhere now, so an edit of the
+ * key id alone keeps the identity; the provider cache key still frames it, so no provider opened with another key is
+ * handed out.
  */
 export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
-  // `apiKeyId` below is the identifier of WHICH pre-configured key is used (this
-  // function's analogue of `user`, see #708 comment below), not the credential;
-  // `apiKeySecret` is the actual secret and is excluded from this hash. This builds
-  // a cache-key fingerprint, not credential storage, so a slow KDF is not the right
-  // tool regardless.
+  // This builds a cache-key fingerprint, not credential storage, so a slow KDF is not the right tool.
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -1033,14 +1032,11 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         "",
         "",
         connection.user ?? "",
-        // A place a core field once held, kept as the empty text for the same reason.
+        // Two places core fields once held, kept as the empty text for the same reason. The second held a search
+        // engine's API key id until its engine declared the pair for itself, secret (#3309): Studio frames no field it
+        // stores as secret here, since the identity is stored, so a connection holding one is re-pointed once.
         "",
-        // The API key id (#708) is this field's analogue of `user`: it
-        // identifies WHICH pre-configured key, and a key carries its own role
-        // descriptors on the cluster, so two connections differing only here can see
-        // different indices. `apiKeySecret` is excluded on the password rule two lines
-        // up - it admits you as that key, it does not decide what the key can see.
-        connection.apiKeyId ?? "",
+        "",
         // A place a core field once held, kept as the empty text so the identity a run stored for any connection keeps
         // its bytes; an engine that frames a field of its own does so at the declared place below.
         "",

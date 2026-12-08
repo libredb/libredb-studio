@@ -94,10 +94,7 @@ describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", ()
         .filter((name) => takers.get(name)?.length === 1)
         .map((name) => [name, takers.get(name)?.[0]]),
     );
-    expect(single).toEqual({
-      apiKeyId: "elasticsearch",
-      apiKeySecret: "elasticsearch",
-    });
+    expect(single).toEqual({});
   });
 
   test("a seed-only refusal writes each value in its place once, a value holding a placeholder or a replacement pattern included", () => {

@@ -47,9 +47,9 @@ describe("FIELD_PROMPTS", () => {
         assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${id} declares ${field}`);
       }
     }
-    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin and Oxia's data servers among the fields an
-    // engine declares for itself, no prompt of the extension's own.
-    for (const field of ["amqpPort", "registerMap", "hostKeyFingerprint", "dataServers"])
+    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin, Oxia's data servers and Elasticsearch's API
+    // key pair among the fields an engine declares for itself, no prompt of the extension's own.
+    for (const field of ["amqpPort", "registerMap", "hostKeyFingerprint", "dataServers", "apiKeyId", "apiKeySecret"])
       assert.equal(Object.hasOwn(FIELD_PROMPTS, field), false, field);
   });
 
@@ -62,8 +62,6 @@ describe("FIELD_PROMPTS", () => {
       database: "Database",
       schema: "Schema",
       connectionString: "Connection string",
-      apiKeyId: "API key ID",
-      apiKeySecret: "API key secret",
       allowInsecureAuth: "Allow credentials without TLS",
       warehouse: "Warehouse",
       apiPath: "API path",
@@ -98,14 +96,7 @@ describe("isMaskedField", () => {
   });
 
   it("masks the credentials and nothing else, whatever the input kind", () => {
-    const masked: ConnectionField[] = [
-      "password",
-      "connectionString",
-      "apiKeyId",
-      "apiKeySecret",
-      "privateKey",
-      "privateKeyPassphrase",
-    ];
+    const masked: ConnectionField[] = ["password", "connectionString", "privateKey", "privateKeyPassphrase"];
     for (const field of masked) assert.equal(isMaskedField(core(field)), true, field);
     for (const field of ["host", "user", "database", "apiPath"] as const) {
       assert.equal(isMaskedField(core(field)), false, field);

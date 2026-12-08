@@ -159,14 +159,49 @@ describe("providerCacheKey frames the warehouse a statement runs on", () => {
   });
 });
 
-describe("providerCacheKey frames the Elasticsearch API key pair", () => {
-  test("two connections differing only in either half, or in having a pair at all, answer different keys", async () => {
-    const paired = await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" });
+/**
+ * Elasticsearch's API key pair, which its package declares as two secret fields of its own (#3309): Studio frames every
+ * field it stores as secret in the provider cache key, and neither in the agent identity.
+ */
+describe("providerCacheKey frames the Elasticsearch API key pair its package declares (#3309)", () => {
+  const SEARCH = servingCommittedPackages("provider-elasticsearch");
+  const search = { ...base, type: "elasticsearch", port: 9200 } as DatabaseConnection;
+  const paired = (apiKeyId: string, apiKeySecret: string) =>
+    ({ ...search, apiKeyId, apiKeySecret }) as DatabaseConnection;
 
-    expect(paired).not.toBe(await providerCacheKey(base));
-    expect(paired).not.toBe(await providerCacheKey({ ...base, apiKeyId: "key-two", apiKeySecret: "secret-one" }));
-    expect(paired).not.toBe(await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-two" }));
-    expect(await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" })).toBe(paired);
+  test("two connections differing only in either half, or in having a pair at all, answer different keys", async () => {
+    const [one, bare, otherId, otherSecret, again] = await inPlaceOfFileCatalog(SEARCH, async () => {
+      expect(SEARCH.engines.get("elasticsearch")?.connection.cacheKeyFields).toEqual(["apiKeyId", "apiKeySecret"]);
+      return [
+        await providerCacheKey(paired("key-one", "secret-one")),
+        await providerCacheKey(search),
+        await providerCacheKey(paired("key-two", "secret-one")),
+        await providerCacheKey(paired("key-one", "secret-two")),
+        await providerCacheKey(paired("key-one", "secret-one")),
+      ];
+    });
+
+    expect(one).not.toBe(bare);
+    expect(one).not.toBe(otherId);
+    expect(one).not.toBe(otherSecret);
+    expect(again).toBe(one);
+  });
+
+  test("an edit of the API key id alone keeps the agent identity and still moves the provider cache key (A6)", async () => {
+    // The agent identity framed the key id at a place of its own until Elasticsearch declared it secret (#3309); Studio
+    // frames no field it stores as secret in the agent identity, so a held inventory read under one key id is served
+    // under another. The provider cache key still frames both halves, so no provider opened with another key is handed
+    // out.
+    const fields = SEARCH.engines.get("elasticsearch")?.connection.agentIdentityFields;
+    expect(fields).toEqual([]);
+    const identity = (connection: DatabaseConnection) => connectionIdentity(connection, fields ?? []);
+    expect(identity(paired("key-one", "secret-one"))).toBe(identity(paired("key-two", "secret-one")));
+    expect(identity(paired("key-one", "secret-one"))).toBe(identity(search));
+    const [one, other] = await inPlaceOfFileCatalog(SEARCH, async () => [
+      await providerCacheKey(paired("key-one", "secret-one")),
+      await providerCacheKey(paired("key-two", "secret-one")),
+    ]);
+    expect(one).not.toBe(other);
   });
 });
 
@@ -220,7 +255,7 @@ describe("providerCacheKey frames every field the connection store classifies as
 
   test("the walk reaches the secrets of all three maps", () => {
     const keys = secretFields.map(({ key }) => key);
-    for (const known of ["password", "connectionString", "apiKeyId", "apiKeySecret", "clientKey", "privateKey"]) {
+    for (const known of ["password", "connectionString", "agentPassword", "clientKey", "privateKey"]) {
       expect(keys).toContain(known);
     }
   });

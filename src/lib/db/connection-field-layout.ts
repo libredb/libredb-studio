@@ -2,10 +2,10 @@
  * The body of the connection dialog for one engine, worked out from its form entry and the field descriptors rather
  * than by the dialog: which rows it draws, in which order, and which fields go behind the Advanced accordion.
  *
- * The order is the engine's own `connectionFields` order, or its `dialogOrder` where it declares one, with three rows placed by rule: the address row where the
- * engine lists its host, the login row where it lists its first credential (first of all where it takes no address,
- * and right after the address row, empty, where it takes no credential), and the API-key pair as one row. A field the
- * engine shows only under a condition (`fieldShownWhen`) leaves its row and is drawn at its own place while the
+ * The order is the engine's own `connectionFields` order, or its `dialogOrder` where it declares one, with two rows
+ * placed by rule: the address row where the engine lists its host, and the login row where it lists its first
+ * credential (first of all where it takes no address, and right after the address row, empty, where it takes no
+ * credential). A field the engine shows only under a condition (`fieldShownWhen`) leaves its row and is drawn at its own place while the
  * condition holds. A field the engine declares for itself (`declaredFields` of its form) is drawn at its own place in
  * that order, never in a row of several fields, or behind the Advanced accordion where its declaration states
  * `dialog.advanced`, which its form composes as the accordion's compact box.
@@ -37,7 +37,7 @@ export type DrawnField = BodyConnectionField | DeclaredFieldName;
 export type ConnectionFormSlot =
   /** The Host box, with the Port box beside it where the engine takes one. */
   | { readonly kind: "address" }
-  /** Fields drawn side by side, under the group's note; may be empty for a group that is always drawn. */
+  /** Fields drawn side by side; may be empty for a group that is always drawn. */
   | {
       readonly kind: "group";
       readonly group: ConnectionFieldGroupName;

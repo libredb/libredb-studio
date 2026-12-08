@@ -296,19 +296,6 @@ export interface DatabaseConnection {
    * refuses a connection a caller supplies that carries it. The editor never reads it.
    */
   agentReadRoots?: readonly string[];
-  /**
-   * An API key pair (#708), on an engine whose connection group declares it, sent as `Authorization: ApiKey
-   * base64(apiKeyId:apiKeySecret)` in preference to `user`/`password` when both halves
-   * are set (each half trimmed first). Half a pair (one field with no other) is not a
-   * shorter key, so it falls back to `user`/`password` rather than sending a key built
-   * from an empty secret. An engine that has not measured the scheme refuses the pair.
-   *
-   * `apiKeyId` is classified `secret` in secret-fields.ts, not `public` the way
-   * `user` is: unlike a name an operator chose, it is one generated, opaque half of a
-   * credential pair, and leaving it readable narrows what a leak has to guess.
-   */
-  apiKeyId?: string;
-  apiKeySecret?: string;
 }
 
 export interface ForeignKeySchema {

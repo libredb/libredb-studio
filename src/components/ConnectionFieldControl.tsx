@@ -11,8 +11,6 @@ import { type ConnectionFormSpec, type DialogField, dialogFieldDescriptor } from
 import type { DrawnField } from "@/lib/db/connection-field-layout";
 import {
   type BodyConnectionField,
-  CONNECTION_FIELD_GROUPS,
-  type ConnectionFieldGroupName,
   type ConnectionFieldIcon,
   type ConnectionFieldTyping,
 } from "@/lib/db/connection-fields";
@@ -316,25 +314,22 @@ export function ConnectionFieldControl<Field extends DrawnField>({
 }
 
 /**
- * A row of fields side by side, a lone field across the whole row, and the group's own note under them. An
- * always-drawn row with none of its fields is drawn empty, so the form keeps the spacing it has always had.
+ * A row of fields side by side, a lone field across the whole row. An always-drawn row with none of its fields is drawn
+ * empty, so the form keeps the spacing it has always had.
  */
 export function ConnectionFieldGroupRow({
   config,
-  group,
   fields,
   values,
   onChange,
   credentialWarning,
 }: {
   readonly config: ConnectionFormSpec;
-  readonly group: ConnectionFieldGroupName;
   readonly fields: readonly BodyConnectionField[];
   readonly values: Readonly<Partial<Record<BodyConnectionField, string>>>;
   readonly onChange: (field: BodyConnectionField, value: string) => void;
   readonly credentialWarning?: string;
 }) {
-  const { note } = CONNECTION_FIELD_GROUPS[group];
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {fields.map((field) => (
@@ -348,7 +343,6 @@ export function ConnectionFieldGroupRow({
           credentialWarning={credentialWarning}
         />
       ))}
-      {note !== undefined && <p className="text-xs text-fg-muted md:col-span-2">{note}</p>}
     </div>
   );
 }

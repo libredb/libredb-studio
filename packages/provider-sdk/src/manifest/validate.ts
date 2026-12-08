@@ -92,6 +92,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "refused-field-declared",
   "refused-field-duplicate",
   "refused-field-reserved",
+  "superseding-field-undeclared",
   "seed-only-field-undeclared",
   "host-path-field-undeclared",
   "host-path-field-secret",
@@ -3443,6 +3444,17 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     }
   });
   const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
+  // A field superseding the agent credential outside the contract's vocabulary is of the declared field form, and is a
+  // field the engine declares for itself, the only other field its provider can sign in with.
+  (connection.agentCredential ?? absentReading("engines[].connection.agentCredential"))?.supersededBy.forEach(
+    (field, index) => {
+      if (!vocabularies.fieldNames.has(field) && !declaredFields.some(({ name }) => name === field)) {
+        refusals.push(
+          schemaRefusal("superseding-field-undeclared", `${at}/connection/agentCredential/supersededBy/${index}`),
+        );
+      }
+    },
+  );
   const operatorOnly = new Set<string>(declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name));
   (connection.seedOnly ?? absentReading("engines[].connection.seedOnly"))?.fields.forEach((field, index) => {
     if (!fields.has(field) && !operatorOnly.has(field)) {
@@ -4180,6 +4192,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The refused field at ${at} is already refused by an earlier entry.`;
     case "refused-field-reserved":
       return `The refused field at ${at} names a member core reads itself: a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
+    case "superseding-field-undeclared":
+      return `The superseding field at ${at} is neither a field of the contract's closed vocabulary nor a field the engine declares for itself.`;
     case "seed-only-field-undeclared":
       return `The seed-only field at ${at} is neither one of the engine's connection fields nor a field the engine declares with no dialog.`;
     case "host-path-field-undeclared":

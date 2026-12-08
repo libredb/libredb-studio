@@ -29,8 +29,6 @@ const everySecret: SecretFieldRecord = {
   privateKey: "pk",
   privateKeyPassphrase: "pkp",
   agentPassword: "ap",
-  apiKeyId: "kid",
-  apiKeySecret: "ksec",
   ssl: { mode: "require", caCert: "ca", clientKey: "ck" },
   sshTunnel: {
     enabled: true,
@@ -50,8 +48,6 @@ const EVERY_VALUE = {
   privateKey: "pk",
   privateKeyPassphrase: "pkp",
   agentPassword: "ap",
-  apiKeyId: "kid",
-  apiKeySecret: "ksec",
   "ssl.clientKey": "ck",
   "sshTunnel.password": "tp",
   "sshTunnel.privateKey": "tk",

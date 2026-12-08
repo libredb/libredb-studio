@@ -1031,7 +1031,6 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                     <ConnectionFieldGroupRow
                       key={slot.group}
                       config={uiConfig}
-                      group={slot.group}
                       fields={slot.fields}
                       values={fieldValues}
                       onChange={setFieldValue}

@@ -107,7 +107,14 @@ describe("a text field", () => {
     expect(free.hasAttribute("autocomplete")).toBe(false);
     expect(free.hasAttribute("spellcheck")).toBe(false);
     cleanup();
-    const unfilled = draw("apiKeyId").container.querySelector("input#apiKeyId") as HTMLInputElement;
+    const unfilledSpec = declaringSpec(
+      "tenantKeyId",
+      { kind: "text", typing: "unfilled", monospace: true },
+      "nonEmpty",
+    );
+    const unfilled = draw("tenantKeyId", "", unfilledSpec).container.querySelector(
+      "input#tenantKeyId",
+    ) as HTMLInputElement;
     expect(unfilled.getAttribute("autocomplete")).toBe("off");
     expect(unfilled.hasAttribute("spellcheck")).toBe(false);
     cleanup();
@@ -257,30 +264,22 @@ describe("a private key", () => {
 });
 
 describe("a row of fields", () => {
-  test("draws its fields side by side, a lone one across the row, and the group's note", () => {
+  test("draws its fields side by side and a lone one across the row", () => {
     const onChange = mock(() => {});
     const { container } = render(
       <ConnectionFieldGroupRow
         config={spec()}
-        group="apiKey"
-        fields={["apiKeyId", "apiKeySecret"]}
-        values={{ apiKeyId: "", apiKeySecret: "" }}
+        fields={["user", "password"]}
+        values={{ user: "", password: "" }}
         onChange={onChange}
       />,
     );
     const row = container.firstElementChild as HTMLElement;
     expect(row.className).toBe("grid grid-cols-1 md:grid-cols-2 gap-4");
-    expect(row.children.length).toBe(3);
-    expect(screen.getByText(/Kibana shows this pair/)).not.toBeNull();
+    expect(row.children.length).toBe(2);
     cleanup();
     const lone = render(
-      <ConnectionFieldGroupRow
-        config={spec()}
-        group="login"
-        fields={["password"]}
-        values={{ password: "" }}
-        onChange={onChange}
-      />,
+      <ConnectionFieldGroupRow config={spec()} fields={["password"]} values={{ password: "" }} onChange={onChange} />,
     ).container.firstElementChild as HTMLElement;
     expect(lone.children.length).toBe(1);
     expect((lone.firstElementChild as HTMLElement).className).toBe("space-y-2 md:col-span-2");
@@ -288,7 +287,7 @@ describe("a row of fields", () => {
 
   test("draws an always-drawn row with none of its fields as an empty row", () => {
     const { container } = render(
-      <ConnectionFieldGroupRow config={spec()} group="login" fields={[]} values={{}} onChange={() => {}} />,
+      <ConnectionFieldGroupRow config={spec()} fields={[]} values={{}} onChange={() => {}} />,
     );
     expect((container.firstElementChild as HTMLElement).children.length).toBe(0);
   });

@@ -332,4 +332,29 @@ describe("no plaintext API key reaches the server store, for the engines that st
       forgetServerCatalog();
     }
   });
+
+  test("an Elasticsearch connection holding a plaintext API key pair is refused by the store while Elasticsearch's package is not served, and nothing reaches it", async () => {
+    // Elasticsearch declares the pair secret for itself (#3309): with no catalog installed nothing says which of its
+    // fields are secret, so a plaintext value is never written readable.
+    forgetServerCatalog();
+    const keyed = { ...(singleEngineConnection("elasticsearch") as unknown as Record<string, string>) };
+    delete keyed.password;
+    const halves = [keyed.apiKeyId, keyed.apiKeySecret] as string[];
+    for (const write of ["setCollection", "mergeData"] as const) {
+      const inner = new CaptureProvider();
+      const provider = withCredentialEncryption(inner);
+      await provider.initialize();
+      const connections = [keyed as unknown as DatabaseConnection];
+      const writing =
+        write === "setCollection"
+          ? provider.setCollection("u@example.org", "connections", connections)
+          : provider.mergeData("u@example.org", { connections, history: [] });
+      await expect(writing).rejects.toThrow(
+        "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
+      );
+      for (const value of halves) {
+        expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
+      }
+    }
+  });
 });

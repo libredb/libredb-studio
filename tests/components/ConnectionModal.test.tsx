@@ -228,7 +228,7 @@ function getDefaultForm() {
     setClientKey: mockSetClientKey,
     showAdvanced: false,
     setShowAdvanced: mockSetShowAdvanced,
-    // The setters of the fields four engines declare for themselves, which `setFieldValue` reaches by name; their values
+    // The setters of the fields five engines declare for themselves, which `setFieldValue` reaches by name; their values
     // are `declaredValues`.
     setServiceName: mockSetServiceName,
     setInstanceName: mockSetInstanceName,
@@ -236,9 +236,7 @@ function getDefaultForm() {
     schema: "",
     setSchema: mock(() => {}),
     setAuthSource: mockSetAuthSource,
-    apiKeyId: "",
     setApiKeyId: mockSetApiKeyId,
-    apiKeySecret: "",
     setApiKeySecret: mockSetApiKeySecret,
     // The value of each field the engine declares for itself, Kafka's mechanism among them.
     declaredValues: {},
@@ -502,6 +500,34 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     fieldLabels: { instanceName: "Instance Name" },
     fieldPlaceholders: { instanceName: "SQLEXPRESS" },
     fieldHints: { instanceName: "For named instances (e.g. SQLEXPRESS). Leave empty for default instance." },
+  },
+  // Elasticsearch's API key pair, declared secret by its package (#3309), so both halves are composed masked.
+  elasticsearch: {
+    declaredFields: {
+      apiKeyId: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "API Key ID",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "text", typing: "secret", monospace: true },
+      },
+      apiKeySecret: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "API Key Secret",
+        placeholder: "",
+        icon: "shield",
+        control: { kind: "text", typing: "secret", monospace: true },
+      },
+    },
+    fieldClasses: { apiKeyId: "secret", apiKeySecret: "secret" },
+    fieldLabels: { apiKeyId: "API Key ID", apiKeySecret: "API Key Secret" },
+    fieldPlaceholders: { apiKeyId: "EWkMhKACjF5eHMlg6Car", apiKeySecret: "***" },
+    fieldHints: {
+      apiKeySecret:
+        'Kibana shows this pair under the key\'s "Beats" or "Logstash" format. Preferred over username/password when both are set; leave either half empty to fall back to them.',
+    },
   },
   prometheus: {
     fieldLabels: { user: "User", password: "Password or token" },

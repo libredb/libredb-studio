@@ -228,12 +228,13 @@ describe("the connection form layout", () => {
     ]);
   });
 
-  test("draws the API-key pair as one row", () => {
-    const keyPair = spec(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"]);
+  test("draws Elasticsearch's API key pair, which its package declares for itself, as two rows after the login row (A9)", () => {
+    const keyPair = engineConnectionForm(publishedClientCatalog(), "elasticsearch");
     expect(connectionFormLayout(keyPair, {}).body.map(word)).toEqual([
       "address",
       "login(user,password)",
-      "apiKey(apiKeyId,apiKeySecret)",
+      "apiKeyId",
+      "apiKeySecret",
     ]);
   });
 

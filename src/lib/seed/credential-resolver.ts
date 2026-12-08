@@ -24,12 +24,6 @@ const RESOLVABLE_FIELDS = [
   "privateKey",
   "privateKeyPassphrase",
   "role",
-  // The API key pair (#708). A seeded `${API_KEY_ID}` / `${vault:...}`
-  // that is not on this list is sent literally and the cluster answers 401 on a key
-  // that works. Both halves, not one: either left unresolved is a half-filled pair
-  // the transport will silently fall back from.
-  "apiKeyId",
-  "apiKeySecret",
   // The agent credential: the principal the agent execution profiles and MCP sign in as, and its secret, kept in a
   // deployment's environment or Vault as `user` and `password` are, so a seeded `${AGENT_PASSWORD}` is resolved rather
   // than sent as a literal password.
@@ -83,8 +77,6 @@ interface VaultResolvableConnection {
   privateKey?: string;
   privateKeyPassphrase?: string;
   role?: string;
-  apiKeyId?: string;
-  apiKeySecret?: string;
   agentUser?: string;
   agentPassword?: string;
   ssl?: ResolvableSsl;

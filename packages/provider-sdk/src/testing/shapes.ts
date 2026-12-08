@@ -1326,8 +1326,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   apiPath: field,
   schema: field,
   role: field,
-  apiKeyId: field,
-  apiKeySecret: field,
 });
 
 const callContext = record<ContextData<CallContext>>({ deadline: required(number), studioVersion: optional(text) });

@@ -380,8 +380,6 @@ const CONNECTION_CENSUS = {
     member: "agentReadRoots",
     note: "only on a read-only session of an engine whose grant holds agent and MCP reads to them, as core checked their form",
   },
-  apiKeyId: connectionField(),
-  apiKeySecret: connectionField(),
 } as const satisfies ConnectionCensus;
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */

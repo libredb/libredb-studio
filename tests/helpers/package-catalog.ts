@@ -766,12 +766,37 @@ export const API_KEY_PAIR_REFUSAL =
   "apiKeyId and apiKeySecret are Acme Key's only: no other engine's provider reads them.";
 
 /**
- * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, and states the
- * pair as its seed-only "set" row, as a package whose provider alone reads a pair states it:
- * a seed of another engine carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL`.
+ * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, declared for
+ * itself as two secret fields with their labels, as Elasticsearch's package declares them (#3309), and states the pair
+ * as its seed-only "set" row, as a package whose provider alone reads a pair states it: a seed of another engine
+ * carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL`.
  */
 export function withApiKeyPair(engine: EditableEngine): void {
   engine.connection.fields = [...(engine.connection.fields as string[]), "apiKeyId", "apiKeySecret"];
+  engine.connection.declaredFields = [
+    ...((engine.connection.declaredFields as unknown[] | undefined) ?? []),
+    ...[
+      ["apiKeyId", "unfilled", "key"],
+      ["apiKeySecret", "verbatim", "shield"],
+    ].map(([name, typing, icon]) => ({
+      name,
+      class: "secret",
+      cacheKey: true,
+      resolvable: true,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: { control: { kind: "text", typing, monospace: true }, save: "nonEmpty", icon },
+    })),
+  ];
+  const dialog = (engine.connection.dialog as Record<string, unknown[]> | undefined) ?? {};
+  engine.connection.dialog = {
+    ...dialog,
+    labels: [
+      ...(dialog.labels ?? []),
+      { field: "apiKeyId", text: "API Key ID" },
+      { field: "apiKeySecret", text: "API Key Secret" },
+    ],
+  };
   engine.connection.seedOnly = {
     fields: ["apiKeyId", "apiKeySecret"],
     scope: "set",

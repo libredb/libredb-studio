@@ -351,8 +351,6 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
         "privateKey",
         "privateKeyPassphrase",
         "passphrase",
-        "apiKeyId",
-        "apiKeySecret",
       ]),
     );
   });

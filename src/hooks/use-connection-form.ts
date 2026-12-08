@@ -1085,9 +1085,9 @@ export function useConnectionForm({
 
   /**
    * The form emptied for another engine or server, so nothing typed for one is sent to another (SF-002): every
-   * credential the server reads (password or token, private key and passphrase, API key pair, auth database, the
-   * consent to a cleartext password), every engine-specific context field (user, database, schema, warehouse, role,
-   * connection string and the rest) and every field the engine declares for itself, a sign-in method among them, goes
+   * credential the server reads (password or token, private key and passphrase, the consent to a cleartext password),
+   * every engine-specific context field (user, database, schema, warehouse, role, connection string and the rest) and
+   * every field the engine declares for itself, a sign-in method, an API key pair or an auth database among them, goes
    * back to its default. Kept: what says nothing
    * about the server (name, environment, query timeout, the read-only and no-scan choices, as `applyImported` keeps
    * them), the Host box as `nextHost` gives it, and the network path, the SSL / TLS panel and the SSH tunnel, which a

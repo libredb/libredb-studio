@@ -193,7 +193,9 @@ describe("resealStoreAtBoot", () => {
     try {
       db.prepare("INSERT INTO user_storage VALUES ('bob', 'connections', '{not json', 't')").run();
       db.prepare("INSERT INTO user_storage VALUES ('carol', 'connections', ?, 't')").run(
-        JSON.stringify([{ id: "c9", password: `v2:${randomUUID()}:${randomUUID()}`, apiKeyId: 7 }]),
+        JSON.stringify([
+          { id: "c9", password: `v2:${randomUUID()}:${randomUUID()}`, privateKeyPassphrase: Number.parseInt("7", 10) },
+        ]),
       );
     } finally {
       db.close();
@@ -209,7 +211,7 @@ describe("resealStoreAtBoot", () => {
     );
     expect(warned.filter((line) => line.includes(UNOPENED_ADVICE))).toEqual([]);
     expect(warned).toContain(
-      "STORAGE_ENCRYPTION_RESEAL: left 1 value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: carol c9 apiKeyId (not-text).",
+      "STORAGE_ENCRYPTION_RESEAL: left 1 value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: carol c9 privateKeyPassphrase (not-text).",
     );
     expect(warned).toContain(
       "STORAGE_ENCRYPTION_RESEAL: left 1 row(s) or element(s) unread, because they are not connections or nest too deep to bind: bob connections.",

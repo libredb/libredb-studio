@@ -92,17 +92,19 @@ describe("credential-resolver", () => {
     expect(resolved.database).toBe("mydb");
   });
 
-  it("resolves ${VAR} in both halves of an API key pair", () => {
+  it("resolves ${VAR} in both halves of Elasticsearch's API key pair, fields its package declares resolvable (#3309)", () => {
     process.env.SEED_API_KEY_ID = "seed-key-id";
     process.env.SEED_API_KEY_SECRET = "seed-key-secret";
-    const conn: SeedConnection = {
+    const declared = publishedServerCatalog().engines.get("elasticsearch")?.connection.resolvableFields ?? [];
+    expect(declared).toEqual(["apiKeyId", "apiKeySecret"]);
+    const conn = {
       ...baseConn,
+      type: "elasticsearch",
       apiKeyId: "${SEED_API_KEY_ID}",
       apiKeySecret: "${SEED_API_KEY_SECRET}",
-    };
-    const resolved = resolveConnectionCredentials(conn, []);
-    expect(resolved.apiKeyId).toBe("seed-key-id");
-    expect(resolved.apiKeySecret).toBe("seed-key-secret");
+    } as unknown as SeedConnection;
+    const resolved = resolveConnectionCredentials(conn, declared) as unknown as Record<string, unknown>;
+    expect([resolved.apiKeyId, resolved.apiKeySecret]).toEqual(["seed-key-id", "seed-key-secret"]);
   });
 
   // The region is a field S3's package declares for itself, resolvable, since #3309: core resolves it as one of the

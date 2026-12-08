@@ -6227,6 +6227,64 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("an engine may declare apiKeyId and apiKeySecret as secret fields for itself, names core's connection field vocabulary no longer holds", () => {
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("apiKeyId", "apiKeySecret");
+      connection.declaredFields = [
+        ["apiKeyId", "unfilled", "key"],
+        ["apiKeySecret", "verbatim", "shield"],
+      ].map(([name, typing, icon]) => ({
+        name,
+        class: "secret",
+        cacheKey: true,
+        resolvable: true,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control: { kind: "text", typing, monospace: true }, save: "nonEmpty", icon },
+      }));
+      dialogIn(connection).labels = [
+        { field: "apiKeyId", text: "API Key ID" },
+        { field: "apiKeySecret", text: "API Key Secret" },
+      ];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+    // Listed without its declaration, each name is a field of neither the contract nor the engine.
+    for (const name of ["apiKeyId", "apiKeySecret"]) {
+      const undeclared = manifest((m) => connectionOf(m).fields.push(name));
+      expect({ name, refusals: refusalsFor(undeclared) }).toEqual({
+        name,
+        refusals: [refusal("field-not-declared", "/engines/0/connection/fields/5")],
+      });
+    }
+  });
+
+  test("a field superseding the agent credential is a contract field or one the engine declares for itself (#3309)", () => {
+    const superseding = (fields: string[]) => {
+      const changed = kafkaManifest();
+      connectionOf(changed).agentCredential = { supersededBy: fields };
+      return changed;
+    };
+
+    // Kafka declares its SASL mechanism for itself, so the name may supersede the agent credential, as a contract
+    // field may.
+    expect(refusalsFor(superseding(["password", "saslMechanism"]))).toEqual([]);
+    // A name of the declared field form the engine does not declare is no field its provider signs in with.
+    expect(refusalsFor(superseding(["saslMechanism", "apiKeyId"]))).toEqual([
+      refusal("superseding-field-undeclared", "/engines/0/connection/agentCredential/supersededBy/1"),
+    ]);
+    expect(
+      refusalSentence(refusal("superseding-field-undeclared", "/engines/0/connection/agentCredential/supersededBy/1")),
+    ).toBe(
+      "The superseding field at /engines/0/connection/agentCredential/supersededBy/1 is neither a field of the contract's closed vocabulary nor a field the engine declares for itself.",
+    );
+    // A name of neither form is refused by the schema.
+    expect(refusalsFor(superseding(["Not-A-Field"]))).toEqual([
+      refusal("no-variant", "/engines/0/connection/agentCredential/supersededBy/0"),
+    ]);
+  });
+
   test("a declared field drawn behind Advanced is a text box with no icon", () => {
     const DECLARED = "/engines/0/connection/declaredFields";
     const field = (name: string, dialog: Json) => ({

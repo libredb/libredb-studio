@@ -248,8 +248,9 @@ describe("filterByRoles: engine-specific fields", () => {
       ),
     );
 
-    expect(managed.apiKeyId).toBe(apiKeyId);
-    expect(managed.apiKeySecret).toBe(apiKeySecret);
+    const carried = managed as unknown as Readonly<Record<string, unknown>>;
+    expect(carried.apiKeyId).toBe(apiKeyId);
+    expect(carried.apiKeySecret).toBe(apiKeySecret);
   });
 
   it("never projects an API key pair onto an engine that does not take it", async () => {
@@ -267,7 +268,7 @@ describe("filterByRoles: engine-specific fields", () => {
             type: "libredb",
             apiKeyId: `key-id-${randomUUID()}`,
             apiKeySecret: randomUUID(),
-          },
+          } as unknown as SeedConnection,
         ],
         ["user"],
       ),

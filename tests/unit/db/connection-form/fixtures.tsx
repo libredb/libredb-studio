@@ -81,8 +81,6 @@ async function buildLines(type: string, catalog: ClientCatalog): Promise<string[
   const declaresRealm = engineConnectionForm(catalog, type).declaredFields?.serviceName !== undefined;
   act(() => {
     if (declaresRealm) result.current.setFieldValue("serviceName", "svc");
-    result.current.setApiKeyId("kid");
-    result.current.setApiKeySecret("ksec");
   });
   await act(async () => {
     await result.current.handleTestConnection();

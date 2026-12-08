@@ -27,9 +27,6 @@ export type ConnectionField =
   | "database"
   | "schema"
   | "connectionString"
-  // One search engine only (#708): an API key pair, sent in preference to user/password.
-  | "apiKeyId"
-  | "apiKeySecret"
   // Every engine that declares this field (#786): the consent to connect without TLS, drawn as a checkbox while SSL
   // Mode is disable, under the sentence the type declares in `fieldHints`. The provider refuses a connection with no
   // TLS unless it is set, whether the secret at stake is a password, a token or the connection itself.
@@ -100,16 +97,10 @@ export interface ConnectionFieldGroup {
    * takes no address: the place, and the spacing, the login row has always had.
    */
   readonly alwaysDrawn: boolean;
-  /** The dialog's own sentence under the whole row. */
-  readonly note?: string;
 }
 
 const CONNECTION_FIELD_GROUP_ROWS = {
   login: { alwaysDrawn: true },
-  apiKey: {
-    alwaysDrawn: false,
-    note: 'Kibana shows this pair under the key\'s "Beats" or "Logstash" format. Preferred over username/password when both are set; leave either half empty to fall back to them.',
-  },
 } as const satisfies Record<string, ConnectionFieldGroup>;
 export type ConnectionFieldGroupName = keyof typeof CONNECTION_FIELD_GROUP_ROWS;
 
@@ -213,24 +204,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     note: "Used for unqualified table names in queries and Create Table. Leave empty to qualify names yourself. Run SHOW SCHEMAS to list the catalog's schemas.",
   },
   role: { slot: "body", save: "typed", label: "Role", icon: "shield", control: VERBATIM_MONO },
-  apiKeyId: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "API Key ID",
-    placeholder: "EWkMhKACjF5eHMlg6Car",
-    icon: "key",
-    control: { kind: "text", typing: "unfilled", monospace: true },
-    group: "apiKey",
-  },
-  apiKeySecret: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "API Key Secret",
-    placeholder: "***",
-    icon: "shield",
-    control: { kind: "text", typing: "secret", monospace: true },
-    group: "apiKey",
-  },
 } as const satisfies Record<ConnectionField, ConnectionFieldDescriptor>;
 
 /** A core field the renderer draws, as opposed to one the dialog's own layout draws. */
@@ -352,6 +325,9 @@ export function seedOnlyRefusal(row: SeedOnlyFields, field: string): string {
  */
 export interface SeedAgentCredential {
   readonly form: "pair" | "dedicated-pair" | "secret";
-  /** Fields the provider signs in with in preference to user and password; an agent credential beside one is refused. */
-  readonly supersededBy: readonly (keyof DatabaseConnection)[];
+  /**
+   * Fields the provider signs in with in preference to user and password, each a text field a connection form draws or
+   * one the engine declares for itself; an agent credential beside one is refused.
+   */
+  readonly supersededBy: readonly string[];
 }

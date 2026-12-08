@@ -150,8 +150,6 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   database: true,
   schema: true,
   connectionString: true,
-  apiKeyId: true,
-  apiKeySecret: true,
   allowInsecureAuth: true,
   warehouse: true,
   apiPath: true,

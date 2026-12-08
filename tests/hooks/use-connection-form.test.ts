@@ -7,6 +7,7 @@ import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-cat
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import {
   SASL_MECHANISM_GRANTS,
+  withApiKeyPair,
   withDeclaredFields,
   withDialogFacts,
   withOperatorOnlyFields,
@@ -44,7 +45,12 @@ const consentCatalog = publishedPlantedClientCatalog([CONSENT_ENGINE], [], {
 }).client;
 /** A planted package engine that takes the API key pair, rendered in a catalog that serves it. */
 const KEY_PAIR_ENGINE = "acmeformkeypair";
-const KEY_PAIR_CATALOG = publishedPlantedClientCatalog([KEY_PAIR_ENGINE]).client;
+const KEY_PAIR_CATALOG = publishedPlantedClientCatalog([KEY_PAIR_ENGINE], [], {
+  [KEY_PAIR_ENGINE]: (engine) => {
+    engine.connection.fields = ["host", "port", "user", "password"];
+    withApiKeyPair(engine);
+  },
+}).client;
 
 const operatorCatalog = publishedPlantedClientCatalog(
   [OPERATOR_ENGINE],
@@ -92,7 +98,7 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The planted engine that opens a local file: a path and nothing else.
   acmefileform: ["database"],
   druid: ["host", "port", "user", "password"],
-  // The planted engine that takes the API key pair.
+  // The planted engine that declares the API key pair for itself, as Elasticsearch's package does (#3309).
   acmeformkeypair: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
   // The planted engine that declares a SASL mechanism field of its own, as Kafka does: no database is taken, so under
   // the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
@@ -172,6 +178,23 @@ mock.module("@/lib/db-ui-config", () => ({
             },
           },
           fieldClasses: { saslMechanism: "identity" },
+        }
+      : {}),
+    // Mirrors the planted engine's composed config: the API key pair it declares secret, so both boxes are masked.
+    ...(type === KEY_PAIR_ENGINE
+      ? {
+          declaredFields: Object.fromEntries(
+            ["apiKeyId", "apiKeySecret"].map((field) => [
+              field,
+              {
+                slot: "body",
+                save: "nonEmpty",
+                label: field,
+                control: { kind: "text", typing: "secret", monospace: true },
+              },
+            ]),
+          ),
+          fieldClasses: { apiKeyId: "secret", apiKeySecret: "secret" },
         }
       : {}),
     // Mirrors the planted engine's composed config: the service name it declares behind Advanced, which its form
@@ -3324,8 +3347,8 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(KEY_PAIR_ENGINE);
-      result.current.setApiKeyId(apiKeyId);
-      result.current.setApiKeySecret(apiKeySecret);
+      result.current.setFieldValue("apiKeyId", apiKeyId);
+      result.current.setFieldValue("apiKeySecret", apiKeySecret);
     });
 
     await act(async () => {
@@ -3352,8 +3375,8 @@ describe("useConnectionForm", () => {
     act(() => result.current.setType(KEY_PAIR_ENGINE));
 
     act(() => {
-      result.current.setApiKeyId(`key-id-${crypto.randomUUID()}`);
-      result.current.setApiKeySecret(crypto.randomUUID());
+      result.current.setFieldValue("apiKeyId", `key-id-${crypto.randomUUID()}`);
+      result.current.setFieldValue("apiKeySecret", crypto.randomUUID());
       result.current.setType("postgres");
     });
 

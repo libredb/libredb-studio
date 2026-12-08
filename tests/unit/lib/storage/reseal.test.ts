@@ -296,7 +296,7 @@ describe("resealStore", () => {
     for (let level = 0; level < 3000; level++) deep = [deep];
     const plain = randomUUID();
     const row = JSON.stringify([
-      { ...record, password, connectionString: unsealedValue, apiKeyId: 7 },
+      { ...record, password, connectionString: unsealedValue, privateKeyPassphrase: Number.parseInt("7", 10) },
       connection("c2", { host: deep, password: randomUUID() }),
       connection("c3", { password: plain }),
     ]);
@@ -308,7 +308,7 @@ describe("resealStore", () => {
       kind: "rewritten",
       resealed: 1,
       kept: 1,
-      refused: ["alice c1 apiKeyId (not-text)", "alice c1 connectionString (mixed)"],
+      refused: ["alice c1 privateKeyPassphrase (not-text)", "alice c1 connectionString (mixed)"],
       unread: ["alice connections[1]"],
     });
     const [first, second, third] = rowOf(store, "alice");

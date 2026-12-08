@@ -143,18 +143,19 @@ describe("credential-resolver vault scheme", () => {
     expect(resolved.user).toBe("vaultuser");
   });
 
-  it("resolves a ${vault:...} reference on the Elasticsearch API key secret", async () => {
+  it("resolves a ${vault:...} reference on the Elasticsearch API key secret, a field its package declares resolvable (#3309)", async () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
+    const declared = publishedServerCatalog().engines.get("elasticsearch")?.connection.resolvableFields ?? [];
 
-    const resolved = await resolveVaultCredentials(
+    const resolved = (await resolveVaultCredentials(
       {
         ...baseConn,
         type: "elasticsearch",
         apiKeyId: "seed-key-id",
         apiKeySecret: "${vault:secret/data/prod/elastic#apiKeySecret}",
-      },
-      [],
+      } as unknown as SeedConnection,
+      declared,
       {
         fetch: (async () =>
           new Response(JSON.stringify({ data: { data: { apiKeySecret: "vault-key-secret" } } }), {
@@ -162,7 +163,7 @@ describe("credential-resolver vault scheme", () => {
             headers: { "content-type": "application/json" },
           })) as unknown as typeof fetch,
       },
-    );
+    )) as unknown as Record<string, unknown>;
 
     expect(resolved.apiKeyId).toBe("seed-key-id");
     expect(resolved.apiKeySecret).toBe("vault-key-secret");
