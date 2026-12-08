@@ -2,8 +2,8 @@
 #
 # Grouping is the whole point of this file. Ungrouped, a repository with ~1170
 # installed packages raises one pull request per package, every one of which has
-# to pass the same six gates as a human's - and the 100 percent line-coverage
-# gate means a bot pull request is never a rubber stamp. So updates are batched
+# to pass the same six gates as a human's - the line coverage gate among them,
+# so a bot pull request is never a rubber stamp. So updates are batched
 # into a handful of pull requests a week, split only where the split changes how
 # a reviewer reads them: what ships versus what does not.
 #

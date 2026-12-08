@@ -301,9 +301,10 @@ jobs:
       - name: Merge the shards' coverage
         run: bun tests/run-tests.ts --merge-shards=4 --merge-into=coverage/lcov.info
 
-      # Line coverage holds an 80% floor until the provider isolation program
-      # ends (owner, 2026-11-29), then returns to 100% (#196). Below the floor,
-      # fail with the exact uncovered file:line ranges.
+      # Line coverage holds two floors (owner, 2026-12-08, #3184): 99% of the
+      # merged report's lines, and 90% of the lines of each workspace package and
+      # of src/ as a whole. Under a floor the step names what failed and prints its
+      # uncovered file:line ranges.
       - name: Enforce the line coverage floor
         run: bun run coverage:check
 

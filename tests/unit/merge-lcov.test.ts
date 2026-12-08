@@ -205,7 +205,7 @@ describe("merge-lcov and workspace packages", () => {
     );
   });
 
-  test("a planted package's uncovered line reaches the 100% gate", () => {
+  test("a planted package's uncovered line reaches the coverage gate", () => {
     const { outPath } = mergeWithLog("package-gate", [
       lcov("src/virtual/covered.ts", [[1, 4]]),
       lcov("packages/planted/src/index.ts", [

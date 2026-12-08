@@ -40,8 +40,8 @@ const EXCLUDED = new Map([["live", "drives real engines, started by hand"]]);
  * file, its coarse block becomes that authority and its zero lines are reported as
  * uncovered: measured 2026-09-15, `src/lib/llm/factory.ts` gains 31 phantom
  * uncovered lines from the shim alone. Today the core layer happens to supply a
- * better record for each of them, so the merged gate still reaches 100%; this list
- * is what makes that a property rather than a coincidence.
+ * better record for each of them, so the merged report carries no phantom line from
+ * these two; this list is what makes that a property rather than a coincidence.
  *
  * `sonar-project.properties` states the same exemption for `src/exports/index.js`
  * from the other side.
