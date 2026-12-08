@@ -1452,7 +1452,7 @@ describe("the function table", () => {
     ]);
   });
 
-  test("every one of the twelve overlay slots and the request reader slot is held to the table, and no other name is", () => {
+  test("every overlay slot but the plan reading's, and the request reader slot, is held to the table, and no other name is", () => {
     const READER_AT = "/manifest/engines/0/statementLanguageData/agent/request/reader";
     const everySlot = sqlRecord((r) => {
       const dialect = r.manifest.engines[0].agent.overlay.dialect;
@@ -1508,6 +1508,50 @@ describe("the function table", () => {
     ).toEqual([
       refusal("function-undeclared", "/functions/exampledb/treeClickRequest", { key: "treeClickRequest" }),
       refusal("function-undeclared", "/functions/exampledb/generateQueryRequest", { key: "generateQueryRequest" }),
+    ]);
+  });
+
+  test("a plan function the manifest names and the table lacks is refused at its slot", () => {
+    const PLAN_AT = "/manifest/engines/0/editor/plan";
+    const withPlan = (change: (draft: Json) => void = () => {}): Json =>
+      sqlRecord((r) => {
+        r.manifest.engines[0].editor.explainFormat = "exampledb-plan";
+        r.manifest.engines[0].editor.plan = { statement: "planStatement", render: "renderPlan" };
+        r.manifest.engines[0].agent.overlay.dialect.planReading = { summarise: "summarisePlan" };
+        r.functions.exampledb.planStatement = (_format: string, statement: string) => ({
+          statement: `EXPLAIN ${statement}`,
+        });
+        r.functions.exampledb.renderPlan = () => null;
+        r.functions.exampledb.summarisePlan = () => ({ access: "unknown" });
+        change(r);
+      });
+
+    expect(checkProviderModule(withPlan())).toEqual([]);
+    expect(
+      checkProviderModule(
+        withPlan((r) => {
+          delete r.functions.exampledb.planStatement;
+          delete r.functions.exampledb.renderPlan;
+          delete r.functions.exampledb.summarisePlan;
+        }),
+      ),
+    ).toEqual([
+      refusal("function-missing", `${PLAN_AT}/statement`),
+      refusal("function-missing", `${PLAN_AT}/render`),
+      refusal("function-missing", `${DIALECT_AT}/planReading/summarise`),
+    ]);
+    // A plan function no manifest slot names is refused as undeclared.
+    expect(
+      checkProviderModule(
+        withPlan((r) => {
+          delete r.manifest.engines[0].editor.plan;
+          delete r.manifest.engines[0].agent.overlay.dialect.planReading;
+        }),
+      ),
+    ).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/planStatement", { key: "planStatement" }),
+      refusal("function-undeclared", "/functions/exampledb/renderPlan", { key: "renderPlan" }),
+      refusal("function-undeclared", "/functions/exampledb/summarisePlan", { key: "summarisePlan" }),
     ]);
   });
 

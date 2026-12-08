@@ -4,9 +4,9 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirty-eight function slots of `FUNCTION_TABLE_SLOTS`: the twelve of
- * an engine's agent overlay, the reader of its statement language's request form and the inventory check its text
- * form may name, the four request functions of its
+ * value a function. The table serves exactly the forty-one function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * an engine's agent overlay (its plan reading's summary among them), the reader of its statement language's request
+ * form and the inventory check its text form may name, the four request functions of its
  * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
  * functions of its SQL statement facts (the tree click's and Generate Query's), its connection string's seed check, the
  * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
@@ -14,7 +14,8 @@
  * paste, the SQL writing and migration DDL functions of its own it may name besides Studio's shared ones (the SDK's
  * `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`), each read as a name of the table only where it is no
  * shared name at its slot, the function its container discovery names, the inventory check its statement language's
- * text request form names, and the function its resource discovery names; every other function name a declaration
+ * text request form names, the function its resource discovery names, and its plan's statement function and
+ * renderer; every other function name a declaration
  * states (its shared SQL writing and migration DDL names among them) is decided elsewhere and is never looked up in the
  * table. `checkProviderModule` holds the table to the names both
  * ways.
@@ -23,7 +24,7 @@
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
  * container (a statistics read's estimates, a catalog capture's tables, a row mapper's catalog rows, a seed check's
  * refusals, a connection import's entries, a card check's refusals, a paste reading, a discovered connection, an
- * inventory check's answer, a resource connection). It reads
+ * inventory check's answer, a resource connection, a plan statement, a drawn plan and a plan summary). It reads
  * every value by its own property descriptors, so a getter is never called but refused, and no refusal carries a value
  * of the answer.
  */
@@ -31,10 +32,15 @@ import type { CapturedTable } from "../agent/catalog-rows";
 import type { AgentCatalogRows } from "../agent/composed-sql";
 import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
 import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
+import type { AgentPlanAccess, AgentPlanSummary } from "../agent/plan-reading";
 import { ANSWER_LIST_MAX } from "./answers";
 import type { TlsMode } from "../manifest/manifest-types.generated";
+import type { Plan, PlanCosting, PlanFinding, PlanInsight, PlanMode, PlanNode, PlanNodeRole } from "../plan/types";
+import type { SqlGrammar } from "../sql/grammar";
+import { readLeadingKeyword } from "../sql/leading-keyword";
 import { PACKAGE_MIGRATION_DDL_SLOTS, SHARED_MIGRATION_DDL_FUNCTIONS } from "../sql/migration-ddl";
 import { PACKAGE_SQL_WRITING_SLOTS, SHARED_SQL_WRITING_FUNCTIONS } from "../sql/sql-writing";
+import { countCodeStatements } from "../sql/statement-splitter";
 import { fieldsOf, isPlainRecord, readOwn } from "./records";
 import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } from "./types";
 
@@ -53,7 +59,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * edit, then the migration DDL functions of its own it may name, a column's definition, an index's and a foreign key's
  * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE, then the
  * function its container discovery names, then the inventory check its statement language's text request form names,
- * then the function its resource discovery names. The list grows by capability, each new slot appended.
+ * then the function its resource discovery names, then its plan's statement function and renderer and the summary its
+ * agent overlay's plan reading names. The list grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -94,6 +101,9 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/discovery/connection",
   "/statementLanguageData/agent/request/inventoryCheck",
   "/resourceDiscovery/connection",
+  "/editor/plan/statement",
+  "/editor/plan/render",
+  "/agent/overlay/dialect/planReading/summarise",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -946,6 +956,86 @@ export const INVENTORY_CHECK_NAME_MAX_CHARACTERS = 512;
 export const INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS = 4_096;
 
 /**
+ * What a plan's statement function answers: the statement that asks the engine's plan of the statement it was handed,
+ * or a decline with the sentence a person reads, null where it has none.
+ */
+export type PlanStatementAnswer = { readonly statement: string } | { readonly declined: string | null };
+
+/**
+ * A plan's statement function (`editor.plan.statement`): handed the explain format Studio asks the plan in, the
+ * statement a person asked the plan of, which Studio hands only where it leads with SELECT or WITH under the engine's
+ * grammar, the mode, and a frozen copy of the engine record's statement grammar, it answers the statement that asks the
+ * plan or a decline. Studio sends a built statement on the engine's session as the run does.
+ */
+export type PlanStatementFunction = (
+  format: string,
+  statement: string,
+  mode: PlanMode,
+  grammar: SqlGrammar,
+) => PlanStatementAnswer;
+
+/**
+ * A plan's renderer (`editor.plan.render`): handed the explain format and the rows its plan request answered, frozen, as
+ * their JSON text reads, it answers the plan the view draws, or null for rows it cannot read.
+ */
+export type PlanRenderFunction = (format: string, rows: readonly Readonly<Record<string, unknown>>[]) => Plan | null;
+
+/**
+ * An agent overlay's plan summary (`agent.overlay.dialect.planReading.summarise`): handed the rows the engine's
+ * estimating plan answered, frozen, it answers the access the agent weighs.
+ */
+export type PlanSummaryFunction = (rows: readonly Readonly<Record<string, unknown>>[]) => AgentPlanSummary;
+
+/**
+ * How many UTF-8 bytes a built plan statement may add to the statement it plans: the longest prefix a builder adds is
+ * 40 bytes (measured 2026-12-07 over 1,824 built statements of every built format Studio held, both modes), so 256
+ * leaves room for any prefix and refuses a statement that carries more than one.
+ */
+export const PLAN_STATEMENT_SLACK_BYTES = 256;
+
+/**
+ * The most UTF-16 code units of a plan statement's decline sentence: the longest Studio held was 255 (measured
+ * 2026-12-07 over the explain goldens of every format), about eight times less.
+ */
+export const PLAN_DECLINE_MAX_CHARACTERS = 2_000;
+
+/** The most steps a drawn plan holds: the largest golden plan held 66 (measured 2026-12-07), about 300 times less. */
+export const PLAN_STEPS_MAX = 20_000;
+
+/**
+ * The most steps deep a drawn plan is, its root one deep: the deepest golden plan was 66 (measured 2026-12-07, a case
+ * of one reader's own depth cut at 64), about four times less, and no reader that cuts its own depth reaches it.
+ */
+export const PLAN_DEPTH_MAX = 256;
+
+/**
+ * The most UTF-16 code units of a step's label, target or index, and of a costed plan's finding title or insight label
+ * and value: the longest golden one held 97 (measured 2026-12-07), about 40 times less.
+ */
+export const PLAN_LABEL_MAX_CHARACTERS = 4_096;
+
+/**
+ * The most UTF-16 code units of a step's detail or filter, and of a costed plan's finding description: the longest
+ * golden one held 245 (measured 2026-12-07), about 270 times less.
+ */
+export const PLAN_DETAIL_MAX_CHARACTERS = 65_536;
+
+/**
+ * The most UTF-8 bytes of a drawn plan's raw value as its JSON text: the largest golden one was 3,625 (measured
+ * 2026-12-07), and the bound is a connection import's answer's.
+ */
+export const PLAN_RAW_MAX_BYTES = 4_194_304;
+
+/** The most findings a costed plan holds: the most a golden plan held was 1 (measured 2026-12-07). */
+export const PLAN_FINDINGS_MAX = 256;
+
+/** The most insights a costed plan holds: the most a golden plan held was 3 (measured 2026-12-07). */
+export const PLAN_INSIGHTS_MAX = 16;
+
+/** The most UTF-16 code units of a plan's processed amount: the longest golden one held 4 (measured 2026-12-07). */
+export const PLAN_PROCESSED_MAX_CHARACTERS = 64;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a retry's match (whether a database
  * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
  * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
@@ -955,7 +1045,8 @@ export const INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS = 4_096;
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
  * bound edit's right-hand side, a column definition, one migration statement, the statements of a column change, a
- * CREATE TABLE's key clause, a discovered connection, an inventory check's answer, or a resource connection.
+ * CREATE TABLE's key clause, a discovered connection, an inventory check's answer, a resource connection, a plan
+ * statement or its decline, a drawn plan, or a plan summary.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -996,6 +1087,9 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/discovery/connection": "discovered-connection",
   "/statementLanguageData/agent/request/inventoryCheck": "inventory-check",
   "/resourceDiscovery/connection": "resource-connection",
+  "/editor/plan/statement": "plan-statement",
+  "/editor/plan/render": "plan",
+  "/agent/overlay/dialect/planReading/summarise": "plan-summary",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -1027,6 +1121,9 @@ interface AnswerForms {
   readonly "discovered-connection": DiscoveredConnection;
   readonly "inventory-check": InventoryCheckAnswer;
   readonly "resource-connection": ResourceConnection;
+  readonly "plan-statement": PlanStatementAnswer;
+  readonly plan: Plan | null;
+  readonly "plan-summary": AgentPlanSummary;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -2094,6 +2191,448 @@ function inventoryCheckOf(answer: unknown): InventoryCheckAnswer | FunctionAnswe
   });
 }
 
+/** A plan statement's decline with no sentence, one frozen value. */
+const DECLINED_WITHOUT_SENTENCE: PlanStatementAnswer = Object.freeze({ declined: null });
+
+/**
+ * A plan statement's answer, held to its form and copied into Studio's own frozen record: a plain record of exactly an
+ * own data `statement` or exactly an own data `declined`. A statement is a text of at least one UTF-8 byte and at most
+ * the bytes of `statement`, the one Studio handed the function, plus `PLAN_STATEMENT_SLACK_BYTES`, refused as
+ * `over-bound` past it before it is read further; it must read as exactly one statement under `grammar`, the grammar
+ * Studio handed (`countCodeStatements`), and lead with `EXPLAIN` under it (`readLeadingKeyword`), each failure
+ * `wrong-form`. So a statement that is not a plan of the one statement asked is never sent. A decline is null or a
+ * sentence of 1 to `PLAN_DECLINE_MAX_CHARACTERS` code units holding no control character, no format character and no
+ * line or paragraph separator, since a person reads it on one line as the package wrote it.
+ */
+function planStatementOf(
+  answer: unknown,
+  statement: string,
+  grammar: SqlGrammar,
+): PlanStatementAnswer | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  if (hasExactKeys(answer, ["declined"])) {
+    const declined = readOwn(answer, "declined");
+    if (declined.kind !== "data") return "wrong-form";
+    if (declined.value === null) return DECLINED_WITHOUT_SENTENCE;
+    const refusal = textRefusal(declined.value, PLAN_DECLINE_MAX_CHARACTERS, true);
+    if (refusal !== undefined) return refusal;
+    const sentence = declined.value as string;
+    if (SENTENCE_CONTROL_CHARACTER.test(sentence)) return "control-character";
+    if (REQUEST_FORMAT_CHARACTER.test(sentence)) return "format-character";
+    return Object.freeze({ declined: sentence });
+  }
+  if (!hasExactKeys(answer, ["statement"])) return "wrong-form";
+  const built = readOwn(answer, "statement");
+  if (built.kind !== "data") return "wrong-form";
+  const bound = new TextEncoder().encode(statement).length + PLAN_STATEMENT_SLACK_BYTES;
+  const refusal = textRefusal(built.value, bound);
+  if (refusal !== undefined) return refusal;
+  const text = built.value as string;
+  if (countCodeStatements(text, grammar) !== 1) return "wrong-form";
+  if (readLeadingKeyword(text, grammar)?.keyword !== "EXPLAIN") return "wrong-form";
+  return Object.freeze({ statement: text });
+}
+
+/** The roles a plan step may state, `PlanNodeRole`'s words. */
+const PLAN_ROLES: readonly PlanNodeRole[] = Object.freeze([
+  "full-scan",
+  "index-scan",
+  "scan",
+  "join",
+  "sort",
+  "limit",
+  "aggregate",
+  "hash",
+]);
+
+/** The members a plan step may state, `PlanNode`'s. */
+const PLAN_STEP_MEMBERS: readonly string[] = Object.freeze([
+  "label",
+  "target",
+  "detail",
+  "role",
+  "metrics",
+  "filter",
+  "index",
+  "cacheHits",
+  "diskReads",
+  "children",
+]);
+
+/** The figures a plan step's metrics may state, `PlanNodeMetrics`'s. */
+const PLAN_METRICS: readonly string[] = Object.freeze(["estRows", "estCost", "actualRows", "actualTimeMs"]);
+
+/** Whether every own key of `record` is a text `allowed` lists, so a symbol key or an unknown member is refused. */
+function hasOnlyKeys(record: object, allowed: readonly string[]): boolean {
+  return Reflect.ownKeys(record).every((key) => typeof key === "string" && allowed.includes(key));
+}
+
+/** A finite number at an own data member that is required unless `optional`, undefined read as absent. */
+function captureNumber(record: object, key: string, optional = false): CaptureRead<number | undefined> {
+  const read = readOwn(record, key);
+  if (read.kind === "accessor") return "wrong-form";
+  if (read.kind === "absent" || read.value === undefined) return optional ? { value: undefined } : "wrong-form";
+  return typeof read.value === "number" && Number.isFinite(read.value) ? { value: read.value } : "wrong-form";
+}
+
+/** One of `words` at an own data member that is required unless `optional`, undefined read as absent. */
+function captureWord<T extends string>(
+  record: object,
+  key: string,
+  words: readonly T[],
+  optional = false,
+): CaptureRead<T | undefined> {
+  const read = readOwn(record, key);
+  if (read.kind === "accessor") return "wrong-form";
+  if (read.kind === "absent" || read.value === undefined) return optional ? { value: undefined } : "wrong-form";
+  return (words as readonly unknown[]).includes(read.value) ? { value: read.value as T } : "wrong-form";
+}
+
+/**
+ * The metrics a plan step states, as Studio's own frozen record: a plain record of only the four figures of
+ * `PlanNodeMetrics`, each a finite number or left out.
+ */
+function planMetricsOf(value: unknown): CaptureRead<PlanNode["metrics"]> {
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, PLAN_METRICS)) return "wrong-form";
+  const entries: [string, unknown][] = [];
+  for (const name of PLAN_METRICS) {
+    const read = captureNumber(value, name, true);
+    if (typeof read === "string") return read;
+    entries.push([name, read.value]);
+  }
+  return { value: definedRecord<NonNullable<PlanNode["metrics"]>>(entries) };
+}
+
+/** One plan step's own members but its children, and the children it lists, still to be read. */
+interface PlanStepRead {
+  readonly members: readonly (readonly [string, unknown])[];
+  readonly children: readonly unknown[];
+}
+
+/**
+ * One plan step held to `PlanNode`'s form, its children listed but not read: a plain record of only `PlanNode`'s
+ * members, a `label` and a `children` list required; a `label`, `target` or `index` of at most
+ * `PLAN_LABEL_MAX_CHARACTERS` code units, a `detail` or `filter` of at most `PLAN_DETAIL_MAX_CHARACTERS`, a `role` of
+ * `PlanNodeRole`'s words, `metrics` as `planMetricsOf` reads them, and `cacheHits` and `diskReads` finite numbers; an
+ * optional member stated as undefined is read as absent. The children are a plain list, each index an own data
+ * property, no hole.
+ */
+function planStepOf(value: unknown): PlanStepRead | FunctionAnswerRefusal {
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, PLAN_STEP_MEMBERS)) return "wrong-form";
+  const label = captureText(value, "label", PLAN_LABEL_MAX_CHARACTERS);
+  if (typeof label === "string") return label;
+  const members: [string, unknown][] = [["label", label.value]];
+  for (const [key, max] of [
+    ["target", PLAN_LABEL_MAX_CHARACTERS],
+    ["detail", PLAN_DETAIL_MAX_CHARACTERS],
+  ] as const) {
+    const read = captureText(value, key, max, true);
+    if (typeof read === "string") return read;
+    members.push([key, read.value]);
+  }
+  const role = captureWord(value, "role", PLAN_ROLES, true);
+  if (typeof role === "string") return role;
+  members.push(["role", role.value]);
+  const metrics = readOwn(value, "metrics");
+  if (metrics.kind === "accessor") return "wrong-form";
+  if (metrics.kind === "data" && metrics.value !== undefined) {
+    const read = planMetricsOf(metrics.value);
+    if (typeof read === "string") return read;
+    members.push(["metrics", read.value]);
+  }
+  for (const [key, max] of [
+    ["filter", PLAN_DETAIL_MAX_CHARACTERS],
+    ["index", PLAN_LABEL_MAX_CHARACTERS],
+  ] as const) {
+    const read = captureText(value, key, max, true);
+    if (typeof read === "string") return read;
+    members.push([key, read.value]);
+  }
+  for (const key of ["cacheHits", "diskReads"]) {
+    const read = captureNumber(value, key, true);
+    if (typeof read === "string") return read;
+    members.push([key, read.value]);
+  }
+  const listed = readOwn(value, "children");
+  if (listed.kind !== "data" || !isPlainList(listed.value)) return "wrong-form";
+  const list: unknown[] = listed.value;
+  const children: unknown[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const child = readOwn(list, String(index));
+    if (child.kind !== "data") return "wrong-form";
+    children.push(child.value);
+  }
+  return { members: members.filter(([, member]) => member !== undefined), children };
+}
+
+/**
+ * A plan's root step and every step under it, held to `planStepOf`'s form and copied into Studio's own frozen steps:
+ * walked depth first with a list in place of the call stack, at most `PLAN_STEPS_MAX` steps in all, counted before a
+ * step's children are listed for the walk, so a step that is its own child, or a list of children past the bound, is
+ * refused as `over-bound` without being walked; and at most `PLAN_DEPTH_MAX` steps deep, the root one deep.
+ */
+function planRootOf(value: unknown): CaptureRead<PlanNode> {
+  const roots: PlanNode[] = [];
+  const copies: { readonly step: PlanNode; readonly children: PlanNode[] }[] = [];
+  const pending: { readonly value: unknown; readonly depth: number; readonly into: PlanNode[] }[] = [
+    { value, depth: 1, into: roots },
+  ];
+  let read = 0;
+  while (pending.length > 0) {
+    const next = pending.pop() as (typeof pending)[number];
+    if (next.depth > PLAN_DEPTH_MAX) return "over-bound";
+    read += 1;
+    const step = planStepOf(next.value);
+    if (typeof step === "string") return step;
+    if (read + pending.length + step.children.length > PLAN_STEPS_MAX) return "over-bound";
+    const children: PlanNode[] = [];
+    const copy = Object.fromEntries([...step.members, ["children", children]]) as unknown as PlanNode;
+    next.into.push(copy);
+    copies.push({ step: copy, children });
+    // Pushed last to first, so each step's children are read, and copied, in their order.
+    for (let index = step.children.length - 1; index >= 0; index -= 1) {
+      pending.push({ value: step.children[index], depth: next.depth + 1, into: children });
+    }
+  }
+  for (const { step, children } of copies) {
+    Object.freeze(children);
+    Object.freeze(step);
+  }
+  return { value: roots[0] as PlanNode };
+}
+
+/** One finding of a costed plan, as Studio's own frozen record of `PlanFinding`'s three members. */
+function planFindingOf(value: unknown): CaptureRead<PlanFinding> {
+  if (!isPlainRecord(value) || !hasExactKeys(value, ["severity", "title", "description"])) return "wrong-form";
+  const severity = captureWord(value, "severity", ["critical", "warning", "info"] as const);
+  if (typeof severity === "string") return severity;
+  const title = captureText(value, "title", PLAN_LABEL_MAX_CHARACTERS);
+  if (typeof title === "string") return title;
+  const description = captureText(value, "description", PLAN_DETAIL_MAX_CHARACTERS);
+  if (typeof description === "string") return description;
+  return {
+    value: Object.freeze({
+      severity: severity.value as PlanFinding["severity"],
+      title: title.value as string,
+      description: description.value as string,
+    }),
+  };
+}
+
+/** One insight of a costed plan, as Studio's own frozen record of `PlanInsight`'s three members. */
+function planInsightOf(value: unknown): CaptureRead<PlanInsight> {
+  if (!isPlainRecord(value) || !hasExactKeys(value, ["label", "value", "status"])) return "wrong-form";
+  const label = captureText(value, "label", PLAN_LABEL_MAX_CHARACTERS);
+  if (typeof label === "string") return label;
+  const stated = captureText(value, "value", PLAN_LABEL_MAX_CHARACTERS);
+  if (typeof stated === "string") return stated;
+  const status = captureWord(value, "status", ["good", "warning", "critical"] as const);
+  if (typeof status === "string") return status;
+  return {
+    value: Object.freeze({
+      label: label.value as string,
+      value: stated.value as string,
+      status: status.value as PlanInsight["status"],
+    }),
+  };
+}
+
+/** The members of a costed plan's costing, `PlanCosting`'s, each required. */
+const PLAN_COSTING_MEMBERS: readonly string[] = Object.freeze([
+  "executed",
+  "plannedRows",
+  "executionTimeMs",
+  "totalRows",
+  "totalCost",
+  "findings",
+  "insights",
+]);
+
+/**
+ * A costed plan's costing, as Studio's own frozen record: a plain record of exactly `PlanCosting`'s members, `executed`
+ * a boolean, the four figures finite numbers, at most `PLAN_FINDINGS_MAX` findings and `PLAN_INSIGHTS_MAX` insights,
+ * each held to its form.
+ */
+function planCostingOf(value: unknown): CaptureRead<PlanCosting> {
+  if (!isPlainRecord(value) || !hasExactKeys(value, PLAN_COSTING_MEMBERS)) return "wrong-form";
+  const executed = captureBoolean(value, "executed");
+  if (typeof executed === "string") return executed;
+  const figures: number[] = [];
+  for (const key of ["plannedRows", "executionTimeMs", "totalRows", "totalCost"]) {
+    const read = captureNumber(value, key);
+    if (typeof read === "string") return read;
+    figures.push(read.value as number);
+  }
+  const findings = captureList(value, "findings", PLAN_FINDINGS_MAX, planFindingOf);
+  if (typeof findings === "string") return findings;
+  const insights = captureList(value, "insights", PLAN_INSIGHTS_MAX, planInsightOf);
+  if (typeof insights === "string") return insights;
+  const [plannedRows, executionTimeMs, totalRows, totalCost] = figures as [number, number, number, number];
+  return {
+    value: Object.freeze({
+      executed: executed.value as boolean,
+      plannedRows,
+      executionTimeMs,
+      totalRows,
+      totalCost,
+      findings: findings.value,
+      insights: insights.value,
+    }),
+  };
+}
+
+/** The UTF-8 bytes of `text` written as a JSON string, its quotes and escapes included. */
+function jsonTextBytes(text: string): number {
+  // A text longer than the bound is past it unread: every code unit is at least one byte of its JSON text.
+  if (text.length > PLAN_RAW_MAX_BYTES) return text.length;
+  // `JSON.stringify` of a primitive text runs no code of the answer.
+  return new TextEncoder().encode(JSON.stringify(text)).length;
+}
+
+/**
+ * A plan's raw value, held to the JSON value form and copied into Studio's own frozen value: null, a boolean, a finite
+ * number, a text, a plain list or a plain record of such, each member and index read by its own data descriptor, never
+ * through `JSON.stringify`, which would call a getter or a `toJSON` of the answer; anything else, a hole, a symbol key
+ * or an accessor is `wrong-form`. Walked with a list in place of the call stack, counting the UTF-8 bytes of its JSON
+ * text as it goes, and refused as `over-bound` once they pass `PLAN_RAW_MAX_BYTES`, before a list or a record is
+ * listed for the walk whose items alone would pass it; so a value that holds itself is refused, not walked forever.
+ */
+function planRawOf(value: unknown): CaptureRead<unknown> {
+  const root: { value?: unknown } = {};
+  const containers: object[] = [];
+  const pending: { readonly value: unknown; readonly into: object; readonly key: string }[] = [
+    { value, into: root, key: "value" },
+  ];
+  let bytes = 0;
+  while (pending.length > 0) {
+    const next = pending.pop() as (typeof pending)[number];
+    const item = next.value;
+    let copy: unknown;
+    if (item === null || typeof item === "boolean") {
+      bytes += item === false ? 5 : 4;
+      copy = item;
+    } else if (typeof item === "number") {
+      if (!Number.isFinite(item)) return "wrong-form";
+      // The JSON text of a finite number is its `String` text.
+      bytes += String(item).length;
+      copy = item;
+    } else if (typeof item === "string") {
+      bytes += jsonTextBytes(item);
+      copy = item;
+    } else if (isPlainList(item)) {
+      const list: unknown[] = item;
+      // Its brackets, its commas, and at least one byte for each item still to be read.
+      bytes += 2 + Math.max(0, list.length - 1);
+      if (bytes + list.length > PLAN_RAW_MAX_BYTES) return "over-bound";
+      const listCopy: unknown[] = [];
+      for (let index = 0; index < list.length; index += 1) {
+        const at = readOwn(list, String(index));
+        if (at.kind !== "data") return "wrong-form";
+        listCopy.push(undefined);
+        pending.push({ value: at.value, into: listCopy, key: String(index) });
+      }
+      containers.push(listCopy);
+      copy = listCopy;
+    } else if (isPlainRecord(item)) {
+      const keys = Reflect.ownKeys(item);
+      bytes += 2 + Math.max(0, keys.length - 1);
+      const recordCopy: Record<string, unknown> = {};
+      for (const key of keys) {
+        if (typeof key !== "string") return "wrong-form";
+        const at = readOwn(item, key);
+        if (at.kind !== "data") return "wrong-form";
+        // Its name, its colon, and at least one byte for its value still to be read.
+        bytes += jsonTextBytes(key) + 1;
+        if (bytes + 1 > PLAN_RAW_MAX_BYTES) return "over-bound";
+        pending.push({ value: at.value, into: recordCopy, key });
+      }
+      containers.push(recordCopy);
+      copy = recordCopy;
+    } else {
+      return "wrong-form";
+    }
+    if (bytes > PLAN_RAW_MAX_BYTES) return "over-bound";
+    // Defined as an own data property, so a member named `__proto__` is a member and sets no prototype.
+    Object.defineProperty(next.into, next.key, { value: copy, enumerable: true, writable: true, configurable: true });
+  }
+  for (const container of containers) Object.freeze(container);
+  return { value: root.value };
+}
+
+/** The members a drawn plan may state, `Plan`'s. */
+const PLAN_MEMBERS: readonly string[] = Object.freeze(["root", "raw", "costing", "processed"]);
+
+/**
+ * A drawn plan, held to `Plan`'s form and bounds and copied into Studio's own frozen value, every step, record and list
+ * it holds included: null, a renderer's answer for rows it cannot read; or a plain record of only `Plan`'s members:
+ * `root` and `raw` required, `root` a step tree as `planRootOf` reads it, or null only beside `costing`; `raw` as
+ * `planRawOf` reads it; `costing`, where stated, as `planCostingOf` reads it; and `processed`, where stated, a text of
+ * 1 to `PLAN_PROCESSED_MAX_CHARACTERS` code units. An optional member stated as undefined is read as absent.
+ */
+function drawnPlanOf(answer: unknown): CaptureRead<Plan | null> {
+  if (answer === null) return { value: null };
+  if (!isPlainRecord(answer) || !hasOnlyKeys(answer, PLAN_MEMBERS)) return "wrong-form";
+  const rootRead = readOwn(answer, "root");
+  const rawRead = readOwn(answer, "raw");
+  if (rootRead.kind !== "data" || rawRead.kind !== "data") return "wrong-form";
+  const costingRead = readOwn(answer, "costing");
+  if (costingRead.kind === "accessor") return "wrong-form";
+  let costing: PlanCosting | undefined;
+  if (costingRead.kind === "data" && costingRead.value !== undefined) {
+    const read = planCostingOf(costingRead.value);
+    if (typeof read === "string") return read;
+    costing = read.value;
+  }
+  const processed = captureText(answer, "processed", PLAN_PROCESSED_MAX_CHARACTERS, true);
+  if (typeof processed === "string") return processed;
+  if (processed.value === "") return "empty";
+  let root: PlanNode | null = null;
+  if (rootRead.value === null) {
+    if (costing === undefined) return "wrong-form";
+  } else {
+    const read = planRootOf(rootRead.value);
+    if (typeof read === "string") return read;
+    root = read.value;
+  }
+  const raw = planRawOf(rawRead.value);
+  if (typeof raw === "string") return raw;
+  return {
+    value: Object.freeze({
+      root,
+      raw: raw.value,
+      ...(costing !== undefined && { costing }),
+      ...(processed.value !== undefined && { processed: processed.value }),
+    }),
+  };
+}
+
+/** The words a plan summary's access may state, `AgentPlanAccess`'s. */
+const PLAN_ACCESSES: readonly AgentPlanAccess[] = Object.freeze(["full-scan", "index", "mixed", "unknown"]);
+
+/**
+ * A plan summary, held to `AgentPlanSummary`'s form and copied into Studio's own frozen record: a plain record of only
+ * its members, `access` one of its four words, `estimatedRows` and `estimatedCost` finite numbers and
+ * `uninterpretedStep` a boolean, each of these three only where stated; one stated as undefined is read as absent.
+ */
+function planSummaryOf(answer: unknown): AgentPlanSummary | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  if (!hasOnlyKeys(answer, ["access", "estimatedRows", "estimatedCost", "uninterpretedStep"])) return "wrong-form";
+  const access = captureWord(answer, "access", PLAN_ACCESSES);
+  if (typeof access === "string") return access;
+  const estimatedRows = captureNumber(answer, "estimatedRows", true);
+  if (typeof estimatedRows === "string") return estimatedRows;
+  const estimatedCost = captureNumber(answer, "estimatedCost", true);
+  if (typeof estimatedCost === "string") return estimatedCost;
+  const uninterpretedStep = captureBoolean(answer, "uninterpretedStep", true);
+  if (typeof uninterpretedStep === "string") return uninterpretedStep;
+  return definedRecord<AgentPlanSummary>([
+    ["access", access.value],
+    ["estimatedRows", estimatedRows.value],
+    ["estimatedCost", estimatedCost.value],
+    ["uninterpretedStep", uninterpretedStep.value],
+  ]);
+}
+
 /**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a retry's rewrite among them, a text of at least one and at most
@@ -2106,11 +2645,16 @@ function inventoryCheckOf(answer: unknown): InventoryCheckAnswer | FunctionAnswe
  * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; a
  * connection import's entries as `connectionImportOf` reads them; a card check as `cardCheckOf` reads it; a paste
  * reading as `pasteReadingOf` reads it; a discovered connection as `discoveredConnectionOf` reads it; an inventory
- * check's answer as `inventoryCheckOf` reads it; and a resource connection as `resourceConnectionOf` reads it.
+ * check's answer as `inventoryCheckOf` reads it; a resource connection as `resourceConnectionOf` reads it; a plan
+ * statement as `planStatementOf` reads it, against the statement and the grammar the function was handed, `args[1]` and
+ * `args[3]`; a drawn plan as `drawnPlanOf` reads it; and a plan summary as `planSummaryOf` reads it.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
  * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
+ *
+ * @throws {TypeError} For a plan statement checked with `args` that hold no statement text and grammar record where the
+ * function was handed them, a defect of the caller's.
  */
 export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
   slot: Slot,
@@ -2119,6 +2663,27 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
 ): FunctionAnswerCheck<Slot> {
   if (answer instanceof Promise) return { kind: "refused", refusal: "thenable" };
   const form = FUNCTION_ANSWER_FORMS[slot];
+  if (form === "plan-statement") {
+    const [, statement, , grammar] = args;
+    if (typeof statement !== "string" || typeof grammar !== "object" || grammar === null) {
+      throw new TypeError(
+        "checkFunctionAnswer: a plan statement is checked against the statement and the grammar its function was handed",
+      );
+    }
+    const read = planStatementOf(answer, statement, grammar as SqlGrammar);
+    if (typeof read === "string") return { kind: "refused", refusal: read };
+    return { kind: "read", answer: read as FunctionAnswer<Slot> };
+  }
+  if (form === "plan") {
+    const read = drawnPlanOf(answer);
+    if (typeof read === "string") return { kind: "refused", refusal: read };
+    return { kind: "read", answer: read.value as FunctionAnswer<Slot> };
+  }
+  if (form === "plan-summary") {
+    const read = planSummaryOf(answer);
+    if (typeof read === "string") return { kind: "refused", refusal: read };
+    return { kind: "read", answer: read as FunctionAnswer<Slot> };
+  }
   if (form === "estimates") {
     const [rows] = args;
     const estimates = estimatesOf(answer, Array.isArray(rows) ? rows.length : 0);

@@ -58,10 +58,28 @@ function atAbsentReading(fact: string, value: unknown): boolean {
   );
 }
 
+/**
+ * `value`, a fact as a declaration states it, as a value the grammar may hold: a list or a record copied into a fresh
+ * frozen one, through every list and record it holds, and anything else as it is. So a composed grammar shares nothing
+ * writable with the facts it was read from, and a function Studio hands the grammar to can write into no list the
+ * confirmation gate reads. A fact is JSON data a manifest states, so it holds no cycle; a `RegExp` is no fact (the
+ * trailing limit clauses are compiled by `clausesOf`), and is left as it is, since a frozen one cannot move its
+ * `lastIndex`.
+ */
+function frozenFact<T>(value: T): T {
+  if (Array.isArray(value)) return Object.freeze(value.map((item: unknown) => frozenFact(item))) as T;
+  if (typeof value === "object" && value !== null && !(value instanceof RegExp)) {
+    return Object.freeze(
+      Object.fromEntries(Object.entries(value).map(([key, item]: [string, unknown]) => [key, frozenFact(item)])),
+    ) as T;
+  }
+  return value;
+}
+
 /** A declared script as the grammar reads it: its `terminatedStatements` left out where it is empty, frozen. */
 function scriptOf(script: GrammarFacts["script"]): SqlGrammar["script"] {
   const { blocks, separatorLine, unit, terminatedStatements } = script;
-  return Object.freeze({
+  return frozenFact({
     blocks,
     separatorLine,
     unit,
@@ -79,16 +97,17 @@ function clausesOf(clauses: GrammarFacts["trailingLimitClauses"]): SqlGrammar["t
  * compiled words reads both lists.
  */
 function completionWordsOf(words: NonNullable<GrammarFacts["completionWords"]>): SqlGrammar["completionWords"] {
-  return {
+  return frozenFact({
     keywords: words.keywords ?? NO_COMPLETION_WORDS.keywords,
     functions: words.functions ?? NO_COMPLETION_WORDS.functions,
-  };
+  });
 }
 
 /**
  * The grammar `facts` declare, in their member order: each fact at the reading its absence has left out, the script
  * and the clauses read by `scriptOf` and `clausesOf`, completion words with both lists (`completionWordsOf`), and every
- * other fact as declared, frozen; a fact the declaration leaves out is left out. The facts are `GrammarFacts`, one
+ * other fact as declared; a fact the declaration leaves out is left out. The grammar is frozen through every list and
+ * record it holds, each a fresh copy (`frozenFact`), so it shares nothing writable with `facts`. The facts are `GrammarFacts`, one
  * member per member of `SqlGrammar`, so the record built here is a `SqlGrammar`.
  *
  * @throws {SyntaxError} From the `RegExp` constructor, for a trailing limit clause whose source and flags do not
@@ -102,7 +121,7 @@ export function grammarFromFacts(facts: GrammarFacts): SqlGrammar {
     else if (fact === "completionWords" && facts.completionWords !== undefined) {
       const words = completionWordsOf(facts.completionWords);
       if (!atAbsentReading(fact, words)) grammar.completionWords = words;
-    } else if (!atAbsentReading(fact, value)) grammar[fact] = value;
+    } else if (!atAbsentReading(fact, value)) grammar[fact] = frozenFact(value);
   }
   return Object.freeze(grammar) as unknown as SqlGrammar;
 }

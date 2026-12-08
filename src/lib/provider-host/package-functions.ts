@@ -142,6 +142,28 @@
  * the container discovery's function: it is the package's provider code, handed the credential its `open` is handed
  * when the connection opens. It runs on Studio's server only.
  *
+ * A plan's statement function (`editor.plan.statement`) is a slot `callPackageFunction` binds: it is handed the explain
+ * format, the statement a person asked the plan of, the mode, and the engine record's statement grammar, a frozen copy
+ * of a grammar frozen through every list it holds (the SDK's `grammarFromFacts`), so a function that writes into a
+ * list the confirmation gate reads fails there. Its answer, a statement or a decline, is held to the SDK's
+ * `plan-statement` form against the statement and the grammar Studio handed: a built statement is one statement that
+ * leads with `EXPLAIN` and adds at most `PLAN_STATEMENT_SLACK_BYTES` UTF-8 bytes. A throw or a refused answer is a
+ * `PackageFunctionError`, logged once, and the request that asked ends with nothing sent to the engine.
+ *
+ * A plan's renderer is called through `readPackagePlan`, never `callPackageFunction`: its failure ends no call but
+ * answers no plan, so the response carries the rows and no drawn plan. It is handed the explain format and the rows
+ * the plan request answered, frozen, and answers the plan held to the SDK's `plan` form and bounds, Studio's own frozen
+ * copy; any failure, a throw of any value, a composed SQL reason code among them, or an answer the check refuses,
+ * answers null, logged once by engine, slot and kind, nothing the package wrote or the rows held among them.
+ *
+ * An agent overlay's plan summary is called through `readPackagePlanSummary`, never `callPackageFunction`: its failure
+ * ends no call but answers the access unknown, which the agent's auto-execute gate refuses. It is handed the rows the
+ * engine's estimating plan answered, frozen, and answers the summary held to the SDK's `plan-summary` form, Studio's
+ * own frozen copy; any failure, a throw of any value, a composed SQL reason code among them, or an answer the check
+ * refuses, answers `{ access: "unknown" }`, logged once by engine, slot and kind, nothing the package wrote or the rows
+ * held among them. No register grant gates the three by itself: a plan statement is built only where the engine's
+ * record offers a built plan, and a summary is read only under the grant of its statement language.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -152,6 +174,7 @@ import {
   type AgentCatalogKind,
   type AgentCatalogSelector,
   type AgentComposedSqlDenyCode,
+  type AgentPlanSummary,
   AgentComposedSqlError,
   type CapturedTable,
   type CatalogRows,
@@ -184,7 +207,8 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
-import type { MigrationColumn, MigrationIndex } from "@libredb/provider-sdk/sql";
+import type { Plan, PlanMode } from "@libredb/provider-sdk/plan";
+import type { MigrationColumn, MigrationIndex, SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { BOUND_FUNCTION_SLOTS } from "./bound-function-slots";
@@ -260,6 +284,11 @@ export interface PackageFunctionArguments {
     inventory: InventoryCheckInventory,
   ];
   readonly "/resourceDiscovery/connection": readonly [resource: DiscoveredResource];
+  readonly "/editor/plan/statement": readonly [format: string, statement: string, mode: PlanMode, grammar: SqlGrammar];
+  readonly "/editor/plan/render": readonly [format: string, rows: readonly Readonly<Record<string, unknown>>[]];
+  readonly "/agent/overlay/dialect/planReading/summarise": readonly [
+    rows: readonly Readonly<Record<string, unknown>>[],
+  ];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -292,10 +321,17 @@ const INVENTORY_CHECK_SLOT = "/statementLanguageData/agent/request/inventoryChec
 /** The slot of a resource discovery's function, read through `readPackageResourceConnection` alone. */
 const RESOURCE_DISCOVERY_SLOT = "/resourceDiscovery/connection";
 
+/** The slot of a plan's renderer, read through `readPackagePlan` alone. */
+const PLAN_RENDER_SLOT = "/editor/plan/render";
+
+/** The slot of an agent overlay's plan summary, read through `readPackagePlanSummary` alone. */
+const PLAN_SUMMARY_SLOT = "/agent/overlay/dialect/planReading/summarise";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
  * redaction reader's, the confirmation reader's, the connection import reader's, the card check's, the paste reader's,
- * the container discovery's, the inventory check's and the resource discovery's.
+ * the container discovery's, the inventory check's, the resource discovery's, the plan renderer's and the plan
+ * summary's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
@@ -309,6 +345,8 @@ export type ComposingFunctionSlot = Exclude<
   | typeof DISCOVERY_SLOT
   | typeof INVENTORY_CHECK_SLOT
   | typeof RESOURCE_DISCOVERY_SLOT
+  | typeof PLAN_RENDER_SLOT
+  | typeof PLAN_SUMMARY_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -402,6 +440,18 @@ const DISCOVERY_FAILURE_LINE =
 const RESOURCE_DISCOVERY_FAILURE_LINE =
   "[discovery] A provider package's resource discovery function failed, so Studio skipped the resource.";
 
+/** The line a plan statement function's failure is logged under. */
+const PLAN_STATEMENT_FAILURE_LINE =
+  "[explain] A provider package's plan statement function failed, so Studio sent nothing to the engine.";
+
+/** The line a plan renderer's failure is logged under. */
+const PLAN_RENDER_FAILURE_LINE =
+  "[explain] A provider package's plan renderer failed, so Studio answered the rows and no plan.";
+
+/** The line a plan summary's failure is logged under. */
+const PLAN_SUMMARY_FAILURE_LINE =
+  "[agent] A provider package's plan summary failed, so Studio read the plan's access as unknown.";
+
 /** The line an inventory check's failure is logged under. */
 const INVENTORY_CHECK_FAILURE_LINE =
   "[agent] A provider package's inventory check failed, so Studio refused the request it was checking, or left the plan draft unchecked.";
@@ -446,6 +496,9 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/discovery/connection": "its container discovery's connection",
   "/statementLanguageData/agent/request/inventoryCheck": "its inventory check",
   "/resourceDiscovery/connection": "its resource discovery's connection",
+  "/editor/plan/statement": "its plan statement",
+  "/editor/plan/render": "its plan renderer",
+  "/agent/overlay/dialect/planReading/summarise": "its plan reading's summary",
 });
 
 /** How a function failed, in Studio's words. */
@@ -466,7 +519,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
  * under the connection import's, the recommendation card check under the agent's with the refusal Studio answered
  * in its place, the paste reader under the connection paste's, the container discovery's and the resource discovery's
- * functions under discovery's, and the inventory check under the agent's with what Studio did in its place.
+ * functions under discovery's, the inventory check under the agent's with what Studio did in its place, a plan's
+ * statement function and renderer under the explain path's, and the plan summary under the agent's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -507,6 +561,9 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/discovery/connection": DISCOVERY_FAILURE_LINE,
   "/statementLanguageData/agent/request/inventoryCheck": INVENTORY_CHECK_FAILURE_LINE,
   "/resourceDiscovery/connection": RESOURCE_DISCOVERY_FAILURE_LINE,
+  "/editor/plan/statement": PLAN_STATEMENT_FAILURE_LINE,
+  "/editor/plan/render": PLAN_RENDER_FAILURE_LINE,
+  "/agent/overlay/dialect/planReading/summarise": PLAN_SUMMARY_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -1220,6 +1277,60 @@ export function readPackageInventoryCheck(
   if (invoked.kind === "read") return { kind: "answered", answer: invoked.answer };
   logFailure(engine.id, INVENTORY_CHECK_SLOT, invoked.kind === "threw" ? "threw" : invoked.refusal);
   return { kind: "failed" };
+}
+
+/**
+ * Draws the plan of `rows`, the rows `engine`'s plan request in `format` answered, with the renderer its package
+ * exports, the function its declaration names (`editor.plan.render`), through the same entry as `callPackageFunction`:
+ * the renderer is called synchronously in Studio's process, with `this` undefined, the format and a frozen copy of the
+ * rows, and its answer is held to the SDK's `plan` form and bounds. A plan is answered as Studio's own frozen copy, and
+ * the renderer's null, for rows it cannot read, as null; every failure, a throw of any value, a composed SQL reason code
+ * among them, or an answer the check refuses, answers null, logged once by engine, slot and kind and nothing the
+ * renderer wrote or the rows held.
+ *
+ * No worker runs it and no timeout bounds it: a renderer that never returns blocks the process, as any in-process
+ * package code can.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: the engine states no renderer, or admission copied no
+ * function by that name.
+ */
+export function readPackagePlan(
+  engine: EngineRecord,
+  format: string,
+  rows: readonly Readonly<Record<string, unknown>>[],
+): Plan | null {
+  const invoked = invokePackageFunction(engine, PLAN_RENDER_SLOT, [format, rows]);
+  if (invoked.kind === "read") return invoked.answer;
+  logFailure(engine.id, PLAN_RENDER_SLOT, invoked.kind === "threw" ? "threw" : invoked.refusal);
+  return null;
+}
+
+/** The summary of a plan Studio could not read: its access unknown, one frozen value. */
+const UNKNOWN_PLAN_SUMMARY: AgentPlanSummary = Object.freeze({ access: "unknown" });
+
+/**
+ * Reads the access of `rows`, the rows `engine`'s estimating plan answered, with the plan summary its package exports,
+ * the function its agent overlay's plan reading names (`agent.overlay.dialect.planReading.summarise`), through the same
+ * entry as `callPackageFunction`: the summary is called synchronously in Studio's process, with `this` undefined and a
+ * frozen copy of the rows, and its answer is held to the SDK's `plan-summary` form. A summary is answered as Studio's
+ * own frozen copy; every failure, a throw of any value, a composed SQL reason code among them, or an answer the check
+ * refuses, answers `{ access: "unknown" }`, which the agent's auto-execute gate refuses, logged once by engine, slot and
+ * kind and nothing the summary wrote or the rows held.
+ *
+ * No worker runs it and no timeout bounds it: a summary that never returns blocks the process, as any in-process
+ * package code can.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: the engine states no plan reading, or admission copied
+ * no function by that name.
+ */
+export function readPackagePlanSummary(
+  engine: EngineRecord,
+  rows: readonly Readonly<Record<string, unknown>>[],
+): AgentPlanSummary {
+  const invoked = invokePackageFunction(engine, PLAN_SUMMARY_SLOT, [rows]);
+  if (invoked.kind === "read") return invoked.answer;
+  logFailure(engine.id, PLAN_SUMMARY_SLOT, invoked.kind === "threw" ? "threw" : invoked.refusal);
+  return UNKNOWN_PLAN_SUMMARY;
 }
 
 /** The slot of a catalog capture's builder. */

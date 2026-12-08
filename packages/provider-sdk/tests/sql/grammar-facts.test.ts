@@ -148,6 +148,41 @@ describe("grammarFromFacts", () => {
     });
   });
 
+  test("a composed grammar is frozen through every list and record it holds, and shares none with its facts", () => {
+    const facts: GrammarFacts = structuredClone({ ...DECLARED, confirmConfigKeys: ["search_path"] });
+    const grammar = grammarFromFacts(facts);
+
+    // Every list and record below the grammar's first level, walked to its leaves: each is frozen and none is a value
+    // of the facts, so a function handed the grammar can write into nothing the confirmation gate reads.
+    const factValues = new Set<unknown>();
+    const collect = (value: unknown): void => {
+      if (typeof value !== "object" || value === null) return;
+      factValues.add(value);
+      for (const item of Object.values(value)) collect(item);
+    };
+    collect(facts);
+    const unfrozen: string[] = [];
+    const shared: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (typeof value !== "object" || value === null || value instanceof RegExp) return;
+      if (!Object.isFrozen(value)) unfrozen.push(path);
+      if (factValues.has(value)) shared.push(path);
+      for (const [key, item] of Object.entries(value)) walk(item, `${path}/${key}`);
+    };
+    walk(grammar, "");
+    expect({ unfrozen, shared }).toEqual({ unfrozen: [], shared: [] });
+
+    // A write into a list the gate reads fails, and the facts' own lists stay writable as the manifest holds them.
+    const forms = grammar.confirmForms as unknown as string[][];
+    const words = grammar.completionWords as unknown as { keywords: string[] };
+    expect(() => forms.push(["DROP"])).toThrow(TypeError);
+    expect(() => (forms[0] as string[]).push("ALL")).toThrow(TypeError);
+    expect(() => words.keywords.push("ANY")).toThrow(TypeError);
+    expect(grammar.confirmForms).toEqual([["ALTER", "SESSION"]]);
+    ((facts.confirmForms as unknown as string[][])[0] as string[]).push("SET");
+    expect(grammar.confirmForms).toEqual([["ALTER", "SESSION"]]);
+  });
+
   test("each grammar list of the absent-readings table has the compiler's own absent reading", () => {
     // The table's reading of each member is the one the compiler leaves out: facts stating it compile as facts that
     // leave the member out (#3253).

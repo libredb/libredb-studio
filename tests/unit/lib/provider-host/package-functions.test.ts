@@ -77,12 +77,20 @@ import {
   readPackageCardCheck,
   readPackageInventoryCheck,
   readPackageKeptStatement,
+  readPackagePlan,
+  readPackagePlanSummary,
   readPackageRequest,
   readPackageResourceConnection,
 } from "@/lib/provider-host/package-functions";
 import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
 import { acmecheckData, acmereadCardData, acmetextData } from "../../../helpers/declared-agent-language";
-import { admittedFor, admittedManifest, type EditableEngine, withDialogFacts } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  withDialogFacts,
+  withPlan,
+} from "../../../helpers/package-catalog";
 import {
   answering as answeringImport,
   importing,
@@ -165,6 +173,51 @@ function engineWith(functions: Record<string, ProviderFunction> = {}): EngineRec
 }
 
 const quote = (value: string): string => `'${value}'`;
+
+const PLAN_STATEMENT = "/editor/plan/statement";
+
+/**
+ * A planted SQL package engine that states an explain format, names its plan's statement function and renderer, and
+ * names its overlay's plan reading, each answered by `functions` over defaults that answer within their forms; its
+ * declared grammar holds one confirmation form, so its record's grammar holds a list.
+ */
+function planEngineWith(functions: Record<string, ProviderFunction> = {}): EngineRecord {
+  counter += 1;
+  const id = `acmeplan${counter}`;
+  const table: Record<string, ProviderFunction> = {
+    catalogColumns: () => "SELECT name FROM catalog",
+    catalogIndexes: () => "SELECT name FROM indexes",
+    catalogStatistics: () => "SELECT name FROM statistics",
+    declaredSchema: (schema: string) => schema.toLowerCase(),
+    emailShapeTest: (quoted: string) => `${quoted} LIKE '%@%'`,
+    digitRunShapeTest: (quoted: string) => `${quoted} GLOB '*[0-9]*'`,
+    statisticsBuild: () => new Map(),
+    planStatement: (_format: string, statement: string) => ({ statement: `EXPLAIN ${statement}` }),
+    renderPlan: () => ({ root: { label: "Query Plan", children: [] }, raw: null }),
+    summarisePlan: () => ({ access: "index" }),
+    ...functions,
+  };
+  const manifest = admittedManifest(id, (engine) => {
+    withSqlOverlay(engine);
+    withPlan()(engine);
+    engine.editor.plan = { statement: "planStatement", render: "renderPlan" };
+    const agent = engine.agent as { overlay: { dialect: Record<string, unknown> } };
+    agent.overlay.dialect.planReading = { summarise: "summarisePlan" };
+    (engine.sqlText.grammar as Record<string, unknown>).confirmForms = [["ALTER", "SESSION"]];
+  });
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: table } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+/** The record's statement grammar, which a plan statement function is handed a copy of. */
+function grammarOf(engine: EngineRecord) {
+  if (engine.statementGrammar === null) throw new Error(`the planted engine ${engine.id} holds no grammar`);
+  return engine.statementGrammar;
+}
 
 /** The rows a capture read, two of `columns` and one of `indexes`, each a fresh record. */
 function capturedRows(): Map<"columns" | "indexes", Record<string, unknown>[]> {
@@ -1867,5 +1920,188 @@ describe("readPackageResourceConnection", () => {
       `the engine ${engine.id} declares no resource kind gadget`,
     );
     expect(counted.calls).toEqual([]);
+  });
+});
+
+describe("the plan's functions", () => {
+  test("a plan statement function that throws, or answers outside its form, ends the call and is logged once with no value it wrote", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const marker = `marker-${randomUUID()}`;
+      const handed: unknown[] = [];
+      const building = planEngineWith({
+        planStatement: (...args: unknown[]) => {
+          handed.push(...args);
+          return { statement: `EXPLAIN ${args[1] as string}` };
+        },
+      });
+      const grammar = grammarOf(building);
+      expect(callPackageFunction(building, PLAN_STATEMENT, ["acme-format", "SELECT 1", "analyze", grammar])).toEqual({
+        statement: "EXPLAIN SELECT 1",
+      });
+      expect(handed.slice(0, 3)).toEqual(["acme-format", "SELECT 1", "analyze"]);
+      expect(handed[3]).toEqual(grammar);
+      expect(Object.isFrozen(handed[3])).toBe(true);
+      expect(logged).not.toHaveBeenCalled();
+
+      const failing: [ProviderFunction, string][] = [
+        [
+          () => {
+            throw new Error(marker);
+          },
+          "threw",
+        ],
+        [() => ({ statement: `EXPLAIN SELECT 1; DROP TABLE ${marker}` }), "wrong-form"],
+        [() => ({ statement: `SELECT ${marker}` }), "wrong-form"],
+        [() => ({ statement: `EXPLAIN SELECT 1 -- ${marker}${" ".repeat(256)}` }), "over-bound"],
+        [() => ({ declined: `No plan.\u0007${marker}` }), "control-character"],
+        [() => marker, "wrong-form"],
+      ];
+      for (const [planStatement, kind] of failing) {
+        logged.mockClear();
+        const engine = planEngineWith({ planStatement });
+        const { error } = outcomeOf(() =>
+          callPackageFunction(engine, PLAN_STATEMENT, ["acme-format", "SELECT 1", "estimate", grammarOf(engine)]),
+        );
+        expect({ kind, error }).toEqual({
+          kind,
+          error: expect.objectContaining({
+            name: "PackageFunctionError",
+            engine: engine.id,
+            slot: PLAN_STATEMENT,
+            kind,
+          }),
+        });
+        expect((error as Error).message).not.toContain(marker);
+        expect(logged).toHaveBeenCalledTimes(1);
+        expect(logged.mock.calls[0]?.[1]).toEqual({ engine: engine.id, slot: PLAN_STATEMENT, kind });
+        expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a renderer that throws, or answers outside its form, answers no plan and is logged once", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const marker = `marker-${randomUUID()}`;
+      const rows = [{ id: 2, parent: 0, detail: "SCAN orders" }];
+      const drawn = { root: { label: "SCAN orders", children: [] }, raw: rows };
+      const drawing = planEngineWith({ renderPlan: (_format: string, handed: unknown) => ({ ...drawn, raw: handed }) });
+      expect(readPackagePlan(drawing, "acme-format", rows)).toEqual(drawn);
+      expect(logged).not.toHaveBeenCalled();
+      expect(readPackagePlan(planEngineWith({ renderPlan: () => null }), "acme-format", rows)).toBeNull();
+
+      const failing: [ProviderFunction, string][] = [
+        [
+          () => {
+            throw new Error(marker);
+          },
+          "threw",
+        ],
+        [() => ({ root: { label: marker }, raw: null }), "wrong-form"],
+        [() => ({ root: null, raw: marker }), "wrong-form"],
+        [() => Promise.resolve(drawn), "thenable"],
+        [() => ({ root: { label: marker.repeat(200), children: [] }, raw: null }), "over-bound"],
+      ];
+      for (const [renderPlan, kind] of failing) {
+        logged.mockClear();
+        const engine = planEngineWith({ renderPlan });
+        expect({ kind, plan: readPackagePlan(engine, "acme-format", rows) }).toEqual({ kind, plan: null });
+        expect(logged).toHaveBeenCalledTimes(1);
+        expect(logged.mock.calls[0]?.[1]).toEqual({ engine: engine.id, slot: "/editor/plan/render", kind });
+        expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a summary function that throws, or answers outside its form, answers unknown and is logged once", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const marker = `marker-${randomUUID()}`;
+      const rows = [{ detail: "SEARCH orders USING INDEX orders_pk" }];
+      const reading = planEngineWith({ summarisePlan: () => ({ access: "index", estimatedRows: 3 }) });
+      expect(readPackagePlanSummary(reading, rows)).toEqual({ access: "index", estimatedRows: 3 });
+      expect(logged).not.toHaveBeenCalled();
+
+      const failing: [ProviderFunction, string][] = [
+        [
+          () => {
+            throw Object.assign(new Error(marker), { reasonCode: "INVALID_STATEMENT" });
+          },
+          "threw",
+        ],
+        [() => ({ access: marker }), "wrong-form"],
+        [() => ({ access: "index", estimatedRows: Number.NaN }), "wrong-form"],
+        [() => Promise.resolve({ access: "index" }), "thenable"],
+      ];
+      for (const [summarisePlan, kind] of failing) {
+        logged.mockClear();
+        const engine = planEngineWith({ summarisePlan });
+        expect({ kind, summary: readPackagePlanSummary(engine, rows) }).toEqual({
+          kind,
+          summary: { access: "unknown" },
+        });
+        expect(logged).toHaveBeenCalledTimes(1);
+        expect(logged.mock.calls[0]?.[1]).toEqual({
+          engine: engine.id,
+          slot: "/agent/overlay/dialect/planReading/summarise",
+          kind,
+        });
+        expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a function that writes into a list of the grammar it is handed throws, and the record's grammar is unchanged", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const writing = planEngineWith({
+        planStatement: (_format: string, statement: string, _mode: string, grammar: { confirmForms: string[][] }) => {
+          grammar.confirmForms.push(["DROP", "TABLE"]);
+          (grammar.confirmForms[0] as string[]).push("SET");
+          return { statement: `EXPLAIN ${statement}` };
+        },
+      });
+      const grammar = grammarOf(writing);
+      const before = JSON.stringify(grammar);
+      const { error } = outcomeOf(() =>
+        callPackageFunction(writing, PLAN_STATEMENT, ["acme-format", "SELECT 1", "estimate", grammar]),
+      );
+      expect(error).toEqual(expect.objectContaining({ name: "PackageFunctionError", kind: "threw" }));
+      expect(grammar.confirmForms).toEqual([["ALTER", "SESSION"]]);
+      expect(JSON.stringify(grammar)).toBe(before);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the renderer is handed frozen rows", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const rows = [{ id: 2, parent: 0, detail: "SCAN orders" }];
+      const seen: unknown[] = [];
+      const writing = planEngineWith({
+        renderPlan: (format: string, handed: Record<string, unknown>[]) => {
+          seen.push(format, handed);
+          (handed[0] as Record<string, unknown>).detail = "SEARCH orders";
+          return null;
+        },
+      });
+      expect(readPackagePlan(writing, "acme-format", rows)).toBeNull();
+      expect(seen[0]).toBe("acme-format");
+      expect(seen[1]).not.toBe(rows);
+      expect(Object.isFrozen(seen[1])).toBe(true);
+      expect(Object.isFrozen((seen[1] as unknown[])[0])).toBe(true);
+      expect(rows).toEqual([{ id: 2, parent: 0, detail: "SCAN orders" }]);
+      expect(logged.mock.calls[0]?.[1]).toEqual({ engine: writing.id, slot: "/editor/plan/render", kind: "threw" });
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
