@@ -38,7 +38,7 @@ bun run test             # every test file under tests/ and packages/*/tests/ (e
 bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
 bun run test:e2e         # Playwright (builds and starts its own servers; see playwright.config.ts)
 bun run test:coverage    # coverage report (merged lcov)
-bun run coverage:check   # enforce the 80% line coverage floor on the merged lcov
+bun run coverage:check   # enforce the line coverage floors on the merged lcov: 99% of the report, 90% of each package and of src/
 bun run build:lib        # tsup → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
 # drift guards — all four run inside the required "Lint, Typecheck and Build" check:
@@ -75,7 +75,7 @@ Run the required-check gate set locally before claiming done. [`.github/workflow
 
 A clean local pass is still not a guarantee: the same job also runs `build:lib`, `attw`, `lib:closure`, `lib:load` and `gofmt`/`go vet`/`go test` over `packaging/windows/launcher`, and the coverage gate below lives in a separate required job.
 
-> **Line coverage is a hard CI gate with an 80% floor until the provider isolation program ends (owner, 2026-11-29), then 100% again; work TDD, always.** `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job below 80% of lines, and every behaviour change still lands with its tests **in the same PR**: write the failing test first, even unasked. No test is written only to cover a line no behaviour needs. Below the floor, `bun run test:coverage && bun run coverage:check` prints the exact uncovered file:line ranges. Measurement rationale: `../parked-docs/docs/TOOLCHAIN.md` (parked until M18b, see Layout).
+> **Line coverage is a hard CI gate with two floors (owner, 2026-12-08, #3184): 99% of the lines of the merged report, and 90% of the lines of each workspace package and of `src/` as a whole; work TDD, always.** `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job under either floor, and every behaviour change still lands with its tests **in the same PR**: write the failing test first, even unasked. No test is written only to cover a line no behaviour needs. Under a floor, `bun run test:coverage && bun run coverage:check` names what failed, the whole report or an area, and prints its uncovered file:line ranges. Once the provider packages have left the repository, Studio's source is checked at 100% line coverage (#3313). Measurement rationale: `../parked-docs/docs/TOOLCHAIN.md` (parked until M18b, see Layout).
 
 ## Architecture
 
