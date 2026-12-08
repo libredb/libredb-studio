@@ -191,6 +191,11 @@
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
         "explainFormat": "databend-text",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

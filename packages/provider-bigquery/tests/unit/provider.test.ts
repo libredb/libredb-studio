@@ -18,6 +18,7 @@ import type { BigQueryCredentials } from "../../src/credential-policy";
 import { AuthenticationError, DatabaseConfigError, QueryError, TimeoutError } from "../../src/errors";
 import type { GoogleCredentialIo } from "../../src/google-credentials";
 import { bigQueryIdentifier, catalogLimits } from "../../src/objects";
+import { renderPlan } from "../../src/plan";
 import { type BigQuerySession, bigqueryProviderImpl, jobLocation } from "../../src/provider";
 import type { AuthEnv } from "../../src/server-identity-gate";
 import {
@@ -418,6 +419,13 @@ describe("query", () => {
     await source.close();
     expect(batch.rows).toEqual([[1073741824, "1 GB"]]);
     expect(answer.warnings).toEqual([]);
+
+    // The row it answers is drawn by the package's renderer, keyed by the result's column names as Studio hands it, and
+    // the plan's processed amount is the words the dry run answered.
+    const rows = batch.rows.map((row) => Object.fromEntries(source.columns.map((column, i) => [column.name, row[i]])));
+    const plan = renderPlan("bigquery-dryrun", rows);
+    expect(plan?.root?.label).toBe("Dry run: 1 GB would be processed");
+    expect(plan?.processed).toBe("1 GB");
 
     // A statement sent without plan runs as before.
     await provider.query("SELECT 1");

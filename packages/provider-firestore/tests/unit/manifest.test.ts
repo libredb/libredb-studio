@@ -44,6 +44,13 @@ describe("the manifest", () => {
     expect(engine?.cautions).toBeUndefined();
   });
 
+  test("the plan is asked by request, and the execute honours plan", () => {
+    // Studio's plan-rows format is asked by request: the statement is sent with the execute request field plan, so no
+    // plan statement function is named and the execute honours plan.
+    expect(engine?.editor.plan?.statement).toBeUndefined();
+    expect(manifest.calls.console.execute.honours).toContain("plan");
+  });
+
   test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
     const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined || engine?.statementLanguageData == null) {

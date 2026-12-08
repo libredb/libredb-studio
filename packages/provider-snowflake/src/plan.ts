@@ -1,10 +1,32 @@
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import { hasConfirmCodeForm } from "@/lib/sql/confirm-forms";
-import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
-import { findCodeWord } from "@/lib/sql/words";
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
-import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
+/**
+ * Snowflake's plan, in its explain format `snowflake-json`: the plan functions its manifest names under `editor.plan`,
+ * served in the record's function table (`SNOWFLAKE_FUNCTIONS`, ./connection), which Studio's server calls to build the
+ * statement that asks a plan and to draw the plan from the rows it answered. Moved from Studio's `snowflake-json`
+ * explain strategy with its readings unchanged.
+ *
+ * The statement is read under the grammar handed, the engine's own. A statement that calls a procedure, runs dynamic
+ * SQL or opens a Scripting block, and one the confirmation gate's code forms find, are declined with the sentence that
+ * names why; any other statement that is no query is declined with none.
+ */
+import type { PlanRenderFunction, PlanStatementFunction } from "@libredb/provider-sdk/calls";
+import type { Plan, PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import {
+  classifySelectPrefix,
+  findCodeWord,
+  hasConfirmCodeForm,
+  readOperativeKeyword,
+  type SqlGrammar,
+} from "@libredb/provider-sdk/sql";
+
+/** The explain format the manifest states (`editor.explainFormat`), the only format these functions read. */
+const FORMAT = "snowflake-json";
+
+/** @throws {TypeError} Naming the format, for a format other than the one the manifest states. */
+function assertFormat(format: string): void {
+  if (format !== FORMAT) {
+    throw new TypeError(`Snowflake's plan functions read the explain format ${FORMAT}, not ${format}`);
+  }
+}
 
 /**
  * The prefix, and the decision behind it.
@@ -22,7 +44,7 @@ const EXPLAIN_PREFIX = "EXPLAIN USING JSON ";
 const SCRIPTING_KEYWORDS: ReadonlySet<string> = new Set(["CALL", "EXECUTE", "BEGIN", "DECLARE"]);
 
 /** What the Explain button says for a statement `SCRIPTING_KEYWORDS` or an anonymous procedure declines. */
-export const SNOWFLAKE_EXPLAIN_DECLINE =
+const SNOWFLAKE_EXPLAIN_DECLINE =
   "Snowflake explains a query only; this statement calls a procedure, runs dynamic SQL or opens a Scripting block.";
 
 /**
@@ -32,15 +54,75 @@ export const SNOWFLAKE_EXPLAIN_DECLINE =
  * Measured on the trial (Snowflake 10.37.100, SF-001): `EXPLAIN USING JSON SELECT SYSTEM$WAIT(5)` took 6.5 s, and
  * `EXPLAIN USING JSON SELECT SYSTEM$CANCEL_QUERY('<id>')` really cancelled the other statement. The Explain button and
  * the background estimate skip the gate, so either would perform, unconfirmed, what RUN asks about. Declining here
- * covers both and every caller of `POST /api/db/query` that asks for a plan, since the route builds the statement
- * through this strategy. Routing Explain through the gate instead was rejected: a confirmed Explain would still
+ * covers both and every caller of `POST /api/db/query` that asks for a plan, since Studio's route builds the statement
+ * through `planStatement`. Routing Explain through the gate instead was rejected: a confirmed Explain would still
  * perform the call, which is not what a person asking for a plan expects.
  */
-export const SNOWFLAKE_EXPLAIN_GATED_DECLINE =
+const SNOWFLAKE_EXPLAIN_GATED_DECLINE =
   "Snowflake runs a SYSTEM$ function while it explains a statement, so Studio does not explain one. Run it instead; the confirmation gate asks first.";
 
 /** How deep the operation tree may go before it stops, far past any plan a compiler writes. */
 const MAX_PLAN_DEPTH = 64;
+
+/**
+ * The statement that asks Snowflake's plan of `statement`: `EXPLAIN USING JSON` in front of it in both modes, or a
+ * decline, with the sentence that names why where the statement is a call, dynamic SQL, a Scripting block or names a
+ * form the confirmation gate asks about, and with none where it is no query under the grammar handed.
+ *
+ * @throws {TypeError} For a format other than `snowflake-json`.
+ */
+export const planStatement: PlanStatementFunction = (format, statement, _mode, grammar) => {
+  assertFormat(format);
+  const built = buildSql(statement, grammar);
+  return built === null ? { declined: declineReason(statement, grammar) } : { statement: built };
+};
+
+/**
+ * The plan drawn from the rows Snowflake's `EXPLAIN USING JSON` answered: the operations tree of the plan its one row
+ * carries as JSON text in its first column, that plan as the raw value; null for rows that hold no readable plan.
+ *
+ * @throws {TypeError} For a format other than `snowflake-json`.
+ */
+export const renderPlan: PlanRenderFunction = (format, rows) => {
+  assertFormat(format);
+  return toPlan(extractPlan(rows));
+};
+
+// Both modes build the one form.
+function buildSql(sql: string, grammar: SqlGrammar): string | null {
+  if (isScripting(sql, grammar) || !isQuery(sql, grammar) || hasConfirmCodeForm(sql, grammar)) return null;
+  return `${EXPLAIN_PREFIX}${sql}`;
+}
+
+function declineReason(sql: string, grammar: SqlGrammar): string | null {
+  if (isScripting(sql, grammar)) return SNOWFLAKE_EXPLAIN_DECLINE;
+  return hasConfirmCodeForm(sql, grammar) ? SNOWFLAKE_EXPLAIN_GATED_DECLINE : null;
+}
+
+// The plan arrives as one row whose first column is the JSON text; an unreadable plan is null.
+function extractPlan(rows: readonly Record<string, unknown>[]): unknown {
+  const first = rows[0];
+  const cell = first === undefined ? undefined : Object.values(first)[0];
+  if (typeof cell !== "string") return null;
+  try {
+    return JSON.parse(cell) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function toPlan(raw: unknown): Plan | null {
+  const steps = readSteps(raw);
+  if (steps === null || !isRecord(raw)) return null;
+  const children =
+    steps.length === 1
+      ? stepRoots(steps[0])
+      : steps.map((step, index) => ({ label: `Step ${index + 1}`, children: stepRoots(step) }));
+  const root: PlanNodeDraft = { label: "Snowflake plan", children };
+  const stats = isRecord(raw.GlobalStats) ? partitionText(raw.GlobalStats, "partitions", " assigned") : undefined;
+  if (stats !== undefined) root.detail = stats;
+  return { root, raw };
+}
 
 /**
  * Whether the statement is a call, dynamic SQL or a Scripting block.
@@ -54,7 +136,7 @@ function isScripting(sql: string, grammar: SqlGrammar): boolean {
   return classifySelectPrefix(sql, grammar) === "with" && findCodeWord(sql, "PROCEDURE", 0, grammar) !== null;
 }
 
-/** Whether the statement is a query this strategy wraps: a SELECT, or a WITH whose operative keyword is SELECT. */
+/** Whether the statement is a query `planStatement` builds for: a SELECT, or a WITH whose operative keyword is SELECT. */
 function isQuery(sql: string, grammar: SqlGrammar): boolean {
   const prefix = classifySelectPrefix(sql, grammar);
   if (prefix === "select") return true;
@@ -147,39 +229,3 @@ function readSteps(raw: unknown): SnowflakeOperation[][] | null {
   const steps = raw.Operations.filter(Array.isArray).map((step: unknown[]) => step.filter(isOperation));
   return steps.some((step) => step.length > 0) ? steps.filter((step) => step.length > 0) : null;
 }
-
-export const snowflakeJsonStrategy: ExplainStrategy = {
-  format: "snowflake-json",
-  // Both modes build the one form.
-  buildSql(sql: string, _mode, grammar: SqlGrammar) {
-    if (isScripting(sql, grammar) || !isQuery(sql, grammar) || hasConfirmCodeForm(sql, grammar)) return null;
-    return `${EXPLAIN_PREFIX}${sql}`;
-  },
-  declineReason(sql: string, _mode, grammar: SqlGrammar) {
-    if (isScripting(sql, grammar)) return SNOWFLAKE_EXPLAIN_DECLINE;
-    return hasConfirmCodeForm(sql, grammar) ? SNOWFLAKE_EXPLAIN_GATED_DECLINE : null;
-  },
-  // The plan arrives as one row whose first column is the JSON text; an unreadable plan is null.
-  extractPlan(result) {
-    const first = result.rows?.[0];
-    const cell = first === undefined ? undefined : Object.values(first)[0];
-    if (typeof cell !== "string") return null;
-    try {
-      return JSON.parse(cell) as unknown;
-    } catch {
-      return null;
-    }
-  },
-  toPlan(raw) {
-    const steps = readSteps(raw);
-    if (steps === null || !isRecord(raw)) return null;
-    const children =
-      steps.length === 1
-        ? stepRoots(steps[0])
-        : steps.map((step, index) => ({ label: `Step ${index + 1}`, children: stepRoots(step) }));
-    const root: PlanNodeDraft = { label: "Snowflake plan", children };
-    const stats = isRecord(raw.GlobalStats) ? partitionText(raw.GlobalStats, "partitions", " assigned") : undefined;
-    if (stats !== undefined) root.detail = stats;
-    return { root, raw };
-  },
-};

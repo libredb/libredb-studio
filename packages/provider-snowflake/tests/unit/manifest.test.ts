@@ -25,6 +25,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -251,6 +253,23 @@ describe("the manifest", () => {
     const { maintenance, maintenanceSpecs, ...legacyFacets } = legacyDeclaration.facets;
     expect([maintenance, maintenanceSpecs]).toEqual([[], []]);
     expect(engine?.facets).toEqual(legacyFacets as never);
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // Snowflake's EXPLAIN USING JSON compiles without running the query and left a suspended warehouse suspended on the
+    // trial, and the statement function declines what the compiler evaluates, so the plan is asked beside a run; no
+    // plan reading is stated, so an agent run reads Snowflake's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.snowflake?.planStatement).toBe(planStatement);
+    expect(record.functions?.snowflake?.renderPlan).toBe(renderPlan);
+  });
+
+  test("the execute honours no bound params, so none rides a plan statement", () => {
+    // Studio binds params to a plan statement only for an engine whose execute honours them; every statement the plan
+    // function builds is the statement behind EXPLAIN USING JSON (./plan.test.ts). The manifest states no `honours`,
+    // whose absent reading is that the execute honours nothing.
+    expect(manifest.calls.console.execute.honours).toBeUndefined();
   });
 
   test("the presentation states the legacy labels, the six-armed mark and the mist identity colour", () => {

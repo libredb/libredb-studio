@@ -6,9 +6,9 @@
  * would confirm or refuse.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
-import { getExplainStrategy } from "@/lib/explain";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { confirmationVerdict } from "@/lib/editor/statement-analysis";
+import { planOfferOf } from "@/lib/plan/server-plan";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { composedCapabilities } from "../../helpers/generator-engine";
 import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
@@ -30,7 +30,7 @@ describe("the repository engines planned by request", () => {
       const capabilities = composedCapabilities(record);
       expect(record.offers.explain).toBe(true);
       expect(capabilities.supportsExplain).toBe(true);
-      expect(getExplainStrategy(capabilities.explainFormat)?.planByRequest).toBe(true);
+      expect(planOfferOf(record)?.asked).toBe("request");
       expect(confirmationVerdict(read, readingOfRecord(record), "orders", undefined).decision).toBe("run");
       expect(confirmationVerdict(write, readingOfRecord(record), "orders", undefined).decision).not.toBe("run");
     },

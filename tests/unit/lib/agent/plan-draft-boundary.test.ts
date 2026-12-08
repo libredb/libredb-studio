@@ -190,12 +190,13 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
     // The entry re-exports the shared SQL writing vocabulary and the functions it names, the shared migration DDL
     // vocabulary, the declared column types collector, the span and word readers, the statement splitter with the
-    // leading and operative keyword readers and the parenthesised run reader, the query prefix reader, the grammar
-    // compiler and its canonical JSON text, beside the grammar facts, each a module that imports only modules of its
-    // own directory.
+    // leading and operative keyword readers and the parenthesised run reader, the query prefix reader, the confirmation
+    // forms reader, the grammar compiler and its canonical JSON text, beside the grammar facts, each a module that
+    // imports only modules of its own directory.
     expect(sdkFiles.sort()).toEqual([
       `${SDK_SQL_SOURCE}canonical-json.ts`,
       `${SDK_SQL_SOURCE}column-types.ts`,
+      `${SDK_SQL_SOURCE}confirm-forms.ts`,
       `${SDK_SQL_SOURCE}grammar-facts.ts`,
       `${SDK_SQL_SOURCE}grammar.ts`,
       `${SDK_SQL_SOURCE}index.ts`,

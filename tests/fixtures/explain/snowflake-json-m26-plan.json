@@ -1,4 +1,0 @@
-{
-  "source": "EXPLAIN USING JSON SELECT * FROM every_type on Snowflake 10.37.100, 2026-10-12: the plan text of the one row the trial capture M26 answered, as packages/provider-snowflake/tests/fixtures/snowflake/trial-2026-10-12-v10.37.100/M26.json records it.",
-  "content": "{\"GlobalStats\":{\"partitionsTotal\":1,\"partitionsAssigned\":1,\"bytesAssigned\":6656},\"Operations\":[[{\"id\":0,\"operation\":\"Limit\",\"expressions\":[\"rowCount: 100001\"],\"parentOperators\":[-1]},{\"id\":1,\"operation\":\"TableScan\",\"objects\":[\"STUDIO_DEMO.PROBE.EVERY_TYPE\"],\"expressions\":[\"ID\",\"N38\",\"N_SCALED\",\"I\",\"F\",\"DF\",\"VC\",\"CH\",\"BIN\",\"B\",\"D\",\"T\",\"TS_NTZ\",\"TS_LTZ\",\"TS_TZ\",\"V\",\"O\",\"A\",\"SO\",\"SA\",\"M\",\"U\",\"VEC\",\"FL\"],\"partitionsAssigned\":1,\"partitionsTotal\":1,\"bytesAssigned\":6656,\"parentOperators\":[0]}]]}"
-}

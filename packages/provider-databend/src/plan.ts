@@ -1,18 +1,42 @@
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import { readSqlSpan, type SqlSpan } from "@/lib/sql/spans";
-import { readSqlWord } from "@/lib/sql/words";
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+/**
+ * Databend's plan, in its explain format `databend-text`: the plan functions its manifest names under `editor.plan`,
+ * served in the record's function table (`DATABEND_FUNCTIONS`, ./functions), which Studio's server calls to build the
+ * statement that asks a plan and to draw the plan from the rows it answered. Moved from Studio's `databend-text`
+ * explain strategy with its readings unchanged.
+ *
+ * The statement is read under the grammar handed, the engine's own. A SELECT-shaped statement the screen below
+ * declines is declined with the sentence that names why, which Studio shows in place of its own sentence that only a
+ * SELECT can be explained; any other statement is declined with none.
+ */
+import type { PlanRenderFunction, PlanStatementFunction } from "@libredb/provider-sdk/calls";
 import {
   buildPlanTree as buildTree,
   isPlanRecord as isRecord,
   PLAN_INDENT as INDENT,
   type Plan,
   type PlanLine,
+  type PlanMode,
   type PlanNodeDraft,
   planCellText as cellText,
   withPlanRoot as withRoot,
 } from "@libredb/provider-sdk/plan";
-import type { ExplainMode, ExplainStrategy } from "./types";
+import {
+  classifySelectPrefix,
+  readSqlSpan,
+  readSqlWord,
+  type SqlGrammar,
+  type SqlSpan,
+} from "@libredb/provider-sdk/sql";
+
+/** The explain format the manifest states (`editor.explainFormat`), the only format these functions read. */
+const FORMAT = "databend-text";
+
+/** @throws {TypeError} Naming the format, for a format other than the one the manifest states. */
+function assertFormat(format: string): void {
+  if (format !== FORMAT) {
+    throw new TypeError(`Databend's plan functions read the explain format ${FORMAT}, not ${format}`);
+  }
+}
 
 /**
  * The prefix, and the decision behind it.
@@ -96,8 +120,8 @@ const DOLLAR_LITERAL_OPENER = "$$";
 
 /**
  * Three readings where Databend sees code that the span reader takes for trivia or a
- * literal, all of which the provider's statement guard refuses on Run; an explain
- * strategy does not import a provider, so the screen declines them itself. A form feed
+ * literal, all of which the package's statement guard (./sql-text) refuses on Run; the
+ * screen keeps its own reading of them, beside that guard, and declines them. A form feed
  * ends a `--` comment in Databend, a `/*+` block is an optimizer hint whose body
  * Databend tokenizes, and a stage token (`@name`) takes a backslash and the quote after
  * it, `--`, `/*`, `$$` and `[` into the name, up to the first of these ending
@@ -173,10 +197,10 @@ const NESTED_SUBQUERY = "a subquery two or more parentheses deep, where a table 
  * automatic estimate declines without a word, so no toast shows it, and it stands outside the record below, which the
  * doc quotes.
  */
-export const DATABEND_NESTED_DECLINE = `Databend can run part of a statement with ${NESTED_SUBQUERY} while it plans it, so Studio ${NO_PLAN}.`;
+const DATABEND_NESTED_DECLINE = `Databend can run part of a statement with ${NESTED_SUBQUERY} while it plans it, so Studio ${NO_PLAN}.`;
 
 /**
- * Why the strategy declines a SELECT-shaped statement, one sentence per reason, which `declineReason` hands the
+ * Why `planStatement` declines a SELECT-shaped statement, one sentence per reason, which `declineReason` hands the
  * Explain button in place of the sentence that the statement is not a SELECT (CL-CORE-1). The doc quotes each one
  * (`docs/providers/databend.md` section 5.6).
  *
@@ -185,7 +209,7 @@ export const DATABEND_NESTED_DECLINE = `Databend can run part of a statement wit
  * with that one hint or form feed taken out, or that run quoted with `$$`, is planned (`screen`), since it promises a
  * plan.
  */
-export const DATABEND_EXPLAIN_DECLINES = Object.freeze({
+const DATABEND_EXPLAIN_DECLINES = Object.freeze({
   binding: (word: string, construct: string) =>
     `This statement names ${word}, and Databend can run part of a statement with ${construct} while it plans it, so Studio ${NO_PLAN}.`,
   writer: (name: string) =>
@@ -221,7 +245,7 @@ function nameDecline(name: string): Decline | null {
  * strings and comments are skipped, a quoted identifier is read as the name it is, and an array subscript is code.
  * Text with a run that never closes declines, because what follows the run cannot be read.
  */
-function walk(sql: string, mode: ExplainMode, grammar: SqlGrammar): Decline | null {
+function walk(sql: string, mode: PlanMode, grammar: SqlGrammar): Decline | null {
   const feed = sql.indexOf(FORM_FEED);
   if (feed >= 0) {
     const text = sql.slice(0, feed) + sql.slice(feed + FORM_FEED.length);
@@ -289,7 +313,7 @@ function walk(sql: string, mode: ExplainMode, grammar: SqlGrammar): Decline | nu
 }
 
 /** Whether Explain sends this statement in this mode: SELECT-shaped, and nothing in it declines. */
-function plans(sql: string, mode: ExplainMode, grammar: SqlGrammar): boolean {
+function plans(sql: string, mode: PlanMode, grammar: SqlGrammar): boolean {
   return classifySelectPrefix(sql, grammar) !== null && walk(sql, mode, grammar) === null;
 }
 
@@ -298,7 +322,7 @@ function plans(sql: string, mode: ExplainMode, grammar: SqlGrammar): boolean {
  * obstacle a person can take out is advised out only where the text without it is planned, since the advice promises
  * a plan; with anything else in the way the reason stands alone.
  */
-function screen(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null {
+function screen(sql: string, mode: PlanMode, grammar: SqlGrammar): string | null {
   const decline = walk(sql, mode, grammar);
   if (decline === null) return null;
   const { reason, fix } = decline;
@@ -372,27 +396,46 @@ function toPlanLines(texts: readonly string[]): PlanLine[] {
   });
 }
 
-export const databendTextStrategy: ExplainStrategy = {
-  format: "databend-text",
-  buildSql(sql, mode, grammar) {
-    return plans(sql, mode, grammar) ? `${EXPLAIN_PREFIX}${sql}` : null;
-  },
-  // The same walk as buildSql, so a SELECT-shaped statement gets a plan or a reason, never neither. A statement that
-  // is not a SELECT gets none: the caller's own sentence says that.
-  declineReason(sql, mode, grammar) {
-    return classifySelectPrefix(sql, grammar) === null ? null : screen(sql, mode, grammar);
-  },
-  // No parsing here: the rows ARE the plan, one line per row.
-  extractPlan(result) {
-    return result.rows ?? [];
-  },
-  toPlan(raw): Plan | null {
-    if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
-    // Shape-driven, as mysql-text: the first column is the plan text whatever it is
-    // called, and a blank line would be an empty box in the tree.
-    const texts = raw.map((row) => cellText(Object.values(row)[0])).filter((text) => text.trim() !== "");
-    if (texts.length === 0) return null;
-    // The raw tab shows the plan as Databend printed it, every line verbatim.
-    return { root: withRoot(buildTree(toPlanLines(texts))), raw: texts.join("\n") };
-  },
+/**
+ * The statement that asks Databend's plan of `statement`: plain `EXPLAIN` in front of it in both modes, or a decline,
+ * with the sentence that names why where the statement is SELECT-shaped and the screen declines it, and with none
+ * where it is no SELECT under the grammar handed.
+ *
+ * @throws {TypeError} For a format other than `databend-text`.
+ */
+export const planStatement: PlanStatementFunction = (format, statement, mode, grammar) => {
+  assertFormat(format);
+  const built = buildSql(statement, mode, grammar);
+  return built === null ? { declined: declineReason(statement, mode, grammar) } : { statement: built };
 };
+
+/**
+ * The plan drawn from the rows Databend's EXPLAIN answered, one plan line per row; null for rows that hold no plan.
+ *
+ * @throws {TypeError} For a format other than `databend-text`.
+ */
+export const renderPlan: PlanRenderFunction = (format, rows) => {
+  assertFormat(format);
+  // No parsing here: the rows ARE the plan, one line per row.
+  return toPlan(rows);
+};
+
+function buildSql(sql: string, mode: PlanMode, grammar: SqlGrammar): string | null {
+  return plans(sql, mode, grammar) ? `${EXPLAIN_PREFIX}${sql}` : null;
+}
+
+// The same walk as buildSql, so a SELECT-shaped statement gets a plan or a reason, never neither. A statement that
+// is not a SELECT gets none: the caller's own sentence says that.
+function declineReason(sql: string, mode: PlanMode, grammar: SqlGrammar): string | null {
+  return classifySelectPrefix(sql, grammar) === null ? null : screen(sql, mode, grammar);
+}
+
+function toPlan(raw: unknown): Plan | null {
+  if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
+  // Shape-driven, as mysql-text: the first column is the plan text whatever it is
+  // called, and a blank line would be an empty box in the tree.
+  const texts = raw.map((row) => cellText(Object.values(row)[0])).filter((text) => text.trim() !== "");
+  if (texts.length === 0) return null;
+  // The raw tab shows the plan as Databend printed it, every line verbatim.
+  return { root: withRoot(buildTree(toPlanLines(texts))), raw: texts.join("\n") };
+}

@@ -22,7 +22,7 @@ import { readSqlWord } from "./words";
  * How a walk steps over code that is no span.
  *
  * - `characters` - one character at a time: how `operative-keyword.ts` crosses a CTE body or a column list, and how
- *   Studio's `confirm-forms.ts` crosses the run of a computed call.
+ *   `confirm-forms.ts` crosses the run of a computed call.
  * - `words` - a word (`readSqlWord`) at once, and any other character alone: how `operative-keyword.ts` crosses a run
  *   inside a CTE element that is an expression.
  *

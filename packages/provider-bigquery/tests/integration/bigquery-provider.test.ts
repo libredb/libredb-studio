@@ -10,9 +10,9 @@
  * Studio's host makes it: the object surface is held by the SDK's tree checks on every answer and the conformance
  * invariants (../helpers/object-surface.ts) in place of Studio's helper, and a request the manifest does not take (a
  * bound parameter, an undeclared kind, a container of another depth) is refused by the host before the package is
- * called. Dropped: the dry run, which the package does not read (Studio withholds it from every package engine), and
- * the maintenance and index panels, which the manifest does not offer. Every key, secret and token is generated at run
- * time.
+ * called. Dropped: the dry run's legacy title, since a dry run is now a statement sent with the execute request field
+ * plan, held with its plan renderer by tests/unit/provider.test.ts and tests/unit/plan.test.ts, and the maintenance
+ * and index panels, which the manifest does not offer. Every key, secret and token is generated at run time.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createVerify, generateKeyPairSync, randomUUID } from "node:crypto";

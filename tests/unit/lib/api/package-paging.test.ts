@@ -24,7 +24,6 @@ import {
 import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS, runEditorQuery } from "@/lib/api/editor-query";
 import { openProfileReads } from "@/lib/api/profile-reads";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -37,7 +36,7 @@ import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
-import { withHostPaging } from "../../../helpers/package-catalog";
+import { PLANTED_PLAN_FUNCTIONS, plantedPlanFormat, withHostPaging } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -338,15 +337,18 @@ describe("a statement Studio composed on a package engine", () => {
   /** A planted engine whose record states no paging, its session sent the caller's page for an unmarked run. */
   const UNPAGED = plantedSqlEngine().record;
 
-  test("a composed statement and the explain strategy's statement are sent as built", async () => {
+  test("a composed statement and a plan statement are sent as built", async () => {
     expect(UNPAGED.paging).toBeNull();
-    // A format whose statement is one of the engine's own language, found at run time.
-    const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest !== true);
-    const strategy = getExplainStrategy(format);
-    if (strategy === null || HOST_PAGED.statementGrammar === null)
-      throw new Error("no plan format or grammar to build with");
-    const plan = strategy.buildSql("SELECT * FROM t", "estimate", HOST_PAGED.statementGrammar);
-    if (plan === null) throw new Error(`${format} builds no plan of SELECT * FROM t`);
+    // The plan statement a declared statement function builds, the planted one of tests/helpers/package-catalog.ts.
+    if (HOST_PAGED.statementGrammar === null) throw new Error("no grammar to build with");
+    const built = PLANTED_PLAN_FUNCTIONS.plantedPlanStatement(
+      plantedPlanFormat(),
+      "SELECT * FROM t",
+      "estimate",
+      HOST_PAGED.statementGrammar,
+    );
+    if (!("statement" in built)) throw new Error("the planted statement function declines SELECT * FROM t");
+    const plan = built.statement;
 
     for (const engine of [HOST_PAGED, UNPAGED]) {
       for (const [statement, options] of [

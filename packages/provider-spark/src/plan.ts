@@ -1,4 +1,15 @@
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+/**
+ * Apache Spark's plan, in its explain format `spark-text`: the plan functions its manifest names under `editor.plan`,
+ * served in the record's function table (`SPARK_FUNCTIONS`, ./functions), which Studio's server calls to build the
+ * statement that asks a plan and to draw the plan from the rows it answered. Moved from Studio's `spark-text` explain
+ * strategy with its readings unchanged.
+ *
+ * The plan is `EXPLAIN FORMATTED`, which plans without running and starts no Spark job, in both modes; no plan is asked
+ * for beside an ordinary run (the manifest states no `editor.plan.background`). The statement is read under the grammar
+ * handed, the engine's own; a statement that is no SELECT or WITH is declined with no sentence, since Studio's own
+ * sentence that only a query can be explained says why.
+ */
+import type { PlanRenderFunction, PlanStatementFunction } from "@libredb/provider-sdk/calls";
 import {
   buildPlanTree as buildTree,
   isPlanRecord as isRecord,
@@ -8,7 +19,17 @@ import {
   planCellText as cellText,
   withPlanRoot as withRoot,
 } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+
+/** The explain format the manifest states (`editor.explainFormat`), the only format these functions read. */
+const FORMAT = "spark-text";
+
+/** @throws {TypeError} Naming the format, for a format other than the one the manifest states. */
+function assertFormat(format: string): void {
+  if (format !== FORMAT) {
+    throw new TypeError(`Apache Spark's plan functions read the explain format ${FORMAT}, not ${format}`);
+  }
+}
 
 const PHYSICAL_PLAN = "== Physical Plan ==";
 
@@ -78,13 +99,24 @@ function sparkPlanTree(raw: unknown): Plan | null {
 }
 
 /**
- * Apache Spark's plan: `EXPLAIN FORMATTED`, which plans without running and starts no Spark job, in both modes; no
- * plan is asked for beside an ordinary run.
+ * The statement that asks Apache Spark's plan of `statement`: `EXPLAIN FORMATTED` in front of it in both modes where it
+ * is led by SELECT or WITH under the grammar handed, or a decline with no sentence.
+ *
+ * @throws {TypeError} For a format other than `spark-text`.
  */
-export const sparkTextStrategy: ExplainStrategy = {
-  format: "spark-text",
-  backgroundPlan: false,
-  buildSql: (sql, _mode, grammar) => (classifySelectPrefix(sql, grammar) === null ? null : `EXPLAIN FORMATTED ${sql}`),
-  extractPlan: (result) => result.rows ?? [],
-  toPlan: (raw) => sparkPlanTree(raw),
+export const planStatement: PlanStatementFunction = (format, statement, _mode, grammar) => {
+  assertFormat(format);
+  return classifySelectPrefix(statement, grammar) === null
+    ? { declined: null }
+    : { statement: `EXPLAIN FORMATTED ${statement}` };
+};
+
+/**
+ * The plan drawn from the rows Apache Spark's `EXPLAIN FORMATTED` answered; null for rows that hold no plan.
+ *
+ * @throws {TypeError} For a format other than `spark-text`.
+ */
+export const renderPlan: PlanRenderFunction = (format, rows) => {
+  assertFormat(format);
+  return sparkPlanTree(rows);
 };

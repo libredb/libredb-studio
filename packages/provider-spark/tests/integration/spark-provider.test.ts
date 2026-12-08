@@ -57,6 +57,7 @@ import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { SPARK_ERROR_SENTENCES } from "../../src/errors";
 import { SPARK_FUNCTIONS } from "../../src/functions";
+import { renderPlan } from "../../src/plan";
 import type { SparkWireTransport } from "../../src/grpc-client";
 import { sparkProviderImpl } from "../../src/provider";
 import { SPARK_CUT_WARNINGS } from "../../src/result-stream";
@@ -485,6 +486,21 @@ describe("replay on 4.2.0 only", () => {
       served(recorded("4.2.0", ["auth-wrong-token"])).open(openContext({ password: crypto.randomUUID() })),
     );
     expect(wrong).toStrictEqual({ kind: "authentication", message: SPARK_ERROR_SENTENCES.tokenWrong });
+  });
+
+  test("the EXPLAIN answer the session hands is drawn by the package's renderer", async () => {
+    // The plan text 4.2.0 answered is the text the package's plan test reads (tests/fixtures/plan/
+    // spark-explain-formatted.txt, frozen from this capture), handed to the renderer as Studio hands it: one row, keyed
+    // by the result's column name.
+    const { provider, handle, close } = await connected("4.2.0", ["explain-formatted"]);
+    const result = await ran(provider, handle, EXPLAIN_STATEMENT);
+    await close();
+    const text = readFileSync(join(import.meta.dir, "..", "fixtures", "plan", "spark-explain-formatted.txt"), "utf8");
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toStrictEqual([text]);
+    const plan = renderPlan("spark-text", [{ [result.columns[0].name]: result.rows[0][0] }]);
+    expect(plan?.raw).toBe(text);
+    expect(plan?.root?.label).toBe("* Filter (3)");
   });
 
   test("a FROM-led result of 100,001 rows is cut by the row budget, with its warning and one Interrupt", async () => {

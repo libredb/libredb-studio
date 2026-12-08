@@ -183,6 +183,10 @@
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
         "explainFormat": "spark-text",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan"
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

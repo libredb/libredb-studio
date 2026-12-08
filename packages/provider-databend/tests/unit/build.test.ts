@@ -116,7 +116,7 @@ describe("the build", () => {
   );
 
   test(
-    "the SDK's testing kit admits the built module's record, which serves the manifest, the paste reader and the export's typed literal",
+    "the SDK's testing kit admits the built module's record, which serves the manifest, the paste reader, the export's typed literal and the plan's two functions",
     async () => {
       const built = (await import(pathToFileURL(path.join(scratch, "out", "dist", "index.mjs")).href)) as {
         readonly default: ProviderModule;
@@ -124,7 +124,12 @@ describe("the build", () => {
       expect(checkProviderModule(built.default)).toEqual([]);
       expect(built.default.manifest).toEqual(manifest);
       expect(Object.keys(built.default.functions ?? {})).toEqual(["databend"]);
-      expect(Object.keys(built.default.functions?.databend ?? {})).toEqual(["pasteReader", "databendLiteral"]);
+      expect(Object.keys(built.default.functions?.databend ?? {})).toEqual([
+        "pasteReader",
+        "databendLiteral",
+        "planStatement",
+        "renderPlan",
+      ]);
       // `serve` refuses a record the kit does not admit, before it serves any call.
       expect(() => serve(built.default)).not.toThrow();
     },

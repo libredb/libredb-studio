@@ -13,26 +13,8 @@ const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
  * itself is exhaustive.
  */
 const EVERY_FORMAT: Record<ExplainFormat, true> = {
-  "databend-text": true,
-  "bigquery-dryrun": true,
-  "snowflake-json": true,
-  "spark-text": true,
   "plan-rows": true,
 };
-
-/**
- * The editor asks for a live estimate while the person types only where the strategy's plan request is a free dry
- * run: BigQuery's validates and prices the statement without running or billing it. Every other format's plan is
- * asked for on demand, so the shared editor names no format of its own.
- */
-describe("the live estimate", () => {
-  test("is declared by exactly the formats whose plan request is a free dry run", () => {
-    const live = (Object.keys(EVERY_FORMAT) as ExplainFormat[]).filter(
-      (format) => getExplainStrategy(format)?.liveEstimate === true,
-    );
-    expect(live).toEqual(["bigquery-dryrun"]);
-  });
-});
 
 /**
  * The estimate is what the editor asks for in the background beside every run of a
@@ -114,12 +96,8 @@ describe("a strategy builds a plan only for a read, or plans the caller's statem
 });
 
 describe("getExplainStrategy", () => {
-  test("resolves snowflake-json", () => {
-    expect(getExplainStrategy("snowflake-json")?.format).toBe("snowflake-json");
-  });
-
-  test("resolves spark-text", () => {
-    expect(getExplainStrategy("spark-text")?.format).toBe("spark-text");
+  test("resolves each format it holds to that format's strategy", () => {
+    expect(EXPLAIN_FORMATS.map((format) => getExplainStrategy(format)?.format)).toEqual([...EXPLAIN_FORMATS]);
   });
 
   test("returns null for undefined (provider without explain support)", () => {

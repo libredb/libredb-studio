@@ -2,7 +2,8 @@
  * The sql entry, `@libredb/provider-sdk/sql`, carries the declared column types collector, `declaredColumnTypes`, and its
  * answer type, `DeclaredColumnTypes`, the collector re-exported by the package root; and Studio's SQL span and word
  * readers with the grammar compiler, `grammarFromFacts`, and the canonical JSON text it compares facts by; and Studio's
- * statement splitter with its leading and operative keyword readers and the parenthesised run reader.
+ * statement splitter with its leading and operative keyword readers and the parenthesised run reader; and the
+ * confirmation forms reader, which compiles a grammar's confirmation forms and finds them in a statement's code.
  * No name the entry exports holds an engine id, as the isolation ratchet defines one: a reader of one engine's driver
  * answer stays in that engine's code, never in the SDK.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
@@ -155,6 +156,27 @@ describe("the sql entry", () => {
     const { names, everyDeclarationNamed } = entryExports();
     expect(everyDeclarationNamed).toBe(true);
     for (const name of [...readers, "SelectPrefix"])
+      expect({ name, listed: names.includes(name) }).toEqual({ name, listed: true });
+    expect(Object.keys(sql).filter((name) => !names.includes(name))).toEqual([]);
+    expect(namesHoldingAnId(names, engineIds())).toEqual([]);
+  });
+
+  test("the sql entry exports the confirmation forms reader, and names no engine", () => {
+    const readers = ["compileConfirmForms", "formInCode", "formOperates", "hasConfirmCodeForm"];
+    expect(readers.map((name) => [name, typeof (sql as Record<string, unknown>)[name]])).toEqual(
+      readers.map((name) => [name, "function"]),
+    );
+    expect({
+      compileConfirmForms: packageRoot.compileConfirmForms === sql.compileConfirmForms,
+      hasConfirmCodeForm: packageRoot.hasConfirmCodeForm === sql.hasConfirmCodeForm,
+    }).toEqual({ compileConfirmForms: true, hasConfirmCodeForm: true });
+    const grammar = { ...sql.DEFAULT_SQL_GRAMMAR, confirmCodeForms: [{ dollarQuoted: true } as const] };
+    expect(sql.hasConfirmCodeForm("SELECT $$x$$", grammar)).toBe(true);
+    expect(sql.hasConfirmCodeForm("SELECT '$$x$$'", grammar)).toBe(false);
+
+    const { names, everyDeclarationNamed } = entryExports();
+    expect(everyDeclarationNamed).toBe(true);
+    for (const name of [...readers, "ConfirmForms", "FormTree"])
       expect({ name, listed: names.includes(name) }).toEqual({ name, listed: true });
     expect(Object.keys(sql).filter((name) => !names.includes(name))).toEqual([]);
     expect(namesHoldingAnId(names, engineIds())).toEqual([]);
