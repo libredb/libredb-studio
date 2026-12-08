@@ -1,6 +1,7 @@
 /**
- * SQLite's agent overlay functions, the nine its manifest names under `agent.overlay.dialect` and its record serves in
- * its function table, held to the answers Studio's own SQLite overlay gave before the move.
+ * SQLite's agent overlay functions, the nine its manifest names under `agent.overlay.dialect` beside its plan
+ * reading's, which ./plan.test.ts reads, and its record serves in its function table, held to the answers Studio's own
+ * SQLite overlay gave before the move.
  *
  * `legacy-agent-dialect.json` under tests/fixtures is SQLite's entry of
  * tests/fixtures/agent/engine-dialect/golden-engine-dialect.json from Studio's tree at the parent of the move
@@ -62,7 +63,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("SQLite's agent overlay", () => {
-  test("the record's function table serves exactly the names the manifest's overlay states, for sqlite alone", () => {
+  test("the record's function table serves exactly the names the manifest states, the overlay's and the plan's, for sqlite alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
@@ -75,7 +76,11 @@ describe("SQLite's agent overlay", () => {
       "declaredSchema",
       "digitRunShapeTest",
       "emailShapeTest",
+      // The plan's three functions (./plan.test.ts).
+      "planStatement",
+      "renderPlan",
       "statisticsBuild",
+      "summarisePlan",
     ]);
     expect(Object.keys(record.functions ?? {})).toEqual(["sqlite"]);
     expect(Object.keys(record.functions?.sqlite ?? {}).sort()).toEqual(names);

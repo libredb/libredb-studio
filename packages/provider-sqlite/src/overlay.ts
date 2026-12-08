@@ -1,9 +1,9 @@
 /**
- * SQLite's agent overlay functions: the nine names its manifest states under `agent.overlay.dialect`, served in the
- * record's function table (`SQLITE_FUNCTIONS`), which Studio calls from its own copy of the table to compose agent
- * mode's catalog reads, its table profile's shape tests, its statistics reading and its grounding capture. Every other
- * overlay member, the plan estimate's prefix, the statistics probe and its limit note, the profile's incomparable types
- * and the capture's kinds and kind words, is data in the manifest.
+ * SQLite's agent overlay functions: the nine names its manifest states under `agent.overlay.dialect` beside its plan
+ * reading's, which ./plan serves, all served in the record's function table (`SQLITE_FUNCTIONS`), which Studio calls
+ * from its own copy of the table to compose agent mode's catalog reads, its table profile's shape tests, its statistics
+ * reading and its grounding capture. Every other overlay member, the plan estimate's prefix, the statistics probe and
+ * its limit note, the profile's incomparable types and the capture's kinds and kind words, is data in the manifest.
  *
  * Each statement reads the file's own catalog, `sqlite_master`, and the statistics `ANALYZE` writes to `sqlite_stat1`,
  * a table that exists only after an explicit `ANALYZE`; SQLite resolves table names when it prepares a statement, so
@@ -36,6 +36,7 @@ import {
   text,
 } from "@libredb/provider-sdk/agent";
 import { parseSqliteIndexDdl, parseSqliteTableDdl } from "./ddl";
+import { planStatement, renderPlan, summarisePlan } from "./plan";
 
 /** SQLite's only schema on the agent path: the read-only profile opens one file, so `main` is the whole set. */
 const SQLITE_ONLY_SCHEMA = "main";
@@ -162,7 +163,10 @@ export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
   return tables;
 };
 
-/** The record's function table: sqlite's nine overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: sqlite's nine overlay functions and its three plan functions (./plan), under the names
+ * its manifest states.
+ */
 export const SQLITE_FUNCTIONS = {
   sqlite: {
     captureBuild,
@@ -174,5 +178,8 @@ export const SQLITE_FUNCTIONS = {
     emailShapeTest,
     digitRunShapeTest,
     statisticsBuild,
+    planStatement,
+    renderPlan,
+    summarisePlan,
   },
 };

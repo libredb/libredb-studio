@@ -1,6 +1,7 @@
 /**
- * libSQL's agent overlay functions, the eight its manifest names under `agent.overlay.dialect` and its record serves in
- * its function table, held to the answers Studio's own libSQL overlay gave before the move.
+ * libSQL's agent overlay functions, the eight its manifest names under `agent.overlay.dialect` beside its plan
+ * reading's, which ./plan.test.ts reads, and its record serves in its function table, held to the answers Studio's own
+ * libSQL overlay gave before the move.
  *
  * `legacy-agent-dialect.json` under tests/fixtures is a copy of tests/unit/db/libsql/golden-agent-dialect.json from
  * Studio's tree at the parent of the move (e840ad020), which the legacy overlay was held to byte for byte: every catalog
@@ -53,7 +54,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("libSQL's agent overlay", () => {
-  test("the record's function table serves exactly the names the manifest's overlay states, for libsql alone", () => {
+  test("the record's function table serves exactly the names the manifest states, the overlay's and the plan's, for libsql alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
@@ -65,7 +66,11 @@ describe("libSQL's agent overlay", () => {
       "declaredSchema",
       "digitRunShapeTest",
       "emailShapeTest",
+      // The plan's three functions (./plan.test.ts).
+      "planStatement",
+      "renderPlan",
       "statisticsBuild",
+      "summarisePlan",
     ]);
     expect(Object.keys(record.functions ?? {})).toEqual(["libsql"]);
     expect(Object.keys(record.functions?.libsql ?? {}).sort()).toEqual(names);
