@@ -597,6 +597,158 @@
         "db2"
       ],
       "reason": "the VS Code channel's packing policy (#3257, scope 3)"
+    },
+    {
+      "file": "scripts/generate-governance-manifest.ts",
+      "line": "/** The heartbeat parameters, by column, as Studio binds them with node-postgres: jsonb as JSON text. */",
+      "words": [
+        "postgres"
+      ],
+      "reason": "node-postgres, the driver of Studio's own governance store, which binds the heartbeat parameters, not an engine"
+    },
+    {
+      "file": "scripts/generate-governance-manifest.ts",
+      "line": "engine: \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "a sample value of the `engine` column in the published governance contract manifest, which a control plane pins by its SHA-256"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mysql\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"mysql.example.internal\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mssql\",",
+      "words": [
+        "mssql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"mssql.example.internal\",",
+      "words": [
+        "mssql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"oracle\",",
+      "words": [
+        "oracle"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"oracle.example.internal\",",
+      "words": [
+        "oracle"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "definition: { host: \"mongo.example.internal\", port: 27017, database: \"app\", authSource: \"admin\" },",
+      "words": [
+        "mongo"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "connectionString: \"postgresql://app_reader@pg.example.internal:5432/app?sslmode=verify-full\",",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "openFor: { ...APP_READ, engine: \"mysql\" },",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "* Tables are located structurally (the table holding the PostgreSQL row, the",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "/** The engine table is the one carrying the PostgreSQL row. */",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "return tables.find((t) => t.rows.some((r) => r[0] === \"**PostgreSQL**\")) ?? null;",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "return [`${CANONICAL}: no engine table found (expected a table with a **PostgreSQL** row)`];",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "violations.push(`${name}: no engine table found (expected a table with a **PostgreSQL** row)`);",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "vscode-extension/src/host/connections/secret-keys.ts",
+      "line": "kubernetesSecret: true,",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the connection field that names a Secret of the platform Studio is deployed on, not the engine"
     }
   ],
   "jsonMembers": [

@@ -118,7 +118,7 @@ export function isManagedSubmission(head, fork, operator, version) {
  * holds it. The predecessor is read from the catalog's default branch, so an
  * unmerged submission is invisible to it: submitting past a pending version
  * would leave that bundle dangling once both merge, which is the failure mode
- * that lost VictoriaMetrics 0.48.2.
+ * that lost another operator's 0.48.2 bundle.
  *
  * Our own version is only exempt when the pull request is the managed one -
  * see isManagedSubmission. The pull request number IS carried, because a skip
