@@ -20,6 +20,8 @@ import {
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import { MYSQL_OBJECT_MODEL } from "../../src/session";
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -42,6 +44,15 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["mysql"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // Neither format's EXPLAIN runs what it explains, so the plan is asked beside a run; no plan reading is stated, so
+    // an agent run reads MySQL's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.mysql?.planStatement).toBe(planStatement);
+    expect(record.functions?.mysql?.renderPlan).toBe(renderPlan);
   });
 
   test("a connection string is accepted, and a pasted mysql:// URL is read by the package's reader on Studio's server", () => {

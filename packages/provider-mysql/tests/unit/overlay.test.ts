@@ -1,6 +1,6 @@
 /**
  * MySQL's agent overlay functions, the six its manifest names under `agent.overlay.dialect`, held to the answers
- * Studio's own MySQL overlay gave before the move.
+ * Studio's own MySQL overlay gave before the move. The table's two plan functions are read by ./plan.test.ts.
  *
  * `legacy-agent-dialect.json` under tests/fixtures is the output of Studio's engine dialect oracle over `mysql` at
  * a3e79b594 (`bun tests/fixtures/agent/engine-dialect/golden-engine-dialect.ts mysql`), which held the legacy overlay
@@ -49,7 +49,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("MySQL's agent overlay", () => {
-  test("the function table serves the six overlay functions, the two migration functions, the paste reader and the discovery function under mysql alone", () => {
+  test("the function table serves the six overlay functions, the two migration functions, the paste reader, the discovery function and the two plan functions under mysql alone", () => {
     expect(Object.keys(MYSQL_FUNCTIONS)).toEqual(["mysql"]);
     expect(Object.keys(MYSQL_FUNCTIONS.mysql).sort()).toEqual([
       "catalogColumns",
@@ -62,6 +62,9 @@ describe("MySQL's agent overlay", () => {
       "mysqlDropForeignKey",
       "mysqlDropIndex",
       "pasteReader",
+      // The plan's two functions (./plan.test.ts).
+      "planStatement",
+      "renderPlan",
     ]);
     expect(MYSQL_FUNCTIONS.mysql.pasteReader).toBe(pasteReader);
     expect(MYSQL_FUNCTIONS.mysql.catalogColumns).toBe(catalogColumns);
