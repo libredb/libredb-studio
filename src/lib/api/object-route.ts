@@ -770,9 +770,8 @@ const NOT_SENT = Object.freeze({ outcome: "not-sent" });
  * tree walks down one level at a time, so on every engine any depth up to and including the
  * declared one is a valid place to stand, and only a path DEEPER than the declared depth is
  * refused. A path exactly at the depth is what a caller asking for the level below the last one
- * sends, and PostgreSQL's `listContainers` documents answering `[]` for it as a true statement
- * about the engine rather than a caller mistake, so refusing it here would contradict the
- * provider.
+ * sends, and a provider's `listContainers` may answer `[]` for it as a true statement about the
+ * engine rather than a caller mistake, so refusing it here would contradict the provider.
  *
  * It used to guard addresses too, and #1147 split that out: an ADDRESS is checked against the
  * declared shapes by `assertContainerAddress` below, because a depth ceiling admits a path one
@@ -968,17 +967,15 @@ export function offeredSourceEdits(
  * document the core checked and cut.
  *
  * WHICH OF THE TWO RULES HAS A LIVE PRODUCER TODAY, measured by grep at this commit rather than
- * implied by the fact that both are tested. This paragraph counted ONE producer when PostgreSQL
- * was the only engine that had landed; the day-one set grew and the count was re-measured
- * rather than the digit bumped, because what it counts is what the paragraph is for.
+ * implied by the fact that both are tested. This paragraph counted ONE producer when one engine
+ * had landed; the day-one set grew and the count was re-measured rather than the digit bumped,
+ * because what it counts is what the paragraph is for.
  *
- * The day-one producer of `edit`, PostgreSQL's `readObjectSource`, moved into its
- * provider package (`PostgresSession.readObjectSource` in `packages/provider-postgres/src/session.ts`), gated on
- * `kindAcceptsSourceEdits(capabilities, kind)` over its manifest's object model. Provider packages produce it: Trino's for a function in
- * `packages/provider-trino/src/object-calls.ts` (its source read gated on `spec.acceptsSourceEdits === true`, the
- * same fact read through its manifest's object model), and etcd's for a key in `packages/provider-etcd/src/objects.ts`, and
- * an engine whose provider produces `edit` holds the same gates and bound in its own tests. Every producer sits on the
- * READABLE arm, verified rather than assumed: no producer attaches `edit` to a part carrying `unavailable`.
+ * Provider packages produce `edit`, each in its own source read, for a routine, a function or a key, and each gates
+ * that read on `kindAcceptsSourceEdits(capabilities, kind)` or the same `spec.acceptsSourceEdits === true` fact over
+ * its manifest's object model; an engine whose provider produces `edit` holds the same gates and bound in its own
+ * tests. Every producer sits on the READABLE arm, verified rather than assumed: no producer attaches `edit` to a part
+ * carrying `unavailable`.
  *
  * So rule 2 still has NO live producer, and for the same reason as before: the only thing that can
  * build its population is a DEFECTIVE or a future provider, and the unit tests construct it
@@ -986,8 +983,8 @@ export function offeredSourceEdits(
  * `boundSourceAnswer` hold for the document's shape and bound, and not an oversight.
  *
  * Rule 1's producer set GREW and its character changed, which is the part a bumped digit would have
- * hidden. On PostgreSQL it is a by-product: that site spreads `truncated` and `edit` from a single
- * read, so a routine over `SOURCE_CHARACTER_LIMIT` reaches it. A provider may instead take it as a
+ * hidden. On the day-one producer it is a by-product: that site spreads `truncated` and `edit` from a
+ * single read, so a routine over `SOURCE_CHARACTER_LIMIT` reaches it. A provider may instead take it as a
  * DECIDED POSITION: the affordance offered on a truncated part deliberately, because the bound is the
  * CALLER's and the same object read without one is whole, so a provider that withheld it there would
  * be answering a property of the REQUEST as a property of the object. The engine taking that position
@@ -1010,8 +1007,7 @@ export function offeredSourceEdits(
  *
  * THE BOUND, on both sides of the same constant. `POST` in `edit-plan/route.ts` refuses a SUBMITTED text
  * longer than `EDIT_CHARACTER_LIMIT`, and every builder that produces `edit` refuses a READ definition
- * longer than it inside `buildObjectEdit`, as `PostgresSession.buildObjectEdit` in `packages/provider-postgres/src/session.ts` does,
- * and Trino's package refuses one inside its edit plan (`packages/provider-trino/src/object-calls.ts`). The second is what closes the class rather
+ * longer than it, inside its package's edit build or edit plan. The second is what closes the class rather
  * than narrowing it: a plan is minted only from the build's own read, so a definition the pane could only have shown
  * truncated never reaches a plan at all, whatever the client POSTs. A provider package's plan is held to the same
  * bound by the host core's answer check (`checkEditAnswer`), which refuses a preimage past it or cut.
@@ -1019,9 +1015,8 @@ export function offeredSourceEdits(
  * EVERY SITE ABOVE IS NAMED, NOT NUMBERED, AND PINNED BY A TEST, because "measured at this commit" is a
  * claim that expires at the next one and nothing in CI reads a code comment. A hand-copied line number
  * here once rotted by twelve lines inside the very branch that wrote this paragraph, from an insertion
- * above it in the provider file it names. `tests/unit/lib/api/object-route-edit.test.ts` holds that each
- * named method and route handler exists in the file this docblock says, and that no citation escapes its
- * table.
+ * above it in a provider file it then named. `tests/unit/lib/api/object-route-edit.test.ts` holds that each
+ * named route handler exists in the file this docblock says, and that no citation escapes its table.
  *
  * So this function decides what the UI is OFFERED, and the two edit routes decide what the server
  * ACCEPTS.
