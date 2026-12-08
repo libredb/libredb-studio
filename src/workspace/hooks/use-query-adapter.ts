@@ -241,15 +241,32 @@ export function useQueryAdapter({
        * says so.
        */
       executionOptions?: { limit?: number; offset?: number; unlimited?: boolean },
-    ) => {
+      /**
+       * Handed the message of a run that failed: the refusal, the verdict's or the host's sentence, the same text the
+       * tab shows. A dialog that ran a statement for the user keeps itself open and shows it there, where the results
+       * pane sits under the dialog, as `onFailure` in use-query-execution.ts states for the standalone shell.
+       *
+       * Not called for a run that did not fail at all: a run handed to the safety dialog (which runs it on Proceed,
+       * through `proceedSafetyCheck`), a cancel, a run a newer one superseded, or an empty statement. Those resolve
+       * `false` with no message, and the import dialog closes for them, so the statement the safety dialog runs is
+       * never offered a second time. Kept out of `executionOptions`, which is carried to the host verbatim.
+       */
+      onFailure?: (message: string) => void,
+    ): Promise<boolean> => {
       const targetTabId = tabId || activeTabId;
       const tabToExec = tabs.find((t) => t.id === targetTabId) || currentTab;
 
       const queryToExecute = overrideQuery || tabToExec.query;
 
+      /** Draws `sentence` on the tab as a refused run, hands it to the caller, and answers that nothing ran. */
+      const refuse = (sentence: string) => {
+        refuseRun(targetTabId, sentence);
+        onFailure?.(sentence);
+        return false;
+      };
+
       if (!activeConnection) {
-        refuseRun(targetTabId, NO_CONNECTION_SENTENCE);
-        return;
+        return refuse(NO_CONNECTION_SENTENCE);
       }
 
       // Before the gate and before anything reaches the host, which owns the fetch. The gate reads the connection's
@@ -258,13 +275,12 @@ export function useQueryAdapter({
       const engine = servedEngine(engineCatalog, activeConnection.type);
       const refusal = statementRefusal(queryToExecute, engine);
       if (refusal !== undefined) {
-        refuseRun(targetTabId, refusal);
-        return;
+        return refuse(refusal);
       }
 
       if (!queryToExecute || queryToExecute.trim() === "") {
         toast({ title: "Empty Query", description: "Enter a query to execute.", variant: "destructive" });
-        return;
+        return false;
       }
 
       // The browser holds no package code, so the row it compiles for an engine whose package reads its confirmation
@@ -277,7 +293,7 @@ export function useQueryAdapter({
       // another, and only the connection says which.
       if (!asksHost && isDangerousQuery(queryToExecute, engine)) {
         setSafetyCheck({ query: queryToExecute, connectionId: activeConnection.id });
-        return;
+        return false;
       }
 
       cancelledRef.current = false;
@@ -328,20 +344,17 @@ export function useQueryAdapter({
           }
           verdict = heldStatementVerdict(answer);
         } catch (error) {
-          if (cancelledRef.current || !ownsTab()) return;
-          refuseRun(targetTabId, (error as Error).message);
-          return;
+          if (cancelledRef.current || !ownsTab()) return false;
+          return refuse((error as Error).message);
         }
-        if (cancelledRef.current || !ownsTab()) return;
+        if (cancelledRef.current || !ownsTab()) return false;
         // The host's list can close or replace the open connection while the verdict is awaited, and nothing may run
         // or be asked on a connection the verdict was not asked for.
         if (openConnectionIdRef.current !== activeConnection.id) {
-          refuseRun(targetTabId, VERDICT_ELSEWHERE_SENTENCE);
-          return;
+          return refuse(VERDICT_ELSEWHERE_SENTENCE);
         }
         if (verdict.decision === "refuse") {
-          refuseRun(targetTabId, verdict.refusal);
-          return;
+          return refuse(verdict.refusal);
         }
         if (verdict.decision === "confirm") {
           setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: false } : t)));
@@ -350,7 +363,7 @@ export function useQueryAdapter({
             connectionId: activeConnection.id,
             typedConfirmation: verdict.typedConfirmation,
           });
-          return;
+          return false;
         }
         // A verdict of run is advice about what to ask, never a permission: the host's run decides what runs.
       }
@@ -367,7 +380,7 @@ export function useQueryAdapter({
             : await onQueryExecute(activeConnection.id, queryToExecute, executionOptions);
 
         // Check if cancelled, or overtaken by a newer run on this tab, while awaiting
-        if (cancelledRef.current || !ownsTab()) return;
+        if (cancelledRef.current || !ownsTab()) return false;
 
         const executionTime = result.executionTime || Date.now() - startTime;
 
@@ -406,10 +419,11 @@ export function useQueryAdapter({
         // from both paths or it would exist for standalone users only. Last in
         // the block and unable to throw: the result is already in the tab.
         maybeInviteToStar();
+        return true;
       } catch (error) {
         // Skip updates if cancelled, or if a newer run now owns the tab: clearing its
         // flags or raising a toast for a run nobody is waiting for is the same write.
-        if (cancelledRef.current || !ownsTab()) return;
+        if (cancelledRef.current || !ownsTab()) return false;
 
         const errorMessage = error instanceof Error ? error.message : "Unknown error";
         // The failure REPLACES the previous result, as it does in `use-query-execution`: the
@@ -434,6 +448,8 @@ export function useQueryAdapter({
         );
 
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
+        onFailure?.(errorMessage);
+        return false;
       }
     },
     [

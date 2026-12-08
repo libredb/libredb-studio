@@ -489,7 +489,9 @@ function StudioWorkspaceView({
   /**
    * The import dialog's run. While no connection is open, the host's list having closed the one the dialog was opened
    * on, the import is refused through the dialog's failure channel, so the dialog stays open and says why rather than
-   * closing as if the rows landed. Otherwise it runs as any modal statement does.
+   * closing as if the rows landed. Otherwise the adapter runs it and answers its outcome: a run the host failed or the
+   * adapter refused hands the dialog its sentence through `onFailure`, so the dialog stays open with the host's own
+   * words and the mapping, and any other run closes it.
    */
   const runImport = useCallback(
     async (sql: string, onFailure: (message: string) => void) => {
@@ -497,9 +499,9 @@ function StudioWorkspaceView({
         onFailure(IMPORT_WITHOUT_CONNECTION_SENTENCE);
         return false;
       }
-      return runModalStatement(sql);
+      return queryExec.executeQuery(sql, undefined, false, undefined, onFailure);
     },
-    [conn.activeConnection, runModalStatement],
+    [conn.activeConnection, queryExec.executeQuery],
   );
   // The embedded shell never talks to the AI safety route; it answers its own analysis.
   const analyzeSafety = useCallback(

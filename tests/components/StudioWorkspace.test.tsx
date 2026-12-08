@@ -1324,7 +1324,7 @@ describe("StudioWorkspace", () => {
     await act(async () => {
       await (capturedDataImportModalProps.onImport as (sql: string) => Promise<unknown>)("INSERT INTO t VALUES (1)");
     });
-    expect(mockExecuteQuery).toHaveBeenCalledWith("INSERT INTO t VALUES (1)");
+    expect(mockExecuteQuery).toHaveBeenCalledWith("INSERT INTO t VALUES (1)", undefined, false, undefined, undefined);
     act(() => (capturedDataImportModalProps.onClose as () => void)());
     expect(queryByTestId("dataimportmodal")).toBeNull();
   });
