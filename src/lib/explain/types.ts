@@ -36,8 +36,7 @@ export interface ExplainStrategy {
    *
    * `grammar` is the statement grammar of the engine the plan is asked of: the server hands its engine record's. A
    * strategy reads the statement's structure under it, never under a grammar its module resolves. A strategy that reads
-   * none keeps its own reading: a format planned by request reads no structure, and a strategy that reads the leading
-   * keyword with no grammar reads it under the SDK's `DEFAULT_SQL_GRAMMAR`.
+   * none keeps its own reading: a format planned by request reads no structure.
    */
   buildSql(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null;
   /**

@@ -19,6 +19,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
@@ -40,6 +42,15 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["duckdb"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // DuckDB's `EXPLAIN (FORMAT JSON)` never runs what it explains, so the plan is asked beside a run; no plan reading
+    // is stated, so an agent run reads DuckDB's plan as unverified, and the estimating plan's prefix stays data.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.duckdb?.planStatement).toBe(planStatement);
+    expect(record.functions?.duckdb?.renderPlan).toBe(renderPlan);
   });
 
   test("the grants equal the legacy register row", () => {

@@ -116,7 +116,7 @@ const SEAM_RULE = [
   "the neutral TrinoQueryResult (rows, fieldNames, columnTypes, queryId, operation, affectedRows, warnings, stats)",
   "and the classified TrinoTransportError through the TrinoTransport seam, and every header is generated from",
   "TrinoDialect.headerPrefix. That is what makes PrestoDB - the same protocol under an X-Presto-* prefix - one new",
-  "descriptor instead of a rewrite of the provider, the introspection and the explain strategy.",
+  "descriptor instead of a rewrite of the provider, the introspection and the plan functions.",
   "",
   `Fix an access below by mapping the member inside ${TRANSPORT_FILE} and widening TrinoQueryResult when the value`,
   "is genuinely needed. If you tripped this on a local name rather than on the wire, rename it to the neutral",

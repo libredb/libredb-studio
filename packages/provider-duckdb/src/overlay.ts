@@ -1,7 +1,7 @@
 /**
  * DuckDB's agent overlay functions: the four catalog composers its manifest states under
- * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`DUCKDB_FUNCTIONS`), which Studio
- * calls from its own copy of the table to compose agent mode's catalog reads. Ported from Studio's legacy overlay
+ * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`DUCKDB_FUNCTIONS`) beside the
+ * two plan functions (./plan), which Studio calls from its own copy of the table to compose agent mode's catalog reads. Ported from Studio's legacy overlay
  * (src/lib/agent/languages/sql/engines/duckdb.ts at 1689df5c3) with its statements unchanged.
  *
  * Every other overlay member is data in the manifest. The estimating plan is the prefix `EXPLAIN (FORMAT JSON)`, which
@@ -15,6 +15,7 @@
  * `literalStandard`), which writes a `'...'` literal with its quote doubled.
  */
 import { type AgentCatalogComposer, type AgentCatalogSelector, equalsClause } from "@libredb/provider-sdk/agent";
+import { planStatement, renderPlan } from "./plan";
 import { duckdbLiteral } from "./sql-writing";
 
 /**
@@ -142,8 +143,8 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
   " ORDER BY schema_name, table_name";
 
 /**
- * The record's function table: duckdb's four overlay functions and its export's typed literal (./sql-writing), under
- * the names its manifest states.
+ * The record's function table: duckdb's four overlay functions, its export's typed literal (./sql-writing) and the two
+ * plan functions its `editor.plan` names (./plan), under the names its manifest states.
  */
 export const DUCKDB_FUNCTIONS = {
   duckdb: {
@@ -152,5 +153,7 @@ export const DUCKDB_FUNCTIONS = {
     catalogRelations,
     catalogIndexes,
     catalogStatistics,
+    planStatement,
+    renderPlan,
   },
 };

@@ -1,6 +1,26 @@
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
-import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
+/**
+ * DuckDB's plan, in its explain format `duckdb-json`: the two functions its manifest names under `editor.plan`, served
+ * in the record's function table (`DUCKDB_FUNCTIONS`, ./overlay), which Studio's server calls to build the statement
+ * that asks a plan and to draw the plan from the rows it answered. Moved from Studio's `duckdb-json` explain strategy
+ * with its readings unchanged.
+ *
+ * DuckDB's `EXPLAIN (FORMAT JSON)` never executes the statement, so a plan asked as an estimate and one asked as an
+ * analyze are built alike, and the manifest asks one beside a run (`background`). The statement is read under the
+ * grammar handed, the engine's own.
+ */
+import type { PlanRenderFunction, PlanStatementFunction } from "@libredb/provider-sdk/calls";
+import { isPlanRecord as isRecord, type Plan, type PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import { classifySelectPrefix, type SqlGrammar } from "@libredb/provider-sdk/sql";
+
+/** The explain format the manifest states (`editor.explainFormat`), the one format these functions read. */
+const FORMAT = "duckdb-json";
+
+/** @throws {TypeError} Naming the format, for a format other than the one the manifest states. */
+function assertFormat(format: string): void {
+  if (format !== FORMAT) {
+    throw new TypeError(`DuckDB's plan functions read the explain format ${FORMAT}, not ${format}`);
+  }
+}
 
 /**
  * The prefix, and the decision behind it.
@@ -18,7 +38,7 @@ import type { ExplainStrategy } from "./types";
  *
  * So only the first form is ever emitted, and the mode parameter is ignored rather
  * than declined: the direct Explain action always builds with mode "analyze" and
- * refuses the run when the strategy returns null, so declining that mode would switch
+ * refuses the run when the function declines, so declining that mode would switch
  * the feature off instead of narrowing it, while emitting the analyze form would run a
  * statement the user only asked to see. The background estimate fires on every SELECT,
  * which makes the difference a cost as well as a hazard.
@@ -76,10 +96,6 @@ interface DuckDBPlanNode {
   [key: string]: unknown;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isPlanNode(value: unknown): value is DuckDBPlanNode {
   return isRecord(value) && typeof value.name === "string";
 }
@@ -94,6 +110,53 @@ function parseJsonText(text: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The statement that asks DuckDB's plan of `statement`: `EXPLAIN (FORMAT JSON)` in front of it in both modes, or a
+ * decline with no sentence where the statement is no SELECT under the grammar handed.
+ *
+ * @throws {TypeError} For a format other than `duckdb-json`.
+ */
+export const planStatement: PlanStatementFunction = (format, statement, _mode, grammar) => {
+  assertFormat(format);
+  const built = buildSql(statement, grammar);
+  return built === null ? { declined: null } : { statement: built };
+};
+
+/**
+ * The plan drawn from the rows DuckDB's EXPLAIN answered: the step tree of the plan its one `explain_value` cell holds,
+ * the parsed plan as the raw value; null for rows that hold no DuckDB plan.
+ *
+ * @throws {TypeError} For a format other than `duckdb-json`.
+ */
+export const renderPlan: PlanRenderFunction = (format, rows) => {
+  assertFormat(format);
+  return toPlan(extractPlan(rows));
+};
+
+function buildSql(sql: string, grammar: SqlGrammar): string | null {
+  // DuckDB's planning EXPLAIN describes without running (see EXPLAIN_PREFIX), so
+  // classification alone is the whole policy - there is no data-modifying-CTE hazard
+  // to screen for the way PostgreSQL has, because nothing executes.
+  //
+  // The handed grammar is still read, for the honest reading rather than for safety.
+  // Measured on 1.5.5: block comments NEST (`/* a /* b */ still */` is all comment)
+  // and `#` opens nothing (`SELECT 1 # note` is a Parser Error), and both differ from
+  // the dialect-less default - so a reader given no dialect classifies
+  // `/* a /* b */ SELECT 1 */ DELETE FROM t` as a SELECT, which is a dishonest
+  // classification even where nothing runs.
+  if (classifySelectPrefix(sql, grammar) === null) return null;
+  return `${EXPLAIN_PREFIX}${sql}`;
+}
+
+// The envelope parse leaves the cell as a String whose value is JSON, so the plan
+// needs a second parse. It happens here rather than at render time so the stored
+// value feeds the raw JSON and AI tabs as a structure instead of one escaped blob.
+function extractPlan(rows: readonly Record<string, unknown>[]): unknown {
+  const cell = rows[0]?.[EXPLAIN_COLUMN];
+  if (typeof cell !== "string") return rows;
+  return parseJsonText(cell) ?? cell;
 }
 
 /**
@@ -153,7 +216,7 @@ function readInfoValue(value: unknown): string | undefined {
  * same node. The entries are separated by `|` rather than `,` because an array value is
  * itself comma-joined.
  *
- * VisualExplain's tree view renders the label and the metrics and nothing else, so what
+ * The plan view's tree renders the label and the metrics and nothing else, so what
  * distinguishes two nodes of the same operator has to live here rather than in `detail`.
  */
 function buildLabel(node: DuckDBPlanNode): string {
@@ -200,38 +263,13 @@ function toTreeNode(node: DuckDBPlanNode, depth: number): PlanNodeDraft {
   return tree;
 }
 
-export const duckdbJsonStrategy: ExplainStrategy = {
-  format: "duckdb-json",
-  buildSql(sql, _mode, grammar) {
-    // DuckDB's planning EXPLAIN describes without running (see EXPLAIN_PREFIX), so
-    // classification alone is the whole policy - there is no data-modifying-CTE hazard
-    // to screen for the way PostgreSQL has, because nothing executes.
-    //
-    // The handed grammar is still read, for the honest reading rather than for safety.
-    // Measured on 1.5.5: block comments NEST (`/* a /* b */ still */` is all comment)
-    // and `#` opens nothing (`SELECT 1 # note` is a Parser Error), and both differ from
-    // the dialect-less default - so a reader given no dialect classifies
-    // `/* a /* b */ SELECT 1 */ DELETE FROM t` as a SELECT, which is a dishonest
-    // classification even where nothing runs.
-    if (classifySelectPrefix(sql, grammar) === null) return null;
-    return `${EXPLAIN_PREFIX}${sql}`;
-  },
-  // The envelope parse leaves the cell as a String whose value is JSON, so the plan
-  // needs a second parse. It happens here rather than at render time so the stored
-  // value feeds the raw JSON and AI tabs as a structure instead of one escaped blob.
-  extractPlan(result) {
-    const cell = result.rows?.[0]?.[EXPLAIN_COLUMN];
-    if (typeof cell !== "string") return result.rows;
-    return parseJsonText(cell) ?? cell;
-  },
-  toPlan(raw) {
-    const roots = toRoots(raw);
-    if (roots === null) return null;
-    const trees = roots.map((node) => toTreeNode(node, 0));
-    // One root is what every measured statement plans to, so it is shown as itself. A
-    // synthetic parent is only for the array shape the wire allows: naming it is the
-    // only way to show several roots without pretending one is the parent of the rest.
-    const root = trees.length === 1 ? trees[0] : { label: `${trees.length} plans`, children: trees };
-    return { root, raw };
-  },
-};
+function toPlan(raw: unknown): Plan | null {
+  const roots = toRoots(raw);
+  if (roots === null) return null;
+  const trees = roots.map((node) => toTreeNode(node, 0));
+  // One root is what every measured statement plans to, so it is shown as itself. A
+  // synthetic parent is only for the array shape the wire allows: naming it is the
+  // only way to show several roots without pretending one is the parent of the rest.
+  const root = trees.length === 1 ? trees[0] : { label: `${trees.length} plans`, children: trees };
+  return { root, raw };
+}

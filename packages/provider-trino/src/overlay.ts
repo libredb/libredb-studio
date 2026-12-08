@@ -1,7 +1,7 @@
 /**
  * Trino's agent overlay functions: the four catalog composers its manifest states under
- * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`TRINO_FUNCTIONS`), which Studio
- * calls from its own copy of the table to compose agent mode's catalog reads.
+ * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`TRINO_FUNCTIONS`) beside the
+ * plan functions (./plan), which Studio calls from its own copy of the table to compose agent mode's catalog reads.
  *
  * Trino reads its catalog with a SELECT on `information_schema.columns`, which resolves against the connection's pinned
  * catalog (a connection that pins none is answered the server's own refusal) and which the server filters to the tables
@@ -19,6 +19,7 @@ import {
   AgentComposedSqlError,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
+import { planStatement, renderPlan } from "./plan";
 import { trinoLiteral } from "./sql-writing";
 
 /** The schema Trino keeps for its own catalog views, excluded from the column read. */
@@ -67,8 +68,8 @@ export const catalogStatistics: AgentCatalogComposer = refusing(
 );
 
 /**
- * The record's function table: the four names the manifest's overlay states and its export's typed literal
- * (./sql-writing), for the one engine it declares.
+ * The record's function table: the four names the manifest's overlay states, its export's typed literal
+ * (./sql-writing) and the plan functions its `editor.plan` names (./plan), for the one engine it declares.
  */
 export const TRINO_FUNCTIONS = {
   trino: {
@@ -77,5 +78,7 @@ export const TRINO_FUNCTIONS = {
     catalogRelations,
     catalogIndexes,
     catalogStatistics,
+    planStatement,
+    renderPlan,
   },
 };

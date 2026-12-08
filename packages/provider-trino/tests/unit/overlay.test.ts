@@ -6,7 +6,8 @@
  * Trino reads its catalog with a SELECT on `information_schema.columns` of the connection's pinned catalog, which the
  * server filters to the tables the access control lets the user see, and every statement here is one the agent fence
  * admits. Studio hands each composer the literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`,
- * `literalStandard`), which is what the legacy composers wrote through.
+ * `literalStandard`), which is what the legacy composers wrote through. The table's two plan functions are read by
+ * ./plan.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
@@ -25,7 +26,7 @@ import {
 const [engine] = manifestJson.engines;
 
 describe("Trino's agent overlay", () => {
-  test("the function table serves exactly the names the manifest's overlay and typed literal state, for trino alone", () => {
+  test("the function table serves exactly the names the manifest's overlay, typed literal and plan state, for trino alone", () => {
     expect(engine.sqlWriting.escapeLiteral).toBe("literalStandard");
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
@@ -35,6 +36,8 @@ describe("Trino's agent overlay", () => {
       "catalogIndexes",
       "catalogRelations",
       "catalogStatistics",
+      "planStatement",
+      "renderPlan",
       "trinoLiteral",
     ]);
     expect(Object.keys(TRINO_FUNCTIONS)).toEqual(["trino"]);

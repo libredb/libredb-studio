@@ -22,6 +22,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDdl from "../fixtures/legacy-migration-ddl.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -45,6 +47,15 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["trino"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // Trino's `EXPLAIN (FORMAT JSON)` never runs what it explains, so the plan is asked beside a run; no plan reading
+    // is stated, so an agent run reads Trino's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.trino?.planStatement).toBe(planStatement);
+    expect(record.functions?.trino?.renderPlan).toBe(renderPlan);
   });
 
   test("the grants equal the legacy register row, with both reasons byte for byte", () => {

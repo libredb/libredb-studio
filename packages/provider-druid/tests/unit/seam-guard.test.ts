@@ -97,7 +97,7 @@ const SEAM_RULE = [
   "DruidQueryResult (rows, fieldNames, sqlTypes, nativeTypes, executionTimeMs, unavailableSegments) and the",
   "classified DruidTransportError through the DruidTransport seam. That is what makes adopting Druid's",
   "Avatica JDBC driver later one new file implementing the same interface, instead of a rewrite of the",
-  "provider, the introspection and the explain strategy.",
+  "provider, the introspection and the plan functions.",
   "",
   `Fix an access below by mapping the field inside ${TRANSPORT_FILE} and widening DruidQueryResult when the`,
   "value is genuinely needed. If you tripped this on a local name rather than on the wire, rename it to the",

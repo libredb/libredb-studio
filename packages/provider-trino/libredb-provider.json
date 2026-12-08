@@ -138,6 +138,11 @@
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
         "explainFormat": "trino-json",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

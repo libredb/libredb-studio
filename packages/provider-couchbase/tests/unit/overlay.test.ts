@@ -4,7 +4,8 @@
  * Studio's composed-sql and engine-overlays tests, ported).
  *
  * Studio hands a catalog composer the literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`,
- * `literalBackslash`), which is what the legacy composer wrote through.
+ * `literalBackslash`), which is what the legacy composer wrote through. The table's two plan functions are read by
+ * ./plan.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { AgentComposedSqlError, type AgentCatalogSelector } from "@libredb/provider-sdk/agent";
@@ -26,7 +27,7 @@ const columns = (selector: Omit<AgentCatalogSelector, "kind">): string =>
   catalogColumns({ ...selector, kind: "columns" }, literalBackslash);
 
 describe("Couchbase's agent overlay", () => {
-  test("the function table serves exactly the names the manifest states, for couchbase alone", () => {
+  test("the function table serves exactly the names the manifest states, the overlay's four, the requests' two and the plan's two, for couchbase alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
@@ -37,6 +38,9 @@ describe("Couchbase's agent overlay", () => {
       "catalogStatistics",
       "couchbaseSelect",
       "couchbaseTable",
+      // The plan's two functions (./plan.test.ts).
+      "planStatement",
+      "renderPlan",
     ]);
     expect(Object.keys(COUCHBASE_FUNCTIONS)).toEqual(["couchbase"]);
     expect(Object.keys(COUCHBASE_FUNCTIONS.couchbase).sort()).toEqual(names);

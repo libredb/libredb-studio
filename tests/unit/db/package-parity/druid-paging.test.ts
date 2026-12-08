@@ -8,11 +8,11 @@
  * `OFFSET n LIMIT m`). Studio's host now writes it (`prepareHostPage`) from the manifest's `sqlText.paging` under the
  * manifest's grammar, so the legacy titles of tests/integration/db/druid-provider.test.ts's "query preparation" block
  * are held here, byte for byte, over the paging the manifest declares. The legacy provider's declared explain format is
- * the manifest's `editor.explainFormat`, which Studio resolves to its own strategy.
+ * the manifest's `editor.explainFormat`, whose plan the package's own functions build and draw, the two the manifest
+ * names under `editor.plan` (the package's tests/unit/plan.test.ts holds them).
  *
  * A package test cannot hold this: a provider package's tests import no Studio module (tests/unit/package-imports.test.ts),
- * and the page writer and the explain registry are Studio's. The file goes with the package when Druid leaves the
- * repository.
+ * and the page writer is Studio's. The file goes with the package when Druid leaves the repository.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -21,8 +21,7 @@ import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { composeHostPaging, type HostPaging, prepareHostPage } from "@/lib/db/host-paging";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
-import type { ExplainFormat, QueryPrepareOptions } from "@/lib/db/types";
-import { getExplainStrategy } from "@/lib/explain";
+import type { QueryPrepareOptions } from "@/lib/db/types";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const MANIFEST_FILE = path.join(ROOT, "packages", "provider-druid", "libredb-provider.json");
@@ -50,9 +49,10 @@ function prepareQuery(statement: string, options: QueryPrepareOptions = {}) {
 }
 
 describe("DruidProvider explain", () => {
-  test("the declared format resolves to a registered strategy", () => {
-    // The manifest states the format as text; Studio's registry is keyed by its own format names.
-    expect(getExplainStrategy(engine?.editor.explainFormat as ExplainFormat)?.format).toBe("druid-native");
+  test("the declared format is the manifest's, and the manifest names the package's plan functions for it", () => {
+    // The manifest states the format as text, and the two functions that build and draw its plan by name.
+    expect(engine?.editor.explainFormat).toBe("druid-native");
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
   });
 });
 

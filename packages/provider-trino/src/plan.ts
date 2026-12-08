@@ -1,6 +1,26 @@
-import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
-import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
+/**
+ * Trino's plan, in its explain format `trino-json`: the plan functions its manifest names under `editor.plan`, served
+ * in the record's function table (`TRINO_FUNCTIONS`, ./overlay), which Studio's server calls to build the statement
+ * that asks a plan and to draw the plan from the rows it answered. Moved from Studio's `trino-json` explain strategy
+ * with its readings unchanged.
+ *
+ * Trino's `EXPLAIN (FORMAT JSON)` never executes the statement, so a plan asked as an estimate and one asked as an
+ * analyze are built alike, and the manifest asks one beside a run (`background`). The statement is read under the
+ * grammar handed, the engine's own.
+ */
+import type { PlanRenderFunction, PlanStatementFunction } from "@libredb/provider-sdk/calls";
+import { isPlanRecord as isRecord, type Plan, type PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import { classifySelectPrefix, type SqlGrammar } from "@libredb/provider-sdk/sql";
+
+/** The explain format the manifest states (`editor.explainFormat`), the only format these functions read. */
+const FORMAT = "trino-json";
+
+/** @throws {TypeError} Naming the format, for a format other than the one the manifest states. */
+function assertFormat(format: string): void {
+  if (format !== FORMAT) {
+    throw new TypeError(`Trino's plan functions read the explain format ${FORMAT}, not ${format}`);
+  }
+}
 
 /**
  * The prefix, and the decision behind it.
@@ -25,10 +45,10 @@ import type { ExplainStrategy } from "./types";
  * a parser for it.
  *
  * The mode parameter is therefore ignored rather than declined: the direct Explain
- * action always builds with mode "analyze" and refuses the run when the strategy
- * returns null, so declining that mode would switch the feature off instead of
- * narrowing it. The Couchbase, ClickHouse and Druid strategies and SQLite's plan
- * statement function all read the same way.
+ * action always builds with mode "analyze" and refuses the run when the function
+ * declines, so declining that mode would switch the feature off instead of
+ * narrowing it. SQLite's, ClickHouse's, Couchbase's and Druid's plan statement
+ * functions all read the same way.
  */
 const EXPLAIN_PREFIX = "EXPLAIN (FORMAT JSON) ";
 
@@ -72,10 +92,6 @@ const EMPTY_DESCRIPTOR_VALUES: ReadonlySet<string> = new Set(["", "[]", "{}"]);
 interface TrinoPlanNode {
   name: string;
   [key: string]: unknown;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isPlanNode(value: unknown): value is TrinoPlanNode {
@@ -202,46 +218,68 @@ function compareFragmentIds(left: string, right: string): number {
   return left.localeCompare(right);
 }
 
-export const trinoJsonStrategy: ExplainStrategy = {
-  format: "trino-json",
-  buildSql(sql, _mode, grammar) {
-    // Trino's EXPLAIN describes without running (see EXPLAIN_PREFIX), so classification
-    // alone is the whole policy - there is no data-modifying-CTE hazard to screen for
-    // the way PostgreSQL has, and not only because nothing executes: Trino's grammar
-    // refuses one outright. `WITH t AS (INSERT INTO … ) SELECT 1` is "line 1:12:
-    // mismatched input 'INSERT'. Expecting: <query>".
-    //
-    // The handed grammar is still read, for the honest reading rather than for safety:
-    // block comments are FLAT in Trino and `#` opens nothing, so a dialect-less reader
-    // would classify `/* a /* b */ SELECT 1` as unexplainable and hide the button on a
-    // statement Trino explains fine.
-    if (classifySelectPrefix(sql, grammar) === null) return null;
-    return `${EXPLAIN_PREFIX}${sql}`;
-  },
-  // The envelope parse leaves the cell as a String whose value is JSON, so the plan
-  // needs a second parse. It happens here rather than at render time so the stored
-  // value feeds the raw JSON and AI tabs as a structure instead of one escaped blob.
-  //
-  // No integer requoting, unlike the Druid strategy: every number in this payload is a
-  // DOUBLE, which cannot lose precision the way a bare 64-bit integer does. Measured on
-  // 476 - `tpch.sf1.lineitem` plans with `"outputRowCount" : 6001215.0` and
-  // `"outputSizeInBytes" : 7.83988912E8`, and the ids (`"id" : "183"`) are strings.
-  extractPlan(result) {
-    const cell = result.rows?.[0]?.[EXPLAIN_COLUMN];
-    if (typeof cell !== "string") return result.rows;
-    return parseJsonText(cell) ?? cell;
-  },
-  toPlan(raw) {
-    const fragments = toFragments(raw);
-    if (fragments === null) return null;
-    const roots = fragments
-      .sort(([left], [right]) => compareFragmentIds(left, right))
-      .map(([id, node]) => ({ label: `Fragment ${id}`, children: [toTreeNode(node, 0)] }));
-    // A fragment is a real boundary - it is where a `RemoteSource` hands off to another
-    // stage - so each one is named even when there is only one, which is also what
-    // Trino's own text plan does ("Fragment 0 [SINGLE]"). A synthetic root above them
-    // is the only way to show several without pretending one is the parent of the rest.
-    const root = roots.length === 1 ? roots[0] : { label: `${roots.length} fragments`, children: roots };
-    return { root, raw };
-  },
+/**
+ * The statement that asks Trino's plan of `statement`: `EXPLAIN (FORMAT JSON)` in front of it in both modes, or a
+ * decline with no sentence where the statement is no SELECT under the grammar handed.
+ *
+ * @throws {TypeError} For a format other than `trino-json`.
+ */
+export const planStatement: PlanStatementFunction = (format, statement, _mode, grammar) => {
+  assertFormat(format);
+  const built = buildSql(statement, grammar);
+  return built === null ? { declined: null } : { statement: built };
 };
+
+/**
+ * The plan drawn from the rows Trino's EXPLAIN answered: one subtree per fragment of the plan its one `Query Plan` cell
+ * holds, the parsed plan as the raw value; null for rows that hold no Trino plan.
+ *
+ * @throws {TypeError} For a format other than `trino-json`.
+ */
+export const renderPlan: PlanRenderFunction = (format, rows) => {
+  assertFormat(format);
+  return toPlan(extractPlan(rows));
+};
+
+function buildSql(sql: string, grammar: SqlGrammar): string | null {
+  // Trino's EXPLAIN describes without running (see EXPLAIN_PREFIX), so classification
+  // alone is the whole policy - there is no data-modifying-CTE hazard to screen for
+  // the way PostgreSQL has, and not only because nothing executes: Trino's grammar
+  // refuses one outright. `WITH t AS (INSERT INTO … ) SELECT 1` is "line 1:12:
+  // mismatched input 'INSERT'. Expecting: <query>".
+  //
+  // The handed grammar is still read, for the honest reading rather than for safety:
+  // block comments are FLAT in Trino and `#` opens nothing, so a dialect-less reader
+  // would classify `/* a /* b */ SELECT 1` as unexplainable and hide the button on a
+  // statement Trino explains fine.
+  if (classifySelectPrefix(sql, grammar) === null) return null;
+  return `${EXPLAIN_PREFIX}${sql}`;
+}
+
+// The envelope parse leaves the cell as a String whose value is JSON, so the plan
+// needs a second parse. It happens here rather than at render time so the stored
+// value feeds the raw JSON and AI tabs as a structure instead of one escaped blob.
+//
+// No integer requoting, unlike Druid's plan renderer: every number in this payload is a
+// DOUBLE, which cannot lose precision the way a bare 64-bit integer does. Measured on
+// 476 - `tpch.sf1.lineitem` plans with `"outputRowCount" : 6001215.0` and
+// `"outputSizeInBytes" : 7.83988912E8`, and the ids (`"id" : "183"`) are strings.
+function extractPlan(rows: readonly Record<string, unknown>[]): unknown {
+  const cell = rows[0]?.[EXPLAIN_COLUMN];
+  if (typeof cell !== "string") return rows;
+  return parseJsonText(cell) ?? cell;
+}
+
+function toPlan(raw: unknown): Plan | null {
+  const fragments = toFragments(raw);
+  if (fragments === null) return null;
+  const roots = fragments
+    .sort(([left], [right]) => compareFragmentIds(left, right))
+    .map(([id, node]) => ({ label: `Fragment ${id}`, children: [toTreeNode(node, 0)] }));
+  // A fragment is a real boundary - it is where a `RemoteSource` hands off to another
+  // stage - so each one is named even when there is only one, which is also what
+  // Trino's own text plan does ("Fragment 0 [SINGLE]"). A synthetic root above them
+  // is the only way to show several without pretending one is the parent of the rest.
+  const root = roots.length === 1 ? roots[0] : { label: `${roots.length} fragments`, children: roots };
+  return { root, raw };
+}

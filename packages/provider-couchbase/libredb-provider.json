@@ -183,6 +183,11 @@
           "n1ql"
         ],
         "explainFormat": "couchbase-json",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

@@ -1,6 +1,7 @@
 /**
  * ClickHouse's agent overlay functions, the four catalog composers its manifest names under `agent.overlay.dialect`,
- * held to the answers Studio's own ClickHouse overlay gave before the move.
+ * held to the answers Studio's own ClickHouse overlay gave before the move. The table's two plan functions are read by
+ * ./plan.test.ts.
  *
  * `legacy-agent-dialect.json` under tests/fixtures was written from Studio's tree at the parent of the move (4ea90e7c0)
  * by composing each catalog read of src/lib/agent/languages/sql/engines/clickhouse.ts per kind and selector, a refusal
@@ -42,11 +43,19 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("ClickHouse's agent overlay", () => {
-  test("the function table serves exactly the names the manifest's overlay states, for clickhouse alone", () => {
+  test("the function table serves exactly the names the manifest states, the overlay's four and the plan's two, for clickhouse alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
-    expect(names).toEqual(["catalogColumns", "catalogIndexes", "catalogRelations", "catalogStatistics"]);
+    expect(names).toEqual([
+      "catalogColumns",
+      "catalogIndexes",
+      "catalogRelations",
+      "catalogStatistics",
+      // The plan's two functions (./plan.test.ts).
+      "planStatement",
+      "renderPlan",
+    ]);
     expect(Object.keys(CLICKHOUSE_FUNCTIONS)).toEqual(["clickhouse"]);
     expect(Object.keys(CLICKHOUSE_FUNCTIONS.clickhouse).sort()).toEqual(names);
     expect(engine.agent.overlay.dialect.catalogRead.compose).toEqual({

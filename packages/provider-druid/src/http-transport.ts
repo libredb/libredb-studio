@@ -48,7 +48,7 @@ import {
   type TransportFailures,
 } from "@libredb/provider-sdk/net";
 import { uniqueFieldNames } from "@libredb/provider-sdk/rows";
-// Studio's explain strategy (`lib/explain/druid-native.ts`) parses the EXPLAIN plan columns with the same pass: those
+// The package's plan renderer (./plan.ts) parses the EXPLAIN plan columns with the same pass: those
 // arrive as JSON *text* inside this body, so the pass below correctly leaves their digits alone and the inner parse is
 // a second chance to round the same value.
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";

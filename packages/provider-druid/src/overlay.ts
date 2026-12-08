@@ -1,7 +1,7 @@
 /**
  * Apache Druid's agent overlay functions: the four catalog composers its manifest states under
- * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`DRUID_FUNCTIONS`), which Studio
- * calls from its own copy of the table to compose agent mode's catalog reads.
+ * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`DRUID_FUNCTIONS`) beside the two
+ * plan functions (./plan), which Studio calls from its own copy of the table to compose agent mode's catalog reads.
  *
  * Druid reads its catalog with a SELECT on INFORMATION_SCHEMA, which the server filters to the datasources the user
  * may read, so a user holding READ on one datasource reads that datasource's columns and no other's (measured on
@@ -23,6 +23,7 @@ import {
   AgentComposedSqlError,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
+import { planStatement, renderPlan } from "./plan";
 
 /**
  * The schemas Druid keeps for itself, and the lookup and view schemas, excluded from the column read: an agent
@@ -75,12 +76,17 @@ export const catalogStatistics: AgentCatalogComposer = refusing(
   "row count in its catalog, only in the segment list, which is not read here",
 );
 
-/** The record's function table: the four names the manifest's overlay states, for the one engine it declares. */
+/**
+ * The record's function table, for the one engine it declares: the four names the manifest's overlay states, and the
+ * two plan functions its `editor.plan` names (`plan.ts`).
+ */
 export const DRUID_FUNCTIONS = {
   druid: {
     catalogColumns,
     catalogRelations,
     catalogIndexes,
     catalogStatistics,
+    planStatement,
+    renderPlan,
   },
 };

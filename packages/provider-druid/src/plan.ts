@@ -1,9 +1,33 @@
-// From the provider SDK, not the Druid provider package: an explain strategy that imported
-// from a provider would tie the registry to it (the rule clickhouse-json.ts records).
-import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
+/**
+ * Apache Druid's plan, in its explain format `druid-native`: the two functions its manifest names under `editor.plan`,
+ * served in the record's function table (`DRUID_FUNCTIONS`, ./overlay), which Studio's server calls to build the
+ * statement that asks a plan and to draw the plan from the rows it answered. Moved from Studio's `druid-native` explain
+ * strategy with its readings unchanged.
+ *
+ * Druid's `EXPLAIN PLAN FOR` never executes the statement, so a plan asked as an estimate and one asked as an analyze
+ * are built alike, and the manifest asks one beside a run (`background`).
+ *
+ * The statement's leading keyword is read under the SDK's default grammar, as Studio's strategy read it, and the
+ * grammar handed is not read. Measured over Studio's plan statement corpus of 342 texts (2026-12-08): the two readings
+ * differ on 40 texts. In the order Studio's route reads a request (one statement, then its own reading of the leading
+ * keyword under the engine's grammar, then this function), 9 requests are answered differently: the texts led by a
+ * `//` line comment, which Druid's grammar reads as a comment and the default one does not, are declined here where
+ * Druid's grammar reads a SELECT.
+ */
+import type { PlanRenderFunction, PlanStatementFunction } from "@libredb/provider-sdk/calls";
+import { isPlanRecord as isRecord, type Plan, type PlanNodeDraft } from "@libredb/provider-sdk/plan";
 import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
-import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
-import type { ExplainStrategy } from "./types";
+import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
+
+/** The explain format the manifest states (`editor.explainFormat`), the one format these functions read. */
+const FORMAT = "druid-native";
+
+/** @throws {TypeError} Naming the format, for a format other than the one the manifest states. */
+function assertFormat(format: string): void {
+  if (format !== FORMAT) {
+    throw new TypeError(`Druid's plan functions read the explain format ${FORMAT}, not ${format}`);
+  }
+}
 
 /**
  * Druid's EXPLAIN is a statement prefix, not a modifier with options, and it never
@@ -65,16 +89,48 @@ interface DruidNativeQuery {
   [key: string]: unknown;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
 function isNativeQuery(value: unknown): value is DruidNativeQuery {
   return isRecord(value) && typeof value.queryType === "string";
+}
+
+/**
+ * The statement that asks Druid's plan of `statement`: `EXPLAIN PLAN FOR` in front of it in both modes, or a decline
+ * with no sentence where the statement is no SELECT under the SDK's default grammar; the grammar handed is not read.
+ *
+ * @throws {TypeError} For a format other than `druid-native`.
+ */
+export const planStatement: PlanStatementFunction = (format, statement) => {
+  assertFormat(format);
+  const built = buildSql(statement);
+  return built === null ? { declined: null } : { statement: built };
+};
+
+/**
+ * The plan drawn from the rows Druid's EXPLAIN answered: the native query tree of its `PLAN` column, with the columns
+ * it read as the raw value; null for rows that hold no Druid plan.
+ *
+ * @throws {TypeError} For a format other than `druid-native`.
+ */
+export const renderPlan: PlanRenderFunction = (format, rows) => {
+  assertFormat(format);
+  return toPlan(extractPlan(rows));
+};
+
+// Druid's EXPLAIN never executes the statement, so there is nothing different to
+// build for analyze. Declining that mode would disable the feature instead of
+// narrowing it - the direct Explain action always asks with mode "analyze"
+// (`useQueryExecution` in Studio's use-query-execution.ts), and the server declines it when the function declines -
+// so both modes return the same plan, as SQLite's and Couchbase's plan statement functions do.
+function buildSql(sql: string): string | null {
+  // Druid's EXPLAIN never executes the statement, and its SQL cannot write at all
+  // on this endpoint, so classification alone is the whole policy here. A CTE and a SELECT behind a comment were
+  // both live-verified as accepted on Apache Druid 37 through this prefix.
+  if (classifySelectPrefix(sql) === null) return null;
+  return `${EXPLAIN_PREFIX}${sql}`;
 }
 
 /**
@@ -96,7 +152,7 @@ function parseJsonText(text: string): unknown {
 }
 
 /**
- * Accepts what extractPlan stores ({ plan, resources, attributes }), the bare PLAN
+ * Accepts what extractPlan stores ({ plan, resources, attributes }, each column it read), the bare PLAN
  * array, and - because an older tab may hold the column text unparsed - JSON text of
  * either, in any nesting up to MAX_UNWRAP_DEPTH.
  */
@@ -176,7 +232,7 @@ function readDimensions(query: DruidNativeQuery): string[] {
 }
 
 /**
- * VisualExplain's tree renderer shows the label and nothing else, so what a reader
+ * The plan view's tree renderer shows the label and nothing else, so what a reader
  * needs to see has to be a label - hence child rows rather than one detail string.
  * These are attributes of the query, never metrics: Druid's planner emits no cost and
  * no row estimate anywhere in this payload.
@@ -290,43 +346,36 @@ function readEntryQuery(entry: unknown): unknown {
   return isRecord(entry) ? entry.query : undefined;
 }
 
-export const druidNativeStrategy: ExplainStrategy = {
-  format: "druid-native",
-  // Druid's EXPLAIN never executes the statement, so there is nothing different to
-  // build for analyze. Declining that mode would disable the feature instead of
-  // narrowing it - the direct Explain action always asks with mode "analyze"
-  // (`useQueryExecution` in use-query-execution.ts), and the server declines it when the strategy returns null -
-  // so both modes return the same plan, as SQLite's plan statement function and the Couchbase strategy do.
-  buildSql(sql) {
-    // Druid's EXPLAIN never executes the statement, and its SQL cannot write at all
-    // on this endpoint, so classification alone is the whole policy here. A CTE and a SELECT behind a comment were
-    // both live-verified as accepted on Apache Druid 37 through this prefix.
-    if (classifySelectPrefix(sql) === null) return null;
-    return `${EXPLAIN_PREFIX}${sql}`;
-  },
-  // Parsing all three columns here rather than at render time is what gives the raw
-  // JSON tab and the AI tab a structure to read instead of three escaped blobs.
-  extractPlan(result) {
-    const row = result.rows?.[0];
-    const plan = readColumn(row, EXPLAIN_COLUMNS.plan);
-    const resources = readColumn(row, EXPLAIN_COLUMNS.resources);
-    const attributes = readColumn(row, EXPLAIN_COLUMNS.attributes);
-    // Nothing recognisable: hand the rows through so the raw tab still shows what the
-    // server sent rather than an object of three undefineds.
-    if (plan === undefined && resources === undefined && attributes === undefined) return result.rows;
-    return { plan, resources, attributes };
-  },
-  toPlan(raw) {
-    const entries = toPlanEntries(raw);
-    if (entries === null) return null;
-    const queries = entries.map(readEntryQuery).filter(isNativeQuery);
-    if (queries.length === 0) return null;
-    const roots = queries.map((query) => toQueryNode(query, 0));
-    // PLAN is an array and it is not always length 1: two aggregating branches of a
-    // UNION ALL come back as two independent native queries (live-verified). A
-    // synthetic root is the only way to show both without pretending one is the
-    // parent of the other; a single query is its own root.
-    const root = roots.length === 1 ? roots[0] : { label: `${roots.length} native queries`, children: roots };
-    return { root, raw };
-  },
-};
+// Parsing all three columns into the raw value, rather than keeping their text, is
+// what gives the raw JSON tab and the AI tab a structure to read instead of three
+// escaped blobs.
+function extractPlan(rows: readonly Record<string, unknown>[]): unknown {
+  const row = rows[0];
+  const plan = readColumn(row, EXPLAIN_COLUMNS.plan);
+  const resources = readColumn(row, EXPLAIN_COLUMNS.resources);
+  const attributes = readColumn(row, EXPLAIN_COLUMNS.attributes);
+  // Nothing recognisable: hand the rows through so the raw tab still shows what the
+  // server sent rather than an empty object.
+  if (plan === undefined && resources === undefined && attributes === undefined) return rows;
+  // The raw value holds the columns read alone: a column the row lacks, or whose cell is no text, is left out rather
+  // than stated as undefined, which is no JSON value and which the SDK's plan form refuses. Its JSON text is the same.
+  const stored: Record<string, unknown> = {};
+  if (plan !== undefined) stored.plan = plan;
+  if (resources !== undefined) stored.resources = resources;
+  if (attributes !== undefined) stored.attributes = attributes;
+  return stored;
+}
+
+function toPlan(raw: unknown): Plan | null {
+  const entries = toPlanEntries(raw);
+  if (entries === null) return null;
+  const queries = entries.map(readEntryQuery).filter(isNativeQuery);
+  if (queries.length === 0) return null;
+  const roots = queries.map((query) => toQueryNode(query, 0));
+  // PLAN is an array and it is not always length 1: two aggregating branches of a
+  // UNION ALL come back as two independent native queries (live-verified). A
+  // synthetic root is the only way to show both without pretending one is the
+  // parent of the other; a single query is its own root.
+  const root = roots.length === 1 ? roots[0] : { label: `${roots.length} native queries`, children: roots };
+  return { root, raw };
+}

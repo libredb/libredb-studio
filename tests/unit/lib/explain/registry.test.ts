@@ -13,11 +13,6 @@ const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
  * itself is exhaustive.
  */
 const EVERY_FORMAT: Record<ExplainFormat, true> = {
-  "couchbase-json": true,
-  "clickhouse-json": true,
-  "druid-native": true,
-  "trino-json": true,
-  "duckdb-json": true,
   "databend-text": true,
   "bigquery-dryrun": true,
   "snowflake-json": true,

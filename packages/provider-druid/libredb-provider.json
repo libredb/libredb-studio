@@ -99,6 +99,11 @@
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
         "explainFormat": "druid-native",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

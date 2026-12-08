@@ -8,7 +8,8 @@
  * `tests/fixtures/druid/37.0.0/agent-boundary/` capture 06), and every statement here is one the agent fence admits.
  * The `sys`, `lookup` and `view` schemas, which the fence refuses a statement to read, are left out of the read, so it
  * offers no table an agent statement cannot read. Studio hands a catalog composer the literal writer the engine's SQL
- * writing names (`sqlWriting.escapeLiteral`, `literalStandard`), which is what the legacy composers wrote through.
+ * writing names (`sqlWriting.escapeLiteral`, `literalStandard`), which is what the legacy composers wrote through. The
+ * table's two plan functions are read by ./plan.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { type AgentCatalogSelector, AgentComposedSqlError } from "@libredb/provider-sdk/agent";
@@ -41,11 +42,19 @@ function refusal(compose: () => string): { reasonCode: string; message: string }
 }
 
 describe("Druid's agent overlay", () => {
-  test("the function table serves exactly the names the manifest's overlay states, for druid alone", () => {
+  test("the function table serves exactly the names the manifest states, the overlay's four and the plan's two, for druid alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
-    expect(names).toEqual(["catalogColumns", "catalogIndexes", "catalogRelations", "catalogStatistics"]);
+    expect(names).toEqual([
+      "catalogColumns",
+      "catalogIndexes",
+      "catalogRelations",
+      "catalogStatistics",
+      // The plan's two functions (./plan.test.ts).
+      "planStatement",
+      "renderPlan",
+    ]);
     expect(Object.keys(DRUID_FUNCTIONS)).toEqual(["druid"]);
     expect(Object.keys(DRUID_FUNCTIONS.druid).sort()).toEqual(names);
     expect(engine.agent.overlay.dialect.catalogRead.compose).toEqual({

@@ -20,6 +20,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan } from "../../src/plan";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -36,6 +38,15 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
     // The legacy provider reads no environment variable, so the record declares none.
     expect(manifest.runtime.env).toBeUndefined();
+  });
+
+  test("the manifest names the two plan functions, and the record's table serves each", () => {
+    // Druid's EXPLAIN never runs what it explains, so the plan is asked beside a run; no plan reading is stated, so an
+    // agent run reads Druid's plan as unverified.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.druid?.planStatement).toBe(planStatement);
+    expect(record.functions?.druid?.renderPlan).toBe(renderPlan);
   });
 
   test("the engine names no SQL generator functions, no run_read_query forms and no caution", () => {

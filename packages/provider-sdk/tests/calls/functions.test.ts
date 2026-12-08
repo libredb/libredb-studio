@@ -2361,7 +2361,7 @@ describe("a plan's answer", () => {
       PLAN_FINDINGS_MAX,
       PLAN_INSIGHTS_MAX,
       PLAN_PROCESSED_MAX_CHARACTERS,
-    ]).toEqual([20_000, 256, 4_096, 65_536, 4_194_304, 256, 16, 64]);
+    ]).toEqual([20_000, 256, 65_536, 65_536, 4_194_304, 256, 16, 64]);
 
     // The form a package types its renderer with is handed the format and the rows.
     const render: PlanRenderFunction = (format, rows) =>
@@ -2437,6 +2437,12 @@ describe("a plan's answer", () => {
       [],
     );
     expect(undefinedRead).toEqual({ kind: "read", answer: { root: step("a"), raw: null } });
+  });
+
+  test("a step's label as long as a detail may be is read, and one code unit more is refused as over-bound", () => {
+    const widest = { root: step("x".repeat(PLAN_DETAIL_MAX_CHARACTERS)), raw: null };
+    expect(checked(widest)).toBe("read");
+    expect(checked({ root: step("x".repeat(PLAN_DETAIL_MAX_CHARACTERS + 1)), raw: null })).toBe("over-bound");
   });
 
   test("a plan answer outside its form or past a bound is refused, its getter never called, and no refusal carries a value", () => {

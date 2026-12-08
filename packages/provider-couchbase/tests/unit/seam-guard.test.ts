@@ -42,7 +42,7 @@ const SEAM_RULE = [
   "CouchbaseQueryResult (rows, fieldNames, executionTimeMs, mutationCount, warnings) through the",
   "CouchbaseTransport seam. That is what makes adopting the official Couchbase SDK later one new file",
   "implementing the same interface, instead of a rewrite of the provider, the introspection and the",
-  "explain strategy.",
+  "plan functions.",
   "",
   `Fix an access below by mapping the field inside ${TRANSPORT_FILE} and widening CouchbaseQueryResult`,
   "when the value is genuinely needed. A management payload (/pools/default...) that happens to carry",

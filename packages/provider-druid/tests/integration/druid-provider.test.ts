@@ -11,10 +11,10 @@
  * suite's recording transport, handed to the record as the transport its open builds. mock.module() is deliberately
  * not used: it is process-wide in bun and would poison sibling test files.
  *
- * Three blocks of the legacy suite are held elsewhere, since each reads a module of Studio's and a package imports
- * none: the page Studio writes into a statement (the legacy `prepareQuery` titles) by Studio's
- * tests/unit/db/package-parity/druid-paging.test.ts over this package's manifest, the explain strategy's rendering by
- * Studio's tests/unit/lib/explain/druid-native.test.ts, and the object surface by tests/integration/objects.test.ts.
+ * Three blocks of the legacy suite are held elsewhere: the page Studio writes into a statement (the legacy
+ * `prepareQuery` titles) by Studio's tests/unit/db/package-parity/druid-paging.test.ts over this package's manifest,
+ * since it reads a module of Studio's and a package imports none, the plan's statement and rendering by the package's
+ * own tests/unit/plan.test.ts, and the object surface by tests/integration/objects.test.ts.
  *
  * Every payload below was captured from a live Apache Druid 37.0.0 cluster
  * (datasources `libredb_demo`, 50 rows, and `libredb_rollup`, 20 rows), so the
@@ -55,6 +55,7 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import { druidAgentReachRefusal, druidAgentStatementRefusal } from "../../src/agent-boundary";
 import { openHttpTransport } from "../../src/http-transport";
+import { renderPlan } from "../../src/plan";
 import {
   DRUID_ACTIVE_TASK_SQL,
   DRUID_DATASOURCE_COUNT_SQL,
@@ -1708,17 +1709,17 @@ describe("DruidProvider maintenance", () => {
 // ============================================================================
 // EXPLAIN (the round trip the manifest's explain format promises)
 // ----------------------------------------------------------------------------
-// The strategy that builds the statement and renders the plan is Studio's
-// (`druid-native`), held by Studio's tests/unit/lib/explain/druid-native.test.ts;
-// what the package owes it is the answer's shape.
+// The functions that build the statement and render the plan are the package's
+// (src/plan.ts), held by tests/unit/plan.test.ts; what the transport owes them is
+// the answer's shape.
 // ============================================================================
 
 describe("DruidProvider explain", () => {
   test("the EXPLAIN answer carries PLAN, RESOURCES and ATTRIBUTES", async () => {
-    // The upper-case column names the Broker sends are what the strategy reads:
-    // if the transport ever lower-cased or renamed the header row, the strategy
+    // The upper-case column names the Broker sends are what the renderer reads:
+    // if the transport ever lower-cased or renamed the header row, the renderer
     // would fall back to the raw rows and no tree would ever render. Each cell is
-    // JSON TEXT, left for the strategy to parse.
+    // JSON TEXT, left for the renderer to parse.
     const session = await connectProvider();
 
     const result = await query(session, 'EXPLAIN PLAN FOR SELECT * FROM "libredb_demo" LIMIT 500');
@@ -1731,6 +1732,17 @@ describe("DruidProvider explain", () => {
         ATTRIBUTES: JSON.stringify(EXPLAIN_ATTRIBUTES),
       },
     ]);
+  });
+
+  test("the EXPLAIN answer the transport hands is drawn by the package's renderer", async () => {
+    const session = await connectProvider();
+
+    const result = await query(session, 'EXPLAIN PLAN FOR SELECT * FROM "libredb_demo" LIMIT 500');
+    const plan = renderPlan("druid-native", result.rows);
+
+    expect(plan?.raw).toEqual({ plan: EXPLAIN_PLAN, resources: EXPLAIN_RESOURCES, attributes: EXPLAIN_ATTRIBUTES });
+    expect(plan?.root?.label).toBe("scan");
+    expect(plan?.root?.children.map((step) => step.label)).toEqual(["table libredb_demo", "granularity: all"]);
   });
 });
 
