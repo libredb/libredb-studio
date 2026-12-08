@@ -1,13 +1,13 @@
 /**
- * The SQL writing row of an engine a catalog entry serves (docs/providers/CONTRACT.md, clause M-79), composed from two
+ * The SQL writing row of an engine a catalog entry serves, composed from two
  * sources:
  *
  * - the SQL writing the engine's catalog entry serves, its whole `sqlWriting` segment, from its package's manifest: its
  *   own facts, or the word `standard`, which takes Studio's standard SQL writing, the no-connection row
  *   (`NO_CONNECTION_SQL_WRITING`), by identity, and names no function of the package;
  * - Studio's shared SQL writing functions, `SQL_WRITING_FUNCTIONS`, which bind each function name the entry gives by its
- *   vocabulary name, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for any engine alike (docs/providers/CONTRACT.md, clause
- *   S-16). Studio holds no function of any one engine's.
+ *   vocabulary name, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for any engine alike.
+ *   Studio holds no function of any one engine's.
  *
  * Each type name list becomes a set in its declared order, each type pattern is compiled once, here, and a function a
  * declaration states as null or leaves out is left out of the row, or is the row's null where the row's member takes
@@ -115,7 +115,7 @@ function frozenSlots<T extends object>(table: T): T {
  * export name, which is its vocabulary name and binds with no engine, at its own slot alone, so a typed literal writer
  * is never run as a bound edit. tests/unit/db/sql-writing/compose.test.ts holds the table to the SDK's vocabulary.
  *
- * SQL writing runs in the browser and on the server, so only Studio's own functions are bound here (clause S-16): a
+ * SQL writing runs in the browser and on the server, so only Studio's own functions are bound here: a
  * package's engine names shared functions only, which admission holds it to, but at the slots of
  * `PACKAGE_SQL_WRITING_SLOTS`, where a name of its own is its package's function, and any other name this table does
  * not hold is refused when the row is composed.
@@ -394,7 +394,7 @@ export function composeSqlWriting(id: string, entry: SqlWritingEntry, own: Packa
 }
 
 /**
- * The SQL writing row of `engine` as the browser composes it (docs/providers/CONTRACT.md, clause S-16), composed from
+ * The SQL writing row of `engine` as the browser composes it, composed from
  * `entry` as `composeSqlWriting` composes one with no package function handed: the no-connection row for the standard
  * word, and otherwise each function bound by its vocabulary name from Studio's shared functions alone. It reads no table keyed by engine id, so `engine` is any text and is only
  * named in a refusal.
@@ -484,7 +484,7 @@ const COMPOSED_WRITING = new WeakMap<object, Map<string, SqlWritingSpec>>();
  * `engine`'s SQL writing row: Studio's no-connection row for undefined and for an entry that takes the standard by
  * name, null where its catalog entry states none, and otherwise its row composed by `composeSharedSqlWriting` from its
  * entry under its id, once per entry. A package's entry
- * names only shared functions (docs/providers/CONTRACT.md, clause S-16), so it composes from Studio's shared functions,
+ * names only shared functions, so it composes from Studio's shared functions,
  * but at the slots of `PACKAGE_SQL_WRITING_SLOTS`, where a name of the package's own binds `writtenOnServer`'s refusal,
  * since that SQL is written on Studio's server.
  *

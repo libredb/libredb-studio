@@ -1,5 +1,5 @@
 /**
- * Pure derivations over an engine's object model (docs/providers/CONTRACT.md, clause M-89), in either of the two forms
+ * Pure derivations over an engine's object model, in either of the two forms
  * it is stated in: the engine declaration's `objects` member, which a provider package's session states and which
  * writes every member out with `null` where the engine has none, and `ProviderCapabilities`, which
  * leaves such a member absent. `ObjectModelView` is the one type both satisfy, and every reader here reads `null` and
@@ -511,7 +511,7 @@ export function relationKindIds(model: ObjectModelView): readonly string[] {
  * TypeScript 6.0.3.
  *
  * The arm is read by its member's value, never by the member's presence: a member of another arm present with no
- * value reads as absent (docs/providers/CONTRACT.md, clause C-62), so `{ count: 5, unavailable: undefined }`, which
+ * value reads as absent, so `{ count: 5, unavailable: undefined }`, which
  * the tree answer check admits, is a count. The `in` only narrows the type for the value's reading.
  */
 export function isCountUnavailable(count: KindCount): count is { readonly unavailable: string } {
@@ -651,7 +651,7 @@ export function kindAcceptsSourceEdits(model: ObjectModelView, id: string): bool
  *
  * A part's form is read by its member's VALUE, as `isCountUnavailable` reads a count's: a part
  * holding `unavailable` as an own `undefined` is not a refusal, as the SDK's `checkSourceAnswer`
- * reads it and `boundSourceAnswer` rebuilds it (docs/providers/CONTRACT.md, clause C-115). The
+ * reads it and `boundSourceAnswer` rebuilds it. The
  * `in` only narrows the type.
  */
 export function isSourcePartUnavailable(part: ObjectSourcePart): part is {

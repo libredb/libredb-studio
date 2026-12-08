@@ -1,7 +1,7 @@
 /**
  * The statement redaction the query event log keeps a statement's text by, composed per event from the engine
  * record's grant of its `sqlText.redaction` claim, `EngineGrants.redaction` (src/lib/db/claim-grants.ts), which the
- * engine's register row grants for the grammar it reviewed (docs/providers/CONTRACT.md, clauses M-54 and S-7): a
+ * engine's register row grants for the grammar it reviewed: a
  * `sql` and a `none` redaction as granted, and a `command` redaction with the reader it names, bound through the
  * package's function table by the name the grant states (`readPackageKeptStatement` in
  * src/lib/provider-host/package-functions.ts). It holds no table keyed by engine.

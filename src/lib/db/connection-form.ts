@@ -3,12 +3,12 @@
  * labels, hints, placeholders, rules, options and conditions, the SSL, SSH and host-URI flags, the
  * credential warnings and the import, with the readers of them.
  *
- * Each engine's form is composed from its entry in the page's engine catalog (docs/providers/CONTRACT.md, clause
- * M-72): its declaration's `displayName` and, of its `connection`, the `defaults`, `tls`, `dialog`, `hostUriSchemes`,
+ * Each engine's form is composed from its entry in the page's engine catalog:
+ * its declaration's `displayName` and, of its `connection`, the `defaults`, `tls`, `dialog`, `hostUriSchemes`,
  * `fieldRules` and `import` (`connectionFormOf`, read through `engineConnectionForm` in src/lib/db-ui-config.ts), each
  * fact the entry may leave out composed once at its none (`composeFormEntry` in ./connection-compose). A declaration
- * names a function and never carries one, and the composition binds none, since no package function runs in a browser
- * (docs/providers/CONTRACT.md, clause M-32): an import is read on the server.
+ * names a function and never carries one, and the composition binds none, since no package function runs in a browser:
+ * an import is read on the server.
  *
  * UI-free: nothing here imports `react`, `lucide-react` or a module under src/components/, so a bundle with no React
  * can load it. The VS Code extension's child reads nothing here: its `engines/list` and the label of its

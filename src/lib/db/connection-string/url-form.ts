@@ -1,5 +1,5 @@
 /**
- * Studio's own reader of a declared URL form (docs/providers/CONTRACT.md, clause M-95): the paste of an engine whose
+ * Studio's own reader of a declared URL form: the paste of an engine whose
  * declaration states `connection.connectionString.paste.urlForm` in place of naming a reader. The form is data, so the
  * reader is built from it alone: it compiles no pattern from a declaration and loads no package code, which is why a
  * provider package's engine can read a pasted URL in the browser and in the VS Code extension's backend.

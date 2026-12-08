@@ -86,6 +86,6 @@ export interface EditorLanguageContribution {
 
 /**
  * Studio's code of one Monaco language: its contribution without the accent, which the engine declarations state
- * (`editor.language.accent`, docs/providers/CONTRACT.md, clause M-77) and the registry in `./index.ts` composes with it.
+ * (`editor.language.accent`) and the registry in `./index.ts` composes with it.
  */
 export type EditorLanguageCode = Omit<EditorLanguageContribution, "accent">;

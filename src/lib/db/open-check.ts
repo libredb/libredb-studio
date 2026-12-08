@@ -149,8 +149,8 @@ export function assertReadOnlyHonoured(engine: EngineRecord, connection: EngineC
 }
 
 /**
- * Refuse every open of an engine whose claims leave a refusal no grant covers (docs/providers/CONTRACT.md, clause
- * M-54), with the sentence its record's `grants.ungrantedRefusals` holds: an engine whose single-writer file request is
+ * Refuse every open of an engine whose claims leave a refusal no grant covers,
+ * with the sentence its record's `grants.ungrantedRefusals` holds: an engine whose single-writer file request is
  * not Studio's grant, whose second read-write handle on one file could lose committed rows, or an engine whose provider
  * package states a state directory and is not one Studio's own distribution ships (`UNGRANTED_STATE_DIRECTORY_SENTENCE`
  * in ./claim-grants), before Studio's storage location is read. It runs right after

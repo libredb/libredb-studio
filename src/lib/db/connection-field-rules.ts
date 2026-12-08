@@ -10,7 +10,7 @@
  * (`agentCredentialStandIn`): the load alone is handed that stand-in, since the dialog, the test-connection path and
  * the open check of the editor's session read the connection's own login.
  * The rules themselves are data, the projection of each engine's declaration; this module only reads them, so every
- * reader answers the same refusal with the same sentence (docs/providers/CONTRACT.md, clause M-33).
+ * reader answers the same refusal with the same sentence.
  *
  * UI-free and provider-free: nothing here imports `react`, a component, a provider module or a Node built-in, so the
  * dialog's bundle and the server load the same functions. tests/unit/lib/db/connection-field-rules.test.ts holds its

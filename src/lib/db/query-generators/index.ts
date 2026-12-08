@@ -105,8 +105,8 @@ export function requestFunctionNamed(engine: GeneratorEngine | undefined, form: 
 const COMPOSED_TEMPLATES = new WeakMap<object, DialectGenerators>();
 
 /**
- * `engine`'s dialect generators, read from its catalog entry and never from a dialect the capabilities name
- * (docs/providers/CONTRACT.md, clause M-50): undefined where the entry states no dialect, and the row's request
+ * `engine`'s dialect generators, read from its catalog entry and never from a dialect the capabilities name:
+ * undefined where the entry states no dialect, and the row's request
  * templates, written by `templateGenerators` and composed once per entry, where its row states them.
  *
  * @throws {GeneratorRefusedError} With `DIALECT_GENERATORS_REFUSED_SENTENCE`, for a row stating neither request

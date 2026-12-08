@@ -12,15 +12,15 @@
  * frame `frameCacheKey` (./provider-cache-key) answers. A server-level connection's server session and its catalogs'
  * sessions are entries of the editor cache too, under keys derived from that key (`admitCatalog`,
  * `getOrCreateCatalogSession`, and the section on the sessions of a server-level connection). Every open runs through
- * its cache's one open table (clause C-44) under the engine's connect budget (clause C-55), and opens a connection's SSH tunnel through the one tunnel pool where
- * the record offers one (`openCachedSession`, clause C-109). The sweep, a removal, the close of the caches and
+ * its cache's one open table under the engine's connect budget, and opens a connection's SSH tunnel through the one tunnel pool where
+ * the record offers one (`openCachedSession`). The sweep, a removal, the close of the caches and
  * `getProviderCacheStats` read every entry alike; an entry is closed under a cleanup context with no rollback step
- * (`teardownContractSession` in @/lib/provider-host/core/contract-session), under the teardown's deadlines (clause
- * C-45). `openEngineOnce` is the same open without the cache, for Test Connection and the published library.
+ * (`teardownContractSession` in @/lib/provider-host/core/contract-session), under the teardown's deadlines.
+ * `openEngineOnce` is the same open without the cache, for Test Connection and the published library.
  * `getOrCreateMetadataSession` is the metadata cache's open of any record in the same way, with the metadata session's
- * pool (clause C-66). The execution-profile cache holds the read-only statement sessions
- * `getOrCreateReadOnlyStatementSession` opens (clause C-78) and the read-only metadata sessions
- * `getOrCreateReadOnlyMetadataSession` opens (clause C-66), each under a frame of its own, so none is ever answered for
+ * pool. The execution-profile cache holds the read-only statement sessions
+ * `getOrCreateReadOnlyStatementSession` opens and the read-only metadata sessions
+ * `getOrCreateReadOnlyMetadataSession` opens, each under a frame of its own, so none is ever answered for
  * another.
  */
 
@@ -381,7 +381,7 @@ export interface CachedSession {
 const providerCache = new Map<string, CachedSession>();
 
 // ============================================================================
-// One open in flight per cache key (docs/providers/CONTRACT.md, clause C-44)
+// One open in flight per cache key
 // ============================================================================
 
 /** What an open in flight records about itself, so a removal or a cache close can find it and the log can name it. */
@@ -391,7 +391,7 @@ interface OpenMeta {
   readonly owner?: string;
   /** The frame of its key, as `CachedSession.frame`, which a removal's key scope names. */
   readonly frame: string;
-  /** Its engine's connect budget (clause C-55), the open's deadline from its start. */
+  /** Its engine's connect budget, the open's deadline from its start. */
   readonly budget: number;
   /** What a cache close names it by when it is still opening at the cut (`sessionName`). */
   readonly name: string;
@@ -427,7 +427,7 @@ function openExpired(flight: Flight<OpenMeta>): StudioTimeoutRefusal {
 }
 
 /**
- * The deadline of every open of every cache (docs/providers/CONTRACT.md, clause C-55): its engine's connect budget from
+ * The deadline of every open of every cache: its engine's connect budget from
  * the open's start, which each open records (`packageConnectBudget`). At it every caller still waiting is answered
  * `openExpired`, the next call opens afresh, and the open, once its connect settles, closes what it opened
  * (`openCachedSession`).
@@ -591,7 +591,7 @@ function withProfile(profile: string, key: string): string {
 }
 
 // ============================================================================
-// The metadata cache (docs/providers/CONTRACT.md, clause C-66)
+// The metadata cache
 // ----------------------------------------------------------------------------
 // Each connection's metadata session, beside its editor's, so a tree, monitoring or health read, or a kill, never waits
 // for the editor's statements (`getOrCreateMetadataSession`).
@@ -626,8 +626,7 @@ function connectionStillServed(connectionId: string): boolean {
 }
 
 // ============================================================================
-// Teardown of a session under fixed deadlines (docs/GOVERNANCE.md#per-user-providers;
-// docs/providers/CONTRACT.md, clause C-45)
+// Teardown of a session under fixed deadlines (docs/GOVERNANCE.md#per-user-providers)
 // ============================================================================
 
 /** How the log lines name an entry of each cache: the writable cache's, the profiled cache's and the metadata cache's. */
@@ -825,8 +824,8 @@ export function findCachedCatalogEntries(
 
 /**
  * The editor's session of `engine` for `connection`, the cache's entry, for any record the server serves: the cached one
- * when the editor cache holds it, else the open in flight under its key or a new one (docs/providers/CONTRACT.md,
- * clause C-44). With `wait`, the caller stops waiting when `wait.signal` aborts, with its reason, and the open goes on
+ * when the editor cache holds it, else the open in flight under its key or a new one.
+ * With `wait`, the caller stops waiting when `wait.signal` aborts, with its reason, and the open goes on
  * and admits itself.
  *
  * A provider package's record is checked first (`assertOpenableBeforeTunnel` in ./open-check), keyed by its package's name and the frame
@@ -849,8 +848,8 @@ export async function getOrCreateEditorSession(
 }
 
 /**
- * The connection's metadata session of `engine`, the cache's entry, for any record the server serves
- * (docs/providers/CONTRACT.md, clause C-66): the session its tree reads run on, beside the editor's, so a tree read
+ * The connection's metadata session of `engine`, the cache's entry, for any record the server serves:
+ * the session its tree reads run on, beside the editor's, so a tree read
  * never waits for the editor's statements.
  *
  * - A provider package's record whose connection serves one session (`sessionCapacity`, from its register row, or an
@@ -863,10 +862,10 @@ export async function getOrCreateEditorSession(
  *   `METADATA_POOL_MAX` sessions that opens none until a read asks, shared or owned alike.
  *
  * A caller that waits for its open with a signal of its own, an MCP call, hands it as `wait`: the open releases that
- * caller with the wait's reason when its signal aborts, and goes on for every other caller (C-81); the object routes
- * hand none. It opens once per key (C-44), leaves with the idle sweep, which keeps it while a read runs on it
+ * caller with the wait's reason when its signal aborts, and goes on for every other caller; the object routes
+ * hand none. It opens once per key, leaves with the idle sweep, which keeps it while a read runs on it
  * (`running`), and with every removal that names its connection, its owner or its record's key, and is torn down with
- * the caches under the teardown's deadlines (C-45).
+ * the caches under the teardown's deadlines.
  *
  * @throws As `getOrCreateEditorSession` throws for the same record.
  */
@@ -994,7 +993,7 @@ function catalogSessionToClose(editorKey: string): [string, CachedSession] | und
  * `CATALOG_SESSION_POOL_MAX` that opens none until a call asks. In order:
  * 1. a catalog on a connection that serves no catalog session is refused (`assertCatalogServed`), not-sent;
  * 2. a session held under the catalog's key, cached or opening, is answered through `openPackageEntry`, which runs
- *    every check of an open and joins the open in flight (clause C-44);
+ *    every check of an open and joins the open in flight;
  * 3. otherwise the catalog is admitted on the server session's listing (`admitCatalog`);
  * 4. at `CATALOG_SESSIONS_MAX` sessions held under the record key, the idle one used least recently is closed first,
  *    or the catalog is refused (`catalogSessionToClose`), the count taken and the key admitted with nothing awaited
@@ -1148,7 +1147,7 @@ function packageCatalogPlace(catalog: string): PackagePlace {
 const READ_ONLY_STATEMENT_FRAME = "read-only-statements";
 
 /**
- * The read-only statement session of a provider package's record (docs/providers/CONTRACT.md, clause C-78): in the
+ * The read-only statement session of a provider package's record: in the
  * profiled cache, keyed by the editor's key with `READ_ONLY_STATEMENT_FRAME`, with core's pool, opened under the
  * read-only statement policy.
  */
@@ -1168,7 +1167,7 @@ const PACKAGE_READ_ONLY_STATEMENT_PLACE: PackagePlace = {
 const READ_ONLY_METADATA_FRAME = "read-only-metadata";
 
 /**
- * The read-only metadata session of a provider package's record (docs/providers/CONTRACT.md, clause C-66): in the
+ * The read-only metadata session of a provider package's record: in the
  * profiled cache, keyed by the editor's key with `READ_ONLY_METADATA_FRAME`, with core's pool, opened under the
  * read-only policy that sends no statement.
  */
@@ -1188,17 +1187,17 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
 }
 
 /**
- * A provider package's read-only statement session of `engine` for `connection` (docs/providers/CONTRACT.md, clauses
- * C-78 and C-109), the cache's entry: the session agent mode and MCP's statement tools send read-only executes through
+ * A provider package's read-only statement session of `engine` for `connection`,
+ * the cache's entry: the session agent mode and MCP's statement tools send read-only executes through
  * (`readOnlyStatementSession` in src/lib/api/editor-provider.ts, the one caller). It is opened through the
  * package's own `open` as the editor's session is (`openPackageEntry`), with the editor's checks and key, under the
  * read-only statement policy, both `readOnly` and `sendsStatements` (`packageOpenContext` in
  * src/lib/provider-host/open-context.ts), so the session takes read-only executes only. One session per package and
  * frame serves every caller: a package's session carries no profile of its own, and the budget travels in each request.
  * It is cached in the profiled cache (`PACKAGE_READ_ONLY_STATEMENT_PLACE`), beside the editor's session and never
- * answered for it, counted by `getExecutionProfileCacheStats`, opened once per key (C-44), kept by the idle sweep while
+ * answered for it, counted by `getExecutionProfileCacheStats`, opened once per key, kept by the idle sweep while
  * a call runs on it (`running`), and leaves with the sweep, with every removal that names its connection, its owner or
- * its record's key, and with the caches' teardown under the teardown's deadlines (C-45). A caller that waits with a
+ * its record's key, and with the caches' teardown under the teardown's deadlines. A caller that waits with a
  * signal of its own hands it as `wait`, as `getOrCreateEditorSession` takes it.
  *
  * Each engine it cannot open one for is refused by name before any cache read or open, every refusal marked not-sent,
@@ -1219,7 +1218,7 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
  *
  * An engine whose connections serve one session (`grants.servesOneSession`) gets one here as any other engine does,
  * beside the editor's session, since that class names only the session the editor's tree, monitoring and health reads
- * run on (C-66).
+ * run on.
  *
  * A fourth refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
  * from the request fields execute honours, which the record's offer, composed from the manifest, cannot show, is closed
@@ -1253,8 +1252,8 @@ export async function getOrCreateReadOnlyStatementSession(
 }
 
 /**
- * A provider package's read-only metadata session of `engine` for `connection` (docs/providers/CONTRACT.md, clauses
- * C-66 and C-109), the cache's entry: the session agent mode's grounding walk and curated readings and MCP's
+ * A provider package's read-only metadata session of `engine` for `connection`,
+ * the cache's entry: the session agent mode's grounding walk and curated readings and MCP's
  * `inspect_schema` read a package engine on without sending a statement (`readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts, the one caller). It is opened through the package's own `open` as the editor's
  * session is (`openPackageEntry`), with the editor's checks and key, under the read-only policy that does not send the
@@ -1262,14 +1261,14 @@ export async function getOrCreateReadOnlyStatementSession(
  * the package may answer these reads less than it answers the editor, and the session takes no read-only execute.
  * It is cached in the profiled cache (`PACKAGE_READ_ONLY_METADATA_PLACE`), beside the editor's, the metadata and the
  * read-only statement sessions and never answered for any of them, counted by `getExecutionProfileCacheStats`,
- * opened once per key (C-44), kept by the idle sweep while a read runs on it (`running`), and leaves with the sweep,
+ * opened once per key, kept by the idle sweep while a read runs on it (`running`), and leaves with the sweep,
  * with every removal that names its connection, its owner or its record's key, and with the caches' teardown under the
- * teardown's deadlines (C-45). A caller that waits with a signal of its own hands it as `wait`, as
+ * teardown's deadlines. A caller that waits with a signal of its own hands it as `wait`, as
  * `getOrCreateEditorSession` takes it. On a connection of either session capacity class (`sessionCapacity`) it opens
- * beside the editor's session (C-66).
+ * beside the editor's session.
  *
  * It gates no statement review, and refuses no connection for declaring no read roots, since the session is sent no
- * statement a model or a caller wrote, only the statements the engine's own dialect composed (clause M-69). Where the engine's grant requires read roots and the connection declares them, its open
+ * statement a model or a caller wrote, only the statements the engine's own dialect composed. Where the engine's grant requires read roots and the connection declares them, its open
  * is handed them as the read-only statement session's is, and roots that are not a well-formed list are refused
  * (`handedReadRoots` in ./read-roots). It opens as the seed's agent credential where the connection
  * states one, as the read-only statement session does (`agentSessionConnection`). Each connection it cannot open one
@@ -1433,7 +1432,7 @@ function refused(sentence: string): DatabaseConfigError {
  * withdrew `readOnly` from execute's honours takes no read-only execute: it is closed under the teardown's deadlines
  * and refused by name, admitting nothing. Every failure is marked not-sent (`connectPhase`).
  *
- * The deadline is taken first, the open's start plus the engine's connect budget (clause C-55), so the SSH tunnel's
+ * The deadline is taken first, the open's start plus the engine's connect budget, so the SSH tunnel's
  * own open counts against it. Where `tunnelDecision` opens a tunnel, it is opened through the tunnel pool
  * (`createSSHTunnel`, pooled by connection id, bastion route, tunnel credential, pinned host key and far end), and the
  * package is opened with the copy `tunnelledConnection` makes of `opensAs`, its `host` and `port` the tunnel's local end and its far end read off the tunnel (`packageOpenContext` in
@@ -1619,7 +1618,7 @@ function resolveAgentCredential(connection: AgentCredentialFields): { user?: str
  * `AgentCredentialForm` in `src/lib/db/types.ts`: null takes `agentUser` and `agentPassword` together, `"token"`
  * and `"service-account-key"` take `agentPassword` alone, `"dedicated-user"` takes both with a user other than the
  * connection's own, and `"none"` takes nothing. The form is the engine's record's `grants.agentCredentialForm`,
- * Studio's grant of the claim, never the package's own declaration of it (docs/providers/CONTRACT.md, clause M-57). `password` is the agent secret
+ * Studio's grant of the claim, never the package's own declaration of it. `password` is the agent secret
  * `resolveAgentCredential` resolved, never echoed.
  */
 function assertAgentCredentialForm(
@@ -1695,8 +1694,8 @@ function assertAgentUserTaken(
 type AgentCredentialFields = Pick<EngineConnection, "id" | "user" | "connectionString" | "agentUser" | "agentPassword">;
 
 /**
- * Refuses a half of the agent credential that a provider package's engine declares no field for
- * (docs/providers/CONTRACT.md, clause C-109): a package is handed only the fields its declaration names
+ * Refuses a half of the agent credential that a provider package's engine declares no field for:
+ * a package is handed only the fields its declaration names
  * (`packageOpenContext` in src/lib/provider-host/open-context.ts), so a half with no field to go in would be dropped
  * and the session would open with whatever else the connection carries, so a package's read-only session refuses it
  * by name, naming the field and never a value. Runs after `assertAgentUserTaken`, whose sentence
@@ -1720,8 +1719,8 @@ function assertAgentCredentialFieldsDeclared(
 }
 
 /**
- * The connection a provider package's read-only session of `engine` opens with (docs/providers/CONTRACT.md, clauses
- * C-66, C-78, C-109 and M-58): `connection` itself where it states no agent credential, else a copy whose `password`,
+ * The connection a provider package's read-only session of `engine` opens with:
+ * `connection` itself where it states no agent credential, else a copy whose `password`,
  * and `user` where the credential holds one, are the seed's agent credential in place of the connection's own. Read by
  * `openPackageEntry` for every place whose policy is read-only, the read-only statement session and the read-only
  * metadata session, and for no other, so the editor's sessions and Test Connection open as the connection's own login.
@@ -1795,8 +1794,8 @@ function sameUser(agentUser: string | undefined, user: string | undefined): bool
  * - With a key scope, every entry whose frame is `scope.key`, which {@link editorCacheKey} answers for one record of the
  *   connection: the entry the editor cache holds under that key, the entries the read-only cache holds under that key
  *   with a frame carried onto it (`withProfile`), the record's own read-only sessions, and the entry the metadata cache
- *   holds under that key with the metadata frame, the record's own metadata session (docs/providers/CONTRACT.md,
- *   clause C-66). No other entry goes: one opened with another record of the same id, or under another file-access
+ *   holds under that key with the metadata frame, the record's own metadata session.
+ *   No other entry goes: one opened with another record of the same id, or under another file-access
  *   posture, is cached under another key. Without governance every caller of a connection shares its provider, so a disconnect may remove only
  *   what the caller's own record names (docs/SECURITY.md, note 0.9). The key frames the server and the credentials, so
  *   naming a connection id reaches nothing.
@@ -1811,7 +1810,7 @@ function sameUser(agentUser: string | undefined, user: string | undefined): bool
  * changed (`src/lib/db/owner-removal.ts`), ends within 10 s. They are torn down at once, and before the tunnel goes.
  *
  * An open still in flight that the scope names, by its connection, its owner or its key as the entries are named, is
- * overtaken (docs/providers/CONTRACT.md, clause C-44): once it has connected it closes the session it opened and admits
+ * overtaken: once it has connected it closes the session it opened and admits
  * nothing, and its callers are answered a not-sent `ConnectionError` saying the connection was closed while it was
  * opening. A removal states that what it names must not stay open, so an open it overtook is not admitted after it.
  * The removal does not wait for such an open; it closes itself.
@@ -1890,10 +1889,10 @@ async function overtakenOpenStillOpening(overtaken: DiscardedFlight<OpenMeta>): 
  * those that did not close completely: one whose close failed or was cut, and an open in flight still connecting at the
  * close deadline. Every entry, owned (docs/GOVERNANCE.md#per-user-providers) or shared alike, is torn down
  * (`teardownEntry`): its entry leaves the cache and it is closed within 10 s with no rollback step, so the close ends
- * whatever the databases do (docs/providers/CONTRACT.md, clause C-45). A close that fails is logged by its connection,
+ * whatever the databases do. A close that fails is logged by its connection,
  * kind and code (`teardownSession`). Every open in flight, one its own deadline ended that is
- * still connecting included (clause C-55), is overtaken first, so none is admitted after the caches closed, and each is
- * waited for at most the teardown's close deadline (clause C-44). An open
+ * still connecting included, is overtaken first, so none is admitted after the caches closed, and each is
+ * waited for at most the teardown's close deadline. An open
  * that starts while the close runs and settles before it ended is overtaken alike (`cacheClosesRunning`): it closes
  * what it opened and admits nothing, so no provider is left in a cache, or dropped from one without a close, when the
  * close answers.
