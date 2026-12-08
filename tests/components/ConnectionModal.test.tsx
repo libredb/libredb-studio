@@ -5,6 +5,7 @@ import { pemArmour } from "../helpers/pem-armour";
 
 import { mock } from "bun:test";
 import { withFieldAccess } from "../helpers/mock-connection-form-fields";
+import { enginesNamedIn } from "../helpers/published-engines";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
@@ -1341,8 +1342,10 @@ describe("ConnectionModal", () => {
     // The list names the engines the catalog serves, the packages' among them: PostgreSQL's and Db2's schemes.
     expect(queryByText(/postgres:\/\//)).not.toBeNull();
     expect(queryByText(/db2:\/\//)).not.toBeNull();
-    // The box's placeholder names a Databend DSN (Databend design 6.2).
-    expect(document.querySelector('input[placeholder*="databend://"]')).not.toBeNull();
+    // The box's placeholder is a URL shape that names no engine: the list above names the engines.
+    const placeholder = document.querySelector('input[placeholder*="://"]')?.getAttribute("placeholder") ?? "";
+    expect(placeholder).toBe("scheme://user:pass@host:port/database");
+    expect(enginesNamedIn(placeholder)).toEqual([]);
   });
 
   // ── 29b. verify-system is offered, and says what it verifies (D26) ──────
@@ -2638,7 +2641,7 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
   test("the paste box keeps no autocomplete and no spell check, and names the catalog's forms", () => {
     mockFormOverrides = { showPasteInput: true };
     const { getByText, container } = render(React.createElement(ConnectionModal, createDefaultProps()));
-    const paste = container.querySelector('input[placeholder^="postgres://"]') as HTMLInputElement;
+    const paste = container.querySelector('input[placeholder^="scheme://"]') as HTMLInputElement;
     expect(paste.getAttribute("autocomplete")).toBe("off");
     expect(paste.getAttribute("spellcheck")).toBe("false");
     // The hint draws the hook's own text, the formats of the page's catalog.

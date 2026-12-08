@@ -173,6 +173,6 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
       expect(keys).toContain(expected);
     }
     expect(keys.filter((k) => k.includes("-----BEGIN")).length).toBe(4);
-    expect(keys.some((k) => k.startsWith("postgres://"))).toBe(true);
+    expect(keys.some((k) => k.startsWith("scheme://"))).toBe(true);
   });
 });

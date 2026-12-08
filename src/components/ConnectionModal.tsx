@@ -294,7 +294,7 @@ export function ConnectionModal({
                   <Input
                     value={pasteInput}
                     onChange={(e) => setPasteInput(e.target.value)}
-                    placeholder="postgres://user:pass@host:5432/db  or  mongodb://...  or  databend://..."
+                    placeholder="scheme://user:pass@host:port/database"
                     // A pasted URL can carry a password or a token: never offered back by the browser, never spell-checked.
                     autoComplete="off"
                     spellCheck={false}

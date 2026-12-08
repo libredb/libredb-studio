@@ -43,7 +43,7 @@ async function openDialog(page: Page) {
 async function paste(page: Page, text: string) {
   const dialog = page.locator('[role="dialog"]');
   await dialog.getByRole("button", { name: "Paste URL" }).click();
-  await dialog.getByPlaceholder(/databend:\/\//).fill(text);
+  await dialog.getByPlaceholder(/scheme:\/\//).fill(text);
   await dialog.getByRole("button", { name: "Parse", exact: true }).click();
 }
 

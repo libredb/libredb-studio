@@ -130,7 +130,7 @@ describe("the connection dialog's engine picker", () => {
     mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
     try {
       fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
-      const box = screen.getByPlaceholderText(/postgres:\/\/user:pass@host/);
+      const box = screen.getByPlaceholderText(/scheme:\/\/user:pass@host/);
       fireEvent.change(box, { target: { value: "postgres://reader@db.example.test:6543/sales" } });
       fireEvent.click(screen.getByRole("button", { name: "Parse" }));
       await waitFor(() => expect(pressed()).toEqual(["PostgreSQL"]));
@@ -147,7 +147,7 @@ describe("the connection dialog's engine picker", () => {
     expect(screen.getByTestId("paste-formats").textContent).toBe(
       `Supports: ${pasteFormatsText(defaultClientCatalog().engines)}`,
     );
-    fireEvent.change(screen.getByPlaceholderText(/postgres:\/\/user:pass@host/), {
+    fireEvent.change(screen.getByPlaceholderText(/scheme:\/\/user:pass@host/), {
       target: { value: "not a connection string" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Parse" }));
