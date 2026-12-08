@@ -2040,8 +2040,9 @@ export const AGENT_TEXT_FILLS = Object.freeze({
  * `statementLanguageData.agent.mcp.text`: engines, the served engines' names; limits, the result limits every statement
  * tool shares; shown, the number of rows a cut result returned. A text names only its own values in a fill, which
  * `agentTextRefusals` holds as it holds `AGENT_TEXT_FILLS`; core fills each text from this table. A table of its own,
- * since the tool may be null where every group of `AGENT_TEXT_FILLS` is required. `readPastByCut` is not a text but a
- * text for each cut and count, held by its own table, `AGENT_MCP_READ_PAST_FILLS`. Frozen whole, each list included.
+ * since the tool may be null where every group of `AGENT_TEXT_FILLS` is required. `readPastByCount` and `readPastByCut`
+ * are not texts but a text for each count, and for each cut and count, held by their own table,
+ * `AGENT_MCP_READ_PAST_FILLS`. Frozen whole, each list included.
  */
 export const AGENT_MCP_TEXT_FILLS = Object.freeze({
   title: fills(),
@@ -2049,11 +2050,14 @@ export const AGENT_MCP_TEXT_FILLS = Object.freeze({
   fewerFields: fills(),
   readPast: fills("shown"),
   rowOverCap: fills(),
-} as const satisfies { readonly [Name in Exclude<keyof AgentMcpText, "readPastByCut">]: readonly string[] });
+} as const satisfies {
+  readonly [Name in Exclude<keyof AgentMcpText, "readPastByCount" | "readPastByCut">]: readonly string[];
+});
 
 /**
  * The values Studio fills into each text of a declared way past a cut result,
- * `statementLanguageData.agent.mcp.text.readPastByCut.<cut>`, by the count the text is for: one, the text for one row
+ * `statementLanguageData.agent.mcp.text.readPastByCount` and `statementLanguageData.agent.mcp.text.readPastByCut.<cut>`,
+ * by the count the text is for: one, the text for one row
  * returned, none; many, the text for any other count, shown, the number of rows returned, which it must fill
  * (`mcp-read-past-fill-missing`). A text names no other value (`mcp-read-past-fill-unknown`); core fills each text
  * from this table. Frozen whole, each list included.
@@ -2384,34 +2388,42 @@ const READ_PAST_CUTS = Object.freeze(["maxRows", "resultBytes"] as const);
 
 /**
  * The rules of an MCP statement tool's way past a cut result, at pointers under `at`, its texts' pointer: it states
- * exactly one of `readPast` and `readPastByCut` (`mcp-read-past-not-one`); and each text of `readPastByCut` names only
- * the values `AGENT_MCP_READ_PAST_FILLS` lists for its count (`mcp-read-past-fill-unknown`), the text for more than one
- * row filling the rows shown (`mcp-read-past-fill-missing`), so a count is never said without it.
+ * exactly one of `readPast`, `readPastByCount` and `readPastByCut` (`mcp-read-past-not-one`); and each text of
+ * `readPastByCount` and of `readPastByCut` is held by `readPastCountRefusals`.
  */
 function mcpReadPastRefusals(text: AgentMcpText, at: string): SchemaRefusal[] {
-  const { readPast, readPastByCut } = text;
-  if ((readPast === undefined) === (readPastByCut === undefined)) {
-    return [schemaRefusal("mcp-read-past-not-one", at)];
+  const { readPast, readPastByCount, readPastByCut } = text;
+  const stated = [readPast, readPastByCount, readPastByCut].filter((member) => member !== undefined);
+  if (stated.length !== 1) return [schemaRefusal("mcp-read-past-not-one", at)];
+  if (readPastByCount !== undefined) return readPastCountRefusals(readPastByCount, `${at}/readPastByCount`);
+  if (readPastByCut !== undefined) {
+    return READ_PAST_CUTS.flatMap((cut) => readPastCountRefusals(readPastByCut[cut], `${at}/readPastByCut/${cut}`));
   }
-  if (readPastByCut === undefined) return [];
+  return [];
+}
+
+/**
+ * The rules of one way past a cut result by count, `texts`, at pointers under `at`: each text names only the values
+ * `AGENT_MCP_READ_PAST_FILLS` lists for its count (`mcp-read-past-fill-unknown`), the text for more than one row
+ * filling the rows shown (`mcp-read-past-fill-missing`), so a count is never said without it.
+ */
+function readPastCountRefusals(texts: AgentMcpReadPastCount, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  for (const cut of READ_PAST_CUTS) {
-    for (const [count, taken] of Object.entries(AGENT_MCP_READ_PAST_FILLS) as [
-      keyof AgentMcpReadPastCount,
-      readonly string[],
-    ][]) {
-      const pointer = `${at}/readPastByCut/${cut}/${count}`;
-      const parts = readPastByCut[cut][count];
-      const named = typeof parts === "string" ? [] : parts;
-      named.forEach((part, index) => {
-        if (typeof part !== "string" && !taken.includes(part.fill)) {
-          refusals.push(schemaRefusal("mcp-read-past-fill-unknown", `${pointer}/${index}/fill`));
-        }
-      });
-      for (const fill of taken) {
-        if (!named.some((part) => typeof part !== "string" && part.fill === fill)) {
-          refusals.push(schemaRefusal("mcp-read-past-fill-missing", pointer));
-        }
+  for (const [count, taken] of Object.entries(AGENT_MCP_READ_PAST_FILLS) as [
+    keyof AgentMcpReadPastCount,
+    readonly string[],
+  ][]) {
+    const pointer = `${at}/${count}`;
+    const parts = texts[count];
+    const named = typeof parts === "string" ? [] : parts;
+    named.forEach((part, index) => {
+      if (typeof part !== "string" && !taken.includes(part.fill)) {
+        refusals.push(schemaRefusal("mcp-read-past-fill-unknown", `${pointer}/${index}/fill`));
+      }
+    });
+    for (const fill of taken) {
+      if (!named.some((part) => typeof part !== "string" && part.fill === fill)) {
+        refusals.push(schemaRefusal("mcp-read-past-fill-missing", pointer));
       }
     }
   }
@@ -4220,7 +4232,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "read-query-forms-without-paging":
       return `The read query forms at ${at} state no paging words, and the engine states no SQL paging whose clause would give them theirs: state sqlText.paging, or sessionPaging where the engine's session writes its own page.`;
     case "mcp-read-past-not-one":
-      return `The MCP texts at ${at} state the way past a cut result as neither or both of readPast and readPastByCut: state exactly one.`;
+      return `The MCP texts at ${at} state the way past a cut result as none or more than one of readPast, readPastByCount and readPastByCut: state exactly one.`;
     case "mcp-read-past-fill-missing":
       return `The read-past text at ${at} does not fill shown, the number of rows a cut result returned.`;
     case "mcp-read-past-fill-unknown":

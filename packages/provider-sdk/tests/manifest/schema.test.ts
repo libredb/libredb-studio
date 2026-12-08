@@ -217,7 +217,8 @@ const READ_OTHERWISE: Readonly<Record<string, string>> = {
     "absent where the flag takes no value or offers a name list instead",
   "engines[].editor.language.completionData.commandLine.globalFlags[].values":
     "absent where the flag takes no value or offers a name list instead",
-  "engines[].statementLanguageData.agent.mcp.text.readPast": "absent where the text states readPastByCut instead",
+  "engines[].statementLanguageData.agent.mcp.text.readPast":
+    "absent where the text states readPastByCount or readPastByCut instead",
   "engines[].statementLanguageData.agent.readings[].evidence.heldNotice":
     "absent where a run holding the reading is told nothing, a text that no list of parts spells",
   "engines[].statementLanguageData.agent.text.grounding.ungroundedPlanning":
@@ -926,8 +927,9 @@ describe("the manifest schema", () => {
       "agentCuratedReading.refusals",
       "agentLanguageText.dataAnalysis",
       "agentLanguageText.writtenIn",
-      // Exactly one of the two, a rule the schema cannot state (mcp-read-past-not-one).
+      // Exactly one of the three, a rule the schema cannot state (mcp-read-past-not-one).
       "agentMcpText.readPast",
+      "agentMcpText.readPastByCount",
       "agentMcpText.readPastByCut",
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
