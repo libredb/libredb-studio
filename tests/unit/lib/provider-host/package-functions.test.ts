@@ -54,11 +54,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CatalogRows, ComposedKindResolver } from "@libredb/provider-sdk/agent";
-import type {
-  ConfirmationReading,
-  ConnectionImportEntry,
-  InventoryCheckInventory,
-  ProviderFunction,
+import {
+  type ConfirmationReading,
+  type ConnectionImportEntry,
+  type InventoryCheckInventory,
+  PLAN_LABEL_MAX_CHARACTERS,
+  type ProviderFunction,
 } from "@libredb/provider-sdk/calls";
 import type { AgentRequestTextForm } from "@libredb/provider-sdk/manifest";
 import { AgentComposedSqlError } from "@/lib/agent/composed-sql-primitives";
@@ -2003,7 +2004,13 @@ describe("the plan's functions", () => {
         [() => ({ root: { label: marker }, raw: null }), "wrong-form"],
         [() => ({ root: null, raw: marker }), "wrong-form"],
         [() => Promise.resolve(drawn), "thenable"],
-        [() => ({ root: { label: marker.repeat(200), children: [] }, raw: null }), "over-bound"],
+        [
+          () => ({
+            root: { label: marker.repeat(Math.ceil((PLAN_LABEL_MAX_CHARACTERS + 1) / marker.length)), children: [] },
+            raw: null,
+          }),
+          "over-bound",
+        ],
       ];
       for (const [renderPlan, kind] of failing) {
         logged.mockClear();

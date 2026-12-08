@@ -1010,9 +1010,11 @@ export const PLAN_DEPTH_MAX = 256;
 
 /**
  * The most UTF-16 code units of a step's label, target or index, and of a costed plan's finding title or insight label
- * and value: the longest golden one held 97 (measured 2026-12-07), about 40 times less.
+ * and value, the bound of a step's detail: a reader writes what distinguishes a step into its label, so a step that
+ * reads a wide table names each column there. The longest label a shipped reader drew of a real plan held 24,414, a
+ * scan of 500 columns with a filter and an order (measured 2026-12-08), and the longest golden one 97.
  */
-export const PLAN_LABEL_MAX_CHARACTERS = 4_096;
+export const PLAN_LABEL_MAX_CHARACTERS = 65_536;
 
 /**
  * The most UTF-16 code units of a step's detail or filter, and of a costed plan's finding description: the longest
@@ -2312,10 +2314,10 @@ interface PlanStepRead {
 /**
  * One plan step held to `PlanNode`'s form, its children listed but not read: a plain record of only `PlanNode`'s
  * members, a `label` and a `children` list required; a `label`, `target` or `index` of at most
- * `PLAN_LABEL_MAX_CHARACTERS` code units, a `detail` or `filter` of at most `PLAN_DETAIL_MAX_CHARACTERS`, a `role` of
- * `PlanNodeRole`'s words, `metrics` as `planMetricsOf` reads them, and `cacheHits` and `diskReads` finite numbers; an
- * optional member stated as undefined is read as absent. The children are a plain list, each index an own data
- * property, no hole.
+ * `PLAN_LABEL_MAX_CHARACTERS` code units, a `detail` or `filter` of at most `PLAN_DETAIL_MAX_CHARACTERS`, the same
+ * bound, a `role` of `PlanNodeRole`'s words, `metrics` as `planMetricsOf` reads them, and `cacheHits` and `diskReads`
+ * finite numbers; an optional member stated as undefined is read as absent. The children are a plain list, each index
+ * an own data property, no hole.
  */
 function planStepOf(value: unknown): PlanStepRead | FunctionAnswerRefusal {
   if (!isPlainRecord(value) || !hasOnlyKeys(value, PLAN_STEP_MEMBERS)) return "wrong-form";
