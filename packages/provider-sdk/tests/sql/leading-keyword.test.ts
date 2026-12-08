@@ -271,7 +271,7 @@ describe("readLeadingKeyword", () => {
    * the three ambiguities below and this test would fail on time rather than on an
    * answer.
    *
-   * The pattern this replaced travelled here from `lib/explain/select-prefix.ts`,
+   * The pattern this replaced travelled here from the query prefix reader,
    * where all three ambiguities were measured on real predecessors and one was found
    * by CodeQL rather than by a guard like this one. Each is a different way of
    * matching the same text twice inside a `*` quantifier, which is what lets a

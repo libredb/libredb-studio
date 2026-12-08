@@ -57,6 +57,19 @@ import {
   type InventoryCheckInventory,
   KEPT_STATEMENT_MAX_BYTES,
   type ObjectReadRange,
+  PLAN_DECLINE_MAX_CHARACTERS,
+  PLAN_DEPTH_MAX,
+  PLAN_DETAIL_MAX_CHARACTERS,
+  PLAN_FINDINGS_MAX,
+  PLAN_INSIGHTS_MAX,
+  PLAN_LABEL_MAX_CHARACTERS,
+  PLAN_PROCESSED_MAX_CHARACTERS,
+  PLAN_RAW_MAX_BYTES,
+  PLAN_STATEMENT_SLACK_BYTES,
+  PLAN_STEPS_MAX,
+  type PlanRenderFunction,
+  type PlanStatementFunction,
+  type PlanSummaryFunction,
   REQUEST_IDENTITY_MAX_CHARACTERS,
   readFunctionSlots,
   type ResourceConnection,
@@ -70,7 +83,8 @@ import {
   SQL_LITERAL_MAX_BYTES,
   SQL_UNWRITABLE_MAX_CHARACTERS,
 } from "@libredb/provider-sdk/calls";
-import { PACKAGE_MIGRATION_DDL_SLOTS, PACKAGE_SQL_WRITING_SLOTS } from "@libredb/provider-sdk/sql";
+import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
+import { DEFAULT_SQL_GRAMMAR, PACKAGE_MIGRATION_DDL_SLOTS, PACKAGE_SQL_WRITING_SLOTS } from "@libredb/provider-sdk/sql";
 
 const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
 const SCHEMA = "/agent/overlay/dialect/catalogRead/declaredSchema";
@@ -106,6 +120,9 @@ const CREATE_TABLE_KEY_CLAUSE = "/sqlWriting/export/createTableKey/clause";
 const DISCOVERED_CONNECTION = "/discovery/connection";
 const INVENTORY_CHECK = "/statementLanguageData/agent/request/inventoryCheck";
 const RESOURCE_CONNECTION = "/resourceDiscovery/connection";
+const PLAN_STATEMENT = "/editor/plan/statement";
+const PLAN_RENDER = "/editor/plan/render";
+const PLAN_SUMMARY = "/agent/overlay/dialect/planReading/summarise";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -127,9 +144,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirty-eight slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(38);
-    expect(FUNCTION_TABLE_SLOTS.slice(-26)).toEqual([
+  test("reads the names an engine states at the table's forty-one slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(41);
+    expect(FUNCTION_TABLE_SLOTS.slice(-29)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -156,6 +173,9 @@ describe("readFunctionSlots", () => {
       DISCOVERED_CONNECTION,
       INVENTORY_CHECK,
       RESOURCE_CONNECTION,
+      PLAN_STATEMENT,
+      PLAN_RENDER,
+      PLAN_SUMMARY,
     ]);
     const engine = {
       agent: {
@@ -169,6 +189,7 @@ describe("readFunctionSlots", () => {
             profileComposition: null,
             statistics: { build: "build" },
             catalogCapture: null,
+            planReading: { summarise: "summarisePlan" },
           },
         },
       },
@@ -189,6 +210,7 @@ describe("readFunctionSlots", () => {
             count: "countRequest",
           },
         },
+        plan: { statement: "planStatement", render: "renderPlan", background: true },
       },
       connection: {
         connectionString: {
@@ -258,6 +280,9 @@ describe("readFunctionSlots", () => {
         { slot: DISCOVERED_CONNECTION, name: "acmeDiscovered" },
         { slot: INVENTORY_CHECK, name: "checkInventory" },
         { slot: RESOURCE_CONNECTION, name: "acmeResource" },
+        { slot: PLAN_STATEMENT, name: "planStatement" },
+        { slot: PLAN_RENDER, name: "renderPlan" },
+        { slot: PLAN_SUMMARY, name: "summarisePlan" },
       ],
       unread: [],
     });
@@ -1384,7 +1409,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(38);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(41);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -2206,6 +2231,397 @@ describe("an inventory check's answer", () => {
     expect(calls).toBe(0);
     for (const [, value] of cases) {
       expect(JSON.stringify(checkFunctionAnswer(INVENTORY_CHECK, value, ["{}", inventory]))).not.toContain(marker);
+    }
+  });
+});
+
+describe("a plan statement's answer", () => {
+  const STATEMENT = "SELECT 1";
+  const handed = (statement = STATEMENT, grammar = DEFAULT_SQL_GRAMMAR): readonly unknown[] => [
+    "acme-plan",
+    statement,
+    "estimate",
+    grammar,
+  ];
+  const checked = (answer: unknown, args: readonly unknown[] = handed()) => verdict(PLAN_STATEMENT, answer, args);
+
+  test("a plan statement answer is a statement or a decline", () => {
+    expect(FUNCTION_ANSWER_FORMS[PLAN_STATEMENT]).toBe("plan-statement");
+    expect([PLAN_STATEMENT_SLACK_BYTES, PLAN_DECLINE_MAX_CHARACTERS]).toEqual([256, 2_000]);
+    // The form a package types its function with is handed the format, the statement, the mode and the grammar.
+    const build: PlanStatementFunction = (format, statement, mode, grammar) =>
+      format === "acme-plan" && mode === "estimate" && grammar.hash === DEFAULT_SQL_GRAMMAR.hash
+        ? { statement: `EXPLAIN ${statement}` }
+        : { declined: null };
+    for (const answer of [
+      build("acme-plan", STATEMENT, "estimate", DEFAULT_SQL_GRAMMAR),
+      { declined: null },
+      { declined: "A plan is asked of a SELECT alone." },
+      { declined: "d".repeat(PLAN_DECLINE_MAX_CHARACTERS) },
+    ]) {
+      const read = checkFunctionAnswer(PLAN_STATEMENT, answer, handed());
+      expect(read).toEqual({ kind: "read", answer });
+      if (read.kind !== "read") throw new Error("the plan statement was refused");
+      expect(read.answer).not.toBe(answer);
+      expect(Object.isFrozen(read.answer)).toBe(true);
+    }
+    let calls = 0;
+    const getter = Object.defineProperty({}, "statement", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "EXPLAIN SELECT 1";
+      },
+    });
+    const marker = randomUUID();
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve({ declined: null }), "thenable"],
+      ["null", null, "wrong-form"],
+      ["a bare text", "EXPLAIN SELECT 1", "wrong-form"],
+      ["an empty record", {}, "wrong-form"],
+      ["a statement beside a decline", { statement: "EXPLAIN SELECT 1", declined: null }, "wrong-form"],
+      ["a statement beside another member", { statement: "EXPLAIN SELECT 1", note: marker }, "wrong-form"],
+      ["a statement that is no text", { statement: 5 }, "wrong-form"],
+      ["a decline that is no text", { declined: 5 }, "wrong-form"],
+      ["a decline left undefined", { declined: undefined }, "wrong-form"],
+      ["a statement behind a getter", getter, "wrong-form"],
+      ["an empty statement", { statement: "" }, "empty"],
+      ["an empty decline sentence", { declined: "" }, "empty"],
+      ["a decline past its bound", { declined: "d".repeat(PLAN_DECLINE_MAX_CHARACTERS + 1) }, "over-bound"],
+    ];
+    for (const [name, value, refusal] of cases) {
+      expect({ name, verdict: checked(value) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+    for (const [, value] of cases) {
+      expect(JSON.stringify(checkFunctionAnswer(PLAN_STATEMENT, value, handed()))).not.toContain(marker);
+    }
+  });
+
+  test("a built statement that is two statements, leads with another word or adds 257 bytes is refused", () => {
+    expect(checked({ statement: "EXPLAIN SELECT 1; SELECT 2" })).toBe("wrong-form");
+    expect(checked({ statement: "SELECT 1" })).toBe("wrong-form");
+    expect(checked({ statement: "ANALYZE SELECT 1" })).toBe("wrong-form");
+    expect(checked({ statement: "-- the plan\nEXPLAIN SELECT 1" })).toBe("read");
+    // The bound is the submitted statement's UTF-8 bytes plus the slack, read from Studio's own arguments.
+    const prefix = `EXPLAIN ${STATEMENT}`;
+    const padding = PLAN_STATEMENT_SLACK_BYTES - "EXPLAIN ".length;
+    expect(checked({ statement: `${prefix}${" ".repeat(padding)}` })).toBe("read");
+    expect(checked({ statement: `${prefix}${" ".repeat(padding + 1)}` })).toBe("over-bound");
+    const wide = "SELECT '\u00e9\u00e9'";
+    expect(checked({ statement: `EXPLAIN ${wide}${" ".repeat(padding)}` }, handed(wide))).toBe("read");
+    expect(checked({ statement: `EXPLAIN ${wide}${" ".repeat(padding + 1)}` }, handed(wide))).toBe("over-bound");
+    // The count and the keyword are read under the grammar Studio handed: a hash run is a comment under one grammar and
+    // code under another, so the same text is one statement or two.
+    const hashed = "EXPLAIN SELECT 1 # ; SELECT 2";
+    expect(checked({ statement: hashed }, handed(STATEMENT, { ...DEFAULT_SQL_GRAMMAR, hash: "comment" }))).toBe("read");
+    expect(checked({ statement: hashed }, handed(STATEMENT, { ...DEFAULT_SQL_GRAMMAR, hash: "code" }))).toBe(
+      "wrong-form",
+    );
+  });
+
+  test("a decline sentence holding a control character is refused", () => {
+    expect(checked({ declined: "No plan.\u0007" })).toBe("control-character");
+    expect(checked({ declined: "No plan.\nAsk again." })).toBe("control-character");
+    expect(checked({ declined: "No plan.\u202e" })).toBe("format-character");
+    expect(checked({ declined: "No\u200bplan." })).toBe("format-character");
+    expect(checked({ declined: "No plan.\u2028" })).toBe("format-character");
+  });
+});
+
+describe("a plan's answer", () => {
+  const ROWS = [{ id: 2, parent: 0, detail: "SCAN orders" }];
+  const checked = (answer: unknown) => verdict(PLAN_RENDER, answer, ["acme-plan", ROWS]);
+  const step = (label: string, children: unknown[] = []): Record<string, unknown> => ({ label, children });
+  const COSTING = {
+    executed: true,
+    plannedRows: 10,
+    executionTimeMs: 1.5,
+    totalRows: 9,
+    totalCost: 12.25,
+    findings: [{ severity: "warning", title: "A full scan", description: "The table is read end to end." }],
+    insights: [{ label: "Rows", value: "9", status: "good" }],
+  };
+
+  /** A chain of `depth` steps, each the one child of the step above it. */
+  function chain(depth: number): Record<string, unknown> {
+    let node = step(`step ${depth}`);
+    for (let level = depth - 1; level >= 1; level -= 1) node = step(`step ${level}`, [node]);
+    return node;
+  }
+
+  test("a plan answer is held to its form and its bounds", () => {
+    expect(FUNCTION_ANSWER_FORMS[PLAN_RENDER]).toBe("plan");
+    expect([
+      PLAN_STEPS_MAX,
+      PLAN_DEPTH_MAX,
+      PLAN_LABEL_MAX_CHARACTERS,
+      PLAN_DETAIL_MAX_CHARACTERS,
+      PLAN_RAW_MAX_BYTES,
+      PLAN_FINDINGS_MAX,
+      PLAN_INSIGHTS_MAX,
+      PLAN_PROCESSED_MAX_CHARACTERS,
+    ]).toEqual([20_000, 256, 4_096, 65_536, 4_194_304, 256, 16, 64]);
+
+    // The form a package types its renderer with is handed the format and the rows.
+    const render: PlanRenderFunction = (format, rows) =>
+      format === "acme-plan"
+        ? {
+            root: { label: "Query Plan", children: rows.map((row) => ({ label: String(row.detail), children: [] })) },
+            raw: rows,
+          }
+        : null;
+    const full = {
+      root: {
+        label: "Seq Scan",
+        target: "orders",
+        detail: "cost=0..1",
+        role: "full-scan",
+        metrics: { estRows: 10, estCost: 1.5, actualRows: 9, actualTimeMs: 0.25 },
+        filter: "(total > 10)",
+        index: "orders_pk",
+        cacheHits: 4,
+        diskReads: 0,
+        children: [step("Sort")],
+      },
+      raw: { plan: [{ "Node Type": "Seq Scan", Plans: [] }], nested: { flag: true, none: null, text: "\u00e9" } },
+      costing: COSTING,
+      processed: "1.2 MB",
+    };
+    for (const answer of [
+      null,
+      render("acme-plan", ROWS),
+      full,
+      { root: null, raw: null, costing: COSTING },
+      { root: chain(PLAN_DEPTH_MAX), raw: "a text plan" },
+      {
+        root: step(
+          "root",
+          Array.from({ length: PLAN_STEPS_MAX - 1 }, () => step("leaf")),
+        ),
+        raw: [],
+      },
+      { root: step("x".repeat(PLAN_LABEL_MAX_CHARACTERS)), raw: "r".repeat(PLAN_RAW_MAX_BYTES - 2) },
+    ]) {
+      const read = checkFunctionAnswer(PLAN_RENDER, answer, ["acme-plan", ROWS]);
+      expect(read.kind).toBe("read");
+      if (read.kind !== "read") throw new Error("the plan was refused");
+      expect(read.answer).toEqual(answer as never);
+    }
+
+    // The answer read is Studio's own frozen copy, through every step, record and list it holds.
+    const read = checkFunctionAnswer(PLAN_RENDER, full, ["acme-plan", ROWS]);
+    if (read.kind !== "read" || read.answer === null) throw new Error("the plan was refused");
+    const unfrozen: string[] = [];
+    const shared: string[] = [];
+    const theirs = new Set<unknown>();
+    const collect = (value: unknown): void => {
+      if (typeof value !== "object" || value === null) return;
+      theirs.add(value);
+      for (const item of Object.values(value)) collect(item);
+    };
+    collect(full);
+    const walk = (value: unknown, at: string): void => {
+      if (typeof value !== "object" || value === null) return;
+      if (!Object.isFrozen(value)) unfrozen.push(at);
+      if (theirs.has(value)) shared.push(at);
+      for (const [key, item] of Object.entries(value)) walk(item, `${at}/${key}`);
+    };
+    walk(read.answer, "");
+    expect({ unfrozen, shared }).toEqual({ unfrozen: [], shared: [] });
+
+    // An optional member left undefined is read as absent.
+    const undefinedRead: unknown = checkFunctionAnswer(
+      PLAN_RENDER,
+      { root: { ...step("a"), detail: undefined }, raw: null },
+      [],
+    );
+    expect(undefinedRead).toEqual({ kind: "read", answer: { root: step("a"), raw: null } });
+  });
+
+  test("a plan answer outside its form or past a bound is refused, its getter never called, and no refusal carries a value", () => {
+    let calls = 0;
+    const getter = (key: string, value: unknown): object =>
+      Object.defineProperty(key === "label" ? { children: [] } : { label: "a", children: [] }, key, {
+        enumerable: true,
+        get() {
+          calls += 1;
+          return value;
+        },
+      });
+    const marker = randomUUID();
+    const cyclic = step("loop");
+    (cyclic.children as unknown[]).push(cyclic);
+    const holed: unknown[] = [];
+    holed[1] = step("b");
+    const rawCycle: Record<string, unknown> = { marker };
+    rawCycle.self = rawCycle;
+    const plan = (root: unknown, extra: Record<string, unknown> = {}) => ({ root, raw: null, ...extra });
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve(null), "thenable"],
+      ["a text", "Query Plan", "wrong-form"],
+      ["a list", [step("a")], "wrong-form"],
+      ["no raw", { root: step("a") }, "wrong-form"],
+      ["no root", { raw: null }, "wrong-form"],
+      ["an unknown member", plan(step("a"), { note: marker }), "wrong-form"],
+      ["a null root without costing", plan(null), "wrong-form"],
+      ["a root that is no step", plan("Query Plan"), "wrong-form"],
+      ["a step without children", plan({ label: "a" }), "wrong-form"],
+      ["a step without a label", plan({ children: [] }), "wrong-form"],
+      ["a step with an unknown member", plan({ ...step("a"), cost: 1 }), "wrong-form"],
+      ["a label that is no text", plan(step(5 as never)), "wrong-form"],
+      ["children that are no list", plan({ label: "a", children: { 0: step("b") } }), "wrong-form"],
+      ["a hole among the children", plan({ label: "a", children: holed }), "wrong-form"],
+      ["an unknown role", plan({ ...step("a"), role: "teleport" }), "wrong-form"],
+      ["a metric that is not finite", plan({ ...step("a"), metrics: { estRows: Number.NaN } }), "wrong-form"],
+      ["an infinite metric", plan({ ...step("a"), metrics: { estCost: Number.POSITIVE_INFINITY } }), "wrong-form"],
+      ["an unknown metric", plan({ ...step("a"), metrics: { loops: 1 } }), "wrong-form"],
+      ["cache hits that are no number", plan({ ...step("a"), cacheHits: "4" }), "wrong-form"],
+      ["a label behind a getter", plan(getter("label", "a")), "wrong-form"],
+      ["children behind a getter", plan(getter("children", [])), "wrong-form"],
+      ["a detail behind a getter", plan(getter("detail", marker)), "wrong-form"],
+      ["a raw value that is undefined", { root: step("a"), raw: undefined }, "wrong-form"],
+      ["a raw value that is a function", plan(step("a"), { raw: () => marker }), "wrong-form"],
+      ["a raw value that is a Map", plan(step("a"), { raw: new Map([[marker, 1]]) }), "wrong-form"],
+      ["a raw value that is a date", plan(step("a"), { raw: new Date(0) }), "wrong-form"],
+      ["a raw number that is not finite", plan(step("a"), { raw: [Number.NaN] }), "wrong-form"],
+      ["a raw member behind a getter", plan(step("a"), { raw: getter("detail", marker) }), "wrong-form"],
+      ["costing that lacks a member", plan(null, { costing: { ...COSTING, totalCost: undefined } }), "wrong-form"],
+      [
+        "a finding of an unknown severity",
+        plan(null, { costing: { ...COSTING, findings: [{ severity: "fatal", title: "t", description: "d" }] } }),
+        "wrong-form",
+      ],
+      [
+        "an insight of an unknown status",
+        plan(null, { costing: { ...COSTING, insights: [{ label: "l", value: "v", status: "fine" }] } }),
+        "wrong-form",
+      ],
+      ["processed that is no text", plan(step("a"), { processed: 5 }), "wrong-form"],
+      ["an empty processed amount", plan(step("a"), { processed: "" }), "empty"],
+      ["a plan past its depth bound", plan(chain(PLAN_DEPTH_MAX + 1)), "over-bound"],
+      [
+        "a plan past its step bound",
+        plan(
+          step(
+            "root",
+            Array.from({ length: PLAN_STEPS_MAX }, () => step("leaf")),
+          ),
+        ),
+        "over-bound",
+      ],
+      ["a plan whose step is its own child", plan(cyclic), "over-bound"],
+      ["a label past its bound", plan(step("x".repeat(PLAN_LABEL_MAX_CHARACTERS + 1))), "over-bound"],
+      [
+        "a target past its bound",
+        plan({ ...step("a"), target: "t".repeat(PLAN_LABEL_MAX_CHARACTERS + 1) }),
+        "over-bound",
+      ],
+      [
+        "an index past its bound",
+        plan({ ...step("a"), index: "i".repeat(PLAN_LABEL_MAX_CHARACTERS + 1) }),
+        "over-bound",
+      ],
+      [
+        "a detail past its bound",
+        plan({ ...step("a"), detail: "d".repeat(PLAN_DETAIL_MAX_CHARACTERS + 1) }),
+        "over-bound",
+      ],
+      [
+        "a filter past its bound",
+        plan({ ...step("a"), filter: "f".repeat(PLAN_DETAIL_MAX_CHARACTERS + 1) }),
+        "over-bound",
+      ],
+      ["a raw value past its byte bound", plan(step("a"), { raw: "r".repeat(PLAN_RAW_MAX_BYTES - 1) }), "over-bound"],
+      ["a raw value that holds itself", plan(step("a"), { raw: rawCycle }), "over-bound"],
+      [
+        "findings past their bound",
+        plan(null, {
+          costing: { ...COSTING, findings: Array.from({ length: PLAN_FINDINGS_MAX + 1 }, () => COSTING.findings[0]) },
+        }),
+        "over-bound",
+      ],
+      [
+        "insights past their bound",
+        plan(null, {
+          costing: { ...COSTING, insights: Array.from({ length: PLAN_INSIGHTS_MAX + 1 }, () => COSTING.insights[0]) },
+        }),
+        "over-bound",
+      ],
+      [
+        "a finding's description past its bound",
+        plan(null, {
+          costing: {
+            ...COSTING,
+            findings: [{ severity: "info", title: "t", description: "d".repeat(PLAN_DETAIL_MAX_CHARACTERS + 1) }],
+          },
+        }),
+        "over-bound",
+      ],
+      [
+        "a processed amount past its bound",
+        plan(step("a"), { processed: "p".repeat(PLAN_PROCESSED_MAX_CHARACTERS + 1) }),
+        "over-bound",
+      ],
+    ];
+    for (const [name, value, refusal] of cases) {
+      expect({ name, verdict: checked(value) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+    for (const [, value] of cases) {
+      expect(JSON.stringify(checkFunctionAnswer(PLAN_RENDER, value, []))).not.toContain(marker);
+    }
+  });
+});
+
+describe("a plan summary's answer", () => {
+  const checked = (answer: unknown) => verdict(PLAN_SUMMARY, answer, [[]]);
+
+  test("a plan summary is held to its form", () => {
+    expect(FUNCTION_ANSWER_FORMS[PLAN_SUMMARY]).toBe("plan-summary");
+    // The form a package types its reading with is handed the rows.
+    const summarise: PlanSummaryFunction = (rows) =>
+      rows.length === 0 ? { access: "unknown" } : { access: "full-scan", uninterpretedStep: true };
+    const answers: AgentPlanSummary[] = [
+      summarise([]),
+      summarise([{ detail: "SCAN orders" }]),
+      { access: "index", estimatedRows: 10, estimatedCost: 1.5 },
+      { access: "mixed" },
+    ];
+    for (const answer of answers) {
+      const read = checkFunctionAnswer(PLAN_SUMMARY, answer, [[]]);
+      expect(read).toEqual({ kind: "read", answer });
+      if (read.kind !== "read") throw new Error("the plan summary was refused");
+      expect(read.answer).not.toBe(answer);
+      expect(Object.isFrozen(read.answer)).toBe(true);
+    }
+    let calls = 0;
+    const getter = Object.defineProperty({}, "access", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "index";
+      },
+    });
+    const marker = randomUUID();
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve({ access: "index" }), "thenable"],
+      ["null", null, "wrong-form"],
+      ["a text", "index", "wrong-form"],
+      ["no access", {}, "wrong-form"],
+      ["an unknown access", { access: "partial" }, "wrong-form"],
+      ["an unknown member", { access: "index", note: marker }, "wrong-form"],
+      ["an estimate that is not finite", { access: "index", estimatedRows: Number.NaN }, "wrong-form"],
+      ["an estimate that is a text", { access: "index", estimatedCost: "1" }, "wrong-form"],
+      ["a flag that is no boolean", { access: "index", uninterpretedStep: "yes" }, "wrong-form"],
+      ["access behind a getter", getter, "wrong-form"],
+    ];
+    for (const [name, value, refusal] of cases) {
+      expect({ name, verdict: checked(value) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+    for (const [, value] of cases) {
+      expect(JSON.stringify(checkFunctionAnswer(PLAN_SUMMARY, value, [[]]))).not.toContain(marker);
     }
   });
 });

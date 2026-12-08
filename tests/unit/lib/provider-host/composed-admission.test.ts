@@ -159,13 +159,24 @@ describe("the composed admission refuses before the load", () => {
   test("a composed manifest naming a language Studio does not hold is refused as value-not-allowed at its pointer", async () => {
     const unheld = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const { row, loads } = plain(names(), (manifest) => {
-      ((manifest.engines[0] as EditableEngine).editor as Record<string, unknown>).explainFormat = unheld;
+      const { language } = (manifest.engines[0] as EditableEngine).editor as { language: Record<string, unknown> };
+      language.queryLanguage = unheld;
     });
     const refused = await refusalOf([row]);
     expect([refused.code, refused.refusal.rule]).toEqual(["PROVIDER_SCHEMA_INVALID", "value-not-allowed"]);
-    expect(refused.refusal.sentence).toContain("/engines/0/editor/explainFormat");
+    expect(refused.refusal.sentence).toContain("/engines/0/editor/language/queryLanguage");
     expect(refused.refusal.sentence).not.toContain(unheld);
     expect(loads()).toBe(0);
+  });
+
+  test("an explain format is admitted by its form: a composed manifest stating a format Studio holds nothing for is admitted", async () => {
+    const format = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const { row } = plain(names(), (manifest) => {
+      ((manifest.engines[0] as EditableEngine).editor as Record<string, unknown>).explainFormat = format;
+    });
+    const answer = await composedAdmission([row], options());
+    expect(answer.refused).toEqual([]);
+    expect(answer.admitted.map(({ manifest }) => manifest.engines[0]?.editor.explainFormat)).toEqual([format]);
   });
 
   test("a composed package under Studio's own package name, or serving an inherited name, is refused as PROVIDER_ID_COLLISION", async () => {

@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { druidNativeStrategy } from "@/lib/explain/druid-native";
-import type { PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 
 /** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
@@ -307,9 +307,9 @@ describe("druidNativeStrategy", () => {
   // Druid's EXPLAIN never executes the statement, so analyze has no separate form
   // to build. Returning null for it would kill the Explain button outright: the
   // direct action always builds with mode "analyze" (`useQueryExecution` in use-query-execution.ts)
-  // and refuses the run when the strategy declines. sqlite-queryplan.ts and
-  // couchbase-json.ts return the estimate for both modes for the same reason.
-  test("buildSql returns the same plan in analyze mode, matching the SQLite and Couchbase strategies", () => {
+  // and refuses the run when the strategy declines. SQLite's package (its src/plan.ts)
+  // and couchbase-json.ts return the estimate for both modes for the same reason.
+  test("buildSql returns the same plan in analyze mode, matching SQLite's package and the Couchbase strategy", () => {
     expect(druidNativeStrategy.buildSql("SELECT id FROM libredb_demo", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN PLAN FOR SELECT id FROM libredb_demo",
     );

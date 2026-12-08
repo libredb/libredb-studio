@@ -34,7 +34,7 @@ import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import { EXPLAIN_FORMATS } from "@/lib/explain";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import {
   admittedFor,
@@ -193,7 +193,7 @@ function withPlantedDialect(engine: EditableEngine): void {
     monacoId: "json",
     accent: language.accent,
   };
-  engine.editor.explainFormat = STUDIO_HELD_NAMES.explainFormats[0];
+  engine.editor.explainFormat = EXPLAIN_FORMATS[0];
 }
 
 /** `engine` declaring `model`, a copy of it. */

@@ -1,9 +1,18 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readSqlSpan, type SqlSpan } from "@/lib/sql/spans";
 import { readSqlWord } from "@/lib/sql/words";
-import { classifySelectPrefix } from "./select-prefix";
-import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import { type ExplainMode, type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import {
+  buildPlanTree as buildTree,
+  isPlanRecord as isRecord,
+  PLAN_INDENT as INDENT,
+  type Plan,
+  type PlanLine,
+  type PlanNodeDraft,
+  planCellText as cellText,
+  withPlanRoot as withRoot,
+} from "@libredb/provider-sdk/plan";
+import type { ExplainMode, ExplainStrategy } from "./types";
 
 /**
  * The prefix, and the decision behind it.

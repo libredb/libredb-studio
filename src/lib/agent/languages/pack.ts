@@ -12,6 +12,7 @@ import type { AgentInventoryNoun } from "../inventory-noun";
 import type { PlanStatementIdentifiers } from "../plan-statement";
 import type { AgentStatisticsReading } from "../schema-stats";
 import type { AgentProfileComposition, AgentProfileDepth } from "../table-profile";
+import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
 import type { z } from "zod";
 import type {
   AgentOperationId,
@@ -519,8 +520,23 @@ export interface AgentLanguagePack {
 export type Unsupported = "unsupported";
 
 /**
+ * The reading of an engine's estimating plan the agent weighs: the structural summary its comparison and its
+ * auto-execute gate read (`summarisePlan` in ../plan-summary.ts, `evaluateAutoExecute` in ../auto-execute.ts), and which
+ * of the gate's two rules applies.
+ */
+export interface AgentPlanReading {
+  /**
+   * Whether the summary carries a numeric cost for the whole plan that the gate weighs against its ceiling. `false`
+   * weighs the plan by its access alone, the stricter of the gate's two rules.
+   */
+  readonly costed: boolean;
+  /** Reads the rows the estimating plan answered into the summary. */
+  summarise(rows: readonly Record<string, unknown>[]): AgentPlanSummary;
+}
+
+/**
  * The members of a SQL engine's server facet that are bound to its dialect: each one a verified composition, or
- * `"unsupported"`, which the core refuses in its own words. Every SQL engine's dialect says one or the other for every
+ * `"unsupported"`, which the core refuses in its own words; the plan reading is a reading or `"unverified"`. Every SQL engine's dialect says one or the other for every
  * member, so an engine that composes nothing has to say so.
  */
 export interface SqlServerDialect {
@@ -534,10 +550,16 @@ export interface SqlServerDialect {
   readonly statistics: AgentStatisticsReading | Unsupported;
   /** The grounding capture's composed catalog read (`readInventory` in `context-snapshot.ts`). */
   readonly catalogCapture: AgentCatalogCapture | Unsupported;
+  /**
+   * The reading of a plan in a format the registry holds no strategy for (`agentPlanReading` in `plan-summary.ts`);
+   * `"unverified"` reads every such plan as `unknown`, which the auto-execute gate refuses.
+   */
+  readonly planReading: AgentPlanReading | "unverified";
 }
 
 /**
  * The core's view of an engine's server dialect: SQL's dialect-bound members, the only family with any. An engine whose
- * record states no dialect answers `"unsupported"` for every member (`engineServerDialect` in ../package-dialect.ts).
+ * record states no dialect answers `"unsupported"` for every member, and `"unverified"` for its plan reading
+ * (`engineServerDialect` in ../package-dialect.ts).
  */
 export type AgentEngineServerDialect = SqlServerDialect;

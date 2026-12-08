@@ -24,6 +24,7 @@ import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
  * overlay of its own, so every engine's overlay is its package's.
  */
 
+/** The members of a dialect that are a composition or `"unsupported"`; the plan reading is a reading or `"unverified"`. */
 const SERVER_DIALECT_MEMBERS: readonly (keyof AgentEngineServerDialect)[] = [
   "catalogRead",
   "planEstimate",
@@ -64,10 +65,10 @@ describe("engineServerDialect and runServerPack", () => {
 
     await withCatalog(composeServerCatalog([rowed, bare], [], register), () => {
       // Its dialect is the one composed from its record where its row grants the SQL language (clause M-67), frozen with
-      // every member, and every member unsupported otherwise.
+      // every member, and every member unsupported, its plan reading unverified, otherwise.
       const rowedDialect = engineServerDialect("acmerowed");
       expect(Object.isFrozen(rowedDialect)).toBe(true);
-      expect(Object.keys(rowedDialect).sort()).toEqual([...SERVER_DIALECT_MEMBERS].sort());
+      expect(Object.keys(rowedDialect).sort()).toEqual([...SERVER_DIALECT_MEMBERS, "planReading"].sort());
       expect(rowedDialect.planEstimate).toEqual(
         rowed.manifest.engines[0]?.agent?.overlay?.dialect?.planEstimate ?? "unsupported",
       );
@@ -75,6 +76,7 @@ describe("engineServerDialect and runServerPack", () => {
       const bareDialect = engineServerDialect("acmebare");
       expect(Object.isFrozen(bareDialect)).toBe(true);
       for (const member of SERVER_DIALECT_MEMBERS) expect(bareDialect[member]).toBe("unsupported");
+      expect(bareDialect.planReading).toBe("unverified");
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
       expect(runServerPack(undefined, "acmebare")).toBe(sql.server);
     });

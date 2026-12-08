@@ -1,11 +1,12 @@
 /**
- * The names an engine declaration states that only Studio's own tables give meaning to: its explain format and each of
- * the other explain formats a session may state, its query
+ * The names an engine declaration states that only Studio's own tables give meaning to: its query
  * language, its Monaco language, unless it states that language's console or tokenizer as data, and, where it states SQL
- * text, its formatter language (docs/providers/CONTRACT.md, M-48, S-4 and S-23). The SDK's schema admits each by its form alone,
+ * text, its formatter language (docs/providers/CONTRACT.md, S-4 and S-23). The SDK's schema admits each by its form alone,
  * so the schema names no engine; Studio holds the membership rule here, on its own side. A query dialect is no held
  * name: an engine names its own (M-50), and the catalog's set rules refuse one another package states or Studio's held
- * editor tables hold (`catalogConflicts`, C-106).
+ * editor tables hold (`catalogConflicts`, C-106). Nor is an explain format: it is the package's own name for a plan
+ * grammar its session may state, admitted by its form, and read by the engine's declaration where Studio's explain
+ * registry holds no strategy for it (src/lib/plan/server-plan.ts).
  *
  * `unheldNamePointers` is pure and engine-neutral: it reads the tables it is handed (`HeldNames`), never one of
  * Studio's, so admission's import closure stays free of every table keyed by engine id. Boot hands admission Studio's
@@ -13,14 +14,11 @@
  * inherited member of an object
  * (`constructor`, `toString`) is never a held name.
  */
-import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
 
 /** The names Studio holds for each member, each a frozen array. */
 export interface HeldNames {
-  /** The formats Studio holds an explain strategy for. */
-  readonly explainFormats: readonly string[];
   /** The query languages Studio holds a tab type for. */
   readonly queryLanguages: readonly string[];
   /** The Monaco languages Studio holds by its own editor code. */
@@ -39,8 +37,6 @@ type Editor = EngineDeclaration["editor"];
 /** The members of an engine declaration the check reads. */
 export interface NamingEngine {
   readonly editor: {
-    readonly explainFormat?: Editor["explainFormat"];
-    readonly explainFormatAlternatives?: Editor["explainFormatAlternatives"];
     readonly language: Pick<
       Editor["language"],
       "queryLanguage" | "monacoId" | "consoleData" | "tokenizerData" | "completionData"
@@ -53,8 +49,7 @@ export interface NamingEngine {
 
 /**
  * The JSON Pointer, relative to the engine, of every name `engine` states that `held` does not hold, in the manifest's
- * member order: the explain format only where it is stated, then each of its other explain formats, then the query
- * language, the Monaco language and the
+ * member order: the query language, the Monaco language and the
  * formatter language, which an engine that leaves its `sqlText` out does not state. A Monaco language whose console or
  * tokenizer the engine states as data (`editor.language.consoleData` or `tokenizerData`) is held by that data: the
  * editor draws it, and a console it completes and parses, from the data alone, so it names no code of Studio's. Such an
@@ -67,18 +62,9 @@ export interface NamingEngine {
  */
 export function unheldNamePointers(engine: NamingEngine, held: HeldNames): readonly string[] {
   const { language } = engine.editor;
-  // Each member the engine leaves out is read at its absent reading (`absentReading`), its SQL text by its composer.
+  // The SQL text the engine may leave out is read by its composer.
   const { sqlText } = composeSqlSegments(engine);
-  const explainFormat = engine.editor.explainFormat ?? absentReading("engines[].editor.explainFormat");
-  const alternatives: readonly string[] =
-    engine.editor.explainFormatAlternatives ?? absentReading("engines[].editor.explainFormatAlternatives");
   const stated: [string | null, (name: string) => boolean, string][] = [
-    [explainFormat, (name) => held.explainFormats.includes(name), "/editor/explainFormat"],
-    ...alternatives.map((format, index): [string | null, (name: string) => boolean, string] => [
-      format,
-      (name) => held.explainFormats.includes(name),
-      `/editor/explainFormatAlternatives/${index}`,
-    ]),
     [language.queryLanguage, (name) => held.queryLanguages.includes(name), "/editor/language/queryLanguage"],
     [language.monacoId, (name) => monacoLanguageHeld(language, name, held), "/editor/language/monacoId"],
     [

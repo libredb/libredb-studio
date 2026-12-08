@@ -12,8 +12,10 @@
  * (`EngineRecord.sqlWriting`, `escapeLiteral`), by reference, which a dialect is stated only beside (clause M-68); the
  * schema fold, the retry's match and rewrite, the row mapper, the two shape tests and the statistics builder their own
  * arguments, the retry's match the refused read's message and its rewrite the refused statement, the row mapper's
- * answer Studio's frozen copy of the catalog rows; and the capture builder the rows of
- * each kind its capture read and a resolver of the declared kind words, through `callCaptureBuilder`. Every other member
+ * answer Studio's frozen copy of the catalog rows; the capture builder the rows of
+ * each kind its capture read and a resolver of the declared kind words, through `callCaptureBuilder`; and the plan
+ * reading's summary the rows an estimating plan answered, through `readPackagePlanSummary`, which answers an unknown
+ * access where the summary fails. Every other member
  * is the declared data: the estimating plan as stated, the profile's type patterns compiled here once, the statistics
  * probe and limit note, data of the exact bytes the engine's register row grants the language under, and a capture's kinds in declared order and its kind words as a null-prototype record, so a word
  * the declaration does not state, one an object inherits included, has no entry. Whether a capture's reads can be sent
@@ -45,8 +47,13 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ProfileTypePattern, SqlDialect } from "@libredb/provider-sdk/manifest";
 import { grantedDialect, grantedOverlay } from "@/lib/db/granted-dialect";
 import { type EngineRecord, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
-import { callCaptureBuilder, callPackageFunction } from "@/lib/provider-host/package-functions";
-import type { AgentEngineServerDialect, AgentLanguageGrounding, AgentLanguageServerPack } from "./languages/pack";
+import { callCaptureBuilder, callPackageFunction, readPackagePlanSummary } from "@/lib/provider-host/package-functions";
+import type {
+  AgentEngineServerDialect,
+  AgentLanguageGrounding,
+  AgentLanguageServerPack,
+  AgentPlanReading,
+} from "./languages/pack";
 
 /** Each package engine's composed dialect, by its record. */
 const PACKAGE_DIALECTS = new WeakMap<EngineRecord, AgentEngineServerDialect>();
@@ -84,13 +91,14 @@ export function packageServerDialect(engine: EngineRecord): AgentEngineServerDia
   return dialect;
 }
 
-/** What an engine with no dialect answers: every member unsupported. */
+/** What an engine with no dialect answers: every member unsupported, and its plan reading unverified. */
 const NO_SERVER_DIALECT: AgentEngineServerDialect = Object.freeze({
   catalogRead: "unsupported",
   planEstimate: "unsupported",
   profileComposition: "unsupported",
   statistics: "unsupported",
   catalogCapture: "unsupported",
+  planReading: "unverified",
 });
 
 /**
@@ -114,8 +122,9 @@ export function servedPackageDialects(): readonly AgentEngineServerDialect[] {
  * Each member the declaration leaves out is read from the SDK's table of absent readings (`absentReading`): a dialect
  * that leaves its estimating plan, its profile or its statistics out composes that member as `"unsupported"`; a catalog
  * read that leaves its schema fold, its retry or its row mapper out composes none; a profile that leaves its
- * uncountable type out composes none, so the profile counts every type; and statistics that leave the probe out read
- * with none, and leave the limit note out say none.
+ * uncountable type out composes none, so the profile counts every type; statistics that leave the probe out read
+ * with none, and leave the limit note out say none; and a dialect that leaves its plan reading out composes it as
+ * `"unverified"`, and a reading that leaves `costed` out is uncosted.
  */
 function composedDialect(engine: EngineRecord, declared: SqlDialect): AgentEngineServerDialect {
   const writing = engine.sqlWriting;
@@ -213,7 +222,16 @@ function composedDialect(engine: EngineRecord, declared: SqlDialect): AgentEngin
           build: (rows: CatalogRows, kindOf: ComposedKindResolver) => callCaptureBuilder(engine, rows, kindOf),
         });
 
-  return Object.freeze({ catalogRead, planEstimate, profileComposition, statistics, catalogCapture });
+  const declaredReading = declared.planReading ?? absentReading("engines[].agent.overlay.dialect.planReading");
+  const planReading: AgentPlanReading | "unverified" =
+    declaredReading === null
+      ? "unverified"
+      : Object.freeze({
+          costed: declaredReading.costed ?? absentReading("engines[].agent.overlay.dialect.planReading.costed"),
+          summarise: (rows: readonly Record<string, unknown>[]) => readPackagePlanSummary(engine, rows),
+        });
+
+  return Object.freeze({ catalogRead, planEstimate, profileComposition, statistics, catalogCapture, planReading });
 }
 
 /** The declared kind words as a frozen null-prototype record of each word's kind, in declared order. */

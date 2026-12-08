@@ -53,6 +53,7 @@ import {
 } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { logger } from "@/lib/logger";
+import { EXPLAIN_FORMATS } from "@/lib/explain";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection } from "@/lib/types";
@@ -104,7 +105,8 @@ import {
   withSchemaRefresh,
   withStateDirectory,
   withPlan,
-  planByRequestFormat,
+  withPlanByRequest,
+  plantedPlanFormat,
   withStatementLanguageData,
   withUrlForm,
   withSqlWritingFacts,
@@ -3307,7 +3309,8 @@ describe("a package engine's register row", () => {
   });
 
   test("a plan-by-request format is offered where the execute honours plan and a register row reviewed what the gate reads, whatever Studio reads of its text", () => {
-    const byRequest = withPlan(planByRequestFormat());
+    // A format of the engine's own that names no statement function is planned by request.
+    const byRequest = withPlanByRequest();
     const honoured = planPackage("acme-plan-request", "acmeplanrequest", [byRequest], undefined, ["plan"]);
     const notSql = planPackage("acme-plan-request-ns", "acmeplanrequestns", [byRequest, textNotSql], undefined, [
       "plan",
@@ -3318,8 +3321,9 @@ describe("a package engine's register row", () => {
       "acme-plan-request-mx",
       "acmeplanrequestmx",
       [
-        withPlan(),
-        (engine) => ((engine.editor as Record<string, unknown>).explainFormatAlternatives = [planByRequestFormat()]),
+        withPlanByRequest(),
+        // A format the registry holds and builds a statement for, named at run time.
+        (engine) => ((engine.editor as Record<string, unknown>).explainFormatAlternatives = [EXPLAIN_FORMATS[0]]),
       ],
       undefined,
       ["plan"],
@@ -3359,7 +3363,7 @@ describe("a package engine's register row", () => {
 
   test("a package engine whose execute leaves its honours out is offered no read-only statement session, no next page and no plan by request, and its session honours no request field", () => {
     // The member is left out where execute honours none (#3252): the engine is offered what one honouring none was.
-    const silent = planPackage("acme-honours-none", "acmehonoursnone", [withPlan(planByRequestFormat())]);
+    const silent = planPackage("acme-honours-none", "acmehonoursnone", [withPlanByRequest()]);
     const execute = (silent.pkg.manifest as ProviderManifest).calls.console.execute;
     installServerCatalog(
       composeServerCatalog(
@@ -3385,7 +3389,8 @@ describe("a package engine's register row", () => {
   test("a package engine that declares an explain format Studio offers no plan for is logged once when its record is composed, with the reason, and an offered one is not", () => {
     const unreviewed = planPackage("acme-plan-log-unreviewed", "acmeplanlogunreviewed", [withPlan()]);
     const notSql = planPackage("acme-plan-log-notsql", "acmeplanlognotsql", [withPlan(), textNotSql]);
-    const unhonoured = planPackage("acme-plan-log-un", "acmeplanlogun", [withPlan(planByRequestFormat())]);
+    const requested = plantedPlanFormat();
+    const unhonoured = planPackage("acme-plan-log-un", "acmeplanlogun", [withPlanByRequest(requested)]);
     const readOnly = planPackage("acme-plan-log-ro", "acmeplanlogro", [withPlan()], ["readOnly"]);
     const own = planPackage("acme-plan-log-own", "acmeplanlogown", [withPlan()]);
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
@@ -3419,7 +3424,7 @@ describe("a package engine's register row", () => {
         ),
       ]);
       // No package text: no format, no grammar.
-      expect(JSON.stringify(lines)).not.toContain(planByRequestFormat());
+      expect(JSON.stringify(lines)).not.toContain(requested);
     } finally {
       warn.mockRestore();
     }

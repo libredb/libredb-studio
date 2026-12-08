@@ -3,7 +3,8 @@
  * M-67 to M-69), for the tests of a package engine's agent dialect: its manifest is the SDK's minimal manifest with its
  * agent segment requesting the SQL language and stating a dialect, eight function names, an estimating prefix no
  * bundled engine states, a statistics probe and a limit note, and, where a case states one, a catalog capture built
- * by a ninth function beside an object model stating its words' kinds, and a catalog row mapper; its package exports a function table of those
+ * by a ninth function beside an object model stating its words' kinds, a catalog row mapper, and a plan reading whose
+ * summary is the function `planSummarise`; its package exports a function table of those
  * names, each a recorder around the case's own function or the plant's default; its console execute honours
  * `readOnly` unless a case names other fields; and, where the language is granted, a register row grants it, agent
  * execution, the grammar its manifest declares and, where its execute honours `readOnly`, no read roots, so its
@@ -35,6 +36,7 @@ import {
   type HealthInfo,
   type MonitoringPanelAnswer,
   type MonitoringPanelRequest,
+  type PlanSummaryFunction,
   rowsSource,
   type TreeAnswer,
   type TreeRequest,
@@ -111,14 +113,21 @@ export const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
 
 /**
  * The name of a function of the planted table: one of the eight, the capture builder where a capture is stated, the
- * row mapper where one is, or the retry's match and rewrite where a retry is.
+ * row mapper where one is, the retry's match and rewrite where a retry is, or the plan summary where a plan reading is.
  */
 export type PlantedFunctionName =
   | keyof PlantedOverlayFunctions
   | "captureBuild"
   | "mapRows"
   | "retryMatches"
-  | "retryRewrite";
+  | "retryRewrite"
+  | "planSummarise";
+
+/** A planted plan reading: the summary the table exports as `planSummarise`, and whether the dialect states it costed. */
+export interface PlantedPlanReading {
+  readonly summarise: PlanSummaryFunction;
+  readonly costed?: true;
+}
 
 /** A planted catalog capture: its declaration and the builder the table exports as `captureBuild`. */
 export interface PlantedCapture extends PlantedCaptureDeclaration {
@@ -142,6 +151,11 @@ export interface PlantedSqlOverlayOptions {
    * so the catalog read leaves it out.
    */
   readonly retry?: NonNullable<AgentCatalogRead["retry"]>;
+  /**
+   * The plan reading the dialect states (`planReading`), its summary exported as `planSummarise` and `costed` stated
+   * only where the case states it; none by default, so the dialect leaves it out.
+   */
+  readonly planReading?: PlantedPlanReading;
   /** Functions replacing the defaults, by name. */
   readonly functions?: Partial<PlantedOverlayFunctions>;
   /** The statistics probe the manifest declares; a single read of a planted table by default. */
@@ -197,6 +211,13 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
           .dialect;
         dialect.catalogRead.retry = { matches: "retryMatches", rewrite: "retryRewrite" };
       }
+      if (options.planReading !== undefined) {
+        const dialect = (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect;
+        dialect.planReading = {
+          summarise: "planSummarise",
+          ...(options.planReading.costed === undefined ? {} : { costed: options.planReading.costed }),
+        };
+      }
       options.edit?.(engine);
     },
     honours,
@@ -211,6 +232,7 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
       retryMatches: options.retry.matches,
       retryRewrite: options.retry.rewrite,
     }),
+    ...(options.planReading !== undefined && { planSummarise: options.planReading.summarise }),
   };
   const table = Object.fromEntries(
     (Object.keys(chosen) as PlantedFunctionName[]).map((name) => [

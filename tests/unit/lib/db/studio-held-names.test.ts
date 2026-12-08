@@ -1,8 +1,8 @@
 /**
  * The names Studio holds (src/lib/db/studio-held-names.ts), the tables admission and the declaration generator hold a
- * declared explain format, query language, Monaco language and formatter language to: each is read from the table of
+ * declared query language, Monaco language and formatter language to: each is read from the table of
  * Studio's that gives the name its meaning, and every name an engine of a bundled provider package states is held,
- * since admission refuses a package naming one Studio does not hold and boot would then serve none of its engines. A query dialect is an engine's own name, held by none of them.
+ * since admission refuses a package naming one Studio does not hold and boot would then serve none of its engines. A query dialect and an explain format are an engine's own names, held by none of them.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -13,7 +13,6 @@ import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, "../../../..");
@@ -36,13 +35,10 @@ function bundledPackageQueryLanguages(): ReadonlySet<string> {
 }
 
 describe("STUDIO_HELD_NAMES", () => {
-  test("Studio's held names are its editor languages, the installed editor's own languages, the languages its SQL formatter formats, its explain strategies and its query languages' tab types", () => {
+  test("Studio's held names are its editor languages, the installed editor's own languages, the languages its SQL formatter formats and its query languages' tab types", () => {
     expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(HELD_EDITOR_LANGUAGES));
     expect(sorted(STUDIO_HELD_NAMES.monacoLanguages)).toEqual(sorted(Object.keys(EDITOR_LANGUAGES)));
     expect(STUDIO_HELD_NAMES.formatterLanguages).toEqual(sorted(supportedDialects));
-    expect(STUDIO_HELD_NAMES.explainFormats).toEqual(EXPLAIN_FORMATS);
-    expect(EXPLAIN_FORMATS.length).toBeGreaterThan(0);
-    expect(EXPLAIN_FORMATS.filter((format) => getExplainStrategy(format)?.format !== format)).toEqual([]);
     expect(STUDIO_HELD_NAMES.queryLanguages).toEqual(Object.keys(QUERY_LANGUAGE_TAB_TYPES));
     expect(STUDIO_HELD_NAMES.editorOwnLanguages).toBe(MONACO_OWN_LANGUAGES);
     // Every query language's tab type is drawn: an engine of a bundled provider package states the language, whose tabs
@@ -53,9 +49,8 @@ describe("STUDIO_HELD_NAMES", () => {
     for (const names of Object.values(STUDIO_HELD_NAMES)) expect(Object.isFrozen(names)).toBe(true);
   });
 
-  test("the dialect is not a held name; the Monaco language and the query language are", () => {
+  test("the dialect and the explain format are no held names, an explain format admitted by its form; the Monaco language and the query language are", () => {
     expect(Object.keys(STUDIO_HELD_NAMES)).toEqual([
-      "explainFormats",
       "queryLanguages",
       "monacoLanguages",
       "editorOwnLanguages",

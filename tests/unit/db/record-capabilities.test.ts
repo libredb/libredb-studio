@@ -30,7 +30,6 @@ import {
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
-import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   declaredEntityOperations,
   maintenanceControl,
@@ -60,7 +59,7 @@ import {
   admittedFor,
   type EditableEngine,
   type EditableManifest,
-  ownLanguagePlanFormat,
+  plantedPlanFormat,
   PLANTED_CREATE_TABLE_FORM,
   rawManifest,
   VALIDATOR,
@@ -71,7 +70,7 @@ import {
   withWritingForms,
 } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
+import { EXPLAIN_FORMATS } from "@/lib/explain";
 
 /**
  * How the composer answers a member: from the record, from the model, from the session's declared calls, from the
@@ -527,7 +526,7 @@ describe("record capabilities", () => {
     // The dialect's name is read from its record; the explain format it declares is not offered, since no register row
     // reviewed the grammar it declares, so its record offers no plan.
     const dialect = plantedRecord(catalog, ids.dialect);
-    expect(dialect.client.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
+    expect(dialect.client.editor.explainFormat).toBe(EXPLAIN_FORMATS[0]);
     expect(dialect.offers.explain).toBe(false);
     const { supportsSqlFormat: _sqlOnly, ...json } = noTree;
     // Its record offers no column profile, so the profiler is withheld.
@@ -1051,7 +1050,8 @@ describe("record capabilities", () => {
   });
 
   test("a package record explains exactly where its record offers a plan, in the format it declares", () => {
-    const planned = plantedSqlEngine({ edit: withPlan() });
+    const format = plantedPlanFormat();
+    const planned = plantedSqlEngine({ edit: withPlan(format) });
     const unreviewed = plantedSqlEngine({ edit: withPlan(), reviewed: false });
     const unplanned = plantedSqlEngine();
 
@@ -1060,7 +1060,7 @@ describe("record capabilities", () => {
     expect(planned.capabilities).toStrictEqual({
       ...unplanned.capabilities,
       supportsExplain: true,
-      explainFormat: ownLanguagePlanFormat(),
+      explainFormat: format,
     });
     for (const planted of [unreviewed, unplanned]) {
       expect(planted.record.offers.explain).toBe(false);
@@ -1253,11 +1253,8 @@ describe("record capabilities", () => {
   });
 
   test("an opened session answers the explain format its open stated over the record's, or withdraws Explain", () => {
-    const [declaredFormat, alternative] = EXPLAIN_FORMATS.filter(
-      (name) => getExplainStrategy(name)?.planByRequest !== true,
-    );
-    if (declaredFormat === undefined || alternative === undefined)
-      throw new Error("Studio holds fewer than two formats");
+    // Two formats of the engine's own, each built by its plan statement function.
+    const [declaredFormat, alternative] = [plantedPlanFormat(), plantedPlanFormat()];
     const alternatives = (engine: EditableEngine) => {
       withPlan(declaredFormat)(engine);
       (engine.editor as Record<string, unknown>).explainFormatAlternatives = [alternative];

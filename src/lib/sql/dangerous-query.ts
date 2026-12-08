@@ -67,7 +67,7 @@ const CONTROL_FLOW_KEYWORDS = new Set([
 /**
  * The data-modifying words a CTE body can open with, besides `UPDATE`.
  *
- * The same set `DATA_MODIFYING` names in `src/lib/explain/select-prefix.ts`
+ * The same set `DATA_MODIFYING` names in the SDK's query prefix reader (`select-prefix.ts`)
  * (`INSERT`, `UPDATE`, `DELETE`, `MERGE`), minus `UPDATE`: that one stays the
  * `UPDATE … SET` pair below, because a bare `UPDATE` is a cursor lock as often
  * as it is a write. These three need no following word. Each is non-reserved in

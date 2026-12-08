@@ -163,6 +163,9 @@
               "kind": "prefix",
               "prefix": "EXPLAIN QUERY PLAN"
             },
+            "planReading": {
+              "summarise": "summarisePlan"
+            },
             "profileComposition": {
               "shapeTests": {
                 "email": "emailShapeTest",
@@ -189,6 +192,11 @@
           "turso"
         ],
         "explainFormat": "sqlite-queryplan",
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",

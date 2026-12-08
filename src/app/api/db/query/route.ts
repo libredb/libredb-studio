@@ -14,7 +14,7 @@ import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
 import type { ExplainMode } from "@/lib/explain";
-import { classifySelectPrefix } from "@/lib/explain/select-prefix";
+import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { planGrammar, planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";

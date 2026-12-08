@@ -13,7 +13,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
 import { ABSENT_READINGS, type AbsentReadingMember } from "@libredb/provider-sdk/absent-readings";
-import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
+import type {
+  PlanRenderFunction,
+  PlanStatementFunction,
+  ProviderFunctions,
+  ProviderImpl,
+} from "@libredb/provider-sdk/calls";
 import type {
   DeclaredFieldDialog,
   Presentation,
@@ -28,8 +33,6 @@ import {
   UNGRANTED_SSH_TUNNEL_SENTENCE,
 } from "@/lib/db/claim-grants";
 import { engineLanguageSha256 } from "@/lib/db/language-digest";
-import type { ExplainFormat } from "@/lib/db/types";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import {
   type EngineRecord,
@@ -295,34 +298,57 @@ export function withSchemaRefresh(source: string): (engine: EditableEngine) => v
   };
 }
 
-/**
- * The first explain format Studio holds whose strategy builds a statement of the engine's own language, one that states
- * no `planByRequest`, found at run time so no case names a format.
- */
-export function ownLanguagePlanFormat(): ExplainFormat {
-  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest !== true);
-  if (format === undefined) throw new Error("Studio holds no explain format whose statement is the engine's own");
-  return format;
+/** An explain format of a planted engine's own, generated at run time, so no case names a format Studio holds. */
+export function plantedPlanFormat(): string {
+  return `acme-plan-${randomUUID().slice(0, 8)}`;
 }
 
-/**
- * The first explain format Studio holds whose strategy states `planByRequest`, its plan asked by sending the editor's
- * statement with the execute request field `plan`, found at run time.
- */
-export function planByRequestFormat(): ExplainFormat {
-  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest === true);
-  if (format === undefined) throw new Error("Studio holds no explain format whose strategy states planByRequest");
-  return format;
-}
+/** The name a planted engine's manifest states its plan statement function under (`withPlan`). */
+export const PLANTED_PLAN_STATEMENT = "plantedPlanStatement";
+/** The name a planted engine's manifest states its plan renderer under (`withPlan`). */
+export const PLANTED_PLAN_RENDER = "plantedPlanRender";
 
 /**
- * An engine edit that states an explain format (docs/providers/CONTRACT.md, clause M-48): `format`, by default
- * `ownLanguagePlanFormat()`.
+ * The plan functions a planted engine of `withPlan` exports, by the names its manifest states: a statement that is the
+ * planned statement prefixed with `EXPLAIN `, in every format and mode, and a plan of one root step whose `raw` is the
+ * rows its request answered. A case admits its planted engine with them, as a package's function table carries them.
  */
-export function withPlan(format: ExplainFormat = ownLanguagePlanFormat()): (engine: EditableEngine) => void {
+export const PLANTED_PLAN_FUNCTIONS: Readonly<{
+  plantedPlanStatement: PlanStatementFunction;
+  plantedPlanRender: PlanRenderFunction;
+}> = Object.freeze({
+  plantedPlanStatement: (_format: string, statement: string) => ({ statement: `EXPLAIN ${statement}` }),
+  plantedPlanRender: (_format: string, rows: readonly Readonly<Record<string, unknown>>[]) => ({
+    root: { label: "Planted plan", children: [] },
+    raw: rows,
+  }),
+});
+
+/** An engine edit that states `format` as its explain format and nothing of its plan. */
+export function withExplainFormat(format: string): (engine: EditableEngine) => void {
   return (engine) => {
     engine.editor.explainFormat = format;
   };
+}
+
+/**
+ * An engine edit that states an explain format of its own, `format` (by default generated, `plantedPlanFormat`), and
+ * its plan (`editor.plan`): a statement function and a renderer named as `PLANTED_PLAN_FUNCTIONS` names them, and a
+ * plan asked beside every run.
+ */
+export function withPlan(format: string = plantedPlanFormat()): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.editor.explainFormat = format;
+    engine.editor.plan = { statement: PLANTED_PLAN_STATEMENT, render: PLANTED_PLAN_RENDER, background: true };
+  };
+}
+
+/**
+ * An engine edit that states an explain format of its own, `format` (by default generated), and nothing of its plan:
+ * the plan is asked by request and drawn as rows, for an engine whose execute honours `plan`.
+ */
+export function withPlanByRequest(format: string = plantedPlanFormat()): (engine: EditableEngine) => void {
+  return withExplainFormat(format);
 }
 
 /** An engine edit of the declared grammar's `blockComment` fact: block comments read by `rule`. */

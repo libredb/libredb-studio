@@ -674,10 +674,14 @@ describe("the manifest schema", () => {
       "explainFormatAlternatives",
       "fenceAliases",
       "implicitCommit",
+      "plan",
       "schemaRefresh",
       "withholdsColumnProfile",
       "withholdsSchemaDiagram",
     ]);
+    // An engine whose plan is asked by request, drawn as rows, asked beside no run and never while typing leaves each
+    // member out, and a plan states at least one (#3255).
+    expect(optional("editorPlan")).toEqual(["background", "liveEstimate", "render", "statement"]);
     expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
     // A tokenizer with no word list, comment marker or closing pair, a table with no word list or name list, a typed
     // text that lists no token, text or open state, a lead with no prompt word and a global flag not offered leave the
@@ -748,7 +752,10 @@ describe("the manifest schema", () => {
     // or command claim, and statistics with no probe or limit note (#3252).
     expect(optional("agent")).toEqual(["overlay", "statementLanguage"]);
     expect(optional("agentOverlay")).toEqual(["dialect", "planning"]);
-    expect(optional("sqlDialect")).toEqual(["planEstimate", "profileComposition", "statistics"]);
+    // A dialect that reads no plan leaves its reading out, and a reading weighed by access alone leaves costed out
+    // (#3255).
+    expect(optional("sqlDialect")).toEqual(["planEstimate", "planReading", "profileComposition", "statistics"]);
+    expect(optional("planReading")).toEqual(["costed"]);
     expect(optional("catalogRead")).toEqual(["commandShaped", "declaredSchema", "mapRows", "retry"]);
     expect(optional("statisticsReading")).toEqual(["limitNote", "probe"]);
     expect(optional("profileComposition")).toEqual(["uncountableType"]);

@@ -21,6 +21,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { planStatement, renderPlan, summarisePlan } from "../../src/plan";
 import { WORKER_ENV_NAMES } from "../../src/worker";
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -88,6 +90,15 @@ describe("the manifest", () => {
     expect(engine?.editor.explainFormat).toBe("sqlite-queryplan");
     // Its dialog fills in nothing, so the manifest leaves the defaults out (#3253).
     expect(engine?.connection).not.toHaveProperty("defaults");
+  });
+
+  test("the manifest names the three plan functions, and the record's table serves each", () => {
+    // The plan is asked beside a run, since EXPLAIN QUERY PLAN never executes, and the agent's reading is uncosted.
+    expect(engine?.editor.plan).toEqual({ statement: "planStatement", render: "renderPlan", background: true });
+    expect(engine?.agent?.overlay?.dialect?.planReading).toEqual({ summarise: "summarisePlan" });
+    expect(record.functions?.sqlite?.planStatement).toBe(planStatement);
+    expect(record.functions?.sqlite?.renderPlan).toBe(renderPlan);
+    expect(record.functions?.sqlite?.summarisePlan).toBe(summarisePlan);
   });
 
   test("run_read_query names the statements the legacy row named, beside the limit-offset paging Studio writes", () => {

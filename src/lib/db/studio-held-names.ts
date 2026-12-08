@@ -1,6 +1,6 @@
 /**
- * The names Studio holds: the tables a declared explain format, query language, Monaco language and formatter language
- * are held to (docs/providers/CONTRACT.md, M-48, S-4 and S-23), each read engine-neutrally from the table of Studio's
+ * The names Studio holds: the tables a declared query language, Monaco language and formatter language
+ * are held to (docs/providers/CONTRACT.md, S-4 and S-23), each read engine-neutrally from the table of Studio's
  * that gives the name its meaning:
  *
  * - Monaco languages, the keys of `HELD_EDITOR_LANGUAGES`, the server-safe table of the editor languages Studio holds
@@ -12,8 +12,10 @@
  *   (`bun run editor:languages`), which a language stated as data may not take, since Monaco's own would draw it;
  * - formatter languages, sql-formatter's own `supportedDialects`, the languages the editor's Format can format, in
  *   code-unit order, so a package engine may state any of them;
- * - explain formats, `EXPLAIN_FORMATS`, the formats Studio holds an explain strategy for;
  * - query languages, the keys of `QUERY_LANGUAGE_TAB_TYPES`, the languages Studio holds a tab type for.
+ *
+ * An explain format is not among them: it is the package's own name, admitted by its form
+ * (src/lib/provider-host/held-names.ts).
  *
  * A query dialect is not among them: an engine names its own, with its row as its data (M-50), and the catalog's set
  * rules keep a package's dialect and tab type from shadowing another's or a held one (`catalogConflicts` in
@@ -27,13 +29,11 @@ import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { byCodeUnit } from "@/lib/db/sql-grammar";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
 import type { HeldNames } from "@/lib/provider-host/held-names";
 import { supportedDialects } from "sql-formatter";
 
 /** Studio's held names, each a frozen array. */
 export const STUDIO_HELD_NAMES: HeldNames = Object.freeze({
-  explainFormats: EXPLAIN_FORMATS,
   queryLanguages: Object.freeze(Object.keys(QUERY_LANGUAGE_TAB_TYPES)),
   monacoLanguages: Object.freeze(Object.keys(HELD_EDITOR_LANGUAGES)),
   editorOwnLanguages: MONACO_OWN_LANGUAGES,

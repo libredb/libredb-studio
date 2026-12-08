@@ -1,9 +1,9 @@
 /**
- * libSQL's agent overlay functions: the eight names its manifest states under `agent.overlay.dialect`, served in the
- * record's function table (`LIBSQL_FUNCTIONS`), which Studio calls from its own copy of the table to compose agent
- * mode's catalog reads, its table profile's shape tests and its statistics reading. Every other overlay member, the plan
- * estimate's prefix, the statistics probe and its limit note and the profile's incomparable types, is data in the
- * manifest.
+ * libSQL's agent overlay functions: the eight names its manifest states under `agent.overlay.dialect` beside its plan
+ * reading's, which ./plan serves, all served in the record's function table (`LIBSQL_FUNCTIONS`), which Studio calls
+ * from its own copy of the table to compose agent mode's catalog reads, its table profile's shape tests and its
+ * statistics reading. Every other overlay member, the plan estimate's prefix, the statistics probe and its limit note
+ * and the profile's incomparable types, is data in the manifest.
  *
  * libSQL embeds SQLite, so every statement here is SQLite's, and each was run on sqld 0.24.33 (SQLite 3.45.1) with a
  * read-only token: the catalog reads off `sqlite_master`, the statistics probe, `EXPLAIN QUERY PLAN` and the table
@@ -30,6 +30,7 @@ import {
   numeric,
   text,
 } from "@libredb/provider-sdk/agent";
+import { planStatement, renderPlan, summarisePlan } from "./plan";
 
 /** libSQL's only schema: the server refuses `ATTACH` for every token, so `main` is the whole set. */
 const LIBSQL_ONLY_SCHEMA = "main";
@@ -121,7 +122,10 @@ export const statisticsBuild: AgentStatisticsBuilder = (rows) => {
   return byTable;
 };
 
-/** The record's function table: libsql's eight overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: libsql's eight overlay functions and its three plan functions (./plan), under the names
+ * its manifest states.
+ */
 export const LIBSQL_FUNCTIONS = {
   libsql: {
     catalogColumns,
@@ -132,5 +136,8 @@ export const LIBSQL_FUNCTIONS = {
     emailShapeTest,
     digitRunShapeTest,
     statisticsBuild,
+    planStatement,
+    renderPlan,
+    summarisePlan,
   },
 };

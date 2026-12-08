@@ -1,8 +1,9 @@
 // From the provider SDK, not the Druid provider package: an explain strategy that imported
 // from a provider would tie the registry to it (the rule clickhouse-json.ts records).
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
-import { classifySelectPrefix } from "./select-prefix";
-import { type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import type { PlanNodeDraft } from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 /**
  * Druid's EXPLAIN is a statement prefix, not a modifier with options, and it never
@@ -295,10 +296,11 @@ export const druidNativeStrategy: ExplainStrategy = {
   // build for analyze. Declining that mode would disable the feature instead of
   // narrowing it - the direct Explain action always asks with mode "analyze"
   // (`useQueryExecution` in use-query-execution.ts), and the server declines it when the strategy returns null -
-  // so both modes return the same plan, as the SQLite and Couchbase strategies do.
+  // so both modes return the same plan, as SQLite's plan statement function and the Couchbase strategy do.
   buildSql(sql) {
     // Druid's EXPLAIN never executes the statement, and its SQL cannot write at all
-    // on this endpoint, so classification alone is the whole policy here.
+    // on this endpoint, so classification alone is the whole policy here. A CTE and a SELECT behind a comment were
+    // both live-verified as accepted on Apache Druid 37 through this prefix.
     if (classifySelectPrefix(sql) === null) return null;
     return `${EXPLAIN_PREFIX}${sql}`;
   },

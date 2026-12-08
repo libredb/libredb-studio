@@ -402,8 +402,8 @@ function createTableSpec(
  * otherwise. `recordCapabilities` answers it to provider-meta before any open, and `sessionExplainSupport` answers it
  * for a session whose open stated no format of its own, to the query route and to provider-meta once the session is
  * open, so the format the route builds a plan in is the one provider-meta named for the same session. The format is
- * the text the record states: whether Studio's server can build and draw a plan in it is the query route's concern
- * (src/lib/plan/server-plan.ts), which refuses a format it holds nothing for by name.
+ * the text the record states: how Studio's server builds and draws a plan in it is the query route's concern
+ * (src/lib/plan/server-plan.ts), which reads it by its explain registry or by the engine's declaration.
  */
 export function recordExplainSupport(
   engine: EngineRecord,

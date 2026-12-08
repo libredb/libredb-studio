@@ -1,13 +1,37 @@
+/**
+ * The query prefix reader (`@libredb/provider-sdk/sql`): which of SELECT and WITH a statement leads with past its
+ * whitespace and comments, read under the grammar it is handed, and whether a statement holds a writing keyword
+ * anywhere, the screen of a plan statement that runs what it plans. The grammars here are planted, so no engine is
+ * named.
+ */
 import { describe, expect, test } from "bun:test";
-import { classifySelectPrefix, hasDataModifyingStatement } from "@/lib/explain/select-prefix";
-import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
+import { classifySelectPrefix, grammarFromFacts, hasDataModifyingStatement } from "@libredb/provider-sdk/sql";
 
-/** PostgreSQL's grammar, as its provider package's served record states it (#3177): it nests block comments. */
-const POSTGRES_GRAMMAR = (() => {
-  const grammar = publishedServerCatalog().engines.get("postgres")?.statementGrammar;
-  if (grammar === null || grammar === undefined) throw new Error("the published catalog serves no PostgreSQL grammar");
-  return grammar;
-})();
+/** A planted grammar whose block comments nest, every other fact at the flat reading. */
+const NESTING_GRAMMAR = grammarFromFacts({
+  hash: "code",
+  bracket: "subscript",
+  blockComment: "nesting",
+  alternateQuoting: false,
+  doubleSlashComment: false,
+  backslashAlwaysEscapes: false,
+  tripleQuotedStrings: false,
+  backtickBackslashEscapes: false,
+  dollarTags: true,
+  doubleQuoteBackslashEscapes: null,
+  singleQuoteBackslashEscapes: null,
+  rawStrings: false,
+  hintsAreCode: false,
+  lineCommentBackslashContinues: false,
+  lineCommentEndsAtCarriageReturn: false,
+  script: { blocks: "none", separatorLine: null, unit: "statement", terminatedStatements: [] },
+  trailingLimitClauses: [],
+  nonNumericRowBounds: [],
+  formatterLanguage: "sql",
+  confirmConfigKeys: null,
+  explainExecutesWithAnalyze: false,
+} satisfies GrammarFacts);
 
 describe("classifySelectPrefix", () => {
   test.each<[string, string]>([
@@ -20,7 +44,7 @@ describe("classifySelectPrefix", () => {
     ["a multi-line block comment", "/* one\n   two */ SELECT 1"],
     ["two adjacent block comments", "/*a*//*b*/SELECT 1"],
     ["comments and whitespace interleaved", "-- a\n  /* b */\n\t-- c\nSELECT 1"],
-    ["a MySQL hash line comment", "# note\nSELECT 1"],
+    ["a hash line comment", "# note\nSELECT 1"],
     ["lower case", "select 1"],
     ["mixed case", "SeLeCt 1"],
   ])("classifies %s as select", (_label, sql) => {
@@ -29,21 +53,20 @@ describe("classifySelectPrefix", () => {
 
   // The `#` case above is a DELIBERATE widening, not inherited behaviour: it arrived
   // when the query limiter needed the same comment tolerance (#275) and a leading `#`
-  // run became trivia in the shared reader for MySQL's and MariaDB's sake - which it
-  // still is on every dialect, because none can open a statement with one, and that
-  // is the one reading in the SDK's `leading-keyword.ts` the dialect does not
-  // decide (#300). It answered `null` here
-  // before, so all six strategies used to hide the Explain button for a `#`-annotated
-  // statement and now build one.
+  // run became trivia in the shared reader for the dialects that write a `#` line
+  // comment - which it still is on every dialect, because none can open a statement
+  // with one, and that is the one reading in the SDK's `leading-keyword.ts` the dialect
+  // does not decide (#300). It answered `null` here before, so a `#`-annotated statement
+  // used to be refused a plan and is now planned.
   //
-  // Accepted, because the widening cannot cost more than an error message. On MySQL
-  // and MariaDB a `#`-led statement is exactly as explainable as a `--`-led one. On the
-  // dialects that do NOT treat `#` as a comment, no statement can OPEN with one either,
-  // so what used to be a missing button becomes a button that surfaces the same syntax
-  // error the server would have raised for the unwrapped statement. No dialect gains a
-  // statement that runs when it should not - that policy lives in
-  // `hasDataModifyingStatement`, which scans the whole statement and is unaffected by
-  // what counts as trivia.
+  // Accepted, because the widening cannot cost more than an error message. On a dialect
+  // that writes a `#` line comment a `#`-led statement is exactly as explainable as a
+  // `--`-led one. On the dialects that do NOT treat `#` as a comment, no statement can
+  // OPEN with one either, so what used to be a refused plan becomes a plan request that
+  // surfaces the same syntax error the server would have raised for the unwrapped
+  // statement. No dialect gains a statement that runs when it should not - that policy
+  // lives in `hasDataModifyingStatement`, which scans the whole statement and is
+  // unaffected by what counts as trivia.
   test("classifies a hash-annotated CTE as with, so the write guard still screens it", () => {
     const sql = "# note\nWITH t AS (INSERT INTO probe(id) VALUES (42) RETURNING id) SELECT * FROM t";
 
@@ -52,8 +75,8 @@ describe("classifySelectPrefix", () => {
   });
 
   // Distinguished from `select` rather than collapsed into a boolean, because a WITH
-  // can carry a statement that writes and PostgreSQL's EXPLAIN executes what it
-  // explains. See postgres-json.ts.
+  // can carry a statement that writes and a dialect whose plan statement runs what it
+  // plans would perform that write.
   test.each<[string, string]>([
     ["a bare CTE", "WITH t AS (SELECT 1) SELECT * FROM t"],
     ["a CTE behind a comment", "-- lead\nWITH t AS (SELECT 1) SELECT * FROM t"],
@@ -86,24 +109,23 @@ describe("classifySelectPrefix", () => {
   });
 
   /**
-   * The classifier takes a grammar too, because one caller's EXPLAIN executes what it
-   * explains (#300).
+   * The classifier takes a grammar too, because a caller whose plan statement runs what
+   * it plans must read the statement as its engine does (#300).
    *
    * `classifySelectPrefix` is dialect-blind by default and stays that way: the shared
-   * reading is the flat one, and for five of the six strategies a misread comment costs
-   * at most a refused Explain button. PostgreSQL's is the exception — `EXPLAIN
-   * (ANALYZE, …)` runs the statement and that path skips the confirmation gate — so
-   * that strategy passes PostgreSQL's grammar, under which a nested comment is read
-   * whole and the statement below is seen for the write it is.
+   * reading is the flat one, and where the plan only describes a misread comment costs
+   * at most a refused plan. Where the plan statement runs the statement and skips the
+   * confirmation gate, the caller passes its engine's grammar, under which a nested
+   * comment is read whole and the statement below is seen for the write it is.
    */
   test("reads leading trivia under the grammar it is given", () => {
     const hiddenWrite = "/* a /* b */ SELECT 1 */ DELETE FROM users";
 
     expect(classifySelectPrefix(hiddenWrite)).toBe("select");
-    expect(classifySelectPrefix(hiddenWrite, POSTGRES_GRAMMAR)).toBeNull();
+    expect(classifySelectPrefix(hiddenWrite, NESTING_GRAMMAR)).toBeNull();
 
     const read = "/* a /* b */ x */ SELECT 1";
-    expect(classifySelectPrefix(read, POSTGRES_GRAMMAR)).toBe("select");
+    expect(classifySelectPrefix(read, NESTING_GRAMMAR)).toBe("select");
   });
 
   /**
@@ -161,11 +183,10 @@ describe("classifySelectPrefix", () => {
 });
 
 describe("hasDataModifyingStatement", () => {
-  // Exists for PostgreSQL alone, whose EXPLAIN (ANALYZE) executes what it explains, so
-  // a data-modifying CTE would be PERFORMED by a button that claims to describe.
-  // All four are real carriers. MERGE especially is not a defensive guess: live on
-  // PostgreSQL 18, `EXPLAIN (ANALYZE, FORMAT JSON) WITH t AS (MERGE INTO probe ...
-  // RETURNING id) SELECT * FROM t` really inserted the row.
+  // Exists for a dialect whose plan statement executes what it plans, so a
+  // data-modifying CTE would be PERFORMED by a request that claims to describe.
+  // All four are real carriers: a MERGE inside a WITH was measured to insert its row
+  // through such a plan statement, so it is no defensive guess.
   test.each<[string, string]>([
     ["an INSERT CTE", "WITH t AS (INSERT INTO probe(id) VALUES (1) RETURNING id) SELECT * FROM t"],
     ["an UPDATE CTE", "WITH t AS (UPDATE probe SET id = 1 RETURNING id) SELECT * FROM t"],
@@ -180,10 +201,10 @@ describe("hasDataModifyingStatement", () => {
     expect(hasDataModifyingStatement(sql)).toBe(true);
   });
 
-  // TRUNCATE is deliberately absent: it cannot ride inside a WITH at all (live,
-  // `WITH t AS (TRUNCATE probe) SELECT 1` is a SYNTAX error), and a statement leading
-  // with it never reaches this function because `classifySelectPrefix` already answers
-  // null for anything but SELECT or WITH. Same for the other DDL verbs.
+  // TRUNCATE is deliberately absent: it cannot ride inside a WITH at all (it is a
+  // syntax error there), and a statement leading with it never reaches this function
+  // because `classifySelectPrefix` already answers null for anything but SELECT or
+  // WITH. Same for the other DDL verbs.
   test.each<[string, string]>([
     ["TRUNCATE", "TRUNCATE probe"],
     ["DROP", "DROP TABLE probe"],
@@ -207,7 +228,7 @@ describe("hasDataModifyingStatement", () => {
   });
 
   // Documented over-reach: the scan is textual, so a keyword inside a string literal
-  // counts. That costs an Explain button on an unusual CTE and never performs a write,
+  // counts. That costs a refused plan on an unusual CTE and never performs a write,
   // which is the direction this has to err in.
   test("errs toward refusing when a keyword appears inside a string literal", () => {
     expect(hasDataModifyingStatement("WITH t AS (SELECT 'insert' AS x) SELECT * FROM t")).toBe(true);

@@ -1,7 +1,12 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { cellText, isRecord } from "./text-plan";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import {
+  isPlanRecord as isRecord,
+  type Plan,
+  type PlanNodeDraft,
+  planCellText as cellText,
+} from "@libredb/provider-sdk/plan";
 import { mysqlTextStrategy } from "./mysql-text";
-import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import type { ExplainStrategy } from "./types";
 
 /**
  * `EXPLAIN FORMAT=JSON` on the servers whose connect probe accepts it (issue #1389).
@@ -168,7 +173,9 @@ function asText(raw: unknown): Plan | null {
 export const mysqlJsonStrategy: ExplainStrategy = {
   format: "mysql-json",
   buildSql(sql) {
-    // MySQL's `EXPLAIN FORMAT=JSON` describes without running, so a CTE is safe to explain.
+    // MySQL's `EXPLAIN FORMAT=JSON` describes without running, so a CTE is safe to explain. A CTE and a SELECT
+    // behind a comment were both live-verified as accepted on MySQL 9 through this prefix, and so was a SELECT behind
+    // a `#` line comment, which the SDK's query prefix reader reads as trivia on every dialect.
     if (classifySelectPrefix(sql) === null) return null;
     return `EXPLAIN FORMAT=JSON ${sql}`;
   },

@@ -22,7 +22,7 @@
  *     close to free and it removes most of the risk class on its own, because the
  *     agent path REFUSES rather than truncates: an artifact exists only for a
  *     statement that provably came back inside the row, byte and time ceilings.
- *  2. **The plan reads as safe** by its format's own reading, with unknown resolving to risky — and
+ *  2. **The plan reads as safe** by its own verified reading, with unknown resolving to risky, and
  *     so does a plan the server could only PARTLY read, which is the same rule applied
  *     one step down (`uninterpretedStep`, #373).
  *  3. **The run measured that execution as quick** — `artifact.summary.elapsedMs`,
@@ -33,7 +33,6 @@
  * sees the statement sitting there has to be told that was the feature working.
  */
 
-import { getExplainStrategy } from "@/lib/explain";
 import type { AgentPlanSummary } from "./plan-summary";
 
 /**
@@ -54,7 +53,7 @@ import type { AgentPlanSummary } from "./plan-summary";
 export const AGENT_AUTO_EXECUTE_MAX_ELAPSED_MS = 2_000;
 
 /**
- * The planner-cost ceiling a costed reading (`ExplainAgentReading.costed`) is weighed against.
+ * The planner-cost ceiling a costed reading (`AgentPlanReading.costed`) is weighed against.
  *
  * Also a calibration, made on the engine whose costed reading was verified first. At the
  * default `seq_page_cost = 1.0` it corresponds to roughly 50 000 pages, about 400 MB of sequential reading — seconds, not minutes.
@@ -66,8 +65,11 @@ export const AGENT_AUTO_EXECUTE_MAX_PLAN_COST = 50_000;
 
 /** An estimating plan for the answer's statement, as the server read it. */
 export interface AgentAutoExecutePlan {
-  /** Which format's reading the summary came from. A format with no verified reading is risky. */
-  readonly format: string | undefined;
+  /**
+   * Whether the reading the summary came from is costed (`AgentPlanReading.costed`), absent where that reading is
+   * unverified (`agentPlanReading` in ./plan-summary.ts). A plan whose reading is unverified is risky.
+   */
+  readonly costed?: boolean;
   readonly summary: AgentPlanSummary;
 }
 
@@ -95,10 +97,10 @@ export type AgentAutoExecuteDecision =
     };
 
 /**
- * Condition 2, per format.
+ * Condition 2, per reading.
  *
- * A format is weighed only through its explain strategy's `agentReading`
- * (`src/lib/explain/<format>.ts`), and a format whose strategy carries none is
+ * A plan is weighed only through the verified reading `agentPlanReading` resolves for
+ * it, and a plan whose reading is unverified is
  * risky — the same fail-closed posture `summarisePlan` takes, and for the same
  * reason: applying one engine's rule to another's grammar would be a claim about a
  * plan nobody has looked at. The reading says which of two rules applies through its
@@ -164,9 +166,8 @@ type PlanRefusal =
 function planRefusal(plan: AgentAutoExecutePlan | undefined): PlanRefusal | null {
   if (plan === undefined) return "no-plan";
   if (plan.summary.uninterpretedStep === true) return "unreadable-step";
-  const reading = getExplainStrategy(plan.format)?.agentReading;
-  if (reading === undefined) return "unverified-dialect";
-  if (reading.costed) {
+  if (plan.costed === undefined) return "unverified-dialect";
+  if (plan.costed) {
     if (plan.summary.access === "unknown") return "unreadable-access";
     if (plan.summary.access !== "index" && plan.summary.access !== "mixed") return "reads-whole-table";
     if (plan.summary.estimatedCost === undefined) return "no-estimate";

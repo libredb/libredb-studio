@@ -1,12 +1,20 @@
-import { classifySelectPrefix } from "./select-prefix";
-import { buildTree, cellText, isRecord, type PlanLine, withRoot } from "./text-plan";
-import { type Plan, type ExplainStrategy, type PlanNodeDraft } from "./types";
+import { classifySelectPrefix } from "@libredb/provider-sdk/sql";
+import {
+  buildPlanTree as buildTree,
+  isPlanRecord as isRecord,
+  type Plan,
+  type PlanLine,
+  type PlanNodeDraft,
+  planCellText as cellText,
+  withPlanRoot as withRoot,
+} from "@libredb/provider-sdk/plan";
+import type { ExplainStrategy } from "./types";
 
 const PHYSICAL_PLAN = "== Physical Plan ==";
 
 /**
  * The leading run that means "deeper": spaces and the glyphs Spark draws its trees with, `+-`, `:-`, `:` and `|`.
- * `text-plan.ts`'s `INDENT` is not reused: it covers the box glyphs other engines draw, not these.
+ * The SDK's `PLAN_INDENT` is not reused: it covers the box glyphs other engines draw, not these.
  */
 const TREE_PREFIX = /^(?: |:-|\+-|:|\|)*/;
 

@@ -18,11 +18,13 @@
  *    plan carries no cost and no row estimate at all, so both are absent here. A zero would read as "free"; a guess
  *    would read as a measurement.
  *  - **An unverified dialect is `unknown`, not read by another engine's rule.**
- *    A format is read only by its own explain strategy's `agentReading`
+ *    A plan is read only by the reading `agentPlanReading` resolves: a format Studio
+ *    holds an explain strategy for by that strategy's `agentReading`
  *    (`src/lib/explain/<format>.ts`), which it carries once its reader has been
- *    verified against that engine's grammar. Applying one format's rule to another
- *    engine's grammar would be a claim about a plan nobody has looked at, and the
- *    same fail-closed argument `composed-sql.ts` makes for refusing to compose one.
+ *    verified against that engine's grammar, and any other format by the plan reading
+ *    the engine's agent overlay declares (`planReading`). Applying one format's rule
+ *    to another engine's grammar would be a claim about a plan nobody has looked at,
+ *    and the same fail-closed argument `composed-sql.ts` makes for refusing to compose one.
  *
  * These are ESTIMATES throughout, and that is not a limitation to be worked around:
  * the executing form of EXPLAIN runs the statement, so it is default-denied
@@ -31,21 +33,49 @@
  */
 
 import { getExplainStrategy } from "@/lib/explain";
-import type { AgentPlanSummary } from "@/lib/explain/plan-access";
+import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
+import type { AgentPlanReading } from "./languages/pack";
+import { engineServerDialect } from "./package-dialect";
 
-export type { AgentPlanAccess, AgentPlanSummary } from "@/lib/explain/plan-access";
+export type { AgentPlanAccess, AgentPlanSummary } from "@libredb/provider-sdk/agent";
+
+/**
+ * The reading a run on engine `engineId`, whose connection states the explain format `format`, weighs its estimating
+ * plans by. Server only.
+ *
+ * - `"unverified"` where the connection states no explain format, whatever the engine's overlay declares: a record that
+ *   withholds the plan has no plan to read.
+ * - For a format Studio holds an explain strategy for, that strategy's `agentReading`, or `"unverified"` where it
+ *   carries none, a text plan among them; the engine's record is not read.
+ * - For any other format, the plan reading the engine's agent overlay declares, composed in its dialect
+ *   (`engineServerDialect`), which is `"unverified"` where it declares none.
+ *
+ * So this seam names no format and no engine.
+ *
+ * @throws {UnknownProviderError | ProviderUnavailableError} For a format Studio holds no strategy for, on an id the
+ *   server's engine catalog serves no record of, as `engineServerDialect` refuses it.
+ */
+export function agentPlanReading(engineId: string, format: string | undefined): AgentPlanReading | "unverified" {
+  if (format === undefined) return "unverified";
+  const strategy = getExplainStrategy(format);
+  if (strategy !== null) return strategy.agentReading ?? "unverified";
+  return engineServerDialect(engineId).planReading;
+}
 
 /**
  * Reads an estimating plan into the small structural summary a before/after
- * comparison is made of. Never throws: the upstream extractor is an unchecked cast,
- * so anything an engine or a driver produced has to arrive somewhere.
+ * comparison is made of, by `reading`, the one `agentPlanReading` resolved. The rows
+ * are an unchecked cast upstream, so anything an engine or a driver produced has to
+ * arrive somewhere: a strategy's reading never throws, and a package's summary that
+ * fails answers `unknown` (`readPackagePlanSummary`).
  *
- * The reading is the format's own (`ExplainStrategy.agentReading`), so this seam names
- * no format and no engine. A format whose strategy carries none, a text plan among
- * them, is `{ access: "unknown" }`: a text plan carries no field this layer can read,
- * and the fail-closed answer is the honest one rather than a guess.
+ * An unverified reading is `{ access: "unknown" }`: a plan nobody verified a reader
+ * for carries no field this layer can read, and the fail-closed answer is the honest
+ * one rather than a guess.
  */
-export function summarisePlan(format: string | undefined, rows: readonly Record<string, unknown>[]): AgentPlanSummary {
-  const reading = getExplainStrategy(format)?.agentReading;
-  return reading === undefined ? { access: "unknown" } : reading.summarise(rows);
+export function summarisePlan(
+  reading: AgentPlanReading | "unverified",
+  rows: readonly Record<string, unknown>[],
+): AgentPlanSummary {
+  return reading === "unverified" ? { access: "unknown" } : reading.summarise(rows);
 }

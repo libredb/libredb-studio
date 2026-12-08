@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { clickhouseJsonStrategy } from "@/lib/explain/clickhouse-json";
-import type { PlanNode } from "@/lib/explain/types";
+import type { PlanNode } from "@libredb/provider-sdk/plan";
 import {
   grammarDeclaring,
   SELECT_BEHIND_A_FLAT_COMMENT,
@@ -199,9 +199,9 @@ describe("clickhouseJsonStrategy", () => {
   // equivalent to build. Returning null instead would kill the Explain button
   // outright: the direct action always builds with mode "analyze"
   // (`useQueryExecution` in use-query-execution.ts) and refuses the run when the strategy declines.
-  // sqlite-queryplan.ts and couchbase-json.ts return the estimate for both modes
-  // for the same reason.
-  test("buildSql returns the estimate plan in analyze mode, matching the SQLite and Couchbase strategies", () => {
+  // SQLite's package (its src/plan.ts) and couchbase-json.ts return the estimate for
+  // both modes for the same reason.
+  test("buildSql returns the estimate plan in analyze mode, matching SQLite's package and the Couchbase strategy", () => {
     expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT id FROM users",
     );

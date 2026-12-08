@@ -51,7 +51,7 @@ import {
   VECTOR_RESULT_VECTOR_COLUMNS,
   vectorResultRow,
 } from "../../../helpers/package-vector-result";
-import { ownLanguagePlanFormat, withHostPaging, withPlan } from "../../../helpers/package-catalog";
+import { plantedPlanFormat, withHostPaging, withPlan } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
 
@@ -756,10 +756,11 @@ describe("the console target's run forms", () => {
     const unplanned = entryOf(plantedSqlEngine().record);
     expect(entryConsoleTarget(unplanned, connection).explainSupport()).toEqual({ supportsExplain: false });
     expect(unplanned.running).toBe(0);
-    const planned = entryOf(plantedSqlEngine({ edit: withPlan() }).record);
+    const format = plantedPlanFormat();
+    const planned = entryOf(plantedSqlEngine({ edit: withPlan(format) }).record);
     expect(entryConsoleTarget(planned, connection).explainSupport()).toEqual({
       supportsExplain: true,
-      explainFormat: ownLanguagePlanFormat(),
+      explainFormat: format,
     });
     expect(planned.running).toBe(0);
   });

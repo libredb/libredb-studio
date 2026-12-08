@@ -51,17 +51,16 @@ import {
 } from "../../helpers/package-session-fixture";
 import {
   ACME_LANGUAGE_DATA,
-  ownLanguagePlanFormat,
-  planByRequestFormat,
+  PLANTED_PLAN_FUNCTIONS,
+  plantedPlanFormat,
   withBlockComments,
   withHostPaging,
   withPlan,
+  withPlanByRequest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
+import { planRowsStrategy } from "@/lib/explain/plan-rows";
 import { PLAN_BY_REQUEST_REFUSAL } from "@/lib/api/run-confirmation";
-import type { ExplainFormat } from "@/lib/db/types";
-import type { ExplainStrategy } from "@/lib/explain";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
@@ -229,7 +228,11 @@ const NOSQL_PACKAGE: SessionPackage = {
   },
 };
 
-/** A package whose engine declares a plan in a format of its own language, its grammar reviewed by its row. */
+/**
+ * A package whose engine declares a plan in a format of its own, its statement built and its plan drawn by the
+ * functions its table serves (`PLANTED_PLAN_FUNCTIONS`, through the hooks `hooksFor` sets), its grammar reviewed by its
+ * row.
+ */
 const PLAN_PACKAGE: SessionPackage = { name: "acme-q-plan", engine: PLAN, honours: ["params"], edit: withPlan() };
 /** The same, on an engine whose record states that Studio writes its pages. */
 const PLAN_PAGED_PACKAGE: SessionPackage = {
@@ -275,29 +278,23 @@ const PLAN_REQUEST_PACKAGE: SessionPackage = {
   name: "acme-q-planrequest",
   engine: PLAN_REQUEST,
   honours: ["plan"],
-  edit: (engine) => withPlan(planByRequestFormat())(engine),
+  edit: withPlanByRequest(),
 };
 /** A plan asked by request, on an engine whose execute does not honour plan. */
 const PLAN_UNHONOURED_PACKAGE: SessionPackage = {
   name: "acme-q-planunhonoured",
   engine: PLAN_UNHONOURED,
-  edit: (engine) => withPlan(planByRequestFormat())(engine),
+  edit: withPlanByRequest(),
 };
-/** The second explain format Studio holds whose statement is the engine's own, found at run time. */
-function alternativePlanFormat(): ExplainFormat {
-  const format = EXPLAIN_FORMATS.find(
-    (name) => name !== ownLanguagePlanFormat() && getExplainStrategy(name)?.planByRequest !== true,
-  );
-  if (format === undefined) throw new Error("Studio holds one explain format whose statement is the engine's own");
-  return format;
-}
+/** The second explain format of PLAN_MEASURED's own, which a session of it may state it measured at open. */
+const ALTERNATIVE_PLAN_FORMAT = plantedPlanFormat();
 /** A plan, and a second format a session of the engine may state it measured at open, its grammar reviewed by its row. */
 const PLAN_MEASURED_PACKAGE: SessionPackage = {
   name: "acme-q-planmeasured",
   engine: PLAN_MEASURED,
   edit: (engine) => {
     withPlan()(engine);
-    (engine.editor as Record<string, unknown>).explainFormatAlternatives = [alternativePlanFormat()];
+    (engine.editor as Record<string, unknown>).explainFormatAlternatives = [ALTERNATIVE_PLAN_FORMAT];
   },
 };
 /** A plan, on an engine whose execute serves only the read-only statement session. */
@@ -458,13 +455,17 @@ function source(rows: unknown[][], columns: readonly Column[] = COLUMNS) {
   };
 }
 
-/** Hooks for `engine`'s package that open, answer `rows` to every execute and close; `execute` replaces the answer. */
+/**
+ * Hooks for `engine`'s package that open, answer `rows` to every execute and close; `execute` replaces the answer. The
+ * plan functions of a package that names them (`withPlan`) are the planted ones, unrecorded, or those `plan` names.
+ */
 function hooksFor(
   engine: string,
   options: {
     execute?: (...args: unknown[]) => Promise<unknown>;
     cancel?: (...args: unknown[]) => unknown;
     endScope?: (...args: unknown[]) => unknown;
+    plan?: Partial<Record<keyof typeof PLANTED_PLAN_FUNCTIONS, (...args: unknown[]) => unknown>>;
   } = {},
 ): Seen {
   const seen: Seen = { calls: [] };
@@ -475,6 +476,8 @@ function hooksFor(
       return answer(...args);
     };
   setHooks(engine, {
+    ...(PLANTED_PLAN_FUNCTIONS as unknown as Record<string, (...args: unknown[]) => unknown>),
+    ...options.plan,
     open: push("open", () => Promise.resolve({ handle: { session: randomUUID() } })),
     close: push("close", () => Promise.resolve()),
     health: push("health", () => Promise.resolve({})),
@@ -1828,22 +1831,17 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
   const executeRequests = (seen: Seen) =>
     seen.calls.filter(({ name }) => name === "execute").map(({ args }) => args[1]);
 
-  /** The statement the declared format's strategy builds of `sql` in `mode` under `engine`'s record's grammar. */
-  const planOf = (engine: string, sql: string, mode: "estimate" | "analyze") => {
-    const grammar = engines.get(engine)?.statementGrammar;
-    const strategy = getExplainStrategy(ownLanguagePlanFormat());
-    if (grammar === undefined || grammar === null || strategy === null) throw new Error(`${engine} holds no grammar`);
-    return strategy.buildSql(sql, mode, grammar);
-  };
+  /** The statement the planted statement function builds of `sql`, in every mode. */
+  const planOf = (sql: string) => `EXPLAIN ${sql}`;
 
-  /** The plan `format`'s strategy draws from `rows`, as the response carries them. */
-  const drawnPlan = (format: ExplainFormat, rows: unknown) => {
-    const strategy = getExplainStrategy(format);
-    if (strategy === null) throw new Error(`Studio holds no strategy for ${format}`);
-    return strategy.toPlan(strategy.extractPlan({ rows: rows as Record<string, unknown>[] }));
-  };
+  /** The plan the planted renderer draws from `rows`, as the response carries them. */
+  const drawnPlan = (rows: unknown) => ({ root: { label: "Planted plan", children: [] }, raw: rows });
 
-  test("a package engine's plan is the declared format's statement, sent through execute", async () => {
+  /** The plan Studio's neutral row drawing draws from `rows`, for an engine that names no renderer. */
+  const rowsPlan = (rows: unknown) =>
+    planRowsStrategy.toPlan(planRowsStrategy.extractPlan({ rows: rows as Record<string, unknown>[] }));
+
+  test("a package engine's plan is the statement its declared function builds, sent through execute", async () => {
     for (const engine of [PLAN, PLAN_PAGED]) {
       for (const mode of ["estimate", "analyze"] as const) {
         const seen = hooksFor(engine);
@@ -1859,14 +1857,14 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
         expect([engine, mode, status]).toEqual([engine, mode, 200]);
         // The built statement as built, every row as its page, and nothing else of a page.
         expect(executeRequests(seen)).toEqual([
-          { statement: planOf(engine, "SELECT * FROM t", mode), page: { unlimited: true }, runId: queryId },
+          { statement: planOf("SELECT * FROM t"), page: { unlimited: true }, runId: queryId },
         ]);
         expect(body.rows).toEqual([
           { key: "alpha", value: 1 },
           { key: "beta", value: "two" },
         ]);
-        // The plan drawn on the server from those rows, and no format named beside it.
-        expect(body.plan).toEqual(drawnPlan(ownLanguagePlanFormat(), body.rows));
+        // The plan drawn on the server from those rows by the engine's renderer, and no format named beside it.
+        expect(body.plan).toEqual(drawnPlan(body.rows));
         expect("explainFormat" in body).toBe(false);
         expect(body.pagination).toMatchObject({ hasMore: false, offset: 0 });
         // The gate was asked once and answered the run, with no confirmation.
@@ -1889,7 +1887,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     expect(withParams.status).toBe(200);
     expect(executeRequests(bound)).toEqual([
       {
-        statement: planOf(PLAN, "SELECT * FROM t WHERE k = $1", "estimate"),
+        statement: planOf("SELECT * FROM t WHERE k = $1"),
         page: { unlimited: true },
         params: ["alpha"],
       },
@@ -1922,12 +1920,19 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
 
   test("an explain is built in the format the session stated at open, and a session that withdrew Explain is refused", async () => {
     const grammar = engines.get(PLAN_MEASURED)?.statementGrammar;
-    const strategy = getExplainStrategy(alternativePlanFormat());
-    if (grammar === undefined || grammar === null || strategy === null) throw new Error("the engine holds no grammar");
+    if (grammar === undefined || grammar === null) throw new Error("the engine holds no grammar");
     const opening = (explain: string | null) => {
       const seen = hooksFor(PLAN_MEASURED);
       const hooks = { calls: seen.calls };
+      const recorded =
+        (name: keyof typeof PLANTED_PLAN_FUNCTIONS) =>
+        (...args: unknown[]) => {
+          hooks.calls.push({ name, args });
+          return Reflect.apply(PLANTED_PLAN_FUNCTIONS[name], undefined, args);
+        };
       setHooks(PLAN_MEASURED, {
+        plantedPlanStatement: recorded("plantedPlanStatement"),
+        plantedPlanRender: recorded("plantedPlanRender"),
         open: () => {
           hooks.calls.push({ name: "open", args: [] });
           return Promise.resolve({ handle: { session: randomUUID() }, refine: { explain } });
@@ -1947,19 +1952,26 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
       return seen;
     };
 
-    const measured = opening(alternativePlanFormat());
+    const measured = opening(ALTERNATIVE_PLAN_FORMAT);
     const { status, body } = await post({
       connection: connectionOf(PLAN_MEASURED),
       sql: "SELECT * FROM t",
       explain: { mode: "analyze" },
     });
     expect(status).toBe(200);
-    // Drawn by the format the session stated, which the response no longer names.
-    expect(body.plan).toEqual(drawnPlan(alternativePlanFormat(), body.rows));
+    // Drawn in the format the session stated, which the response no longer names.
+    expect(body.plan).toEqual(drawnPlan(body.rows));
     expect("explainFormat" in body).toBe(false);
-    const built = strategy.buildSql("SELECT * FROM t", "analyze", grammar);
-    if (built === null) throw new Error("the stated format declines SELECT * FROM t");
-    expect(executeRequests(measured).map((request) => (request as { statement: string }).statement)).toEqual([built]);
+    expect(executeRequests(measured).map((request) => (request as { statement: string }).statement)).toEqual([
+      planOf("SELECT * FROM t"),
+    ]);
+    // A session that states an alternative format is handed that format: the statement function and the renderer are
+    // each called with it, the statement with the mode and the engine record's grammar.
+    const planCalls = measured.calls.filter(({ name }) => name.startsWith("plantedPlan"));
+    expect(planCalls).toEqual([
+      { name: "plantedPlanStatement", args: [ALTERNATIVE_PLAN_FORMAT, "SELECT * FROM t", "analyze", grammar] },
+      { name: "plantedPlanRender", args: [ALTERNATIVE_PLAN_FORMAT, body.rows] },
+    ]);
 
     const withdrawn = opening(null);
     const refused = await post({
@@ -1991,7 +2003,8 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
         { key: "alpha", value: 1 },
         { key: "beta", value: "two" },
       ]);
-      expect(body.plan).toEqual(drawnPlan(planByRequestFormat(), body.rows));
+      // No renderer named: the rows are drawn by Studio's neutral row drawing.
+      expect(body.plan).toEqual(rowsPlan(body.rows));
       expect("explainFormat" in body).toBe(false);
     }
   });
@@ -2081,9 +2094,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
         explain: { mode: "estimate" },
       });
       expect([engine, noted.status]).toEqual([engine, 200]);
-      expect(executeRequests(seen)).toEqual([
-        { statement: planOf(engine, "SELECT 1; -- note", "estimate"), page: { unlimited: true } },
-      ]);
+      expect(executeRequests(seen)).toEqual([{ statement: planOf("SELECT 1; -- note"), page: { unlimited: true } }]);
     }
 
     // One statement where block comments nest, two where they are flat: each engine is counted under its own grammar.
@@ -2091,9 +2102,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     const nesting = hooksFor(PLAN_NESTING);
     const one = await post({ connection: connectionOf(PLAN_NESTING), sql: nested, explain: { mode: "estimate" } });
     expect(one.status).toBe(200);
-    expect(executeRequests(nesting)).toEqual([
-      { statement: planOf(PLAN_NESTING, nested, "estimate"), page: { unlimited: true } },
-    ]);
+    expect(executeRequests(nesting)).toEqual([{ statement: planOf(nested), page: { unlimited: true } }]);
     const flat = hooksFor(PLAN);
     const two = await post({ connection: connectionOf(PLAN), sql: nested, explain: { mode: "estimate" } });
     expect([two.status, two.body.error]).toEqual([400, "Only a single statement can be explained"]);
@@ -2117,48 +2126,88 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     }
   });
 
-  test("a statement the engine's builder declines is answered 400 PLAN_DECLINED with its sentence, and nothing is sent", async () => {
-    // The builder declines a text that passes the screen, and words why: planted on the held strategy for this case.
-    const strategy: ExplainStrategy = getExplainStrategy(ownLanguagePlanFormat()) as ExplainStrategy;
-    expect(strategy.declineReason).toBeUndefined();
+  test("a statement the engine's function declines is answered 400 PLAN_DECLINED with its sentence, and nothing is sent", async () => {
+    // The function declines a text that passes the screen, and words why, or says nothing.
     const sentence = `declined ${randomUUID()}`;
-    const build = spyOn(strategy, "buildSql").mockReturnValue(null);
-    strategy.declineReason = () => sentence;
-    try {
+    for (const [declined, reason] of [
+      [sentence, sentence],
+      [null, null],
+    ] as const) {
       for (const mode of ["estimate", "analyze"] as const) {
-        const seen = hooksFor(PLAN);
+        const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: () => ({ declined }) } });
         const { status, body } = await post({ connection: connectionOf(PLAN), sql: "SELECT 1", explain: { mode } });
-        expect([mode, status, body]).toEqual([mode, 400, { error: sentence, code: "PLAN_DECLINED", reason: sentence }]);
+        expect([mode, status, body]).toEqual([
+          mode,
+          400,
+          { error: reason ?? "Only SELECT statements can be explained", code: "PLAN_DECLINED", reason },
+        ]);
         expect(executeRequests(seen)).toEqual([]);
       }
-    } finally {
-      build.mockRestore();
-      delete strategy.declineReason;
     }
+    hooksFor(PLAN);
   });
 
-  test("a built statement that is two statements, leads with another word, or adds more than 256 bytes to the statement, ends the request and sends nothing", async () => {
-    const strategy = getExplainStrategy(ownLanguagePlanFormat());
-    if (strategy === null) throw new Error("Studio holds no format whose statement is the engine's own");
-    for (const built of [
-      "EXPLAIN SELECT 1; DELETE FROM t",
-      "DELETE FROM t",
-      `EXPLAIN SELECT 1 ${"-- padding\n".repeat(30)}`,
-    ]) {
-      const build = spyOn(strategy, "buildSql").mockReturnValue(built);
-      try {
-        const seen = hooksFor(PLAN);
-        // oxlint-disable-next-line no-await-in-loop -- each built statement is its own request, one after another.
+  test("a built statement that is two statements, leads with another word, or adds more than 256 bytes to the statement, ends the request and sends nothing, as does a function that throws", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const answers: [string, () => unknown][] = [
+        ["two statements", () => ({ statement: "EXPLAIN SELECT 1; DELETE FROM t" })],
+        ["another word", () => ({ statement: "DELETE FROM t" })],
+        ["more than the bound", () => ({ statement: `EXPLAIN SELECT 1 ${"-- padding\n".repeat(30)}` })],
+        [
+          "a throw",
+          () => {
+            throw new Error(`planted ${randomUUID()}`);
+          },
+        ],
+        [
+          "a composed SQL reason code",
+          () => {
+            throw Object.assign(new Error("planted"), { reasonCode: "INVALID_STATEMENT" });
+          },
+        ],
+      ];
+      for (const [label, answer] of answers) {
+        const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: answer } });
         const { status } = await post({
           connection: connectionOf(PLAN),
           sql: "SELECT 1",
           explain: { mode: "estimate" },
         });
-        expect([built, status]).toEqual([built, 500]);
-        expect(executeRequests(seen)).toEqual([]);
-      } finally {
-        build.mockRestore();
+        expect([label, status]).toEqual([label, 500]);
+        expect([label, executeRequests(seen)]).toEqual([label, []]);
       }
+    } finally {
+      error.mockRestore();
+      hooksFor(PLAN);
+    }
+  });
+
+  test("a renderer that fails answers the rows and no plan", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const answer of [
+        () => {
+          throw new Error(`planted ${randomUUID()}`);
+        },
+        () => ({ root: { label: "no children" }, raw: [] }),
+      ]) {
+        hooksFor(PLAN, { plan: { plantedPlanRender: answer } });
+        const { status, body } = await post({
+          connection: connectionOf(PLAN),
+          sql: "SELECT * FROM t",
+          explain: { mode: "estimate" },
+        });
+        expect(status).toBe(200);
+        expect(body.rows).toEqual([
+          { key: "alpha", value: 1 },
+          { key: "beta", value: "two" },
+        ]);
+        expect(body.plan).toBeNull();
+      }
+    } finally {
+      error.mockRestore();
+      hooksFor(PLAN);
     }
   });
 });

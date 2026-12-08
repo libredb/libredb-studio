@@ -1,9 +1,20 @@
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import { classifySelectPrefix, hasDataModifyingStatement } from "./select-prefix";
+import {
+  type AgentPlanSummary,
+  type PlanAccessTally as AccessTally,
+  planAccessOf as accessOf,
+  reportedPlanNumber as reportedNumber,
+} from "@libredb/provider-sdk/agent";
+import {
+  formatPlanNumber as formatNumber,
+  formatPlanTime as formatTime,
+  type Plan,
+  type PlanCosting,
+  type PlanNode,
+  type PlanNodeRole,
+} from "@libredb/provider-sdk/plan";
+import { classifySelectPrefix, hasDataModifyingStatement, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isRecord } from "@/lib/is-record";
-import { type AccessTally, type AgentPlanSummary, accessOf, reportedNumber } from "./plan-access";
-import { formatPlanNumber as formatNumber, formatPlanTime as formatTime } from "./format";
-import type { ExplainAgentReading, ExplainStrategy, Plan, PlanCosting, PlanNode, PlanNodeRole } from "./types";
+import type { ExplainAgentReading, ExplainStrategy } from "./types";
 
 /**
  * The one strategy that cannot simply take the shared classification, because it is
@@ -16,6 +27,14 @@ import type { ExplainAgentReading, ExplainStrategy, Plan, PlanCosting, PlanNode,
  *       WITH t AS (INSERT INTO probe(id) VALUES (42) RETURNING id) SELECT * FROM t
  *
  *     -> 0 rows in the table before, 1 row (42) after. Explaining performed the insert.
+ *
+ * The SDK's write screen, `hasDataModifyingStatement`, names exactly the four keywords
+ * that can carry such a write, each measured here on PostgreSQL 18: `MERGE` is a real
+ * carrier, since `EXPLAIN (ANALYZE, FORMAT JSON) WITH t AS (MERGE INTO probe ...
+ * RETURNING id) SELECT * FROM t` really inserted the row; `TRUNCATE` cannot be one,
+ * since `WITH t AS (TRUNCATE probe) SELECT 1` is a syntax error. A CTE and a SELECT
+ * behind a comment are both accepted through this prefix, live-verified on the same
+ * server.
  *
  * So a `WITH` is explainable here only when nothing in it writes. A statement leading
  * with `SELECT` needs no such screen and deliberately does not get one: PostgreSQL

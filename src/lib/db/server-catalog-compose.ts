@@ -61,7 +61,8 @@
  * `statementLanguageRow` in ./statement-language-row, and holds the composed data itself by reference, reads its
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
  * projection (`projectClientFacts`, through its composer `clientFactsOf`), how its plan is asked read of its declared
- * explain format by the strategy Studio holds for it (`heldPlanOffer` in src/lib/explain), composes its SQL
+ * explain format by the strategy the registry holds for it, and by its declared plan otherwise (`formatPlanOffer` in
+ * src/lib/plan/server-plan.ts), composes its SQL
  * writing from the shared SQL writing functions its declaration names, or Studio's standard row where it takes that by
  * name (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
@@ -125,12 +126,13 @@ import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
 import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
-import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import { logger } from "@/lib/logger";
+import { formatPlanOffer } from "@/lib/plan/server-plan";
 import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { composeDeclaredFieldRoles } from "./declared-field-roles";
 import {
+  type ComposedEditorPlan,
   composeEditorFacts,
   dialectEntryOf,
   projectCatalog,
@@ -227,8 +229,8 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
 /**
  * Why Studio offers a package engine that declares an explain format no plan, as the composition's log line names it:
  * no register row reviewed the grammar it declares, Studio reads its text as not SQL, its format is planned by request
- * (`ExplainStrategy.planByRequest`) and its console execute does not honour the request field `plan`, or the formats
- * it declares mix a plan Studio builds and a plan asked by request.
+ * (`PlanOffer.asked`, `formatPlanOffer`) and its console execute does not honour the request field `plan`, or the
+ * formats it declares mix a plan Studio builds and a plan asked by request.
  */
 const PLAN_WITHHELD_REASONS = Object.freeze({
   unreviewed: "no register row reviewed the grammar it declares",
@@ -241,42 +243,34 @@ const PLAN_WITHHELD_REASONS = Object.freeze({
  * Whether Studio offers a plan of a package engine's statement (docs/providers/CONTRACT.md, clause M-48), and where an
  * engine that declares a format is withheld one for a reason an operator can read, that reason. `formats` are the
  * explain formats the engine declares (`declaredExplainFormats`: its explain format, then the other formats a session may
- * state it measured), each planned the same way, by Studio or by request, or the plan is withheld; an engine that
+ * state it measured), each planned the same way, by a built statement or by request, as `formatPlanOffer` reads each
+ * of them and `plan`, the engine's composed declaration (the registry's strategy for a format it holds, and the
+ * engine's `editor.plan.statement` otherwise), or the plan is withheld; an engine that
  * declares none, or whose execute serves only the read-only statement session (`editorStatements` false, clause C-118),
  * is withheld one with no reason to log: the first states none, and the second's editor statements are refused by name
  * before any open.
  *
- * A format Studio builds (no `planByRequest`) is offered where `grants` say a register row reviewed the grammar the
- * engine declares and that Studio reads its text as SQL: the statement the route sends is the format's strategy's,
- * built under the engine's statement grammar and counted as one statement under it (`POST /api/db/query`), so the
- * grammar a register row reviewed is the one every plan of the engine is read under.
+ * A format whose plan is a built statement is offered where `grants` say a register row reviewed the grammar the
+ * engine declares and that Studio reads its text as SQL: the statement the route sends is the format's strategy's or
+ * the engine's plan statement function's, built under the engine's statement grammar and counted as one statement
+ * under it (`POST /api/db/query`), so the grammar a register row reviewed is the one every plan of the engine is read
+ * under.
  *
- * A format planned by request (`planByRequest`) is offered where `honoursPlan`, its console execute honouring the
+ * A format planned by request is offered where `honoursPlan`, its console execute honouring the
  * request field `plan`, and where a register row reviewed the grammar or the statement language data the run gate reads
  * the statement under (`grants.reviewedGrammar` or `grants.reviewedLanguage`), whatever Studio reads of its text: the
  * route sends the editor's statement unchanged with `plan`, and only one the run gate admits without asking
  * (`gateRun`'s plan rule in src/lib/api/run-confirmation.ts), which no statement is under a reading no row reviewed.
- *
- * @throws {Error} A host defect, naming the engine, for a declared format Studio holds no explain strategy for, which
- * admission refuses.
  */
 function packagePlanOffer(
-  id: string,
   formats: readonly string[],
+  plan: ComposedEditorPlan,
   grants: EngineGrants,
   editorStatements: boolean,
   honoursPlan: boolean,
 ): { readonly offered: boolean; readonly withheld: string | null } {
   if (formats.length === 0 || !editorStatements) return { offered: false, withheld: null };
-  const byRequest = formats.map((format) => {
-    const strategy = getExplainStrategy(EXPLAIN_FORMATS.find((candidate) => candidate === format));
-    if (strategy === null) {
-      throw new Error(
-        `composeServerCatalog: the engine ${id} declares an explain format Studio holds no explain strategy for, which admission refuses`,
-      );
-    }
-    return strategy.planByRequest === true;
-  });
+  const byRequest = formats.map((format) => formatPlanOffer(format, plan).asked === "request");
   if (byRequest.some((planned) => planned !== byRequest[0])) {
     return { offered: false, withheld: PLAN_WITHHELD_REASONS.mixedFormats };
   }
@@ -900,7 +894,7 @@ export function composeServerCatalog(
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
   const forms = projectConnectionForms(declarations);
-  const clientFacts = projectClientFacts(declarations, heldPlanOffer, HELD_LANGUAGE_IDS);
+  const clientFacts = projectClientFacts(declarations, formatPlanOffer, HELD_LANGUAGE_IDS);
   const engines = new Map<string, EngineRecord>();
   for (const claim of claims) {
     const { pkg, engine } = claim;
@@ -940,8 +934,8 @@ export function composeServerCatalog(
     // withheld one.
     const explainFormats = declaredExplainFormats(engine.editor);
     const plan = packagePlanOffer(
-      id,
       explainFormats,
+      composeEditorFacts(engine.editor).plan,
       grants,
       executeServesEditor(calls),
       calls.console.execute.honours.includes("plan"),

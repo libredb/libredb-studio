@@ -262,7 +262,8 @@ async function outcome(pkg: VerifiedPackage, validator?: ManifestValidator): Pro
 /** The members of a manifest's engine the held-names cases change. */
 interface EngineOf {
   editor: {
-    explainFormat: string | null;
+    explainFormat?: string;
+    explainFormatAlternatives?: string[];
     dialect: Record<string, unknown> | null;
     language: { queryLanguage: string; monacoId: string };
   };
@@ -758,11 +759,10 @@ describe("before the import", () => {
     );
   });
 
-  test("admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer", async () => {
+  test("admission refuses a declared Monaco language, formatter language or query language Studio does not hold, by name at its pointer", async () => {
     // Each name is of its member's form and generated, so it is no engine id and no name Studio holds.
     const unheld = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const cases: [(engine: EngineOf, name: string) => void, string][] = [
-      [(engine, name) => (engine.editor.explainFormat = name), "/engines/0/editor/explainFormat"],
       [(engine, name) => (engine.editor.language.queryLanguage = name), "/engines/0/editor/language/queryLanguage"],
       [(engine, name) => (engine.editor.language.monacoId = name), "/engines/0/editor/language/monacoId"],
       [
@@ -793,16 +793,29 @@ describe("before the import", () => {
     const own = names();
     const manifest = manifestFor(own.id);
     engineOf(manifest).editor.language.monacoId = unheld();
-    engineOf(manifest).editor.explainFormat = unheld();
+    engineOf(manifest).editor.language.queryLanguage = unheld();
     const written = write({ name: own.name, id: own.id, manifest });
     const refusal = refusalOf(await admit(verified(written)));
     expect([refusal.code, refusal.rule, refusal.pointer, refusal.more]).toEqual([
       "PROVIDER_SCHEMA_INVALID",
       "value-not-allowed",
-      "/engines/0/editor/explainFormat",
+      "/engines/0/editor/language/queryLanguage",
       1,
     ]);
     expect(fs.existsSync(written.sentinel)).toBe(false);
+  });
+
+  test("an explain format is admitted by its form: a format and other formats Studio holds nothing for are admitted", async () => {
+    // Each format is of the member's form and generated, so it is no engine id and no format Studio's registry holds.
+    const format = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const own = names();
+    const manifest = manifestFor(own.id);
+    const engine = engineOf(manifest);
+    engine.editor.explainFormat = format();
+    engine.editor.explainFormatAlternatives = [format(), format()];
+    const written = write({ name: own.name, id: own.id, manifest });
+    expect(await outcome(verified(written))).toBe("admitted");
+    expect(fs.existsSync(written.sentinel)).toBe(true);
   });
 
   test("admission refuses a console or tokenizer stated as data under a Monaco id the installed editor registers itself, by name at its pointer, and admits the same data under an id of its own", async () => {
@@ -1004,7 +1017,6 @@ describe("before the import", () => {
       const own = names();
       const manifest = manifestFor(own.id);
       const engine = engineOf(manifest);
-      engine.editor.explainFormat = at(held.explainFormats, index);
       engine.editor.language.queryLanguage = at(held.queryLanguages, index);
       engine.editor.language.monacoId = at(held.monacoLanguages, index);
       engine.sqlText.grammar.formatterLanguage = at(held.formatterLanguages, index);

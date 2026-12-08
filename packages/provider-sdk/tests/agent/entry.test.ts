@@ -1,7 +1,8 @@
 /**
  * The agent entry, `@libredb/provider-sdk/agent`: what a provider package's SQL dialect composes agent statements with
  * (docs/providers/CONTRACT.md, clauses M-32 and M-67). Its run-time names are exactly the composed statement building
- * blocks and the catalog rows module (the cell readers and the table index helpers), the package root re-exports each,
+ * blocks, the catalog rows module (the cell readers and the table index helpers) and the plan reading's two helpers, the
+ * package root re-exports each,
  * and `equalsClause` writes its literal with the writer it is handed.
  */
 import { describe, expect, test } from "bun:test";
@@ -15,7 +16,7 @@ const columnFromSchema = (column: ColumnSchema): WritableColumn => column;
 const schemaFromColumn = (column: WritableColumn): ColumnSchema => column;
 
 describe("the agent entry", () => {
-  test("exports the composed statement building blocks and the catalog rows module, each re-exported by the root", () => {
+  test("exports the composed statement building blocks, the catalog rows module and the plan reading, each re-exported by the root", () => {
     expect(Object.keys(agent).sort()).toEqual([
       "AGENT_COMPOSED_SQL_DENY_CODES",
       "AgentComposedSqlError",
@@ -26,7 +27,9 @@ describe("the agent entry", () => {
       "equalsClause",
       "markPrimary",
       "numeric",
+      "planAccessOf",
       "qualified",
+      "reportedPlanNumber",
       "text",
       "truthy",
     ]);

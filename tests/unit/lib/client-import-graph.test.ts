@@ -72,17 +72,16 @@ const DECLARED_COMPLETIONS = "src/lib/editor/declared-completions.ts";
 /** The directory of the plan strategies: each format's statement builder, its decline sentences and its reader. */
 const EXPLAIN_DIRECTORY = "src/lib/explain/";
 /**
- * The modules of `EXPLAIN_DIRECTORY` a client module may reach, none of which builds a plan statement or reads a plan:
- * the plan's types, the view's wording of a plan's amounts, and whether a text leads with SELECT or WITH, the editor's
- * pre-screen before it asks for a built plan.
+ * The modules of `EXPLAIN_DIRECTORY` a client module may reach: none, since the plan's types, the view's wording of a
+ * plan's amounts and the query prefix reader are the SDK's (`@libredb/provider-sdk/plan` and `/sql`).
  */
-const NEUTRAL_EXPLAIN_MODULES: readonly string[] = [
-  "src/lib/explain/types.ts",
-  "src/lib/explain/format.ts",
-  "src/lib/explain/select-prefix.ts",
-];
+const NEUTRAL_EXPLAIN_MODULES: readonly string[] = [];
+/** The editor's pre-screen before it asks for a built plan: whether a text leads with SELECT or WITH. */
+const SELECT_PREFIX_SCREEN = "src/lib/sql/select-prefix.ts";
 /** The server's plan seam, which asks a format's strategy to build, decline and draw a plan. */
 const SERVER_PLAN_SEAM = "src/lib/plan/server-plan.ts";
+/** Studio's one entry into a provider package's function table, which calls package code on the server. */
+const PACKAGE_FUNCTIONS = "src/lib/provider-host/package-functions.ts";
 
 /** A client module that still imports the grant reader: why, which change removes it, and what alone imports it. */
 interface PendingCrossing {
@@ -440,10 +439,24 @@ describe("the browser's import graph", () => {
     expect(
       importersOf(reached, isPlanReader).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
     ).toEqual([]);
-    // Vacuity: the seam and every neutral module are tracked, and the plan view reaches the wording of a plan's amounts.
+    // Vacuity: the seam and every neutral module are tracked, and the editor reaches its pre-screen.
     for (const file of [SERVER_PLAN_SEAM, ...NEUTRAL_EXPLAIN_MODULES])
       expect([file, tree.has(file)]).toEqual([file, true]);
-    expect(reached.parent.has("src/lib/explain/format.ts")).toBe(true);
+    expect(reached.parent.has(SELECT_PREFIX_SCREEN)).toBe(true);
+  }, 60_000);
+
+  // A package's function runs on Studio's server only: a plan's statement function, its renderer and its summary are
+  // called there, and the browser receives the statement's outcome and the drawn plan.
+  test("no client module reaches Studio's entry into a package's function table", () => {
+    const tree = repositoryTree();
+    const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
+    expect(
+      importersOf(reached, (file) => file === PACKAGE_FUNCTIONS).map(
+        (importer) => `${importer}, reached by ${pathTo(reached, importer)}`,
+      ),
+    ).toEqual([]);
+    // Vacuity: the entry is a tracked module.
+    expect(tree.has(PACKAGE_FUNCTIONS)).toBe(true);
   }, 60_000);
 
   test("every component the components entry exports that reads the engine catalog serves the library's catalog", () => {

@@ -5,7 +5,11 @@
  * `READ_ROOT_MAX_CHARACTERS`, the bounds of the read roots an open is handed, `defineProvider` and `checkProviderModule`, which make and check the
  * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
  * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
- * function Studio calls answered to its slot's form and bound (clause M-32), `dialectRequestArguments`, the arguments
+ * function Studio calls answered to its slot's form and bound (clause M-32), the forms of a plan's three functions
+ * (`PlanStatementFunction` answering a `PlanStatementAnswer`, `PlanRenderFunction` and `PlanSummaryFunction`) and the
+ * bounds of their answers (`PLAN_STATEMENT_SLACK_BYTES`, `PLAN_DECLINE_MAX_CHARACTERS`, `PLAN_STEPS_MAX`,
+ * `PLAN_DEPTH_MAX`, `PLAN_LABEL_MAX_CHARACTERS`, `PLAN_DETAIL_MAX_CHARACTERS`, `PLAN_RAW_MAX_BYTES`,
+ * `PLAN_FINDINGS_MAX`, `PLAN_INSIGHTS_MAX`, `PLAN_PROCESSED_MAX_CHARACTERS`), `dialectRequestArguments`, the arguments
  * Studio hands a dialect's request function (`DialectRequestFunction`): the object's path, its columns' names and
  * types (`DialectRequestColumn`) and its scope (`DialectRequestScope`): whether the path names one key, the object's
  * readable pieces and the connection's read-only mode, the forms of the SQL writing functions of its own a package's
@@ -206,6 +210,20 @@ export {
   type InventoryCheckInventory,
   type InventoryCheckObject,
   KEPT_STATEMENT_MAX_BYTES,
+  PLAN_DECLINE_MAX_CHARACTERS,
+  PLAN_DEPTH_MAX,
+  PLAN_DETAIL_MAX_CHARACTERS,
+  PLAN_FINDINGS_MAX,
+  PLAN_INSIGHTS_MAX,
+  PLAN_LABEL_MAX_CHARACTERS,
+  PLAN_PROCESSED_MAX_CHARACTERS,
+  PLAN_RAW_MAX_BYTES,
+  PLAN_STATEMENT_SLACK_BYTES,
+  PLAN_STEPS_MAX,
+  type PlanRenderFunction,
+  type PlanStatementAnswer,
+  type PlanStatementFunction,
+  type PlanSummaryFunction,
   type ProviderFunction,
   type PasteReading,
   type ProviderFunctions,

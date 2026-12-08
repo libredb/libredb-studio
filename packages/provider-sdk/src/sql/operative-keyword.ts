@@ -21,7 +21,7 @@
  * over-large read; this one costs a partially committed write, which re-running
  * the query cannot undo.
  *
- * Studio's explain guard's `hasDataModifyingStatement` (`lib/explain/select-prefix.ts`)
+ * The plan statement's write screen, `hasDataModifyingStatement` (`./select-prefix.ts`),
  * answers a similar-looking question and is deliberately NOT reused here. It is a
  * whole-text `/\b(?:INSERT|UPDATE|DELETE|MERGE)\b/i` that over-refuses on purpose,
  * because its cost of being wrong is a disabled EXPLAIN button. Inverted into the

@@ -17,6 +17,9 @@
  * `isMultiStatement` and `countCodeStatements`; its leading keyword reader, `readLeadingKeyword`; its operative keyword
  * readers, `readOperativeKeyword`, `readOperativeKeywordAt`, `cteListRuns` and `readCteBodyWrite`; and the
  * parenthesised run reader they cross a run with, `ParenthesisedRuns`.
+ * The query prefix reader, `classifySelectPrefix` with its answer type `SelectPrefix`, which of SELECT and WITH a
+ * statement leads with before a plan reader wraps it, and `hasDataModifyingStatement`, the write screen of a plan
+ * statement that executes what it plans.
  * Studio's SQL readers, every engine's grammar row and Studio's SQL writing import them from
  * `@libredb/provider-sdk/sql` by name, and a provider package writes the literals its declaration names with them.
  */
@@ -58,6 +61,7 @@ export {
   readOperativeKeywordAt,
 } from "./operative-keyword";
 export { ParenthesisedRuns, type RunWalk } from "./parenthesised";
+export { classifySelectPrefix, hasDataModifyingStatement, type SelectPrefix } from "./select-prefix";
 export {
   binaryBinaryHex,
   binaryHexToRaw,
