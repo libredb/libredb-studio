@@ -168,6 +168,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "engine-id-generic",
   "explain-alternatives-without-format",
   "explain-alternative-declared",
+  "plan-without-format",
   "wrapper-group-count",
   "type-name-duplicate",
   "composite-literals-empty",
@@ -256,6 +257,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "catalog-capture-without-catalog-read",
   "capture-kind-word-duplicate",
   "plan-estimate-prefix-executes",
+  "plan-reading-without-estimate",
   "object-model-missing",
   "object-level-duplicate",
   "object-level-order",
@@ -1352,13 +1354,24 @@ function explainAlternativeRefusals(editor: EngineDeclaration["editor"], at: str
 }
 
 /**
+ * The refusal of `editor`'s plan, at a pointer under `at`: a plan stated where the explain format is left out is
+ * refused at the plan, since an engine that offers no explain asks and draws no plan.
+ */
+function editorPlanRefusals(editor: EngineDeclaration["editor"], at: string): SchemaRefusal[] {
+  const plan = editor.plan ?? absentReading("engines[].editor.plan");
+  const explainFormat = editor.explainFormat ?? absentReading("engines[].editor.explainFormat");
+  return plan !== null && explainFormat === null ? [schemaRefusal("plan-without-format", `${at}/plan`)] : [];
+}
+
+/**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
  * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
  * segments and its members, in that order, since the object it writes would hold one member where the template lists
  * two, and names an object member or states segments, since a template with neither writes no member from the clicked
  * object. The other explain formats a session may state stand only beside a declared explain format and never repeat
- * it (`explainAlternativeRefusals`). A dialect row naming request functions states no request templates, since a dialect's requests have one
+ * it (`explainAlternativeRefusals`), and a plan stands only beside a declared explain format (`editorPlanRefusals`).
+ * A dialect row naming request functions states no request templates, since a dialect's requests have one
  * writer, and offers Generate Count Query exactly where it names a count function, since no other writer writes a
  * count for it and a function no offer calls is never called; a console its language states as data keeps
  * the rules of `consoleDataRuleRefusals`; a tokenizer its language states as data keeps the rules of
@@ -1374,6 +1387,7 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (vocabularies.genericFenceTags.has(alias)) refusals.push(schemaRefusal("fence-alias-generic", pointer));
   });
   refusals.push(...explainAlternativeRefusals(engine.editor, `${at}/editor`));
+  refusals.push(...editorPlanRefusals(engine.editor, `${at}/editor`));
   const { dialect } = engine.editor;
   const generators =
     dialect === null ? null : (dialect.generators ?? absentReading("engines[].editor.dialect.generators"));
@@ -1648,17 +1662,22 @@ function kindWordRefusals(kindWords: readonly CaptureKindWord[], at: string): Sc
  * The rules of an SQL dialect the schema cannot state, at pointers under `at`, the dialect's own: an estimating prefix
  * holds no word that executes the plan, since one strip built from every engine's prefix serves every engine; each
  * profile type pattern compiles; a statistics reading and a capture are stated only beside a catalog read, since the
- * statistics are its statistics kind and the capture composes through it; and a capture gives each kind word once.
+ * statistics are its statistics kind and the capture composes through it; a plan reading is stated only beside an
+ * estimating plan, since it reads that plan's rows; and a capture gives each kind word once.
  */
 function sqlDialectRefusals(dialect: SqlDialect, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { catalogRead, catalogCapture } = dialect;
   const planEstimate = dialect.planEstimate ?? absentReading("engines[].agent.overlay.dialect.planEstimate");
+  const planReading = dialect.planReading ?? absentReading("engines[].agent.overlay.dialect.planReading");
   const profileComposition =
     dialect.profileComposition ?? absentReading("engines[].agent.overlay.dialect.profileComposition");
   const statistics = dialect.statistics ?? absentReading("engines[].agent.overlay.dialect.statistics");
   if (planEstimate?.kind === "prefix" && PLAN_EXECUTING_WORD.test(planEstimate.prefix)) {
     refusals.push(schemaRefusal("plan-estimate-prefix-executes", `${at}/planEstimate/prefix`));
+  }
+  if (planEstimate === null && planReading !== null) {
+    refusals.push(schemaRefusal("plan-reading-without-estimate", `${at}/planReading`));
   }
   if (profileComposition !== null) {
     refusals.push(...profilePatternRefusals(profileComposition, `${at}/profileComposition`));
@@ -4295,6 +4314,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The other explain formats at ${at} are stated for an engine that states no explain format, which offers no explain.`;
     case "explain-alternative-declared":
       return `The other explain format at ${at} is the engine's declared explain format, which a session may already state.`;
+    case "plan-without-format":
+      return `The plan at ${at} is stated for an engine that states no explain format, which offers no explain and asks no plan.`;
     case "wrapper-group-count":
       return `The wrapper pattern at ${at} does not capture exactly one group, the wrapped type.`;
     case "type-name-duplicate":
@@ -4465,6 +4486,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The kind word at ${at} is already given by an earlier kind word of the capture.`;
     case "plan-estimate-prefix-executes":
       return `The estimating prefix at ${at} holds ANALYZE or ANALYSE, a word that runs the plan rather than estimating it.`;
+    case "plan-reading-without-estimate":
+      return `The plan reading at ${at} is stated beside no estimating plan, whose rows it reads.`;
     case "object-model-missing":
       return `The engine declaration at ${at} states no object model, which an engine of a package that offers objects.tree, objects.source or objects.keyScan states.`;
     case "object-level-duplicate":

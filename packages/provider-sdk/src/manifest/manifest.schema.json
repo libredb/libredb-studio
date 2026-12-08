@@ -2663,6 +2663,9 @@
         "planEstimate": {
           "$ref": "#/$defs/planEstimate"
         },
+        "planReading": {
+          "$ref": "#/$defs/planReading"
+        },
         "profileComposition": {
           "$ref": "#/$defs/profileComposition"
         },
@@ -2775,6 +2778,20 @@
         }
       },
       "required": ["kind", "mode"],
+      "additionalProperties": false
+    },
+    "planReading": {
+      "description": "How agent mode reads the engine's estimating plan, stated only beside a stated planEstimate and read only under the grant of the engine's statement language, on a connection that states an explain format. summarise: the function that reads the rows of an estimating plan as the access it takes and the rows and cost it reports, called on Studio's server only. costed: present where the reading's estimated rows and cost may be weighed; left out where the plan is weighed by its access alone, the stricter of the auto-execute gate's two rules. Left out where the engine states no reading: the reading is unverified, the summary unknown, and the auto-execute gate refuses.",
+      "type": "object",
+      "properties": {
+        "summarise": {
+          "$ref": "#/$defs/functionName"
+        },
+        "costed": {
+          "const": true
+        }
+      },
+      "required": ["summarise"],
       "additionalProperties": false
     },
     "profileComposition": {
@@ -4347,7 +4364,7 @@
       "enum": ["names-no-operation", "console-route", "package-function"]
     },
     "editor": {
-      "description": "The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans and the other formats a session may state it measured, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the facts of the SQL statements Studio writes and the agent is told to write sqlStatements.",
+      "description": "The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans and the other formats a session may state it measured, how its plan is asked and drawn, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the facts of the SQL statements Studio writes and the agent is told to write sqlStatements.",
       "type": "object",
       "properties": {
         "commitKeyword": {
@@ -4382,6 +4399,9 @@
           "minItems": 1,
           "maxItems": 8,
           "uniqueItems": true
+        },
+        "plan": {
+          "$ref": "#/$defs/editorPlan"
         },
         "dialect": {
           "$ref": "#/$defs/queryDialectRow"
@@ -4440,6 +4460,32 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
       "maxLength": 32
+    },
+    "editorPlan": {
+      "description": "How the engine's plan is asked and drawn, stated only beside a stated explainFormat and stating at least one member; each function is named by its slot, called on Studio's server only and never in the browser. Left out, every member reads as left out: the plan is asked by request, drawn as rows, asked beside no run and never while the person types.",
+      "type": "object",
+      "properties": {
+        "statement": {
+          "description": "The function that builds the plan statement of a statement in a plan mode, or declines it. Left out where the engine builds none: Studio builds nothing and asks the plan by request, the caller's own statement sent with the plan request, offered only where the engine's execute honours the request and a register row reviewed the grammar or the language, and only for a statement the run gate admits without asking.",
+          "$ref": "#/$defs/functionName"
+        },
+        "render": {
+          "description": "The function that draws the rows a plan statement answered as a plan. Left out where the engine draws none: Studio draws the rows by its own neutral row drawing, reading no member of a row by name.",
+          "$ref": "#/$defs/functionName"
+        },
+        "background": {
+          "description": "Present where a plan asked beside a run is welcome, because the engine neither bills nor runs it; left out where Studio asks no plan beside a run.",
+          "type": "boolean",
+          "const": true
+        },
+        "liveEstimate": {
+          "description": "Present where a plan may be asked while the person types; left out where Studio asks no plan while the person types.",
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
     },
     "queryDialect": {
       "description": "A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name.",

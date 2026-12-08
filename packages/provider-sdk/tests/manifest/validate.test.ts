@@ -14409,6 +14409,13 @@ describe("the optional facts of the agent overlay and the SQL statements", () =>
       () => dialected((m) => (sqlDialectOf(m).profileComposition.uncountableType = null)),
     ],
     [`${WINDOW}/examples`, () => windowed(), () => windowed({ examples: [] })],
+    // The plan reading (#3255): an engine that states none is unverified, and one that leaves costed out is uncosted.
+    [`${DIALECT}/planReading`, () => dialected(() => {}), () => dialected((m) => (sqlDialectOf(m).planReading = null))],
+    [
+      `${DIALECT}/planReading/costed`,
+      () => dialected((m) => (sqlDialectOf(m).planReading = { summarise: "planSummarise" })),
+      () => dialected((m) => (sqlDialectOf(m).planReading = { summarise: "planSummarise", costed: false })),
+    ],
   ];
 
   test.each(converted)(
@@ -14418,6 +14425,27 @@ describe("the optional facts of the agent overlay and the SQL statements", () =>
       expect(refusalsFor(statedDefault())).toEqual([refusal("default-stated", pointer)]);
     },
   );
+
+  test("a plan reading that leaves out summarise is refused as missing-key", () => {
+    expect(refusalsFor(dialected((m) => (sqlDialectOf(m).planReading = { costed: true })))).toEqual([
+      refusal("missing-key", `${DIALECT}/planReading`, "summarise"),
+    ]);
+  });
+
+  test("a plan reading stated beside no estimating plan is refused as plan-reading-without-estimate", () => {
+    const read = { summarise: "planSummarise", costed: true };
+    const stated = dialected((m) => {
+      delete sqlDialectOf(m).planEstimate;
+      sqlDialectOf(m).planReading = read;
+    });
+
+    expect(refusalsFor(stated)).toEqual([refusal("plan-reading-without-estimate", `${DIALECT}/planReading`)]);
+    expect(validator.validateEngine(stated.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("plan-reading-without-estimate", "/agent/overlay/dialect/planReading")],
+    });
+    expect(refusalsFor(dialected((m) => (sqlDialectOf(m).planReading = read)))).toEqual([]);
+  });
 
   // Studio bound no grounding derivation and ran no package's SQL generator function, so no engine stated either and
   // a package that did was refused; both are gone from the schema and refused as any unknown key is (#3247).
@@ -14490,6 +14518,11 @@ describe("the optional facts of the editor", () => {
   const row = (members: Json = {}) => ({ name: "kubectl", ...members });
   /** Implicit commit statements of one sequence, then `members`. */
   const committing = (members: Json = {}) => ({ statements: ["CREATE"], ...members });
+  /** An editor that states an explain format and a plan of `members`. */
+  const planned = (editor: Json, members: Json | null) => {
+    editor.explainFormat = "acme-json";
+    editor.plan = members;
+  };
   // Each converted member by its pointer under the editor, a change that leaves it out and a change that states its
   // default (#3252): absence is the member's only spelling of none, and its default stated is refused as
   // default-stated.
@@ -14516,6 +14549,29 @@ describe("the optional facts of the editor", () => {
       (editor) => (editor.implicitCommit = committing()),
       (editor) => (editor.implicitCommit = committing({ exceptions: [] })),
     ],
+    // The plan's members (#3255): an engine that states no plan, or a plan that leaves a member out, reads it at its
+    // absent reading.
+    ["plan", (editor) => (editor.explainFormat = "acme-json"), (editor) => planned(editor, null)],
+    [
+      "plan/statement",
+      (editor) => planned(editor, { render: "planRender" }),
+      (editor) => planned(editor, { render: "planRender", statement: null }),
+    ],
+    [
+      "plan/render",
+      (editor) => planned(editor, { statement: "planStatement" }),
+      (editor) => planned(editor, { statement: "planStatement", render: null }),
+    ],
+    [
+      "plan/background",
+      (editor) => planned(editor, { statement: "planStatement" }),
+      (editor) => planned(editor, { statement: "planStatement", background: false }),
+    ],
+    [
+      "plan/liveEstimate",
+      (editor) => planned(editor, { statement: "planStatement" }),
+      (editor) => planned(editor, { statement: "planStatement", liveEstimate: false }),
+    ],
   ];
 
   test.each(converted)(
@@ -14527,6 +14583,23 @@ describe("the optional facts of the editor", () => {
       ]);
     },
   );
+
+  test("an empty plan record is refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => planned(editorOf(m), {})))).toEqual([refusal("too-few", `${EDITOR}/plan`)]);
+  });
+
+  test("a plan stated beside no explain format is refused as plan-without-format", () => {
+    const stated = manifest((m) => (editorOf(m).plan = { statement: "planStatement", background: true }));
+
+    expect(refusalsFor(stated)).toEqual([refusal("plan-without-format", `${EDITOR}/plan`)]);
+    expect(validator.validateEngine(stated.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("plan-without-format", "/editor/plan")],
+    });
+    expect(
+      refusalsFor(manifest((m) => planned(editorOf(m), { statement: "planStatement", background: true }))),
+    ).toEqual([]);
+  });
 
   test("a manifest stating an editor language's console is refused as an unknown key", () => {
     // Whether a language is a console is whether it states console data, so the restated fact is gone (#3252).
