@@ -67,6 +67,13 @@ function readExplainRequest(value: unknown): ExplainRequestResult {
 const NOT_A_QUERY = "Only SELECT statements can be explained";
 
 /**
+ * The sentence of an explain that binds `params` where the engine's plan statement is not the statement asked behind a
+ * prefix, so its placeholders could not be the ones the values were written for.
+ */
+const PARAMS_NOT_PREFIXED =
+  "A statement with bound values is explained only where the engine's plan statement is that statement behind a prefix.";
+
+/**
  * The answer to an explain of a statement the engine does not explain: 400 `PLAN_DECLINED`, with the builder's
  * sentence as `reason` and as `error`, or `reason` null and `error` saying only that a SELECT is explained.
  */
@@ -300,11 +307,13 @@ export async function POST(req: NextRequest) {
     // row as its page, to a session whose execute honours `plan` (`packagePlanOffer`), and only once the gate above
     // found that it runs without asking (`PLAN_BY_REQUEST_REFUSAL`).
     //
-    // Bound `params` may come with it and are bound to the BUILT statement: every
-    // builder only prefixes the statement, so the placeholders are the same ones
-    // in the same order, which is what the background plan request of PR #304
-    // relies on. Refusing them would take the plan away from every generated
-    // statement that sends its values separately (#290).
+    // Bound `params` may come with it and are bound to the BUILT statement only where it is the statement asked behind a
+    // prefix, so the placeholders are the same ones in the same order, which is what the background plan request of PR
+    // #304 relies on; refusing them there would take the plan away from every generated statement that sends its values
+    // separately (#290). A plan statement that rewrites the statement (cuts a clause, wraps it) is sent only for a
+    // request that states no `params`, and one that states them is answered `PLAN_DECLINED` with `PARAMS_NOT_PREFIXED`,
+    // nothing sent: the SDK's `plan-statement` form does not hold a prefix, since a plan statement may rewrite the
+    // statement where nothing is bound to it.
     let statement = sql;
     let planFormat: string | undefined;
     if (explain.explain && offer !== null) {
@@ -318,6 +327,7 @@ export async function POST(req: NextRequest) {
       if (offer.asked === "statement") {
         const built = planStatementOf(engine, planFormat, sql, explain.explain.mode);
         if ("declined" in built) return planDeclined(built.declined);
+        if (bound.params !== undefined && !built.statement.endsWith(sql)) return planDeclined(PARAMS_NOT_PREFIXED);
         statement = built.statement;
       }
     }
