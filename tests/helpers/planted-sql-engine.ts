@@ -1,10 +1,9 @@
 /**
  * One planted SQL package engine beside the bundled ones, as the server composes its record and the browser reads its
  * catalog entry: its manifest the SDK's minimal manifest changed by `edit`, and, where `reviewed`, a register row that
- * names the digest of the grammar it then declares, so its entry serves its declared SQL text
- * (docs/providers/CONTRACT.md, clause C-116). The browser's copy of the catalog is the composed catalog's canonical text
- * parsed back, as `fetch` hands the page the body of GET /api/engines, and `capabilities` is what provider-meta answers
- * for the engine (`composedCapabilities`).
+ * names the digest of the grammar it then declares, so its entry serves its declared SQL text.
+ * The browser's copy of the catalog is the composed catalog's canonical text parsed back, as `fetch` hands the page the
+ * body of GET /api/engines, and `capabilities` is what provider-meta answers for the engine (`composedCapabilities`).
  *
  * The engine's id, its package's name and version and its digest are generated at run time; no engine id, driver or
  * dialect name of Studio's is written here.
