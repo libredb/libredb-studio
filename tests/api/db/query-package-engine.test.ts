@@ -188,7 +188,7 @@ const READ_ONLY_ONLY_PACKAGE: SessionPackage = {
     delete members.migrationDdl;
   },
 };
-/** A package like REVIEWED_PACKAGE whose engine states that Studio writes its pages (clause S-25). */
+/** A package like REVIEWED_PACKAGE whose engine states that Studio writes its pages. */
 const HOST_PAGED_PACKAGE: SessionPackage = { name: "acme-q-hostpaged", engine: HOST_PAGED, edit: withHostPaging() };
 /** A package like REVIEWED_PACKAGE whose execute honours readOnly and states no statement sessions, so serves both. */
 const READ_ONLY_BOTH_PACKAGE: SessionPackage = {

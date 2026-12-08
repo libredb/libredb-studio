@@ -757,9 +757,9 @@ describe("POST /api/db/profile", () => {
 });
 
 /**
- * The route on the host core (docs/providers/CONTRACT.md, clause C-86): every read is one host core execute, each
- * composed read on a composed statement session exactly as written and the sample on the console session bounded one
- * row past five in the paging PostgreSQL's record states, each under a deadline of its own and the request's signal. A deadline case gives one call a deadline 30 ms
+ * The route on the host core: every read is one host core execute, each composed read on a composed statement session
+ * exactly as written and the sample on the console session bounded one row past five in the paging PostgreSQL's record
+ * states, each under a deadline of its own and the request's signal. A deadline case gives one call a deadline 30 ms
  * out through a core around the real one and holds the package's read until after the answer, settled with a plain
  * `await` before asserting; a request-leaves case aborts once the package says the read reached it.
  */

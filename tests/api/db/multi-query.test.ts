@@ -2174,11 +2174,11 @@ describe("POST /api/db/multi-query: the server's confirmation of a run", () => {
 });
 
 /**
- * The script's units on the host core (docs/providers/CONTRACT.md, clause C-83): each unit is one host core console
- * execute, under its own deadline and the request's signal; the connection opens within its engine's connect budget
- * and while the request stays; a malformed statement timeout is refused before anything is split or opened; and a
- * script run before the host core is installed sends nothing. The unit deadline itself is held by
- * tests/unit/lib/api/editor-script.test.ts and its bounded child; here a core of the test's answers the stop.
+ * The script's units on the host core: each unit is one host core console execute, under its own deadline and the
+ * request's signal; the connection opens within its engine's connect budget and while the request stays; a malformed
+ * statement timeout is refused before anything is split or opened; and a script run before the host core is installed
+ * sends nothing. The unit deadline itself is held by tests/unit/lib/api/editor-script.test.ts and its bounded child;
+ * here a core of the test's answers the stop.
  */
 describe("POST /api/db/multi-query: the host core", () => {
   /** A request to this route that the test can abort. */

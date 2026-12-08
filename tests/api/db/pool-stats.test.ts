@@ -75,7 +75,7 @@ mock.module("@/lib/seed/resolve-connection", () => {
 });
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
-/** The metadata session's opener (docs/providers/CONTRACT.md, clause C-66), which this route never reads. */
+/** The metadata session's opener, which this route never reads. */
 const mockGetOrCreateMetadataProvider = mock(async () => {
   throw new Error("getOrCreateMetadataProvider is not read by this route");
 });

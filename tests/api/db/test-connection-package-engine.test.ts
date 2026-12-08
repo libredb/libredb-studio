@@ -1,13 +1,13 @@
 /**
- * `POST /api/db/test-connection` for an engine a provider package serves (docs/providers/CONTRACT.md, clauses C-107 and
- * C-112), through the real `resolveServedConnection`, the factory's real one-shot open (`openEngineOnce`) and tunnel
- * scope, each wrapped to record its calls, and the real host core: an admitted engine's connection is validated
- * against its declaration's field rules and the open checks, each refusal a not-sent configuration error, then one
- * session opens through the package, its health is read and it is closed; a package's own words reach the client only
- * where its register row grants them, and then through core's scrub, and a failure is logged by its author, the package's as the package's and Studio's as Studio's; a refused package's
- * engine answers `PROVIDER_UNAVAILABLE` naming the code. The factory's other entry points are stood in for and never reached. The SSH tunnel
- * module is stood in for, recording each dial and close, so a granted package engine's test is seen to run through its
- * one-shot tunnel and close it after its session.
+ * `POST /api/db/test-connection` for an engine a provider package serves, through the real `resolveServedConnection`,
+ * the factory's real one-shot open (`openEngineOnce`) and tunnel scope, each wrapped to record its calls, and the real
+ * host core: an admitted engine's connection is validated against its declaration's field rules and the open checks,
+ * each refusal a not-sent configuration error, then one session opens through the package, its health is read and it is
+ * closed; a package's own words reach the client only where its register row grants them, and then through core's
+ * scrub, and a failure is logged by its author, the package's as the package's and Studio's as Studio's; a refused
+ * package's engine answers `PROVIDER_UNAVAILABLE` naming the code. The factory's other entry points are stood in for
+ * and never reached. The SSH tunnel module is stood in for, recording each dial and close, so a granted package
+ * engine's test is seen to run through its one-shot tunnel and close it after its session.
  *
  * The packages are in-memory records whose functions call the hooks a case sets, composed against a register of their
  * own (tests/helpers/package-catalog.ts `packageRow`) that grants two of them a row. The deadline case runs on an engine

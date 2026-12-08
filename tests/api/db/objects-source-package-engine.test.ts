@@ -1,17 +1,15 @@
 /**
  * The object source route on an engine an admitted provider package serves, through the real `resolveServedConnection`,
- * the provider factory's real editor cache, the real host core and the real source facade (docs/providers/CONTRACT.md,
- * clauses C-107, C-111, C-112 and C-115): the route answers the package's source document on the record's editor
- * session, opened once per key through the package; a kind its object model states without source, or does not state,
- * and a path deeper than the model admits are refused before the package is called; a package that does not offer
- * `objects.source` is refused by the record's offer before any open, and one whose open withdraws it by the session's
- * offer after the open, never as the route-level 501; a code-only package's sentences in a source document reach the
- * client as Studio's sentence and a granted one's through core's scrub, Studio's own bound sentence kept; the document of
- * a package that offers no object edit offers no edit, since its record offers none, and the document of one that
- * offers `objects.edit` keeps the edit on an editable kind's whole part and loses it on a cut part; an open failure
- * answers not-sent, a malformed
- * source answer the package's defect and the package's own error a source read; a Studio error after the open is
- * Studio's own.
+ * the provider factory's real editor cache, the real host core and the real source facade:
+ * the route answers the package's source document on the record's editor session, opened once per key through the
+ * package; a kind its object model states without source, or does not state, and a path deeper than the model admits
+ * are refused before the package is called; a package that does not offer `objects.source` is refused by the record's
+ * offer before any open, and one whose open withdraws it by the session's offer after the open, never as the
+ * route-level 501; a code-only package's sentences in a source document reach the client as Studio's sentence and a
+ * granted one's through core's scrub, Studio's own bound sentence kept; the document of a package that offers no object
+ * edit offers no edit, since its record offers none, and the document of one that offers `objects.edit` keeps the edit
+ * on an editable kind's whole part and loses it on a cut part; an open failure answers not-sent, a malformed source
+ * answer the package's defect and the package's own error a source read; a Studio error after the open is Studio's own.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.

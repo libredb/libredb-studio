@@ -20,11 +20,11 @@ import { admittedFor, admittedManifest, withBilledCompute, withEngineRecord } fr
 const mockProvider = createMockProvider();
 const mockGetOrCreateProvider = mock(async () => mockProvider);
 /**
- * The metadata session each row's health and overview are read on (docs/providers/CONTRACT.md, clause C-66), answered
- * by default with the same `mockProvider`, so a title written against the provider the route opens passes unchanged.
- * The route opens it through `getOrCreateMetadataSession`, whose stand-in in the factory's mock below answers the
- * entry a legacy record's open answers for the provider this stand-in answers with the same arguments; the editor's
- * stand-in in the barrel's mock is never called.
+ * The metadata session each row's health and overview are read on, answered by default with the same `mockProvider`, so
+ * a title written against the provider the route opens passes unchanged. The route opens it through
+ * `getOrCreateMetadataSession`, whose stand-in in the factory's mock below answers the entry a legacy record's open
+ * answers for the provider this stand-in answers with the same arguments; the editor's stand-in in the barrel's mock is
+ * never called.
  */
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(
   async () => mockProvider,

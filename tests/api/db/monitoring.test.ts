@@ -139,11 +139,11 @@ mock.module("@/lib/audit", () => ({
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
 /**
- * The metadata session the panels are read on (docs/providers/CONTRACT.md, clause C-66), answered by default with the
- * same `mockProvider`, so a title written against the provider the route resolves passes unchanged. The route opens
- * it through `getOrCreateMetadataSession`, whose stand-in answers the entry a legacy record's open answers for the
- * provider this stand-in answers with the same arguments. The editor's stand-in above stays in the barrel's mock, and
- * the titles below hold that the route never calls it.
+ * The metadata session the panels are read on, answered by default with the same `mockProvider`, so a title written
+ * against the provider the route resolves passes unchanged. The route opens it through `getOrCreateMetadataSession`,
+ * whose stand-in answers the entry a legacy record's open answers for the provider this stand-in answers with the same
+ * arguments. The editor's stand-in above stays in the barrel's mock, and the titles below hold that the route never
+ * calls it.
  */
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<never>>(async () => mockProvider as never);
 const realFactory = { ...(await import("@/lib/db/factory")) };

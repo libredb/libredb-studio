@@ -1,8 +1,8 @@
 /**
- * The hand-over's replay of a run on a provider package's engine (src/app/api/agent/runs/[runId]/handover/route.ts;
- * docs/providers/CONTRACT.md, clauses C-39, C-78 and C-109): the answer a run recorded as auto-executed is replayed on
- * the package's read-only statement session, opened through the package as the run's actor, as the seed's agent
- * credential where the seed states one, under the hand-over budget, and answered in the form a legacy replay has.
+ * The hand-over's replay of a run on a provider package's engine (src/app/api/agent/runs/[runId]/handover/route.ts):
+ * the answer a run recorded as auto-executed is replayed on the package's read-only statement session, opened through
+ * the package as the run's actor, as the seed's agent credential where the seed states one, under the hand-over budget,
+ * and answered in the form a legacy replay has.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row that grants agent execution and requires no

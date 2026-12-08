@@ -1388,7 +1388,7 @@ describe("POST /api/db/transaction", () => {
 
   // The record of a transaction follows the provider's own state after a failure: it is kept while the provider still
   // holds a transaction, and handed back once it holds none. These titles pin what the route answers today, and the
-  // host core's transaction calls keep each answer (docs/providers/CONTRACT.md, clauses C-57 and C-58).
+  // host core's transaction calls keep each answer.
   describe("what the transaction route answers today, which the host core keeps (E21-K2, E23-K1)", () => {
     interface ErrorBody {
       readonly code: string;

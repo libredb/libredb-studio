@@ -1,19 +1,18 @@
 /**
  * `POST /api/db/keys/scan` on an engine an admitted provider package serves, through the real `resolveServedConnection`,
- * the provider factory's real editor cache, the real host core and the real key scan facade (docs/providers/CONTRACT.md,
- * clauses C-107, C-111, C-112 and C-117): a package that offers `objects.keyScan` is walked on the record's editor
- * session, its request held before the call by the checks a legacy walk of its declared shape meets, in the legacy
- * route's sentences, and its page by the host core's `checkKeyScanAnswer`; the page's skipped reason and read outcome
- * sentences reach the client as the record grants the engine its words, and so does the package's own error; each page
- * is recorded as one key-scan query event; a package that offers no key scan is refused by the record's offer before
- * any open, and a session whose open withdrew the facet by the session's offer. A package stating an opaque cursor is
- * handed back the cursor it answered byte for byte, and a cursor outside the SDK's opaque spelling is refused in the
- * route's words before the call and by the answer check after it. A package whose walk states levels is handed the level
- * it was asked for and its level page reaches the client with its folders, held to its level by the answer check; a
- * package that states none is refused the level in the route's words before the call. A package whose walk names a
- * numbered database is handed the number a request names, on the stored connection's own session, and its page's
- * total and clustered flag reach the client; a package whose walk names none is refused one before any call, whatever
- * its container levels.
+ * the provider factory's real editor cache, the real host core and the real key scan facade:
+ * a package that offers `objects.keyScan` is walked on the record's editor session, its request held before the call by
+ * the checks a legacy walk of its declared shape meets, in the legacy route's sentences, and its page by the host
+ * core's `checkKeyScanAnswer`; the page's skipped reason and read outcome sentences reach the client as the record
+ * grants the engine its words, and so does the package's own error; each page is recorded as one key-scan query event;
+ * a package that offers no key scan is refused by the record's offer before any open, and a session whose open withdrew
+ * the facet by the session's offer. A package stating an opaque cursor is handed back the cursor it answered byte for
+ * byte, and a cursor outside the SDK's opaque spelling is refused in the route's words before the call and by the
+ * answer check after it. A package whose walk states levels is handed the level it was asked for and its level page
+ * reaches the client with its folders, held to its level by the answer check; a package that states none is refused the
+ * level in the route's words before the call. A package whose walk names a numbered database is handed the number a
+ * request names, on the stored connection's own session, and its page's total and clustered flag reach the client; a
+ * package whose walk names none is refused one before any call, whatever its container levels.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is

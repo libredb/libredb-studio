@@ -1,14 +1,14 @@
 /**
  * The cancel, transaction, multi-query and disconnect routes on an engine an admitted provider package serves, through
- * the real `resolveServedConnection`, the provider factory's real caches, the real host core and the real facades
- * (docs/providers/CONTRACT.md, clauses C-30, C-107, C-111 and C-112): a query's run on the package's editor session is
- * cancelled through the package's `console.cancel`, sent the run id the execute was sent with the session's handle
- * first; a session that does not offer the cancel answers the route's one refusal for every engine, calling nothing; a
- * package's open failure, its cancel's failure and a malformed cancel answer answer the one answer, logged once; and a
- * disconnect closes every cache entry the record's key names, and no other; a script of the multi-query route runs
- * each unit on the package's session and ends its scope through the package's `console.endScope`; an engine whose
- * execute serves only the read-only statement session is refused every transaction action and script before any open;
- * under governance each user's cancel and disconnect reach only that user's own session.
+ * the real `resolveServedConnection`, the provider factory's real caches, the real host core and the real facades:
+ * a query's run on the package's editor session is cancelled through the package's `console.cancel`, sent the run id
+ * the execute was sent with the session's handle first; a session that does not offer the cancel answers the route's
+ * one refusal for every engine, calling nothing; a package's open failure, its cancel's failure and a malformed cancel
+ * answer answer the one answer, logged once; and a disconnect closes every cache entry the record's key names, and no
+ * other; a script of the multi-query route runs each unit on the package's session and ends its scope through the
+ * package's `console.endScope`; an engine whose execute serves only the read-only statement session is refused every
+ * transaction action and script before any open; under governance each user's cancel and disconnect reach only that
+ * user's own session.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.
