@@ -293,54 +293,58 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 
 ## 支持的数据库
 
-| 数据库 | 驱动 | 功能 |
-| :--- | :--- | :--- |
-| **PostgreSQL** | `pg` | 完整 SQL IDE、EXPLAIN 计划、事务、查询取消（`pg_cancel_backend`） |
-| **MySQL** | `mysql2` | 完整 SQL IDE、EXPLAIN 计划、事务、查询取消（`KILL QUERY`） |
-| **Oracle** | `oracledb`（Thin 模式） | 完整 SQL IDE、`FETCH FIRST N ROWS` 分页、`V$` 监控视图、`ANALYZE TABLE`、`ALTER INDEX REBUILD`、事务 |
-| **Db2 LUW** | `db2-node`（Rust 编写的 DRDA 客户端，原生 N-API 插件，无需 IBM 客户端） | 面向 Db2 for Linux、UNIX 和 Windows 的 SQL IDE：表、视图、物化查询表、别名、序列、模块、例程和触发器的结构浏览，存储的定义文本，`FETCH FIRST` / `OFFSET` 分页，按表执行 RUNSTATS 和 REORG。除非明确选择不安全连接，否则必须启用 TLS，因为驱动在没有 TLS 时以明文发送密码。驱动会误读部分类型（非 ASCII 文本、超过 2^53 的 BIGINT、BOOLEAN、XML、LOB），所以行内编辑、导入、EXPLAIN、事务和取消均已关闭 |
-| **SQL Server** | `mssql`（tedious） | 完整 SQL IDE、`TOP N` / `OFFSET FETCH` 分页、`sys.dm_*` DMV、`UPDATE STATISTICS`、`DBCC CHECKDB`、事务、自动识别 Azure SQL |
-| **SQLite** | `bun:sqlite` / `node:sqlite`（运行时自选） | 完整 SQL IDE，文件型或内存型数据库（文件在服务端本地） |
-| **libSQL** | 无驱动，纯 HTTP（Hrana 协议，`POST /v2/pipeline`，8080 端口） | 针对 libSQL 服务器或 Turso Cloud 的完整 SQL IDE，也就是上一行那种 SQLite 方言，只是隔着网络访问而不是读磁盘。`EXPLAIN QUERY PLAN`、`sqlite_master` 与 `pragma_*` 自省，以及 `dbstat` 给出的真实单表字节数，这些是上一行那个文件型驱动读不到的。凭据是 auth token 而不是密码。维护操作只有两个，`REINDEX` 和 `PRAGMA integrity_check`：服务端会直接拒绝 `VACUUM`、`ANALYZE`、`PRAGMA optimize` 和 `PRAGMA wal_checkpoint`，所以不为它们提供任何控件 |
-| **DuckDB** | `@duckdb/node-api`（原生 N-API 插件，约 68 MB 平台绑定） | 针对本地 DuckDB 文件或 `:memory:` 的完整 SQL IDE，运行在应用所在的服务器上。`EXPLAIN (FORMAT JSON)` 物理计划树、`duckdb_*` 目录自省、来自 `pragma_storage_info` 块分配的真实单表字节数，以及通过驱动自身 `interrupt()` 实现的查询取消。三项维护操作，`VACUUM`、`ANALYZE` 和 `CHECKPOINT`：这里 `REINDEX` 是解析错误，`PRAGMA integrity_check` 与 `PRAGMA optimize` 都不存在，所以不为它们提供任何控件。没有慢查询日志，也没有会话列表：DuckDB 两者都不发布，所以这两个面板会如实说明，而不是显示 0。这个文件只允许一个操作系统进程打开，只读模式下同样被拒绝，因此第二个 Studio 实例无法打开本实例已持有的数据库 |
-| **MongoDB** | `mongodb` | JSON 查询编辑器，集合操作（find、aggregate、insert、update、delete） |
-| **Couchbase** | 无驱动，纯 HTTP（Query + 管理 REST） | 完整 SQL++ IDE、EXPLAIN 计划、bucket/scope/collection 浏览器、`INFER` 列推断、读己之写一致性、`UPDATE STATISTICS` / `BUILD INDEX` / 请求终止 |
-| **Firestore** | 无驱动，REST（Firestore REST API v1） | 只读：树中列出顶层集合，Keys 面板逐层浏览任意深度的文档和子集合，文档在 Source 标签页中打开；Admin SDK 查询链由 Studio 解析，从不作为 JavaScript 运行，支持 `count()`、`sum()`、`average()`、`findNearest` 和 Query Explain |
-| **ClickHouse** | 无驱动，纯 HTTP（SQL 接口，8123 端口） | 完整 SQL IDE、JSON EXPLAIN 计划树、系统表 schema 自省、`OPTIMIZE TABLE` / 表统计 / 查询终止等维护操作 |
-| **Apache Druid** | 无驱动，纯 HTTP（`POST /druid/v2/sql`，Router 端口 8888 或 Broker 8082） | SQL IDE、原生查询 EXPLAIN 计划树、`INFORMATION_SCHEMA` 数据源自省、`sys.*` 监控（segment、server、摄取任务）。Druid SQL 没有 `UPDATE`、没有 `DELETE`、也没有 `CREATE TABLE`，它能做的事没有一件算维护操作：数据源靠摄取变化，而不是从编辑器改 |
-| **Elasticsearch** | 无驱动，纯 HTTP（`POST /_sql?format=json`，9200 端口） | SQL IDE、基于 mapping 的索引/字段浏览器、集群健康，以及每个索引的文档数和存储大小。没有 EXPLAIN、没有维护操作、没有慢查询或会话面板：它们存在于日志文件和统计 API 里，SQL 这层接口够不到。Elasticsearch SQL 也没有 `OFFSET`，所以无法请求第二页结果，只能收窄语句或调高上限 |
-| **OpenSearch** | 无驱动，纯 HTTP（`POST /_plugins/_sql`，9200 端口） | 与 Elasticsearch 同一个 provider 模块，同样的 SQL IDE 与浏览器。这里 `LIMIT n OFFSET m` 确实可用，所以分页也可用 |
-| **Trino** | 无驱动，纯 HTTP（客户端协议，`POST /v1/statement`，8080 端口） | 面向全部已配置 catalog 的完整 SQL IDE、`EXPLAIN (FORMAT JSON)` 计划树、连接所固定 catalog 的 `information_schema` schema 树、`system.runtime` + `jmx` 监控、`SHOW STATS` 给出的真实行数、查询取消与 `kill_query` 维护。Trino 是查询引擎，不存储任何东西，因此在任何地方都不声明主键、外键和索引：ER 图只画方框不画连线，行内编辑被关闭，容量面板列出的是 catalog 而不是臆造的占用量。失败的语句会以 HTTP 200 返回，而且即使在关闭了认证的集群上，明文 HTTP 上的密码也会被拒绝 |
-| **Databend** | 无驱动，纯 HTTP（Databend 自己的查询 API，`POST /v1/query`，8000 端口） | 面向自托管 Databend 服务器或 Databend Cloud warehouse 的 SQL IDE：树中显示 catalog 和数据库及其中的表、视图、物化视图和动态表，文本形式的 `EXPLAIN` 计划，默认 catalog 的 `system.*` 监控，以及在会话面板里用 `KILL QUERY` 取消查询。每条语句都在自己的会话中运行，所以事务或临时表随打开它的那条语句一起结束。Databend 不声明任何键，所以行内编辑被关闭，Create Table 也一样。发往既不是回环地址也不经隧道的主机的明文 HTTP 密码会被拒绝，除非连接明确同意。Cloud 连接要指定自己的 warehouse，它在第一条语句时恢复运行，并从那时开始计费；打开连接也算在内，因为它会读取对象树。支持自定义 CA 和客户端证书的 TLS，以及 SSH 隧道 |
-| **BigQuery** | 无驱动，纯 HTTP（BigQuery REST API，`jobs.query`） | SQL（GoogleSQL）IDE：树中列出项目、数据集、表、视图和物化视图，经 `jobs.query` 执行语句。`EXPLAIN` 是一次试运行（dry run），报告处理的字节数。使用服务账号密钥或访问令牌凭据 |
-| **Snowflake** | 无驱动，纯 HTTP（Snowflake SQL API v2） | SQL IDE：树中列出数据库、schema、表、视图、stream、task、stage 等，每个请求一条语句。`EXPLAIN USING JSON` 只编译不执行。使用密钥对或程序化访问令牌登录，每条语句都以同一个角色运行 |
-| **Apache Spark** | `@grpc/grpc-js` 和 `apache-arrow`，gRPC（Spark Connect，Spark 4.1 及更高版本） | SQL IDE：树中显示目录与命名空间及其表、视图和函数，每个请求一个 Spark 会话，`EXPLAIN FORMATTED` 不执行即可生成计划。令牌经 TLS、回环地址或 SSH 隧道传输；智能体计划模式 |
-| **Apache Cassandra** | `cassandra-driver`（纯 JavaScript，无原生模块） | 基于原生协议（9042 端口）的 CQL IDE、标注分区键与聚簇键的 keyspace 浏览器、`system_views` 概览、运行时长与正在执行的语句。没有 EXPLAIN（CQL 里没有这个关键字）、没有取消（协议里没有）、没有维护（每个操作都是 `nodetool` 动作），而且**不显示任何行数与容量**：Cassandra 发布的唯一数字只有来自已刷盘文件的分区估算和整数 mebibyte，所以两者宁可不显示，也不显示错的 |
-| **Prometheus** | 无驱动，纯 HTTP（Prometheus HTTP API，9090 端口） | PromQL 编辑器，文本原样发送到服务器；结果进入表格和图表页（像 `rate(x[5m])[1h:1m]` 这样带步长的子查询以时间戳为横轴画成折线：图表页起初只画第一个序列，其余序列可在 Y-Axis 菜单中勾选添加，每个序列一条线，同时最多画八条，超出时显示“Showing first 8 of N series”；但图表会把缺失的样本以及数值中的 `NaN` 或 `Inf` 画成 0，所以在各目标抓取时间错开的原始范围查询上会画出虚假的零值）；指标浏览器以标签名为列、以元数据为源；规则组及其记录规则和告警规则，触发中的告警在树中标出；抓取池和抓取目标，宕机的目标在树中标出；以及健康、版本、运行时长和 TSDB 统计。按设计只读：不调用管理 API，不做 remote write，没有 EXPLAIN（解析端点仍是实验性的），也没有维护操作。凭据在明文 HTTP 上会照常发送而不会被拒绝，跨越你无法控制的网络时请启用 TLS |
-| **Apache Kafka** | `@platformatic/kafka`（纯 TypeScript，9092 端口） | JSON 读取请求，按分区、偏移量或时间戳读取主题，或从最早偏移量读取，或读取最新消息；键、值和消息头按 JSON、文本或 base64 解码，Confluent 格式的值标注其 schema id；主题浏览器显示分区和非默认配置（离线或副本不足的主题会被标出），两种协议的消费者组及每个分区的延迟，broker 及其配置，以及健康状态、主题数量和磁盘占用。按构造只读：不生产消息、不提交偏移量、不加入消费者组、不创建主题。支持自定义 CA 与客户端证书的 TLS，SASL PLAIN 或 SCRAM 只能走 TLS；不支持 SSH 隧道，因为 broker 通过它们通告的地址访问 |
-| **etcd** | `@grpc/grpc-js`（纯 JavaScript，gRPC，2379 端口） | 编辑器中的 etcdctl 子集（`get`、`put`、`del`、`txn`、租约、有界 `watch`、成员、告警、用户和角色）；树中按键前缀分组，键浏览器列出每个键；在一个以修订号为条件的事务中编辑键值；管理员可执行压缩、碎片整理和解除告警，每项都需输入连接名确认。拒绝任何写入 Kubernetes 前缀或 `compact_rev_key` 的操作，从不显示 Kubernetes Secret 以及 protobuf 或加密的值。支持自定义 CA 的 TLS、客户端证书（其 Common Name 作为 etcd 用户）以及只能走 TLS 的密码登录；支持 SSH 隧道；支持由种子配置声明的只读模式 |
-| **Neo4j** | `neo4j-driver-lite`（纯 JavaScript，Bolt，7687 端口） | 针对 Neo4j 5.26 LTS 的只读 Cypher 编辑器，每次运行一条语句；树中显示节点标签和关系类型（属性作为列）、索引和约束；节点、关系和路径在结果表格中显示为带标签的 JSON 单元格，64 位整数和时间值保持精确；Community 版提供的监控面板。每条语句先经过基于词法单元的读取策略，再经过服务器通过 `EXPLAIN` 做出的分类（允许的 SHOW 形式跳过此分类），并在 READ 会话中运行，因此一次写入必须同时突破这三层。没有 EXPLAIN 或 PROFILE 视图，也没有维护操作；智能体执行仅在 Enterprise Edition 上、对服务器证明为只读的用户开放，MCP 客户端通过 `run_cypher_read` 读取。支持自定义 CA 的 TLS 和 SSH 隧道；不支持连接字符串 |
-| **Milvus** | `@grpc/grpc-js`（纯 JavaScript，gRPC，19530 端口） | 编辑器中使用 Milvus 自己的 REST v2 请求（带一个 JSON 请求体的 `POST /v2/vectordb/<路由>`）进行读取、精确计数，以及覆盖所有向量类型的向量搜索（包括 BM25 和混合搜索）；树中列出数据库和集合，以及字段、分区、索引和加载状态；向量单元格显示维度并可复制完整值；管理员可执行带预览和确认的 Load 与 Release。Studio 不写入数据，拒绝会让服务器调用其他服务的请求，并对默认的 `root` 密码发出警告。支持自定义 CA 和客户端证书的 TLS；密码只能走 TLS、回环地址或 SSH 隧道；支持由种子配置声明的只读模式 |
-| **Qdrant** | 无，HTTP（Qdrant 的 REST API，6333 端口） | 编辑器中使用 Qdrant 自己的 REST 请求（带一个 JSON 请求体的 `方法 /路径`），共十七条只读路由：读取点、滚动、精确计数、分面，以及对稠密、稀疏和多向量数据的查询、批量查询和分组查询（包括本地 BM25 模型）；树中列出集合及其向量、payload 索引和 payload 键的采样视图；向量单元格显示维度并可复制完整值。Studio 不写入任何内容，拒绝除本地 BM25 之外的所有推理输入，并对没有过期时间或带管理权限的 JWT 发出警告。支持自定义 CA 和客户端证书的 TLS；密钥只能走 TLS、回环地址或 SSH 隧道；支持由种子配置声明的只读模式 |
-| **Weaviate** | 无，HTTP（Weaviate 的 REST API，1.39.7 之前的服务器的搜索走 GraphQL，8080 端口） | 编辑器中使用 Weaviate 自己的 REST 请求（带一个 JSON 请求体的 `方法 /v1/路径`），共十七条只读路由：对象列表和按 id 读取、BM25、alpha 为 0 的混合搜索、near-vector 和 near-object 搜索、过滤和聚合计数；搜索在所有服务器上都按 REST 搜索的写法书写，在 1.39.7 之前的服务器上通过 GraphQL 执行；树中列出集合及其属性和向量，租户和别名在集合的 Source 中，计数为精确值。Studio 不写入任何内容，拒绝任何会把文本发给模型的请求，也从不唤醒冷租户。支持自定义 CA 的 TLS；API 密钥或 OIDC 访问令牌只能走 TLS、回环地址或 SSH 隧道；在 Weaviate 1.40.2、1.38.22 和 1.37.4 上测试 |
-| **InfluxDB (InfluxQL)** | 无，HTTP（InfluxDB 的 v1 API，8086 端口） | 编辑器中的只读 InfluxQL，通过 v1 `/query` API 读取 InfluxDB 1.x、2.x 和 3，每次运行一条 `SELECT`、`SHOW` 或 `EXPLAIN`；树中列出数据库和 measurement，measurement 的 tag 和 field 作为其列，超过 2^53 的整数和纳秒时间戳在结果表格中保持精确。无论连接如何设置都是只读：在 1.x 和 2.x 上，Studio 自己的读取策略是 `DROP DATABASE` 之前唯一的屏障，所以其他任何语句都在发出请求之前被拒绝，也不会触及任何写入端点。用户名和密码，或在密码字段中填写 token；凭据经明文 HTTP 发往既不是本机回环也不经隧道的主机时会被拒绝，除非该连接明确同意；在 InfluxDB 3 服务器上从不读取 `_internal` |
-| **InfluxDB 3 (SQL)** | 无，HTTP（InfluxDB 3 的 SQL API，8181 端口） | 编辑器中的只读 SQL，面向 InfluxDB 3 Core 和 Enterprise；树中列出连接所指数据库的表及其列。无论连接如何设置都是只读：路由表不触及任何写入、token、缓存或插件端点，配置端点中只触及数据库列表这一个 GET，任何不以读取关键字开头的语句都在发出请求之前被拒绝，服务器的查询规划器还会拒绝一切写入。只用 token，没有用户名；token 经明文 HTTP 发往既不是本机回环也不经隧道的主机时会被拒绝，除非该连接明确同意；指向 1.x 或 2.x 服务器时会提示改选 InfluxDB (InfluxQL) |
-| **Oxia** | `@grpc/grpc-js`（纯 JavaScript，gRPC，6648 端口） | 只读的 `oxia client` 命令（`get`、`list`、`range-scan`），树中显示分片，键浏览器列出每个键 |
-| **S3-compatible object storage** | 无，HTTP（S3 REST API，路径风格，由 Studio 自己的 SigV4 代码签名；Parquet 预览用 `hyparquet`） | 只读的 AWS CLI 读取命令（`aws s3 ls`、`aws s3api list-buckets`、`aws s3api head-object`、`aws s3api list-object-versions`）和 Studio 自己的 `preview`；树中显示存储桶，键浏览器逐层显示文件夹；显示对象的元数据，以及有上限的文本、JSON、CSV 和 Parquet 预览。已在 MinIO、Silo、Garage 和 RustFS 上验证，未在 AWS S3 或任何托管服务上验证 |
-| **Kubernetes** | 无驱动，纯 HTTP（API 服务器的 REST API，6443 端口） | 只读：编辑器中的 kubectl 子集（`get`、`describe`、`logs`、`top`、`events`、`explain`、`auth can-i`），树中显示命名空间及其资源类型，每个对象都有 YAML 视图，连接对话框可导入 kubeconfig。从不显示 Secret 的值 |
-| **MQTT** | `mqtt-packet`（仅其解析器；Studio 发送的五种报文、连接管理器和单向阀均为 Studio 自有代码） | 结构上只读：发送路径只能编码 CONNECT、SUBSCRIBE、UNSUBSCRIBE、PINGREQ 和 DISCONNECT，没有任何函数能写出 PUBLISH，CONNECT 也不携带遗嘱消息。键浏览器用一次订阅构建主题树，每行旁边显示服务器自己报告的剩余生存时间，点开主题可看到其载荷和元数据。MQTT 没有列出主题的命令，因此任何读取都不会声称完整：每次读取都会说明看到了什么、为何停止、以及能够证明丢失了什么。`$share/`、`$queue/` 和 `$exclusive/` 过滤器在发送 SUBSCRIBE 之前即被拒绝，因为它们会把消息从与 Studio 一同订阅的设备手中拿走。已在 Mosquitto、EMQX、HiveMQ CE、NanoMQ 和 RabbitMQ 4 上验证 |
-| **RabbitMQ** | 无（管理 HTTP API，端口 15672；Studio 自有的 AMQP 0-9-1 读取客户端，端口 5672） | 结构上只读：读取客户端无法编码发布、取走消息或声明。树中显示虚拟主机、流、队列和交换器；JSON 读取请求读取流的消息，从不读取队列的消息 |
-| **OPC UA** | `node-opcua-client`（纯 JavaScript，`opc.tcp`，端口 4840） | 结构上只读：客户端接缝只列出八个读服务（GetEndpoints、CreateSession、ActivateSession、Browse、BrowseNext、Read、HistoryRead 和 CloseSession），整个 provider 里没有 Write、Call、HistoryUpdate，也没有订阅。键浏览器每次一个 Browse 读一层地址空间，键是转义后的浏览路径，因为浏览名本身可能含有分隔符；点开一个节点可以看到它的值、状态、两个时间戳和解码后的 AccessLevel，控制台用一条 JSON 请求读取当前值或原始历史。每个界限都取 Studio 自己的，而不取服务器发布的上限：实测的四个服务器里有两个会处理远超自己发布上限的请求，还有一个把上限发布为 0。Method 节点只被列出、从不调用。已在 Microsoft OPC PLC 2.15.10、open62541 1.5.9、Python asyncua 2.1.0 和 Eclipse Milo 演示服务器上验证 |
-| **MTConnect** | 无：本仓库自己的客户端，走共用的 `node:http(s)` 传输层（端口 5000） | 结构上只读：请求表只有九条路由，每一条都是 GET，所以没有 PUT、POST 或流式读取可发。设备是一个容器，data item 和 condition 是以值、时间戳和序号为列的关系，每个 asset 自己的 XML 在 Source 标签页中打开 |
-| **Modbus** | 无：本仓库自己的客户端，经共用的出站规则走 raw socket（端口 502，MODBUS/TCP Security 为 802） | 结构上只读：encoder 只能构造四个读取 function code 和 identification 请求，没有任何函数能构造写入，并且有一个阀门会重新检查每一个出站字节。Modbus 没有 discovery，所以树由随连接保存的 register map 构建，一次读取就是针对该 map 命名的那些 point 的一个 JSON 请求 |
-| **NETCONF** | `ssh2`（只用 SSH 传输；本仓库打开套接字后把它交出去，NETCONF 的分帧、请求和会话都是本仓库自己的，端口 830） | 结构上只读：`requests.ts` 只构造五个请求体，其中四个是读取，`<get-config>`、`<get>`、`<get-data>` 和 `<get-schema>`，第五个用来关闭会话，没有任何函数能构造 `<edit-config>`、`<copy-config>`、`<commit>` 或 `<lock>`。datastore 是一个容器，它下面的 YANG 模块是另一个容器，模块最上层的 container 或 list 是一个对象，list entry 的 key leaf 就是该对象的列 |
-| **SNMP** | 无：本仓库自己的客户端，走 UDP（端口 161），经过共用的出站规则 | 结构上只读：出站阀门拒绝任何不是 Get、GetNext 或 GetBulk 的 PDU，所以 Set 永远到不了套接字。对象组是一个容器，对子树的 walk 就是读取，表则由 GetBulk 的回答拼装而成 |
-| **Sparkplug B** | 无：本仓库自己的受限 MQTT 会话，走共用的 `node:net` 与 `node:tls` 传输层（端口 1883，启用 SSL / TLS 面板后为 8883） | 结构上只读：编码器没有任何写 PUBLISH 的函数，CONNECT 也不带遗嘱（will），因为 5.4 把边缘节点的死亡证书注册为它的遗嘱，读取方若设置了遗嘱，自己断开时就会发布一条死亡消息。组和边缘节点是容器，每个 metric 是一行，它的值、时间戳和定义都来自声明它的出生证书 |
-| **Redis** | `ioredis` | 命令编辑器、键浏览器、基于 INFO 的监控 |
+<!-- providers-start -->
+<!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
 
-> **另有二十七种引擎没有自己的驱动。** 上面四十二种是这个构建自带的驱动。另有二十七种引擎使用其中某一种线协议，通过已有驱动原样接入，所以四十个驱动一共覆盖六十七个具名引擎所以四十个驱动一共覆盖六十六个具名引擎。它们是 MariaDB、Percona Server for MySQL、TiDB、Vitess、StarRocks、Apache Doris、OceanBase、SingleStore、Citus、Percona Distribution for PostgreSQL、[ParadeDB](https://www.paradedb.com/)、OrioleDB、TimescaleDB、YugabyteDB、AlloyDB Omni、Apache Cloudberry（孵化中）、CockroachDB、Materialize 和 RisingWave（按 PostgreSQL 或 MySQL 接入），Valkey、DragonflyDB、KeyDB 和 Garnet（按 Redis 接入），FerretDB（按 MongoDB 接入），ScyllaDB（按 Cassandra 接入），VictoriaMetrics（按 Prometheus 接入），以及 Redpanda（按 Apache Kafka 接入）。每一种都对着一个真实实例测过，而产品能用的部分因引擎而异。MariaDB、两个 Percona 发行版、TiDB、Vitess、AlloyDB Omni、Citus、TimescaleDB、YugabyteDB、ParadeDB、OrioleDB、Valkey、DragonflyDB、KeyDB 和 FerretDB 的表现与它们所借驱动自身的引擎一致，不过其中三种会报告不该信任的统计值：Citus 的分布式表和 TimescaleDB 的 hypertable 报告的行数与容量是错的而不是缺的，YugabyteDB 则在你跑 `ANALYZE` 之前一直报 0。Vitess 不属于那三种，它的行数与容量精确到字节，但在那里无法取消正在运行的查询：vtgate 拒绝 `KILL QUERY`，语句会一直跑到结束。AlloyDB Omni 也不属于那三种，2000 行就报 2000 行、270336 字节就报 270336 字节，但那里有两件事出人意料：`version()` 在任何地方都不提 AlloyDB，所以版本面板与一个原生 PostgreSQL 17 无法区分；而 AlloyDB 自己的八个 `google_ml` 表会出现在对象浏览器里，任何能连上的角色也都能读它们。StarRocks 自称 MySQL 5.1，并失去了概览、健康和会话面板，它的监控面板只渲染出六个，其中会话面板带着引擎自己的拒绝理由；Apache Doris 是 StarRocks 所 fork 的引擎，只失去概览和健康面板，原因是一种它的文法拒绝的语句形式，而在真正要紧的地方它比 StarRocks 更可信：一张确实有那么多数据的表，它报 2000 行和 10187 字节，而 StarRocks 起初也读作零（它自己的后台统计收集器更慢，实测 4.5 分钟对 3.3.22，而 Doris 大约一分钟），并且在 2026-09-16 的一次修复之前，单就容量而言此后会永远读作零，因为 StarRocks 的 `INDEX_LENGTH` 是 NULL 而不是 Doris 那样的真实 0，把 provider 在 SQL 里算的那个和值毒化了；索引从不被报告，外键会被接受、被 `SHOW CONSTRAINTS` 列出、对 ER 图不可见且不被强制执行；Cloudberry 失去监控面板及其表和索引统计，三者都源于同一条 MPP 计划器限制，并且会把外键读成似乎被强制执行的样子，实际并没有，尽管它的行数是正确的；CockroachDB 失去对象浏览器和容量面板；OceanBase 能应答十五个界面中的十四个，但只有十二个有用，健康面板直接失败，因为它的租户根本没有 `performance_schema` 库，而每一处容量都读作 0 B，不过一旦跑过 `ANALYZE TABLE`，它的行数就是正确的；SingleStore 失去五个界面，原因在我们这边而不在它那边，provider 把每条语句都走预处理语句协议，而 SingleStore 对四个面板所需的 `SHOW` 和 `EXPLAIN` 语句拒绝该协议，这五个里现在已有四个恢复，未恢复的是它的 Explain 面板，因为那里的文法要 `EXPLAIN JSON`，而该语句在两种协议下都失败；它的数字仍然是缺的而不是错的，一张 2000 行的表读作 0 行和 0 B，且任何 `ANALYZE` 都改不了；ScyllaDB 失去五个界面，连 Test Connection 一起，六个全都源于同一个缺失的 keyspace，概览、健康、性能指标、活动会话和监控面板都读 Cassandra 的 `system_views` 虚拟表，而 ScyllaDB 根本没有 `system_views` keyspace，这五个现在降级为空而不是抛错，于是 Test Connection 能通过、对话框能保存连接，而在那次改动之前它完全做不到，同时编辑器与对象浏览器完好可用，18 种 CQL 类型每一种读回来的字节都与同一轮里探测的 Cassandra 5.0.9 一致；ParadeDB 和 OrioleDB 都是完整的，代价却正好相反：ParadeDB 的九个扩展为 2 张用户表在对象浏览器里放进 41 个对象，不过 Agent Plan 模式在最小权限角色下可以正常工作，只有以 `postgres` 超级用户身份时才会被拒绝，这与任何 PostgreSQL 上的情况相同，而 OrioleDB 的浏览器很干净，但它自己的存储对 PostgreSQL 的容量函数不可见，所以每个索引都读作 0 字节，缓存命中率读作 N/A。Materialize 和 RisingWave 为部分支持：对象浏览器能显示它们的表、视图和物化视图及其列，但行数、大小和监控统计仍为空。Garnet 的表现与 Redis 一致，并且是这里三个近亲之一（另外两个是 Valkey 和 DragonflyDB），它们的 `INFO` 里会在 Redis 兼容级别旁边带上自己的版本，概览现在把后者标在前面，即 `Garnet 2.1.5 (Redis 7.4.3)`，而它有两处读数是以数值面目出现的空缺：每处容量都显示 0 B，因为它不发布 `used_memory`，缓存命中率显示 100%，因为它不发布 keyspace 计数器。
-> VictoriaMetrics 通过 Prometheus 驱动运行 PromQL，并列出它的指标及其标签列、它的抓取目标，以及序列数最多的至多五十个指标，但它的规则文件夹是空的，因为单节点服务器不评估任何规则；概览、存储统计和抓取池文件夹都会失败，因为它们读取的 Prometheus 端点中有三个它根本不提供；指标的源不显示单位，目标的源不显示抓取间隔和超时，因为它不发送这些字段，它尚未抓取过的目标也会显示为 down；此外，字符串表达式不返回任何行，子查询的数据点从求值时间往回计算，任何结果旁边也不会出现 PromQL 的 info 或 warning 提示。
-> Redpanda 通过 Apache Kafka 驱动应答每一个 Kafka 界面，主题、带延迟的消费者组、broker 和读取都可用，但它的概览把最大连接数读作 0，broker 的源只列出九项配置，因为它对 broker 配置的应答只有这些；它的存储统计没有使用百分比；每个消费者组都读作 classic，这在 Redpanda 上是对的，因为它没有别的组协议。
+| Engine | Other compatible products |
+| :--- | :--- |
+| Apache Cassandra | ScyllaDB |
+| Apache Druid |  |
+| Apache Kafka | Redpanda |
+| Apache Spark |  |
+| BigQuery |  |
+| ClickHouse |  |
+| Couchbase |  |
+| Databend |  |
+| Db2 LUW |  |
+| DuckDB |  |
+| Elasticsearch |  |
+| etcd |  |
+| Firebird |  |
+| Firestore |  |
+| InfluxDB (InfluxQL) |  |
+| InfluxDB 3 (SQL) |  |
+| Kubernetes |  |
+| LibreDB |  |
+| libSQL |  |
+| Milvus |  |
+| Modbus |  |
+| MongoDB | FerretDB |
+| MQTT | Eclipse Mosquitto, EMQX |
+| MTConnect |  |
+| MySQL | MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore |
+| Neo4j |  |
+| NETCONF |  |
+| OPC UA |  |
+| OpenSearch |  |
+| Oracle |  |
+| Oxia |  |
+| PostgreSQL | Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL |
+| Prometheus | VictoriaMetrics |
+| Qdrant |  |
+| RabbitMQ |  |
+| Redis | Valkey, DragonflyDB, KeyDB, Garnet |
+| S3-compatible object storage |  |
+| SNMP |  |
+| Snowflake |  |
+| Sparkplug B |  |
+| SQL Server |  |
+| SQLite |  |
+| Trino |  |
+| Weaviate |  |
+
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+<!-- providers-end -->
 
 > **传输层安全是横跨各引擎的能力，而不是逐引擎的。** SSH 隧道在 provider 建连之前就已建立，连接会被改写到本地端点，因此与具体引擎无关：只要连接配置了 host 和 port 就适用，Kafka 连接除外：Kafka 客户端按每个 broker 通告的地址访问它，只转发一个地址的隧道承载不了这些地址，因此 Kafka 连接拒绝隧道。改用连接串填写的连接（MongoDB、Couchbase、ClickHouse 和 libSQL 支持这种方式）没有 host/port，因此不会走隧道；SQLite 和 DuckDB 同样两者都没有。SSL/TLS 面板在每个会显示它的引擎上都生效，也就是除 SQLite、DuckDB 和嵌入式 LibreDB 这三个文件型引擎之外的全部引擎：它们没有需要保护的传输通道，因此不提供这个面板。在 Trino 上它不是可选项，而是关键一环，因为 coordinator 会拒绝明文 HTTP 上的密码。Oracle 是唯一一个映射需要提前说明的引擎：它的 Thin 驱动始终校验证书链，所以当服务器证书是自签名时，`require` 需要一并提供该服务器的 CA；而整段粘贴的连接串会保留它自己声明的协议。
 

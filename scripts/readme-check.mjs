@@ -46,8 +46,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CANONICAL = "README.md";
-const LOCALIZED = [
+export const CANONICAL = "README.md";
+export const LOCALIZED = [
   "README_zh.md",
   "README_ja.md",
   "README_es.md",
