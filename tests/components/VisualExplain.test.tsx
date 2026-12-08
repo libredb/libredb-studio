@@ -1145,10 +1145,10 @@ describe("VisualExplain with an estimated plan", () => {
 });
 
 // ============================================================================
-// A plan without costing (sqlite-queryplan and every other tree strategy)
+// A plan without costing (SQLite's plan, drawn by its package, and every other tree strategy)
 // ============================================================================
 
-describe("a plan without costing (sqlite-queryplan)", () => {
+describe("a plan without costing", () => {
   beforeEach(() => {
     originalFetch = globalThis.fetch;
   });

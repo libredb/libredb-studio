@@ -18,7 +18,6 @@ const EVERY_FORMAT: Record<ExplainFormat, true> = {
   "postgres-text-analyze": true,
   "mysql-json": true,
   "mysql-text": true,
-  "sqlite-queryplan": true,
   "couchbase-json": true,
   "clickhouse-json": true,
   "druid-native": true,

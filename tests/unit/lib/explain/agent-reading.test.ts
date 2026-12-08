@@ -15,7 +15,6 @@ const READINGS: Readonly<Record<ExplainFormat, { costed: boolean } | null>> = {
   "postgres-text-analyze": null,
   "mysql-json": null,
   "mysql-text": null,
-  "sqlite-queryplan": { costed: false },
   "couchbase-json": null,
   "clickhouse-json": null,
   "druid-native": null,

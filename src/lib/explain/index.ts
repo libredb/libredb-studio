@@ -5,7 +5,6 @@ import { postgresJsonStrategy } from "./postgres-json";
 import { postgresTextAnalyzeStrategy, postgresTextStrategy } from "./postgres-text";
 import { mysqlJsonStrategy } from "./mysql-json";
 import { mysqlTextStrategy } from "./mysql-text";
-import { sqliteQueryplanStrategy } from "./sqlite-queryplan";
 import { couchbaseJsonStrategy } from "./couchbase-json";
 import { clickhouseJsonStrategy } from "./clickhouse-json";
 import { druidNativeStrategy } from "./druid-native";
@@ -27,7 +26,6 @@ const registry: Record<ExplainFormat, ExplainStrategy> = {
   "postgres-text-analyze": postgresTextAnalyzeStrategy,
   "mysql-json": mysqlJsonStrategy,
   "mysql-text": mysqlTextStrategy,
-  "sqlite-queryplan": sqliteQueryplanStrategy,
   "couchbase-json": couchbaseJsonStrategy,
   "clickhouse-json": clickhouseJsonStrategy,
   "druid-native": druidNativeStrategy,

@@ -669,7 +669,6 @@ export type ExplainFormat =
   | "postgres-text-analyze"
   | "mysql-json"
   | "mysql-text"
-  | "sqlite-queryplan"
   | "couchbase-json"
   | "clickhouse-json"
   | "druid-native"
