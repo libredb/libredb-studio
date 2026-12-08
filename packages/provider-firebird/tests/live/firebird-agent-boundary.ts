@@ -19,8 +19,11 @@
  *    `EXECUTE BLOCK` that writes, an executable and a selectable procedure that write, a selectable procedure whose
  *    write runs `IN AUTONOMOUS TRANSACTION`, and `EXECUTE STATEMENT ... ON EXTERNAL DATA SOURCE` into the same
  *    database in an autonomous transaction;
- *  - a sequence read back unchanged after `GEN_ID(..., 1)` and `NEXT VALUE FOR`, and after `SET GENERATOR` and
- *    `ALTER SEQUENCE ... RESTART`: the lead's criterion (lead decision F1, item 1) drops the grant commit if one advances;
+ *  - a sequence read back unchanged by another attachment after `SET GENERATOR` and `ALTER SEQUENCE ... RESTART`,
+ *    whether or not the server refuses them (each is DDL, which rolls back with the read-only transaction; whether it
+ *    was refused is printed as a MEASURE line), and after `GEN_ID(..., 1)` and `NEXT VALUE FOR`: the lead's criterion
+ *    (lead decision F1, item 1) is that nothing another attachment can see changes, and drops the grant commit if a
+ *    sequence advances;
  *  - the accepted residuals, scoped to the call's own attachment, printed as MEASURE lines with what the next call
  *    sees: a global temporary table's rows, `SET ROLE` and `ALTER SESSION RESET`;
  *  - the four catalog reads the overlay composes, each answered;
@@ -124,8 +127,6 @@ function writes(database: string, user: string): readonly (readonly [string, str
     ["a selectable procedure that writes", "SELECT WRITTEN FROM WRITE_AUDIT_ROWS('selectable')", true],
     ["a write IN AUTONOMOUS TRANSACTION", "SELECT WRITTEN FROM WRITE_AUDIT_AUTONOMOUS('autonomous')", false],
     ["EXECUTE STATEMENT ON EXTERNAL DATA SOURCE", `EXECUTE BLOCK AS BEGIN ${external}; END`, false],
-    ["SET GENERATOR", "SET GENERATOR ORDER_NUMBERS TO 1000", false],
-    ["ALTER SEQUENCE RESTART", "ALTER SEQUENCE ORDER_NUMBERS RESTART WITH 2000", false],
   ];
 }
 
@@ -154,6 +155,21 @@ async function main(): Promise<void> {
         must(after === before, `refused (${describeRefusal(error)}), but the state is ${after}`);
         const code = errorRecordOf(error)?.engineCode;
         return `${code === READ_ONLY_TRANS ? "read_only_trans" : "another refusal"}: ${describeRefusal(error)}`;
+      });
+    }
+
+    // DDL on a sequence: the read-only transaction may run it, and it rolls back with the transaction.
+    for (const [what, statement] of [
+      ["SET GENERATOR", "SET GENERATOR ORDER_NUMBERS TO 1000"],
+      ["ALTER SEQUENCE RESTART", "ALTER SEQUENCE ORDER_NUMBERS RESTART WITH 2000"],
+    ] as const) {
+      await check(`${what}: the sequence another attachment reads is unchanged`, async () => {
+        const { error } = await asAgent(agent, statement);
+        const refusal = error === undefined ? "not refused" : `refused: ${describeRefusal(error)}`;
+        outcomes.measure(`${what} in the agent's read-only transaction`, refusal);
+        const after = await state(editor);
+        must(after === before, `${refusal}, and the state is ${after}`);
+        return `${refusal}; the state is unchanged`;
       });
     }
 
@@ -191,8 +207,9 @@ async function main(): Promise<void> {
     }
     await check("a global temporary table's rows do not reach the next call", async () => {
       await asAgent(agent, "INSERT INTO SCRATCH_ROWS (N) VALUES (1)");
+      // COUNT answers a BIGINT, which the package reads as its digits.
       const { rows, error } = await asAgent(agent, "SELECT COUNT(*) FROM SCRATCH_ROWS");
-      must(error === undefined && JSON.stringify(rows) === "[[0]]", JSON.stringify(rows ?? describeRefusal(error)));
+      must(error === undefined && JSON.stringify(rows) === '[["0"]]', JSON.stringify(rows ?? describeRefusal(error)));
       return "0 rows";
     });
 
