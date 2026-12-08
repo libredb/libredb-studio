@@ -1,9 +1,8 @@
 /**
- * The read query forms an engine's record carries (docs/providers/CONTRACT.md, clause S-27): a package engine's
- * composed once from the statements it declares and the paging words of the clause its declared paging states, and
- * `readQueryFormsOf`, the one reader of a record's forms, which refuses by name a record that holds none. The by-value
- * refusals of a type that names no engine are held where the forms are read by type, in
- * tests/unit/mcp/read-query-limits.test.ts.
+ * The read query forms an engine's record carries: a package engine's composed once from the statements it declares and
+ * the paging words of the clause its declared paging states, and `readQueryFormsOf`, the one reader of a record's
+ * forms, which refuses by name a record that holds none. The by-value refusals of a type that names no engine are held
+ * where the forms are read by type, in tests/unit/mcp/read-query-limits.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
