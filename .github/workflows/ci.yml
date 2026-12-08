@@ -1600,7 +1600,7 @@ jobs:
   # The built standalone server's routes answer through the provider host core
   # its boot installed, in their own error classes: a statement, a refusal the
   # core answers as a record, and a provider error passed through it
-  # (docs/providers/CONTRACT.md, clause C-52; tests/live/host-core-live.ts). An
+  # (tests/live/host-core-live.ts). An
   # inline SQLite connection in a temporary directory, so no database service.
   host-core-live:
     name: Host Core Live Check (Node ${{ matrix.node-version }})

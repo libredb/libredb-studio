@@ -1280,7 +1280,7 @@ jobs:
     # pattern as the snap job, and on update.ci_enabled - push.chocolatey.org
     # answers 403 for every version while the first submission sits in human
     # moderation, which failed the 0.9.60 and 0.9.61 runs after both releases
-    # had published fine. See docs/DISTRIBUTION.md ("Windows").
+    # had published fine. See docs/DISTRIBUTION.md ("Windows (winget / Chocolatey / Scoop / portable zip)").
     needs: [guard, publish-release, channels]
     runs-on: ubuntu-latest
     timeout-minutes: 15
