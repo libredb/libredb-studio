@@ -215,6 +215,7 @@ const queryExecutionAnswer = {
   executeQuery: mockExecuteQuery,
   cancelQuery: () => {},
   forceExecuteQuery: () => {},
+  proceedSafetyCheck: () => {},
   executeHandedOverStatement: mockExecuteHandedOverStatement,
   safetyCheckQuery: null,
   setSafetyCheckQuery: () => {},

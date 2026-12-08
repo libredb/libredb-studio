@@ -18,6 +18,12 @@ import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { logger } from "@/lib/logger";
+import {
+  CONFIRMATION_REFUSED_TITLE,
+  confirmationRefusal,
+  type RaisedOn,
+  raisedOn,
+} from "@/lib/confirmation-connection";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
@@ -50,7 +56,7 @@ export interface QueryExecutionOptions {
    * there (#1396), where the toast fades and the results panel sits under the dialog.
    *
    * Not called for a run that did not fail, nor for one that did not fail AT ALL: a run handed to
-   * the safety dialog (which runs it on Proceed, through `forceExecuteQuery`), a cancel, or a run a
+   * the safety dialog (which runs it on Proceed, through `proceedSafetyCheck`), a cancel, or a run a
    * newer one superseded. Those resolve `false` with no message, and a caller that keeps a dialog
    * open on a failure must tell them apart by that: the import dialog closes for them, so the
    * statement the safety dialog runs is never offered a second time.
@@ -59,7 +65,7 @@ export interface QueryExecutionOptions {
   /**
    * The confirmation token the server issued for this statement in a 428 answer, sent as the run's
    * `confirmation` in place of `"ask"`. Set by
-   * `forceExecuteQuery` when the safety dialog it answers was opened by the server's 428.
+   * `forceExecuteQuery`, from Proceed, when the safety dialog it answers was opened by the server's 428.
    */
   confirmationToken?: string;
   /**
@@ -357,11 +363,14 @@ export function useQueryExecution({
 
   /**
    * The statement the safety dialog shows, and what the person types before it runs: the local verdict's ask, the
-   * server's, or `undefined` where the dialog reads the ask itself.
+   * server's, or `undefined` where the dialog reads the ask itself. `raisedOn` is the connection it was raised on (null
+   * where none was open), so Proceed (`proceedSafetyCheck`) runs it on no other: the connection manager can open
+   * another one while the dialog is open.
    */
   const [safetyCheck, showSafetyCheck] = useState<{
     readonly query: string;
     readonly typedConfirmation: TypedConfirmation | null | undefined;
+    readonly raisedOn: RaisedOn | null;
   } | null>(null);
   /**
    * The server's confirmation token for the statement the safety dialog shows, when the server opened it (a 428 for a
@@ -372,13 +381,20 @@ export function useQueryExecution({
   /**
    * A run that met the server's typed ask and waits on the safety dialog for what the person types (FND-5 slice 6c).
    * `settle` hands the run the typed value, or `undefined` where the dialog closed or the run was aborted. Proceed of
-   * that statement settles it with the value (`forceExecuteQuery`), any change of the dialog's statement and its
-   * closing settle it with nothing, and so does the run's own abort. It holds no typed value.
+   * that statement settles it with the value (`proceedSafetyCheck`); a Proceed after the editor moved to another
+   * connection, any change of the dialog's statement and its closing settle it with nothing, and so does the run's own
+   * abort. It holds no typed value.
    */
   const typedWaitRef = useRef<{ query: string; settle: (typed: string | undefined) => void } | null>(null);
   /** Shows `check` in the safety dialog, or closes it, ending any run that waited on what it showed before. */
   const openSafetyCheck = useCallback(
-    (check: { query: string; typedConfirmation: TypedConfirmation | null | undefined } | null) => {
+    (
+      check: {
+        query: string;
+        typedConfirmation: TypedConfirmation | null | undefined;
+        raisedOn: RaisedOn | null;
+      } | null,
+    ) => {
       serverConfirmationRef.current = null;
       const wait = typedWaitRef.current;
       typedWaitRef.current = null;
@@ -387,9 +403,19 @@ export function useQueryExecution({
     },
     [],
   );
+  /** Raises the dialog for `query` on the connection open now (null with none), or closes it with null. */
   const setSafetyCheckQuery = useCallback(
-    (query: string | null) => openSafetyCheck(query === null ? null : { query, typedConfirmation: undefined }),
-    [openSafetyCheck],
+    (query: string | null) =>
+      openSafetyCheck(
+        query === null
+          ? null
+          : {
+              query,
+              typedConfirmation: undefined,
+              raisedOn: activeConnection === null ? null : raisedOn(activeConnection),
+            },
+      ),
+    [openSafetyCheck, activeConnection],
   );
   const [unlimitedWarningOpen, setUnlimitedWarningOpen] = useState(false);
   const [pendingUnlimitedQuery, setPendingUnlimitedQuery] = useState<{
@@ -543,6 +569,7 @@ export function useQueryExecution({
         openSafetyCheck({
           query: queryToExecute,
           typedConfirmation: typedConfirmationFor(activeConnection.name, activeConnection.environment),
+          raisedOn: raisedOn(activeConnection),
         });
         return false;
       }
@@ -726,7 +753,7 @@ export function useQueryExecution({
           function onAbort() {
             openSafetyCheck(null);
           }
-          openSafetyCheck({ query: queryToExecute, typedConfirmation });
+          openSafetyCheck({ query: queryToExecute, typedConfirmation, raisedOn: raisedOn(activeConnection) });
           if (signal.aborted) {
             openSafetyCheck(null);
             wait.settle(undefined);
@@ -924,7 +951,7 @@ export function useQueryExecution({
               response = await sendRun({ token });
             } else {
               commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
-              openSafetyCheck({ query: queryToExecute, typedConfirmation: null });
+              openSafetyCheck({ query: queryToExecute, typedConfirmation: null, raisedOn: raisedOn(activeConnection) });
               serverConfirmationRef.current = { query: queryToExecute, token };
               return false;
             }
@@ -1307,6 +1334,8 @@ export function useQueryExecution({
   // where it asked for a value. A dialog a waiting run opened hands that run the value, and the run goes on; one the
   // server's typed-less 428 opened hands its token on, so the run is sent confirmed; one this editor's own gate opened
   // asks the server, which may answer 428 with a token that `executeQuery` then sends, with `typed` where it asks for it.
+  // It runs on the connection open now, whichever that is: the dialog's Proceed reaches it only through
+  // `proceedSafetyCheck`, which first holds the connection to the one the statement was confirmed for.
   const forceExecuteQuery = useCallback(
     (query: string, typed?: string) => {
       const wait = typedWaitRef.current;
@@ -1323,6 +1352,25 @@ export function useQueryExecution({
       executeQuery(query, undefined, false, { skipSafety: true, confirmationToken, typedConfirmation: typed });
     },
     [executeQuery, setSafetyCheckQuery],
+  );
+
+  /**
+   * The safety dialog's Proceed: runs the pending statement, with what the person typed, on the connection it was
+   * confirmed for. When another connection, or none, is open by now, it runs nothing: it closes the dialog (which also
+   * ends a run waiting on the server's typed ask, with nothing, and drops the server's token) and says why.
+   */
+  const proceedSafetyCheck = useCallback(
+    (typed?: string) => {
+      if (safetyCheck === null) return;
+      const refusal = confirmationRefusal(safetyCheck.raisedOn, activeConnection);
+      if (refusal !== null) {
+        openSafetyCheck(null);
+        toast({ title: CONFIRMATION_REFUSED_TITLE, description: refusal, variant: "destructive" });
+        return;
+      }
+      forceExecuteQuery(safetyCheck.query, typed);
+    },
+    [safetyCheck, activeConnection, openSafetyCheck, toast, forceExecuteQuery],
   );
 
   /**
@@ -1557,6 +1605,7 @@ export function useQueryExecution({
   return {
     executeQuery,
     forceExecuteQuery,
+    proceedSafetyCheck,
     executeHandedOverStatement,
     cancelQuery,
     handleLoadMore,
