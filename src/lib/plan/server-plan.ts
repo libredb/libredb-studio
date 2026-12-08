@@ -8,9 +8,9 @@
  * by `composeEditorFacts`): its plan statement is built by the function its package names
  * (`/editor/plan/statement`, called through `callPackageFunction`), and asked by request where it names none; its plan
  * is drawn by the renderer its package names (`/editor/plan/render`, through `readPackagePlan`), and by Studio's own
- * neutral row drawing (`planRowsStrategy`) where it names none. Each function is package code called in Studio's
- * process, handed frozen copies, its answer held to its slot's form by the SDK. The callers do not change when a
- * format's functions move to the package that serves it.
+ * neutral row drawing (`drawPlanRows` in src/lib/plan/row-drawing.ts) where it names none. Each function is package
+ * code called in Studio's process, handed frozen copies, its answer held to its slot's form by the SDK. The callers do
+ * not change when a format's functions move to the package that serves it.
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { PlanStatementAnswer } from "@libredb/provider-sdk/calls";
@@ -23,11 +23,11 @@ import {
 } from "@/lib/db/engine-catalog/projection";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { type ExplainMode, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
-import { planRowsStrategy } from "@/lib/explain/plan-rows";
 import type { Plan } from "@libredb/provider-sdk/plan";
 import { callPackageFunction, readPackagePlan } from "@/lib/provider-host/package-functions";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
+import { drawPlanRows } from "@/lib/plan/row-drawing";
 
 /**
  * How many UTF-8 bytes a built plan statement may add to the statement it plans: the longest prefix a builder adds is
@@ -152,7 +152,7 @@ export function planOf(
   const strategy = getExplainStrategy(format);
   if (strategy !== null) return strategy.toPlan(strategy.extractPlan({ rows: answered }));
   if (declaredPlan(engine).render !== null) return readPackagePlan(engine, format, answered);
-  return planRowsStrategy.toPlan(planRowsStrategy.extractPlan({ rows: answered }));
+  return drawPlanRows(answered);
 }
 
 /**

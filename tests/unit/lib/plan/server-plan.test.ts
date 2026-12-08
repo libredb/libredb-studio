@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { PlanStatementFunction, ProviderFunction } from "@libredb/provider-sdk/calls";
 import { logger } from "@/lib/logger";
 import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
-import { planRowsStrategy } from "@/lib/explain/plan-rows";
+import { drawPlanRows } from "@/lib/plan/row-drawing";
 import { planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import {
@@ -136,7 +136,7 @@ describe("a format the registry does not hold", () => {
       "is planned by request and builds none",
     );
     const rows = [{ step: "SCAN t", cost: { rows: 3 } }];
-    expect(planOf(byRequest, format, rows)).toEqual(planRowsStrategy.toPlan(planRowsStrategy.extractPlan({ rows })));
+    expect(planOf(byRequest, format, rows)).toEqual(drawPlanRows(rows));
 
     // A statement function with no renderer: the statement is the function's, the plan the rows drawn.
     const statementOnly = plantedSqlEngine({
@@ -149,7 +149,7 @@ describe("a format the registry does not hold", () => {
     const own = statementOnly.client.editor.explainFormat as string;
     expect(planOfferOf(statementOnly)).toEqual({ asked: "statement", background: false, liveEstimate: false });
     expect(planStatementOf(statementOnly, own, "SELECT 1", "estimate")).toEqual({ statement: "EXPLAIN SELECT 1" });
-    expect(planOf(statementOnly, own, rows)).toEqual(planRowsStrategy.toPlan(planRowsStrategy.extractPlan({ rows })));
+    expect(planOf(statementOnly, own, rows)).toEqual(drawPlanRows(rows));
   });
 
   test("a renderer that fails answers no plan", () => {

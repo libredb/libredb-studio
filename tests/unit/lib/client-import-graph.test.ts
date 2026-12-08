@@ -20,8 +20,9 @@
  * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
  *
  * And no client module reaches a plan strategy, a module of src/lib/explain/ other than the neutral ones
- * `NEUTRAL_EXPLAIN_MODULES` lists, or the server's plan seam (src/lib/plan/server-plan.ts): the server builds a plan
- * statement, declines one with its sentence and draws the plan, and the browser draws the plan it is handed.
+ * `NEUTRAL_EXPLAIN_MODULES` lists, the server's plan seam (src/lib/plan/server-plan.ts) or Studio's row drawing
+ * (src/lib/plan/row-drawing.ts): the server builds a plan statement, declines one with its sentence and draws the plan,
+ * and the browser draws the plan it is handed.
  *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
  * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
@@ -80,6 +81,8 @@ const NEUTRAL_EXPLAIN_MODULES: readonly string[] = [];
 const SELECT_PREFIX_SCREEN = "src/lib/sql/select-prefix.ts";
 /** The server's plan seam, which asks a format's strategy to build, decline and draw a plan. */
 const SERVER_PLAN_SEAM = "src/lib/plan/server-plan.ts";
+/** Studio's row drawing, what the server's plan seam draws for an engine whose package names no renderer. */
+const ROW_DRAWING = "src/lib/plan/row-drawing.ts";
 /** Studio's one entry into a provider package's function table, which calls package code on the server. */
 const PACKAGE_FUNCTIONS = "src/lib/provider-host/package-functions.ts";
 
@@ -430,17 +433,19 @@ describe("the browser's import graph", () => {
   }, 60_000);
 
   // The server builds a plan statement, declines one with its sentence and draws the plan from the rows, so the browser
-  // asks and draws what it is handed: no client module carries a format's builder or reader.
-  test("no client module reaches a plan strategy or the server's plan seam", () => {
+  // asks and draws what it is handed: no client module carries a format's builder or reader, nor Studio's row drawing.
+  test("no client module reaches the server's plan seam or Studio's row drawing", () => {
     const tree = repositoryTree();
     const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
     const isPlanReader = (file: string) =>
-      file === SERVER_PLAN_SEAM || (file.startsWith(EXPLAIN_DIRECTORY) && !NEUTRAL_EXPLAIN_MODULES.includes(file));
+      file === SERVER_PLAN_SEAM ||
+      file === ROW_DRAWING ||
+      (file.startsWith(EXPLAIN_DIRECTORY) && !NEUTRAL_EXPLAIN_MODULES.includes(file));
     expect(
       importersOf(reached, isPlanReader).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
     ).toEqual([]);
-    // Vacuity: the seam and every neutral module are tracked, and the editor reaches its pre-screen.
-    for (const file of [SERVER_PLAN_SEAM, ...NEUTRAL_EXPLAIN_MODULES])
+    // Vacuity: the seam, the row drawing and every neutral module are tracked, and the editor reaches its pre-screen.
+    for (const file of [SERVER_PLAN_SEAM, ROW_DRAWING, ...NEUTRAL_EXPLAIN_MODULES])
       expect([file, tree.has(file)]).toEqual([file, true]);
     expect(reached.parent.has(SELECT_PREFIX_SCREEN)).toBe(true);
   }, 60_000);

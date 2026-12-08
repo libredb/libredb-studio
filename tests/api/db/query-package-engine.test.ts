@@ -59,7 +59,7 @@ import {
   withPlanByRequest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-import { planRowsStrategy } from "@/lib/explain/plan-rows";
+import { drawPlanRows } from "@/lib/plan/row-drawing";
 import { PLAN_BY_REQUEST_REFUSAL } from "@/lib/api/run-confirmation";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
@@ -1838,8 +1838,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
   const drawnPlan = (rows: unknown) => ({ root: { label: "Planted plan", children: [] }, raw: rows });
 
   /** The plan Studio's neutral row drawing draws from `rows`, for an engine that names no renderer. */
-  const rowsPlan = (rows: unknown) =>
-    planRowsStrategy.toPlan(planRowsStrategy.extractPlan({ rows: rows as Record<string, unknown>[] }));
+  const rowsPlan = (rows: unknown) => drawPlanRows(rows);
 
   test("a package engine's plan is the statement its declared function builds, sent through execute", async () => {
     for (const engine of [PLAN, PLAN_PAGED]) {
