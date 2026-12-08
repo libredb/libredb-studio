@@ -60,6 +60,15 @@ export const CONFIRMED_ELSEWHERE_SENTENCE =
   "This statement was not run: it was confirmed for a connection that is no longer the open one. Open the connection it is meant for and run it again.";
 
 /**
+ * Why a dialog's statement (Import, Test Data) ran nothing: another connection is the open one now than the one its
+ * dialog was opened on, because the host's list closed or replaced that one while the dialog was open, or because the
+ * dialog was opened while none was open. Drawn on the tab, as a refused statement is, and handed to the dialog's
+ * failure channel where it has one. Drawn only while a connection is open, so "open now" is always true where it is read.
+ */
+export const DIALOG_ELSEWHERE_SENTENCE =
+  "This statement was not run: the connection open now is not the one its dialog was opened on. Open the connection it is meant for and run it from a dialog opened there.";
+
+/**
  * Why `executeQuery` ran nothing: no connection is open. Drawn on the tab, as a refused statement is, because this shell
  * mounts no toaster; a modal's statement (Test Data) left open while the host's list closed the connection lands here.
  */
@@ -241,15 +250,32 @@ export function useQueryAdapter({
        * says so.
        */
       executionOptions?: { limit?: number; offset?: number; unlimited?: boolean },
-    ) => {
+      /**
+       * Handed the message of a run that failed: the refusal, the verdict's or the host's sentence, the same text the
+       * tab shows. A dialog that ran a statement for the user keeps itself open and shows it there, where the results
+       * pane sits under the dialog, as `onFailure` in use-query-execution.ts states for the standalone shell.
+       *
+       * Not called for a run that did not fail at all: a run handed to the safety dialog (which runs it on Proceed,
+       * through `proceedSafetyCheck`), a cancel, a run a newer one superseded, or an empty statement. Those resolve
+       * `false` with no message, and the import dialog closes for them, so the statement the safety dialog runs is
+       * never offered a second time. Kept out of `executionOptions`, which is carried to the host verbatim.
+       */
+      onFailure?: (message: string) => void,
+    ): Promise<boolean> => {
       const targetTabId = tabId || activeTabId;
       const tabToExec = tabs.find((t) => t.id === targetTabId) || currentTab;
 
       const queryToExecute = overrideQuery || tabToExec.query;
 
+      /** Draws `sentence` on the tab as a refused run, hands it to the caller, and answers that nothing ran. */
+      const refuse = (sentence: string) => {
+        refuseRun(targetTabId, sentence);
+        onFailure?.(sentence);
+        return false;
+      };
+
       if (!activeConnection) {
-        refuseRun(targetTabId, NO_CONNECTION_SENTENCE);
-        return;
+        return refuse(NO_CONNECTION_SENTENCE);
       }
 
       // Before the gate and before anything reaches the host, which owns the fetch. The gate reads the connection's
@@ -258,13 +284,12 @@ export function useQueryAdapter({
       const engine = servedEngine(engineCatalog, activeConnection.type);
       const refusal = statementRefusal(queryToExecute, engine);
       if (refusal !== undefined) {
-        refuseRun(targetTabId, refusal);
-        return;
+        return refuse(refusal);
       }
 
       if (!queryToExecute || queryToExecute.trim() === "") {
         toast({ title: "Empty Query", description: "Enter a query to execute.", variant: "destructive" });
-        return;
+        return false;
       }
 
       // The browser holds no package code, so the row it compiles for an engine whose package reads its confirmation
@@ -277,7 +302,7 @@ export function useQueryAdapter({
       // another, and only the connection says which.
       if (!asksHost && isDangerousQuery(queryToExecute, engine)) {
         setSafetyCheck({ query: queryToExecute, connectionId: activeConnection.id });
-        return;
+        return false;
       }
 
       cancelledRef.current = false;
@@ -328,20 +353,17 @@ export function useQueryAdapter({
           }
           verdict = heldStatementVerdict(answer);
         } catch (error) {
-          if (cancelledRef.current || !ownsTab()) return;
-          refuseRun(targetTabId, (error as Error).message);
-          return;
+          if (cancelledRef.current || !ownsTab()) return false;
+          return refuse((error as Error).message);
         }
-        if (cancelledRef.current || !ownsTab()) return;
+        if (cancelledRef.current || !ownsTab()) return false;
         // The host's list can close or replace the open connection while the verdict is awaited, and nothing may run
         // or be asked on a connection the verdict was not asked for.
         if (openConnectionIdRef.current !== activeConnection.id) {
-          refuseRun(targetTabId, VERDICT_ELSEWHERE_SENTENCE);
-          return;
+          return refuse(VERDICT_ELSEWHERE_SENTENCE);
         }
         if (verdict.decision === "refuse") {
-          refuseRun(targetTabId, verdict.refusal);
-          return;
+          return refuse(verdict.refusal);
         }
         if (verdict.decision === "confirm") {
           setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: false } : t)));
@@ -350,7 +372,7 @@ export function useQueryAdapter({
             connectionId: activeConnection.id,
             typedConfirmation: verdict.typedConfirmation,
           });
-          return;
+          return false;
         }
         // A verdict of run is advice about what to ask, never a permission: the host's run decides what runs.
       }
@@ -367,7 +389,7 @@ export function useQueryAdapter({
             : await onQueryExecute(activeConnection.id, queryToExecute, executionOptions);
 
         // Check if cancelled, or overtaken by a newer run on this tab, while awaiting
-        if (cancelledRef.current || !ownsTab()) return;
+        if (cancelledRef.current || !ownsTab()) return false;
 
         const executionTime = result.executionTime || Date.now() - startTime;
 
@@ -406,10 +428,11 @@ export function useQueryAdapter({
         // from both paths or it would exist for standalone users only. Last in
         // the block and unable to throw: the result is already in the tab.
         maybeInviteToStar();
+        return true;
       } catch (error) {
         // Skip updates if cancelled, or if a newer run now owns the tab: clearing its
         // flags or raising a toast for a run nobody is waiting for is the same write.
-        if (cancelledRef.current || !ownsTab()) return;
+        if (cancelledRef.current || !ownsTab()) return false;
 
         const errorMessage = error instanceof Error ? error.message : "Unknown error";
         // The failure REPLACES the previous result, as it does in `use-query-execution`: the
@@ -434,6 +457,8 @@ export function useQueryAdapter({
         );
 
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
+        onFailure?.(errorMessage);
+        return false;
       }
     },
     [
@@ -580,6 +605,27 @@ export function useQueryAdapter({
     }
     forceExecuteQuery(safetyCheck.query);
   }, [safetyCheck, activeConnection, activeTabId, refuseRun, forceExecuteQuery]);
+
+  /**
+   * A dialog's statement (Import, Test Data): runs only on the connection its dialog was opened on, `openedOn`, the id
+   * the shell took when the dialog opened (undefined where none was open). The host owns the list, so it can close or
+   * replace that connection while the dialog is open and the shell falls back to another one; while a connection is
+   * open and it is not `openedOn`, this runs nothing, draws `DIALOG_ELSEWHERE_SENTENCE` on the tab, hands the same
+   * sentence to `onFailure` and answers false. Otherwise it is `executeQuery` with `onFailure`, so no open connection
+   * is refused as any run is. A statement the gate hands to the safety dialog is recorded there with the open
+   * connection's id, which is `openedOn`, so its Proceed stays bound by `proceedSafetyCheck`.
+   */
+  const executeDialogStatement = useCallback(
+    (sql: string, openedOn: string | undefined, onFailure?: (message: string) => void): Promise<boolean> => {
+      if (activeConnection !== null && activeConnection.id !== openedOn) {
+        refuseRun(activeTabId, DIALOG_ELSEWHERE_SENTENCE);
+        onFailure?.(DIALOG_ELSEWHERE_SENTENCE);
+        return Promise.resolve(false);
+      }
+      return executeQuery(sql, undefined, false, undefined, onFailure);
+    },
+    [activeConnection, activeTabId, refuseRun, executeQuery],
+  );
 
   // Cancel running query (best-effort via ref flag)
   const cancelQuery = useCallback(() => {
@@ -864,6 +910,7 @@ export function useQueryAdapter({
 
   return {
     executeQuery,
+    executeDialogStatement,
     forceExecuteQuery,
     proceedSafetyCheck,
     cancelQuery,

@@ -20,6 +20,7 @@ import { confirmationCatalog, DROP_CONFIRMATION } from "../helpers/planted-confi
 
 import {
   CONFIRMED_ELSEWHERE_SENTENCE,
+  DIALOG_ELSEWHERE_SENTENCE,
   NO_CONNECTION_SENTENCE,
   useQueryAdapter,
 } from "@/workspace/hooks/use-query-adapter";
@@ -1860,7 +1861,7 @@ describe("a statement the connection type's editor refuses", () => {
         }),
     );
     const { result, tabs } = mount(makeTab({ query: "SELECT 1" }), onQueryExecute);
-    let first: Promise<void> | undefined;
+    let first: Promise<unknown> | undefined;
     act(() => {
       first = result.current.executeQuery("SELECT 1");
     });
@@ -2222,7 +2223,7 @@ describe("the host's statement verdict on an engine whose package reads its conf
   test("Cancel while the verdict is awaited runs nothing, and a newer run on the tab disowns an older verdict", async () => {
     const cancelled = deferredVerdict();
     const first = mount({ verdict: cancelled.verdict });
-    let pending: Promise<void> = Promise.resolve();
+    let pending: Promise<unknown> = Promise.resolve();
     act(() => {
       pending = first.result.current.executeQuery(ADMITTED);
     });
@@ -2239,11 +2240,11 @@ describe("the host's statement verdict on an engine whose package reads its conf
 
     const overtaken = deferredVerdict();
     const second = mount({ verdict: overtaken.verdict });
-    let older: Promise<void> = Promise.resolve();
+    let older: Promise<unknown> = Promise.resolve();
     act(() => {
       older = second.result.current.executeQuery(ASKED);
     });
-    let newer: Promise<void> = Promise.resolve();
+    let newer: Promise<unknown> = Promise.resolve();
     act(() => {
       newer = second.result.current.executeQuery(ADMITTED);
     });
@@ -2280,7 +2281,7 @@ describe("the host's statement verdict on an engine whose package reads its conf
       verdict,
       tab: makeTab({ query: "", runError: "an earlier failure" }),
     });
-    let pending: Promise<void> = Promise.resolve();
+    let pending: Promise<unknown> = Promise.resolve();
     act(() => {
       pending = result.current.executeQuery(ADMITTED);
     });
@@ -2315,7 +2316,7 @@ describe("the host's statement verdict on an engine whose package reads its conf
       ]) {
         const { verdict, settle } = deferredVerdict();
         const { result, tabs, onQueryExecute, dialogs, rerender } = mount({ verdict });
-        let pending: Promise<void> = Promise.resolve();
+        let pending: Promise<unknown> = Promise.resolve();
         act(() => {
           pending = result.current.executeQuery(ADMITTED);
         });
@@ -2332,4 +2333,200 @@ describe("the host's statement verdict on an engine whose package reads its conf
       }
     },
   );
+
+  test("a statement the host's verdict refuses hands its caller the reader's sentence", async () => {
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const { result, onQueryExecute } = mount({ verdict });
+    const onFailure = mock<(message: string) => void>(() => {});
+
+    let answered: boolean | undefined;
+    await act(async () => {
+      answered = await result.current.executeQuery(REFUSED, undefined, false, undefined, onFailure);
+    });
+
+    expect(answered).toBe(false);
+    expect(onFailure.mock.calls).toEqual([[REFUSAL]]);
+    expect(onQueryExecute).not.toHaveBeenCalled();
+  });
+});
+
+describe("what a run answers its caller", () => {
+  // The import dialog keeps itself open only for a run that answers false and hands it a message, so every arm of
+  // `executeQuery` answers its outcome the way `onFailure` in use-query-execution.ts states for the standalone shell.
+
+  beforeEach(() => {
+    mockToastError.mockClear();
+  });
+
+  /** The adapter on `params`, run once with `statement` and a recorded `onFailure`; the answer is awaited plainly. */
+  async function runOnce(params: ReturnType<typeof makeHookParams>, statement: string, catalog?: ClientCatalog) {
+    const { result } = renderHook(() => useQueryAdapter(params as never), catalog === undefined ? {} : { catalog });
+    const onFailure = mock<(message: string) => void>(() => {});
+    let answered: boolean | undefined;
+    await act(async () => {
+      answered = await result.current.executeQuery(statement, undefined, false, undefined, onFailure);
+    });
+    return { answered, onFailure, result };
+  }
+
+  test("a run the host answered resolves true and reports no failure", async () => {
+    const params = makeHookParams();
+    const { answered, onFailure } = await runOnce(params, "SELECT 1");
+
+    expect(answered).toBe(true);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(params.tabs[0].resultQuery).toBe("SELECT 1");
+  });
+
+  test("a run the host failed resolves false and hands its caller the host's own words", async () => {
+    const message = `The host failed the run (${randomUUID()}).`;
+    const params = makeHookParams({ onQueryExecute: mock(() => Promise.reject(new Error(message))) });
+    const { answered, onFailure } = await runOnce(params, "SELECT 1");
+
+    expect(answered).toBe(false);
+    expect(onFailure.mock.calls).toEqual([[message]]);
+    expect(params.tabs[0].runError).toBe(message);
+  });
+
+  test("a refused statement resolves false and hands its caller the refusal", async () => {
+    const bound = 16;
+    const refused = '{"FORBIDDEN": true}';
+    const params = makeHookParams({ activeConnection: makeConnection({ type: STAND_IN_TYPE }) });
+    const { answered, onFailure } = await runOnce(params, refused, standInClientCatalog({ maxTextBytes: bound }));
+
+    const refusal = consoleTextOverLimit(refused, bound) as string;
+    expect(answered).toBe(false);
+    expect(onFailure.mock.calls).toEqual([[refusal]]);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(params.tabs[0].runError).toBe(refusal);
+  });
+
+  test("a run with no connection open resolves false and hands its caller the reason", async () => {
+    const params = makeHookParams({ activeConnection: null });
+    const { answered, onFailure } = await runOnce(params, "SELECT 1");
+
+    expect(answered).toBe(false);
+    expect(onFailure.mock.calls).toEqual([[NO_CONNECTION_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(NO_CONNECTION_SENTENCE);
+  });
+
+  test("a run handed to the safety dialog resolves false and reports no failure", async () => {
+    const params = makeHookParams();
+    const { answered, onFailure, result } = await runOnce(params, "DROP TABLE users");
+
+    expect(answered).toBe(false);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(result.current.safetyCheckQuery).toBe("DROP TABLE users");
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+  });
+
+  test("a run a newer run superseded resolves false and reports no failure", async () => {
+    const settles: ((result: WorkspaceQueryResult) => void)[] = [];
+    const onQueryExecute = mock(
+      () =>
+        new Promise<WorkspaceQueryResult>((resolve) => {
+          settles.push(resolve);
+        }),
+    );
+    const params = makeHookParams({ onQueryExecute });
+    const { result } = renderHook(() => useQueryAdapter(params as never));
+    const olderFailure = mock<(message: string) => void>(() => {});
+    let older: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      older = result.current.executeQuery("SELECT 1", undefined, false, undefined, olderFailure);
+    });
+    let newer: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      newer = result.current.executeQuery("SELECT 2");
+    });
+
+    let newerAnswer: boolean | undefined;
+    await act(async () => {
+      settles[1](makeQueryResult());
+      newerAnswer = await newer;
+    });
+    let olderAnswer: boolean | undefined;
+    await act(async () => {
+      settles[0](makeQueryResult());
+      olderAnswer = await older;
+    });
+
+    expect(newerAnswer).toBe(true);
+    expect(olderAnswer).toBe(false);
+    expect(olderFailure).not.toHaveBeenCalled();
+    expect(params.tabs[0].resultQuery).toBe("SELECT 2");
+  });
+});
+
+describe("a dialog's statement and the connection its dialog was opened on", () => {
+  // The host owns the list, so it can close or replace the open connection while the Import or Test Data dialog is
+  // open; the statement the dialog wrote then runs only on the connection the dialog was opened on (U212).
+
+  /** The adapter over `initial`, rerendered with another open connection by the returned `rerender`. */
+  function openedWith(initial: DatabaseConnection | null) {
+    const params = makeHookParams({ activeConnection: initial });
+    const hook = renderHook(({ activeConnection }) => useQueryAdapter({ ...params, activeConnection } as never), {
+      initialProps: { activeConnection: initial },
+    });
+    return { ...hook, params };
+  }
+
+  /** Runs `statement` as the dialog opened on `openedOn` hands it over; the answer is awaited plainly. */
+  async function runFromDialog(
+    result: { current: ReturnType<typeof useQueryAdapter> },
+    statement: string,
+    openedOn: string | undefined,
+  ) {
+    const onFailure = mock<(message: string) => void>(() => {});
+    let answered: boolean | undefined;
+    await act(async () => {
+      answered = await result.current.executeDialogStatement(statement, openedOn, onFailure);
+    });
+    return { answered, onFailure };
+  }
+
+  test("runs on the connection its dialog was opened on", async () => {
+    const { result, params } = openedWith(makeConnection({ id: "p1" }));
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", "p1");
+
+    expect(answered).toBe(true);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(params.onQueryExecute.mock.calls).toEqual([["p1", "INSERT INTO users VALUES (1)"]] as never);
+  });
+
+  test("runs nothing once another connection is the open one, and says why on the tab and to its caller", async () => {
+    const { result, params, rerender } = openedWith(makeConnection({ id: "p1" }));
+    rerender({ activeConnection: makeConnection({ id: "p2", name: "DB Two" }) });
+
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", "p1");
+
+    expect(answered).toBe(false);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(onFailure.mock.calls).toEqual([[DIALOG_ELSEWHERE_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(DIALOG_ELSEWHERE_SENTENCE);
+  });
+
+  test("is refused as any run is while no connection is open", async () => {
+    const { result, params, rerender } = openedWith(makeConnection({ id: "p1" }));
+    rerender({ activeConnection: null });
+
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", "p1");
+
+    expect(answered).toBe(false);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(onFailure.mock.calls).toEqual([[NO_CONNECTION_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(NO_CONNECTION_SENTENCE);
+  });
+
+  test("a dialog opened with no connection open runs nothing on a connection opened since", async () => {
+    const { result, params, rerender } = openedWith(null);
+    rerender({ activeConnection: makeConnection({ id: "p1" }) });
+
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", undefined);
+
+    expect(answered).toBe(false);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(onFailure.mock.calls).toEqual([[DIALOG_ELSEWHERE_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(DIALOG_ELSEWHERE_SENTENCE);
+  });
 });
