@@ -73,7 +73,7 @@ function countTestRequests(page: Page): () => number {
 
 /** The Paste URL box, drawn while the Paste URL control is open. */
 function pasteBox(dialog: Locator): Locator {
-  return dialog.getByPlaceholder(/postgres:\/\//);
+  return dialog.getByPlaceholder(/scheme:\/\//);
 }
 
 /** Opens Paste URL when it is closed, writes the address into its box and applies it with Parse. */

@@ -16,9 +16,8 @@
  * threads information that already exists rather than inferring it from the text
  * (#292).
  *
- * Two rules keep this from becoming the type-switching this project bans
- * ("no `=== 'mongodb'` type-checks outside provider classes - drive behaviour
- * through capabilities"):
+ * Two rules keep this from becoming a branch on the type id, which this project bans
+ * in favour of capabilities:
  *
  * 1. **An engine's grammar facts come from its catalog entry** - composed in
  *    `src/lib/db/sql-grammar/` from the SQL text its package's manifest states.

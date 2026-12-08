@@ -164,6 +164,14 @@
         "pgsql"
       ],
       "reason": "the ids of third-party VS Code extensions Studio's extension coexists with"
+    },
+    {
+      "paths": "^packages/provider-sdk/src/sql/statement-splitter\\.ts$",
+      "words": [
+        "plsql",
+        "PL/SQL"
+      ],
+      "reason": "the procedural block language the grammar's `pl-sql` rule is named for, and that rule's identifiers, a language name (N1 Q4), not the engine"
     }
   ],
   "markers": [
@@ -527,6 +535,38 @@
       "reason": "the published query language union of the contract's vocabulary: language names, not engines (N1 Q4)"
     },
     {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "json: \"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "the tab type Studio stores for the JSON query language, a stored name that saved tabs carry and only a migration renames (backlog PP465)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "promql: \"promql\",",
+      "words": [
+        "promql"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "cypher: \"cypher\",",
+      "words": [
+        "cypher"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "influxql: \"influxql\",",
+      "words": [
+        "influxql"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
       "file": "src/lib/db/types.ts",
       "line": "* (K24 in `docs/providers/db2.md`).",
       "words": [
@@ -565,6 +605,294 @@
         "db2"
       ],
       "reason": "the VS Code channel's packing policy (#3257, scope 3)"
+    },
+    {
+      "file": "scripts/generate-governance-manifest.ts",
+      "line": "/** The heartbeat parameters, by column, as Studio binds them with node-postgres: jsonb as JSON text. */",
+      "words": [
+        "postgres"
+      ],
+      "reason": "node-postgres, the driver of Studio's own governance store, which binds the heartbeat parameters, not an engine"
+    },
+    {
+      "file": "scripts/generate-governance-manifest.ts",
+      "line": "engine: \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "a sample value of the `engine` column in the published governance contract manifest, which a control plane pins by its SHA-256"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mysql\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"mysql.example.internal\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mssql\",",
+      "words": [
+        "mssql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"mssql.example.internal\",",
+      "words": [
+        "mssql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"oracle\",",
+      "words": [
+        "oracle"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"oracle.example.internal\",",
+      "words": [
+        "oracle"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "definition: { host: \"mongo.example.internal\", port: 27017, database: \"app\", authSource: \"admin\" },",
+      "words": [
+        "mongo"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "connectionString: \"postgresql://app_reader@pg.example.internal:5432/app?sslmode=verify-full\",",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "openFor: { ...APP_READ, engine: \"mysql\" },",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "* Tables are located structurally (the table holding the PostgreSQL row, the",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "/** The engine table is the one carrying the PostgreSQL row. */",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "return tables.find((t) => t.rows.some((r) => r[0] === \"**PostgreSQL**\")) ?? null;",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "return [`${CANONICAL}: no engine table found (expected a table with a **PostgreSQL** row)`];",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "scripts/readme-check.mjs",
+      "line": "violations.push(`${name}: no engine table found (expected a table with a **PostgreSQL** row)`);",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
+    },
+    {
+      "file": "vscode-extension/src/host/connections/secret-keys.ts",
+      "line": "kubernetesSecret: true,",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the connection field that names a Secret of the platform Studio is deployed on, not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/sql/grammar.ts",
+      "line": "* The sql-formatter language the editor's Format uses for this dialect. Absent means `postgresql`, the language",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sql-formatter's language name, the formatter default the schema keeps as a language name (N1 Q4), not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/sql/grammar-facts.ts",
+      "line": "formatterLanguage: \"postgresql\",",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sql-formatter's language name, the formatter default the schema keeps as a language name (N1 Q4), not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/manifest/manifest.schema.json",
+      "line": "\"kubernetesSecret\",",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the Studio-held connection field that names a Secret of the platform Studio is deployed on, not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/manifest/manifest.schema.json",
+      "line": "\"enum\": [\"sql\", \"cql\"]",
+      "words": [
+        "cql"
+      ],
+      "reason": "the generic fence tags of a query language several engines speak, which no engine declares as an alias (N1 Q4), not the engine"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"mysql\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"redis\",",
+      "words": [
+        "redis"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"cassandra\",",
+      "words": [
+        "cassandra"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"elasticsearch\",",
+      "words": [
+        "elasticsearch"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"clickhouse\",",
+      "words": [
+        "clickhouse"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "*    `local` backend and deliberately NOT for `postgres`, where the only possible",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "/** The two official modes. `local` is zero-config; `postgres` is multi-replica. */",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "export type AgentDurableBackend = \"local\" | \"postgres\";",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "\"@workflow/world-postgres\": \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "if (backend === \"postgres\") return { available: true, ledgerVerified: false };",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "if (getStorageProviderType() !== \"postgres\") return true;",
+      "words": [
+        "postgres"
+      ],
+      "reason": "a STORAGE_PROVIDER value naming the storage backend, not the engine; a ratchet exception of the same kind"
     }
   ],
   "jsonMembers": [

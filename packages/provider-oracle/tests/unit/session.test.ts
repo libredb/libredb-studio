@@ -9,6 +9,17 @@
  *
  * A transaction this session opens has no timeout of its own, so Studio's transaction ownership releases a session
  * whose owner left it open.
+ *
+ * Oracle readings the SDK's grammar type and span reader were shaped by, moved here from their comments. A PL/SQL unit
+ * (an anonymous block, or a stored unit with a procedural body) needs the `;` after its closing `END`: without it
+ * Oracle refuses the unit with `PLS-00103` ("end-of-file"), which is why the manifest's script blocks are `pl-sql`. On
+ * the E2E pass of 2026-10-03/04 (#1312), before the script grammar existed, a procedure cut at its inner `;` was stored
+ * INVALID while the multi-statement route reported its first fragment `success`. `/` is SQL*Plus's "run the buffer"
+ * line. In the alternate quoting form Oracle refuses a whitespace delimiter, and its lexer reads a name greedily, so
+ * `freq'x'` is a name followed by an ordinary string; node-oracledb's tokenizer has no such check and parses a q-string
+ * at any `'` that a `q` or `Q` precedes. A routine's call spec needs its terminating `;` as well: measured on 26ai Free
+ * 23.26.3, a Java call spec sent without it is stored INVALID with `PLS-00103`. SQL*Plus allows `OR`, `REPLACE`,
+ * `EDITIONABLE`, `NONEDITIONABLE` and `EDITIONING` between `CREATE` and the kind of unit being created.
  */
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";

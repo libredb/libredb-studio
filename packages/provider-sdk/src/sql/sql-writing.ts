@@ -122,7 +122,7 @@ export const literalBackslash = (text: string): string => `'${text.replace(/\\/g
 /**
  * What a backslash escape decodes to in the dialects that have them.
  *
- * `\%` and `\_` are the documented exceptions: MySQL keeps BOTH characters, because the
+ * `\%` and `\_` are the documented exceptions: the engine keeps BOTH characters, because the
  * pair exists for `LIKE` and not for the string. Anything not named here decodes to the
  * escaped character itself.
  */
@@ -242,7 +242,7 @@ export function binaryText(bytes: Uint8Array): string {
 
 // The binary literal forms, one per spelling an engine reads a binary value in. There is
 // no portable spelling, so each engine names its form. The hex comes from `binaryText`,
-// minus the `\x` prefix that is Postgres's own spelling rather than every dialect's;
+// minus the `\x` prefix that is one dialect's own spelling rather than every dialect's;
 // sharing that function is what keeps the file and the screen showing the same bytes. It
 // is `[0-9a-f]*` by construction, so interpolating it needs no quoting: there is no
 // character in it that could end the literal it sits in (#290).
@@ -259,30 +259,29 @@ export const binaryStandardHex = (bytes: Uint8Array): string => `X'${hexDigits(b
 export const binaryZeroX = (bytes: Uint8Array): string => `0x${hexDigits(bytes)}`;
 
 /**
- * `BX'0102'`, Db2's binary string literal. Db2 parses `X'...'` too, but as a CHARACTER
- * string (FOR BIT DATA), which a `BLOB` or a `VARBINARY` column refuses.
+ * `BX'0102'`, the binary string literal of a dialect that parses `X'...'` too, but as a
+ * CHARACTER string (FOR BIT DATA), which a `BLOB` or a `VARBINARY` column refuses.
  */
 export const binaryBinaryHex = (bytes: Uint8Array): string => `BX'${hexDigits(bytes)}'`;
 
 /**
- * `'\x0102'::bytea`. Postgres's `X'...'` is a BIT STRING, not bytea, and there is no cast
- * between the two: measured on 18.4, `SELECT pg_typeof(X'0102')` answers `bit` and `SELECT
- * X'0102'::bytea` is `ERROR: cannot cast type bit to bytea`. The hex-input form is what
- * remains, and it is written as a PLAIN literal rather than `E'\\x...'` because it survives
- * `standard_conforming_strings` in both positions: with the setting `off`, `SELECT
- * length('\x0102deadbeef'::bytea)` still answers 6.
+ * `'\x0102'::bytea`, for a dialect whose `X'...'` is a BIT STRING, not bytea, with no cast
+ * between the two (measured; the engine's package states the readings). The hex-input form
+ * is what remains, and it is written as a PLAIN literal rather than `E'\\x...'` because it
+ * survives the setting that decides whether a backslash escapes in an ordinary literal, in
+ * both of its positions.
  */
 export const binaryPgBytea = (bytes: Uint8Array): string => `'${binaryText(bytes)}'::bytea`;
 
 /**
- * `HEXTORAW('0102')`. Oracle parses neither of the two literal forms (`SELECT
- * rawtohex(x'0102') FROM dual` is `ORA-00907`), so the conversion function is the literal.
- * `HEXTORAW('')` is NULL, which is also what Oracle stores for a zero-length RAW, so the
+ * `HEXTORAW('0102')`, for a dialect that parses neither of the two literal forms (measured;
+ * the engine's package states the refusal), so the conversion function is the literal.
+ * `HEXTORAW('')` is NULL, which is also what that engine stores for a zero-length RAW, so the
  * empty case needs no special spelling.
  */
 export const binaryHexToRaw = (bytes: Uint8Array): string => `HEXTORAW('${hexDigits(bytes)}')`;
 
-/** `unhex('0102')`, for the same reason as `binaryHexToRaw`, for ClickHouse, whose byte container is `String`. */
+/** `unhex('0102')`, for the same reason as `binaryHexToRaw`, for a dialect whose byte container is a string type. */
 export const binaryUnhex = (bytes: Uint8Array): string => `unhex('${hexDigits(bytes)}')`;
 
 /**

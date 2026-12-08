@@ -9,6 +9,18 @@
  *
  * A transaction this session opens ends at its commit, its rollback or the session's release, and has no timeout of its
  * own, so Studio's transaction ownership releases a session whose owner left it open.
+ *
+ * SQL Server readings the SDK's grammar type and span reader were shaped by, moved here from their comments. On SQL
+ * Server 2025 a `DECLARE @x` sent apart from the `SELECT @x` after it answers `Must declare the scalar variable "@x"`,
+ * which is why the manifest's script unit is the batch; a `MERGE` without its terminating `;` answers Msg 10713, "A
+ * MERGE statement must be terminated by a semi-colon (;)", there and through sqlcmd (SF-046), which is why the
+ * manifest's `terminatedStatements` keeps that `;`; `GO` is the batch separator of sqlcmd and SSMS, and `GO 5`,
+ * sqlcmd's repeat count, reaches the server, which refuses it. A doubled `]` is how a bracketed name holds a `]`. SQL
+ * Server 2022 runs what follows a U+00A0 or a U+2028 standing after a lone carriage return in a line comment, so only
+ * ASCII white space counts as nothing there. A `CREATE` or `ALTER` of a procedure, function, trigger or view must be
+ * the first statement in its batch (Msg 111), and the server reads everything after it to the end of the batch as the
+ * module's body. A variable and a `#temp` table live from one statement to the next within a batch and not across a
+ * `GO`, which sqlcmd and SSMS agree with for the variable and D92 records for the temp table.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

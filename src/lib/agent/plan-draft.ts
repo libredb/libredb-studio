@@ -144,8 +144,8 @@ function fencedBlock(
   const sql = lines.join("\n").trim();
   if (sql.length === 0 || !isQueryFenceTag(tag, fenceTags)) return null;
   // A block the model tagged for ANOTHER engine is not this run's deliverable (#396
-  // review). `isQueryFenceTag` answers "is this a query", which is yes for `mysql` on
-  // a connection of another engine - and the recorder stamps the event with the CONNECTION's
+  // review). `isQueryFenceTag` answers "is this a query", which is yes for another engine's
+  // tag on this connection - and the recorder stamps the event with the CONNECTION's
   // dialect, so taking it would file the model's statement under this connection's dialect and report the
   // run as answered. An untagged fence and a bare `sql` name no engine and so cannot
   // contradict one; only an explicit engine can.

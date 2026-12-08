@@ -157,8 +157,8 @@ export interface ErrorRecord<Code extends string = string> {
 export const SQLSTATE_PATTERN = /^(?=[A-Z]*\d)[0-9A-Z]{5}$/;
 
 /**
- * An engine's own code: MySQL `1146`, Oracle `ORA-00942`, Db2 `-204`, SQLite `SQLITE_ERROR`, MongoDB
- * `NamespaceNotFound`.
+ * An engine's own code: a number, a signed number, a prefixed or a named code (`1146`, `-204`, `ORA-00942`,
+ * `NamespaceNotFound`).
  */
 export const ENGINE_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
 

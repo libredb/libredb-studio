@@ -45,11 +45,10 @@
  * No Node-only global is used (base64 is written and read through lookup tables), so the module
  * loads in the browser and the VS Code webview as well as on the server.
  *
- * The SQLite package's worker child runs from `node -e` and cannot import this module, so its
- * bootstrap carries a plain-JavaScript copy restricted to what the child binds and reads
- * (`ser` and `deser` in `packages/provider-sqlite/src/worker.ts`). Its agreement with
- * this module is held by round trips through the real child in
- * `packages/provider-sqlite/tests/integration/worker.test.ts`.
+ * A package whose worker child runs from `node -e` cannot import this module there, so the
+ * child's bootstrap carries a plain-JavaScript copy restricted to what the child binds and
+ * reads, and the package holds that copy's agreement with this module by round trips through
+ * its real child in its own tests.
  */
 
 /** A value as it stands on the wire: plain JSON. */
@@ -70,8 +69,8 @@ export class ValueCodecError extends Error {
  * The most arrays and objects a value may be nested inside (CONTRACT.md V-8). An array or a data object inside this
  * many others is refused on encode and on decode, so a deep or cyclic value is refused by name and never overflows the
  * stack. A tagged value counts as the one value it carries: the wire's tag wrapper adds no level. 256 clears every
- * engine's own JSON nesting limit (MongoDB and MySQL nest at most 100 levels, SQL Server 128) with room for the rows
- * around a document, and sits ten times below the shallowest stack overflow measured (2721 objects, encoding on
+ * engine's own JSON nesting limit (the engines that state one nest at most 100 or 128 levels) with room for the
+ * rows around a document, and sits ten times below the shallowest stack overflow measured (2721 objects, encoding on
  * Node 24).
  */
 export const MAX_VALUE_DEPTH = 256;

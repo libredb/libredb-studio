@@ -11,7 +11,9 @@
  * (`DialectRequestColumn`), which carry no metric, index or function parameter, so the comment names no metric and
  * the score column states it once the search runs. The probe is `probeVector()`'s, printed as the shortest decimal of
  * each float32 element, so it passes the field's own dense check; a field whose dimension Studio cannot read gets a
- * comment that asks for a vector, never a probe of a wrong length.
+ * comment that asks for a vector, never a probe of a wrong length. The largest request Studio's legacy generator wrote,
+ * over every dimension Milvus admits, is 458,975 bytes, measured 2026-12-02, below the SDK's
+ * `DIALECT_REQUEST_MAX_BYTES`.
  */
 import { type VectorTarget, probeVector } from "@libredb/provider-sdk/vector";
 import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";

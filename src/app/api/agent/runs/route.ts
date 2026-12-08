@@ -318,8 +318,8 @@ export async function POST(req: Request) {
       An engine whose provider implements no read-only statement path,
       refused at the point the run is OPENED (#512).
 
-      Driven live on 2026-08-15 before this existed: a run on the bundled `libredb`
-      sample opened, captured a schema, drafted a statement, called `run_read_query` and
+      Driven live on 2026-08-15 before this existed: a run on a bundled sample whose
+      engine has no read-only statement path opened, captured a schema, drafted a statement, called `run_read_query` and
       ended `failed` with `engine-unsupported`. Every word of that failure was true and
       none of it needed the model — `queryReadOnly` is a property of the provider, known
       from the connection this route has just resolved, and nothing about the objective

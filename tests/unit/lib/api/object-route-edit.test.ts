@@ -301,31 +301,18 @@ type CitedSite = {
   anchor: string;
 };
 
-// The day-one producer of `edit` is PostgreSQL's provider package since its move (#3177): the docblock cites its
-// session's source by its repository path, read here as text, never imported.
-const SRC_POSTGRES = "packages/provider-postgres/src/session.ts";
 const SRC_EDIT_PLAN = "src/app/api/db/objects/edit-plan/route.ts";
 const SRC_EDIT_APPLY = "src/app/api/db/objects/edit-apply/route.ts";
 const SRC_SOURCE = "src/app/api/db/objects/source/route.ts";
 
 const CITED_SITES: CitedSite[] = [
-  // The day-one producer of `edit`.
-  { as: "packages/provider-postgres/src/session.ts", file: SRC_POSTGRES, anchor: "PostgresSession.readObjectSource" },
   // The write path, THE KIND and THE SUBMITTED BOUND: asked on both edit routes.
   { as: "src/app/api/db/objects/edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
   { as: "src/app/api/db/objects/edit-apply/route.ts", file: SRC_EDIT_APPLY, anchor: "POST" },
   { as: "edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
-  // The write path, THE READ BOUND, in the builders the docblock names.
-  { as: "packages/provider-postgres/src/session.ts", file: SRC_POSTGRES, anchor: "PostgresSession.buildObjectEdit" },
   // The one caller of `offeredSourceEdits`, which hands it only the document the host core checked and cut.
   { as: "src/app/api/db/objects/source/route.ts", file: SRC_SOURCE, anchor: "POST" },
 ];
-
-/** The facts each named site rests on, read from the file that holds it. */
-const SITE_FACTS: Record<string, readonly string[]> = {
-  "PostgresSession.readObjectSource": ["edit: routineEditAffordance("],
-  "PostgresSession.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
-};
 
 describe("the source sites object-route.ts cites in its docblocks", () => {
   const repoRoot = join(import.meta.dir, "../../../..");
@@ -343,10 +330,6 @@ describe("the source sites object-route.ts cites in its docblocks", () => {
       );
     });
     expect(missing).toEqual([]);
-    for (const [anchor, facts] of Object.entries(SITE_FACTS)) {
-      const file = CITED_SITES.find((site) => site.anchor === anchor)?.file ?? "";
-      for (const fact of facts) expect([anchor, read(file).includes(fact)]).toEqual([anchor, true]);
-    }
     expect(read(SRC_EDIT_PLAN)).toContain("requireEditableKind(sourceModel(target.session), address.kind,");
     expect(read(SRC_EDIT_PLAN)).toContain("if (text.length > EDIT_CHARACTER_LIMIT) {");
     expect(read(SRC_EDIT_APPLY)).toContain("requireEditableKind(sourceModel(target.session), plan.kind,");

@@ -123,7 +123,7 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * paths named above, not on driving two services of one listener or two named instances. What WAS run
  * is the digest arithmetic, in `tests/unit/lib/db/connection-fingerprint.test.ts`.
  *
- * `oracle` and `mssql` declare NO editable kind today, so their two fields guard a population this
+ * The two engines that state these fields declare NO editable kind today, so their two fields guard a population this
  * phase does not yet build. They are in the frame anyway because the frame answers "which server
  * is this", a question that has nothing to do with which kinds an engine will take an edit for,
  * and a field added on the day an engine becomes editable is a field nobody remembers to add.

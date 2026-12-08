@@ -28,7 +28,10 @@
  * Measured on Cassandra 5.0.9 and ScyllaDB 2026.3.2: `SELECT ... FROM shop.customers WHERE 1=1 LIMIT 100;` answers
  * "line 24:6 no viable alternative at input '1'"; on Cassandra 5.0.9 `INSERT INTO shop.e2e_t (id, v, n) VALUES (10,
  * 'on', 100), (11, 'x', 110);` answers "line 3:17 mismatched input ',' expecting EOF" and inserts nothing (#1410).
- * ScyllaDB's `BYPASS CACHE` and `USING TIMEOUT` may follow a statement's bound, as `ALLOW FILTERING` may. A role denied
+ * ScyllaDB's `BYPASS CACHE` and `USING TIMEOUT` may follow a statement's bound, as `ALLOW FILTERING` may: a bound
+ * appended after one answers `line 1:38 : Syntax error`, which is why the manifest's trailing limit clauses hold them.
+ * On 2026-08-25 Cassandra 5.0.9 and ScyllaDB 2026.2.4 read `//` as a line comment, so `SELECT ... // note; DROP ...`
+ * is one statement there, which is why the manifest states `doubleSlashComment`. A role denied
  * the `system_views` grant answered a fabricated 0 for active connections until that figure became optional (#476).
  */
 import {

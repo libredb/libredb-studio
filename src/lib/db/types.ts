@@ -1376,9 +1376,8 @@ export interface ProviderCapabilities {
    * opening the file takes an exclusive lock: a second open of a file this process
    * already holds does not return a second handle, it throws.
    *
-   * `libredb` declared it while a legacy provider served it, and its provider package's grant states it now; its
-   * package keeps one writer per file in its own handle registry, and its package states what was
-   * measured (2026-08-25). An embedded engine that takes its file locks per transaction rather than
+   * An engine whose grant states it keeps one writer per file in its own handle registry, and its package states what
+   * was measured (2026-08-25). An embedded engine that takes its file locks per transaction rather than
    * at open does NOT belong: measured the same day, a second read-write open of a file this process
    * already holds both opens and writes.
    *
@@ -1912,8 +1911,8 @@ export interface ProviderLabels {
    * `agent.text.writtenIn` instead, or, for an SQL engine, as its `sqlStatements.writtenIn`, each
    * said only under its register row's grant. An engine
    * whose statements a model would write correctly unprompted leaves it absent: a
-   * connection stamped `postgres` needs nobody to add that its statements are PostgreSQL
-   * SQL, and a sentence saying so would spend
+   * connection whose dialect line already names its SQL needs nobody to add it, and a
+   * sentence saying so would spend
    * prompt on a fact the dialect line already carries.
    *
    * It exists because `queryLanguage: "sql"` is not always believable from outside.
@@ -2499,7 +2498,7 @@ export interface DatabaseProvider {
    * inherited. Those five are required because a provider that does not implement them
    * answers nothing at all about what a database holds. A provider that does not implement
    * this one answers everything about what the database holds and simply declares no
-   * source-bearing kind, which is the TRUE and measured state of `druid` and `libredb`:
+   * source-bearing kind, which is the TRUE and measured state of two shipped engines:
    * neither has a kind with a definition text anywhere, so a required method would put an
    * unreachable throw in each, which is precisely the shape that got the 501 deleted.
    *
@@ -3442,11 +3441,10 @@ export interface DatabaseObject {
    * That segment is the argument TYPES and never the parameter names. Overloads differ by
    * types and never by names, so a name adds nothing to identity while making the identity
    * change when somebody renames a parameter, and a segment carrying information
-   * irrelevant to identity is wrong even where it round-trips through DDL. The engine's own
-   * identity function, `pg_get_function_identity_arguments()`, is the obvious candidate and is the wrong one
-   * for exactly that reason: measured on postgres:18 it answers
-   * `order_total(order_id integer)`. Its provider package's session holds the expression that
-   * is used instead.
+   * irrelevant to identity is wrong even where it round-trips through DDL. An engine's own
+   * identity function is the obvious candidate and may be the wrong one for exactly that reason: it
+   * may answer the argument names. Its provider package's session holds the expression that is used
+   * instead, with the answer measured.
    */
   readonly path: readonly string[];
   /**

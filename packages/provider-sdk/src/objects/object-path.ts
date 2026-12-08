@@ -2,7 +2,7 @@
  * Two paths ordered SEGMENT BY SEGMENT, with a prefix above every path that extends it.
  *
  * A prefix sorting first is the ordering the tree and every listing want: a container-level
- * row above the rows nested under its name, an Oracle schema-level trigger above the
+ * row above the rows nested under its name, a schema-level trigger above the
  * table-level ones (standing ruling 5f's mixed depth). `JSON.stringify(path)` is the obvious
  * spelling and it is wrong twice, which is why standing ruling 5g refuses it: at mixed depth
  * the deeper path sorts FIRST, because the separator `,` (0x2C) is below the terminator `]`
@@ -22,10 +22,9 @@
  *  - the engines do not agree with each other either, so there is no single server order to
  *    adopt: this is a client-side presentation and join order, and it only has to be a total
  *    order that every reader in this process computes identically;
- *  - Cassandra is the one engine where the question provably cannot arise, and for a reason
- *    worth keeping: a CQL identifier is alphanumeric and underscore only, quoted or not, so
- *    neither character can name anything there and the two orders coincide over that
- *    alphabet.
+ *  - on an engine whose identifier is alphanumeric and underscore only, quoted or not, the
+ *    question provably cannot arise, and for a reason worth keeping: neither character can
+ *    name anything there, so the two orders coincide over that alphabet.
  *
  * So this is a DELIBERATE UTF-16 comparison, not an unexamined use of `<`. Changing it to a
  * byte order would change the sort of every listing on every engine, and standing ruling

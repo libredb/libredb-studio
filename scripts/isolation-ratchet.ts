@@ -80,15 +80,18 @@
  * - Lines of a file: the number of newlines, plus one when the text is non-empty and does not end with one.
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
- *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; and the product name `libredb` where it is not the
- *   engine. An entry removes only its ids, only
+ *   (`postgres`, `sqlite`) in a file under `src/lib/storage/` or in the two that read the storage setting; the product
+ *   name `libredb` where it is not the engine; the deployment platform `kubernetes`; the agent run ledger's backend; the
+ *   governance source's store; the sample values of the published governance contract; the overview card's preview
+ *   list, the one registry the branch guard allows; the tab type Studio stores for the JSON query language; and the VS
+ *   Code channel's packing policy. The exceptions test holds this closed table. An entry removes only its ids, only
  *   from lines of its file whose trimmed text equals its text, and only from the hand-written core naming counters;
  *   any other id on that line still counts. An entry that matches no line naming each of its ids is stale and fails.
  *   Lines are matched by text, not by number, so an entry never goes stale silently when the file around it moves.
  * - Core files with an engine in their path: the core source files, generated modules included, with an engine id as a
  *   path segment (defined below), less those `PATH_EXCEPTIONS` lists. A path exception is a reviewed file whose path
  *   names an engine id and that carries no engine knowledge: a storage backend (`STORAGE_PROVIDER`), the governance
- *   source's store, or the product's name. An entry whose file is not a core source file of the tree, whose path holds
+ *   source's store, the product's name, or the deployment platform's name. An entry whose file is not a core source file of the tree, whose path holds
  *   no engine id, or that repeats an earlier entry's file is stale and fails. A renamed engine-named core file is a new
  *   file, refused even at an unchanged count.
  * - Shipped engines, read only when the tree holds `LANGUAGE_SCHEMA_FILE` (a tree without it has no contract member
@@ -584,6 +587,19 @@ const MCP_SERVER = "the name of Studio's MCP server in a client configuration sn
 const SOCIAL_HANDLE = "the product's social media handle, not the engine";
 const VSCODE_SECTION = "the VS Code extension's configuration section, not the engine";
 const VSCODE_VIEW = "the VS Code extension's view container id, not the engine";
+const PLATFORM = "the deployment platform Kubernetes, a distribution channel or a discovery source, not the engine";
+const AGENT_LEDGER =
+  "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine";
+const GOVERNANCE_STORE =
+  "the governance source's PostgreSQL store, a backend Studio writes its own events to, not the engine";
+const GOVERNANCE_SAMPLE =
+  "a sample value of the engine column in the published governance contract, frozen by its pinned SHA-256 and lsb1 vectors, not engine knowledge";
+const PREVIEW_REGISTRY =
+  "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows (no-engine-branches.test.ts)";
+const STORED_TAB_TYPE =
+  "the tab type Studio stores for the JSON query language, a stored name only a migration renames (backlog PP465)";
+const VSCODE_PACKING =
+  "HELD_BACK, the VS Code channel's packing policy for the packages a VSIX cannot carry (#3257, scope 3)";
 
 export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
@@ -733,11 +749,232 @@ export const EXCEPTIONS: readonly Exception[] = [
     line: 'export const VIEW_CONTAINER = "libredb";',
     reason: VSCODE_VIEW,
   },
+  {
+    file: "src/lib/config/auth-preflight.ts",
+    ids: ["postgres"],
+    line: 'if (getStorageProviderType() !== "postgres") return true;',
+    reason: STORAGE_VALUE,
+  },
+  {
+    file: "src/lib/passkey/config.ts",
+    ids: ["postgres"],
+    line: '"Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";',
+    reason: STORAGE_VALUE,
+  },
+  {
+    file: "scripts/distribution-check.mjs",
+    ids: ["kubernetes"],
+    line: 'export const PLATFORMS = ["linux", "macos", "windows", "container", "kubernetes", "cloud"];',
+    reason: PLATFORM,
+  },
+  {
+    file: "scripts/distribution-check.mjs",
+    ids: ["kubernetes"],
+    line: 'kubernetes: "Kubernetes",',
+    reason: PLATFORM,
+  },
+  {
+    file: "scripts/generate-channel-showcase.mjs",
+    ids: ["kubernetes"],
+    line: '"kubernetes-operators": "kubernetes",',
+    reason: PLATFORM,
+  },
+  {
+    file: "scripts/generate-channel-showcase.mjs",
+    ids: ["kubernetes"],
+    line: 'export const SHOWCASE_PLATFORMS = ["linux", "macos", "windows", "container", "kubernetes", "cloud"];',
+    reason: PLATFORM,
+  },
+  {
+    file: "scripts/generate-channel-showcase.mjs",
+    ids: ["kubernetes"],
+    line: 'export type ShowcaseGroup = "containers" | "kubernetes" | "paas" | "packages";',
+    reason: PLATFORM,
+  },
+  {
+    file: "src/components/login/hero-proof.tsx",
+    ids: ["kubernetes"],
+    line: "* `kubernetes` and `cloud` are already the first three channel groups above, so printing",
+    reason: PLATFORM,
+  },
+  {
+    file: "src/lib/distribution/deploy-groups.ts",
+    ids: ["kubernetes"],
+    line: 'export const DEPLOY_GROUP_ORDER: readonly ShowcaseGroup[] = ["containers", "kubernetes", "paas", "packages"];',
+    reason: PLATFORM,
+  },
+  {
+    file: "src/lib/distribution/deploy-groups.ts",
+    ids: ["kubernetes"],
+    line: 'kubernetes: "Kubernetes",',
+    reason: PLATFORM,
+  },
+  {
+    file: "src/lib/seed/kubernetes-discovery-export.ts",
+    ids: ["kubernetes"],
+    line: 'platform: z.literal("kubernetes"),',
+    reason: PLATFORM,
+  },
+  {
+    file: "src/lib/seed/vault-client.ts",
+    ids: ["kubernetes"],
+    line: 'const DEFAULT_K8S_AUTH_PATH = "kubernetes";',
+    reason: PLATFORM,
+  },
+  {
+    file: "src/lib/agent/config.ts",
+    ids: ["postgres"],
+    line: "*    `local` backend and deliberately NOT for `postgres`, where the only possible",
+    reason: AGENT_LEDGER,
+  },
+  {
+    file: "src/lib/agent/config.ts",
+    ids: ["postgres"],
+    line: "/** The two official modes. `local` is zero-config; `postgres` is multi-replica. */",
+    reason: AGENT_LEDGER,
+  },
+  {
+    file: "src/lib/agent/config.ts",
+    ids: ["postgres"],
+    line: 'export type AgentDurableBackend = "local" | "postgres";',
+    reason: AGENT_LEDGER,
+  },
+  {
+    file: "src/lib/agent/config.ts",
+    ids: ["postgres"],
+    line: '"@workflow/world-postgres": "postgres",',
+    reason: AGENT_LEDGER,
+  },
+  {
+    file: "src/lib/agent/config.ts",
+    ids: ["postgres"],
+    line: 'if (backend === "postgres") return { available: true, ledgerVerified: false };',
+    reason: AGENT_LEDGER,
+  },
+  {
+    file: "src/lib/governance/config.ts",
+    ids: ["postgres"],
+    line: 'export type GovernanceSource = "off" | "postgres" | "invalid";',
+    reason: GOVERNANCE_STORE,
+  },
+  {
+    file: "src/lib/governance/config.ts",
+    ids: ["postgres"],
+    line: 'return value === "postgres" ? "postgres" : "invalid";',
+    reason: GOVERNANCE_STORE,
+  },
+  {
+    file: "src/lib/governance/config.ts",
+    ids: ["postgres"],
+    line: '"GOVERNANCE_POSTGRES_URL is not a postgresql:// or postgres:// URL: give the governance source\'s address in that form";',
+    reason: GOVERNANCE_STORE,
+  },
+  {
+    file: "scripts/generate-governance-manifest.ts",
+    ids: ["postgres"],
+    line: 'engine: "postgres",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["postgres"],
+    line: 'engine: "postgres",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["mysql"],
+    line: 'engine: "mysql",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["mssql"],
+    line: 'engine: "mssql",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["oracle"],
+    line: 'engine: "oracle",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["mongodb"],
+    line: 'engine: "mongodb",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["mysql"],
+    line: 'openFor: { ...APP_READ, engine: "mysql" },',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["postgres"],
+    line: '"postgres",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["mysql"],
+    line: '"mysql",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["mongodb"],
+    line: '"mongodb",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["redis"],
+    line: '"redis",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["cassandra"],
+    line: '"cassandra",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["elasticsearch"],
+    line: '"elasticsearch",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/components/admin/tabs/OverviewTab.tsx",
+    ids: ["clickhouse"],
+    line: '"clickhouse",',
+    reason: PREVIEW_REGISTRY,
+  },
+  {
+    file: "src/lib/db/engine-catalog/projection.ts",
+    ids: ["mongodb"],
+    line: 'json: "mongodb",',
+    reason: STORED_TAB_TYPE,
+  },
+  {
+    file: "vscode-extension/src/backend/channel.ts",
+    ids: ["duckdb"],
+    line: "duckdb:",
+    reason: VSCODE_PACKING,
+  },
+  {
+    file: "vscode-extension/src/backend/channel.ts",
+    ids: ["db2"],
+    line: 'db2: "its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon.",',
+    reason: VSCODE_PACKING,
+  },
 ];
 
-const GOVERNANCE_STORE =
-  "the governance source's PostgreSQL store, a backend Studio writes its own events to, not the engine";
 const PRODUCT_NAME = "the product's name in a file path, not the engine";
+const PLATFORM_PATH = "the deployment platform Kubernetes in a file path, not the engine";
 
 /** The core source files with an engine id in their path that carry no engine knowledge (see the Definitions). */
 export const PATH_EXCEPTIONS: readonly PathException[] = [
@@ -745,6 +982,17 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
   { file: "src/lib/storage/providers/sqlite.ts", reason: STORAGE_VALUE },
   { file: "src/lib/query-events/postgres-sink.ts", reason: GOVERNANCE_STORE },
   { file: "src/components/libredb-logo.tsx", reason: PRODUCT_NAME },
+  { file: "src/lib/kubernetes-access/config.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/decisions.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/gate.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/groups.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/platform-check.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/preflight.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/review.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/kubernetes-access/session-guard.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/seed/kubernetes-discovery-contract.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/seed/kubernetes-discovery-export.ts", reason: PLATFORM_PATH },
+  { file: "src/lib/seed/kubernetes-discovery-loader.ts", reason: PLATFORM_PATH },
 ];
 
 /**

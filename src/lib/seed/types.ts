@@ -469,20 +469,20 @@ export const SeedConnectionSchema = z
     ssl: SSLConfigSchema,
     serviceName: z.string().optional(),
     instanceName: z.string().optional(),
-    // Cassandra only, and REQUIRED by that driver rather than optional to it: a seeded
-    // Cassandra connection without it cannot open at all. Optional here because the
-    // other type-ids have no use for the field; the provider is what refuses a
+    // Read by the engine that declares it, and REQUIRED by that driver rather than optional
+    // to it: a seeded connection of that engine without it cannot open at all. Optional here
+    // because the other type-ids have no use for the field; the provider is what refuses a
     // connection that omits it.
     localDataCenter: z.string().optional(),
-    // MongoDB only: the database its credentials live in (`admin` in the ordinary
-    // deployment). Optional because the driver falls back to the database being opened,
-    // which is right only when the two are the same.
+    // Read by the engine that declares it: the database its credentials live in. Optional
+    // because the driver falls back to the database being opened, which is right only when
+    // the two are the same.
     authSource: z.string().optional(),
-    // Elasticsearch only (#708): an API key pair, preferred over user/password when both
-    // are set. Same silent-strip risk as every field on this schema - see the note below.
-    // The refine below is the type gate: without it an OpenSearch seed that carries the
-    // pair validates, is copied through, and the transport would have dropped it with
-    // no error. Refuse at parse instead.
+    // Read by the engine that declares it (#708): an API key pair, preferred over
+    // user/password when both are set. Same silent-strip risk as every field on this schema -
+    // see the note below. The refine below is the type gate: without it a seed of an engine
+    // that does not take the pair validates, is copied through, and the transport would have
+    // dropped it with no error. Refuse at parse instead.
     apiKeyId: z.string().optional(),
     apiKeySecret: z.string().optional(),
     schema: z.string().optional(),
@@ -505,49 +505,48 @@ export const SeedConnectionSchema = z
     // naming the field. Accepted only on an engine whose provider enforces it (the second refine
     // below), and only on a managed seed (SeedConfigSchema).
     readOnly: z.boolean().optional(),
-    // Db2 (#786), both InfluxDB types and Oxia: accept that a connection with no TLS sends its password or token in
+    // Read by each engine that declares it (#786): accept that a connection with no TLS sends its password or token in
     // cleartext, which the provider otherwise refuses. Declared for the reason skipObjectScan is: zod strips an
     // undeclared key silently, and a seed file's consent would validate and vanish, leaving a
     // connection the provider refuses with a message naming a field the file did set.
     allowInsecureAuth: z.boolean().optional(),
-    // Databend and Snowflake: the warehouse statements run on, a compute name rather than a credential. Declared
-    // for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded Databend Cloud connection
-    // would lose the warehouse Cloud refuses to run without, a Snowflake one the warehouse it names over the user's
-    // default.
+    // Read by each engine that declares it: the warehouse statements run on, a compute name rather than a credential.
+    // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection would
+    // lose the warehouse its service refuses to run without, or the one it names over the user's default.
     warehouse: z.string().optional(),
-    // BigQuery only: the job location; absent, the provider detects it.
+    // Read by the engine that declares it: the job location; absent, the provider detects it.
     location: z.string().optional(),
-    // Snowflake only: the sign-in method. A string rather than an enum of `keypair` and `pat`,
+    // Read by the engine that declares it: the sign-in method. A string rather than an enum of the declared methods,
     // because it is resolvable (`RESOLVABLE_FIELDS`) and the file is validated before anything is resolved, so an enum
-    // would refuse a `${ENV}` reference here; the provider refuses any value other than `keypair` and `pat`.
+    // would refuse a `${ENV}` reference here; the provider refuses any value it does not declare.
     authMethod: z.string().optional(),
-    // Snowflake only: the PEM private key's contents and the passphrase of an encrypted key, both secrets and both
-    // resolvable, so a deployment keeps them in its environment or Vault. Declared for the reason skipObjectScan is:
-    // zod strips an undeclared key silently, and a seeded key-pair connection would be refused for a key the file did
-    // name.
+    // Read by the engine that declares them: the PEM private key's contents and the passphrase of an encrypted key,
+    // both secrets and both resolvable, so a deployment keeps them in its environment or Vault. Declared for the reason
+    // skipObjectScan is: zod strips an undeclared key silently, and a seeded key-pair connection would be refused for a
+    // key the file did name.
     privateKey: z.string().optional(),
     privateKeyPassphrase: z.string().optional(),
-    // Snowflake only: the role every statement runs as, which the provider requires. Declared for the reason
-    // skipObjectScan is.
+    // Read by the engine that declares it: the role every statement runs as, which its provider requires. Declared for
+    // the reason skipObjectScan is.
     role: z.string().optional(),
-    // S3-compatible object storage only: the signing region. Declared for the reason skipObjectScan is: zod strips an
+    // Read by the engine that declares it: the signing region. Declared for the reason skipObjectScan is: zod strips an
     // undeclared key silently, and a seeded connection to a server with a region of its own would be refused for a
     // region the file did name.
     region: z.string().optional(),
-    // Kubernetes: the API path (also RabbitMQ's Path prefix), the namespaces the tree lists and the TLS server name,
-    // the last two Kubernetes only. Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and
-    // a seeded connection behind a Rancher proxy or a reverse proxy would reach the proxy's own API with no word.
+    // Read by each engine that declares them: the API path (a path prefix on more than one engine), the namespaces the
+    // tree lists and the TLS server name. Declared for the reason skipObjectScan is: zod strips an undeclared key
+    // silently, and a seeded connection behind a reverse proxy would reach the proxy's own API with no word.
     apiPath: z.string().optional(),
     namespaces: z.string().optional(),
     tlsServerName: z.string().optional(),
     // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
-    // (a database role, an etcd user, an S3 access key ID), and that principal's secret, or on a secret-only engine the
-    // whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan is: zod
-    // strips an undeclared key silently, and a seed file's agent credential would validate and vanish, leaving its
-    // agent and MCP calls under the connection's own login. Strings, because both are resolvable (RESOLVABLE_FIELDS)
-    // and the file is validated before anything is resolved. Which engines take which is the grant of the engine
-    // record the type names, its `grants.agentCredential`, read by the refine below; only on a managed seed
-    // (SeedConfigSchema), and never in defaults.
+    // (a database role, a key-value store's user, an access key ID), and that principal's secret, or on a secret-only
+    // engine the whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan
+    // is: zod strips an undeclared key silently, and a seed file's agent credential would validate and vanish, leaving
+    // its agent and MCP calls under the connection's own login. Strings, because both are resolvable
+    // (RESOLVABLE_FIELDS) and the file is validated before anything is resolved. Which engines take which is the grant
+    // of the engine record the type names, its `grants.agentCredential`, read by the refine below; only on a managed
+    // seed (SeedConfigSchema), and never in defaults.
     agentUser: z.string().optional(),
     agentPassword: z.string().optional(),
     // The read roots, the node ids beneath which agent mode and MCP read, a member core reads itself on an engine whose

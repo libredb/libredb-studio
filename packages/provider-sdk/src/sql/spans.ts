@@ -38,7 +38,7 @@
  *
  * This module is what every reader builds on now, new or not, so the count does not
  * grow - and a dialect fact added here reaches all of them at once. `//` is the
- * worked example: it was missing, so on Cassandra, ScyllaDB and ClickHouse the
+ * worked example: it was missing, so on three shipped engines the
  * splitter cut `SELECT … // note; DROP …` into a read and a bare DROP out of text
  * every one of those servers reads as ONE statement (measured 2026-08-25). One field
  * on the grammar record fixed the splitter, the confirmation gate, the row limiter
@@ -86,13 +86,13 @@ export interface SqlSpan {
    *
    * A line comment closed by the end of the input is `true`: nothing follows it for
    * a reader over this module to be wrong about, which is the question this flag
-   * answers. It is not a claim that every SERVER accepts such a statement - CQL does
-   * not, measured (`… LIMIT 3 -- note` with nothing after it is "line 1:45 mismatched
-   * character '<EOF>' expecting set null", and the same text plus a newline returns
-   * the rows). That is a fact about where a statement may END rather than about what
+   * answers. It is not a claim that every SERVER accepts such a statement - one
+   * shipped engine refuses a line comment the end of the text closes, measured, and
+   * returns the rows for the same text plus a newline (its package states the
+   * refusal). That is a fact about where a statement may END rather than about what
    * the run is, so a caller that appends to a statement holds it itself. The one
-   * caller it cost, the legacy Cassandra provider's row-limit rewrite, is gone: the
-   * Cassandra package sends each statement as written (`CassandraSession.query`).
+   * caller it cost, a legacy provider's row-limit rewrite, is gone: that engine's
+   * package sends each statement as written.
    */
   terminated: boolean;
 }
@@ -145,7 +145,7 @@ function isWhitespace(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
 }
 
-/** The characters that turn a `#` into a PostgreSQL operator rather than a comment. */
+/** The characters that turn a `#` into a jsonb or geometric operator rather than a comment. */
 function isHashOperatorTail(ch: string | undefined): boolean {
   return ch === ">" || ch === "-" || ch === "#";
 }
@@ -157,13 +157,13 @@ function isHashOperatorTail(ch: string | undefined): boolean {
  * are the grammar record's answers, and they are asked in different shapes because
  * the questions differ:
  *
- * - `#` is a DISAGREEMENT about one character. MySQL and ClickHouse open a comment
- *   on any `#`, PostgreSQL, Oracle, SQL Server and SQLite open none, and a caller
+ * - `#` is a DISAGREEMENT about one character. Some dialects open a comment on any
+ *   `#`, others open none, and a caller
  *   that named no dialect keeps the hybrid reading this module used to apply to
  *   everyone (see `DEFAULT_SQL_GRAMMAR`).
- * - `//` is a form only CQL and ClickHouse HAVE. The other six engines refuse the
- *   characters where they stand, and PostgreSQL reads them as an operator name
- *   (`SELECT 1 // 2` is "operator does not exist: integer // integer", measured), so
+ * - `//` is a form only the dialects that declare `doubleSlashComment` HAVE. Others
+ *   refuse the characters where they stand, and one reads them as an operator name
+ *   (measured, and that engine's package states the refusal), so
  *   reading the run there would hide the rest of a line the server does not.
  *
  * A single `/` is never a run under any grammar: it is division everywhere, and the
@@ -187,7 +187,7 @@ function opensLineComment(sql: string, index: number, grammar: SqlSpanGrammar): 
  * Deliberately not `\w`: an ASCII-only alphabet fails on ordinary localized names
  * (`WITH müşteri AS (SELECT 1) SELECT * FROM müşteri` is a plain read-only CTE),
  * and every name a reader cannot read costs its statement a bound. `$` is legal
- * inside identifiers in MySQL and after the first character in PostgreSQL, but it
+ * inside identifiers in some dialects, or after the first character, but it
  * is left OUT of these classes because it also closes a dollar-quote tag; the
  * caller that wants it adds it.
  */
@@ -211,7 +211,7 @@ function hasOddBackslashRunBefore(sql: string, from: number, at: number): boolea
  *
  * For `'` and `"`, a preceding backslash MIGHT also escape the delimiter.
  * Whether it does is a dialect setting rather than a property of the
- * text - MySQL escapes with backslashes by default, PostgreSQL does not unless the
+ * text - one dialect escapes with backslashes by default, another does not unless the
  * literal is written `E'…'` - and the two readings put the end of the string in
  * different places, which then moves the end of every construct around it. So a
  * delimiter behind an odd backslash run is reported as UNDETERMINABLE instead of
@@ -222,11 +222,11 @@ function hasOddBackslashRunBefore(sql: string, from: number, at: number): boolea
  *
  * Since #297 it costs one thing more, and this rule is where the cost is largest:
  * the confirmation gate asks about text it cannot resolve rather than staying
- * silent, and `\'` is MySQL's own escape for an apostrophe, so an everyday read
- * (`… WHERE name = 'O\'Brien'`) prompts on every execute. Naming one of the shipped
- * dialects does not narrow it: `grammar.ts` carries the fact as
- * `backslashAlwaysEscapes`, and every row declares it false, MySQL included because
- * `NO_BACKSLASH_ESCAPES` in `sql_mode` changes its reading per session.
+ * silent, and `\'` is a dialect's own escape for an apostrophe, so an everyday read
+ * (`… WHERE name = 'O\'Brien'`) prompts on every execute. Naming the dialect does
+ * not narrow it where a session setting can turn the escape off: `grammar.ts`
+ * carries the fact as `backslashAlwaysEscapes`, and such a dialect declares it false,
+ * because the setting changes its reading per session.
  *
  * `backslash` says which of three readings applies: `"never"` (a backslash is an
  * ordinary character), `"ambiguous"` (the undeterminable rule above) and
@@ -234,8 +234,8 @@ function hasOddBackslashRunBefore(sql: string, from: number, at: number): boolea
  * character after it are one escaped pair. That last reading leaves no second one
  * to disagree with, so `'it\'s'` ends where the server ends it, and a lone
  * backslash at the end of the text leaves the run unterminated. So does a
- * backslash immediately before a line feed: Databend's string token is
- * `'([^'\\]|\\.|'')*'` (`token.rs`), whose `.` excludes a line feed, so the server
+ * backslash immediately before a line feed: one shipped engine's string token is
+ * `'([^'\\]|\\.|'')*'`, whose `.` excludes a line feed, so the server
  * rejects that text, and the guard refuses it first. A backslash before a
  * carriage return is still a pair, since `.` matches one.
  */
@@ -252,7 +252,7 @@ function readBracketed(sql: string, index: number): SqlSpan {
 
   while (i < sql.length) {
     if (sql[i] === "]") {
-      // A doubled closing bracket is how SQL Server writes a `]` inside a name.
+      // A doubled closing bracket is how a dialect writes a `]` inside a name.
       if (sql[i + 1] === "]") {
         i += 2;
         continue;
@@ -338,8 +338,8 @@ function readSubscripted(sql: string, index: number, grammar: SqlSpanGrammar): S
  * #297, a confirmation prompt - where the guess would hide a write behind text the
  * reader claimed to have read.
  *
- * Where `hintsAreCode` holds, a `/*+` inside the run opens no level: Spark refuses a nested comment that starts with
- * `/*+`, so those characters are comment text and the first `*\/` after them closes the level it is in.
+ * Where `hintsAreCode` holds, a `/*+` inside the run opens no level: the engine refuses a nested comment that starts
+ * with `/*+`, so those characters are comment text and the first `*\/` after them closes the level it is in.
  */
 function readNestedBlockComment(sql: string, index: number, hintsAreCode = false): SqlSpan {
   let depth = 0;
@@ -368,11 +368,10 @@ function readNestedBlockComment(sql: string, index: number, hintsAreCode = false
 }
 
 /**
- * The closer Oracle pairs with an alternate-quote opener, or the opener itself.
+ * The closer the alternate quoting form pairs with an opener, or the opener itself.
  *
- * From node-oracledb's own SQL tokenizer (`lib/thin/statement.js`,
- * `_parseQstring`): the four bracket forms close with their partner, and every
- * other delimiter closes with itself.
+ * From the driver's own SQL tokenizer, which the engine's package cites: the four
+ * bracket forms close with their partner, and every other delimiter closes with itself.
  */
 const ALTERNATE_QUOTE_CLOSERS: Record<string, string> = { "[": "]", "{": "}", "(": ")", "<": ">" };
 
@@ -380,8 +379,8 @@ const ALTERNATE_QUOTE_CLOSERS: Record<string, string> = { "[": "]", "{": "}", "(
  * The length of an alternate-quote tag at `index`, or 0 when none opens there.
  *
  * `q'` and `Q'` open one, and the same form spelled `nq'` / `NQ'` (any case
- * mixture) is the national-character-set literal - Oracle's SQL Language
- * Reference gives `nq'#…#'` as the NCHAR/NVARCHAR2 spelling. Both are read,
+ * mixture) is the national-character-set literal, `nq'#…#'` in the engine's
+ * own reference. Both are read,
  * because the body rules are identical and reading only one of them would leave
  * the other's body walked as code, which is the defect this branch exists to fix.
  */
@@ -394,7 +393,7 @@ function measureAlternateQuoteTag(sql: string, index: number): number {
 }
 
 /**
- * An Oracle alternate-quoted literal: `q'{it's}'`, `Q'<body>'`, `nq'!body!'`.
+ * An alternate-quoted literal: `q'{it's}'`, `Q'<body>'`, `nq'!body!'`.
  *
  * The delimiter after the tag opens the body and the matching one FOLLOWED BY a
  * quote closes it, which is what lets the body carry apostrophes - and the
@@ -402,10 +401,10 @@ function measureAlternateQuoteTag(sql: string, index: number): number {
  * So there is no doubling rule and no backslash question here: the search is for
  * the two characters that end it.
  *
- * Any character may be the delimiter, which needs no check of its own: Oracle
+ * Any character may be the delimiter, which needs no check of its own: the engine
  * refuses a whitespace delimiter where this reads a literal - and an opaque span
  * moves the reading around it, so such a body can also swallow a `)` or a write
- * keyword - but only in text Oracle rejects outright, so nothing that reaches a
+ * keyword - but only in text the engine rejects outright, so nothing that reaches a
  * server depends on it. Half of a surrogate pair can never match its own closer, so
  * that body reads as unterminated: the answer that costs a bound rather than
  * misplacing one.
@@ -426,18 +425,18 @@ function readAlternateQuoted(sql: string, index: number, tagLength: number): Sql
  * one.
  *
  * Only the alternate-quote tag and the raw-string prefix need this: they are the
- * spans that open on an identifier character. Oracle's lexer reads a name greedily,
+ * spans that open on an identifier character. The engine's lexer reads a name greedily,
  * so `freq'x'` there is a name followed by an ordinary string, and without the
  * check the two kinds of SQL reader would disagree about such text as
  * well - the ones that read whole words step over the name and never ask here,
  * while the ones that walk character by character would ask at its last letter.
  * Two readings of one construct is what these readers exist to stop.
  *
- * For the alternate-quote tag, node-oracledb's tokenizer has no equivalent check
+ * For the alternate-quote tag, the driver's tokenizer has no equivalent check
  * (it parses a q-string at any `'` preceded by `q`/`Q`), so this is deliberately
  * stricter than the driver and closer to the server. What it excludes there is
  * text no dialect here accepts, and it excludes it in the safe direction: an
- * ordinary string reading, as today. For the raw-string prefix, Spark's lexer
+ * ordinary string reading, as today. For the raw-string prefix, the engine's lexer
  * takes the longest token, so an `r` inside a name belongs to the name and the
  * quote after it opens an ordinary escaping literal.
  *
@@ -454,7 +453,7 @@ function continuesWord(sql: string, index: number, wholeCodePoint = false): bool
 /**
  * The code point that ends at `index`: a surrogate pair whole, any other code unit alone, `undefined` at the start.
  * Read off the two code units rather than by splitting the text before `index` into code points, which allocated an
- * array at every `r` of a Spark text and was most of the cost of reading one.
+ * array at every `r` of a text under `rawStrings` and was most of the cost of reading one.
  */
 function codePointBefore(sql: string, index: number): string | undefined {
   const last = sql.charCodeAt(index - 1);
@@ -502,7 +501,7 @@ function readQuoted(
     }
     if (sql[i] === quote) {
       // The backslash question is asked BEFORE the doubling rule, because the two
-      // meet: `\''` is how a MySQL string ending in an apostrophe is written, and
+      // meet: `\''` is how a backslash-escaping string ending in an apostrophe is written, and
       // testing the doubling first consumes both quotes and never reaches the
       // ambiguity. Asking first also makes the invariant provable - the two
       // readings can diverge ONLY at a delimiter behind an odd backslash run,
@@ -527,7 +526,7 @@ function readQuoted(
 }
 
 /**
- * The length of a PostgreSQL dollar-quote tag at `index` (`$$`, `$fn$`), or 0
+ * The length of a dollar-quote tag at `index` (`$$`, `$fn$`), or 0
  * when this `$` opens no tag.
  *
  * The tag body follows identifier rules - the same ones names follow, non-ASCII
@@ -574,18 +573,18 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
     return { kind: "whitespace", end, terminated: true };
   }
 
-  // `#` is MySQL's, MariaDB's and ClickHouse's second line-comment marker, and it
-  // is ordinary code in PostgreSQL, Oracle, SQL Server and SQLite - a jsonb or
+  // `#` is a second line-comment marker in the dialects whose grammar states
+  // `hash: "comment"`, and ordinary code in those that state `"code"` - a jsonb or
   // geometric operator (`#>`, `#>>`, `#-`, `##`), an identifier character, a temp
   // table, a bind-variable prefix. Unlike `leading-keyword.ts`, which only ever
   // looks at a statement's LEADING trivia, this reader is asked about every
   // position, so mid-statement `#` is exactly where the disagreement bites.
   //
-  // This used to be resolved here, by taking PostgreSQL's side: a `#` that opens
+  // This used to be resolved here, by taking the operator side: a `#` that opens
   // one of those operators is code. That kept `SELECT meta #> '{a}'` bounded and
-  // cost the other direction - a MySQL comment written `#- note` read as SQL, so a
+  // cost the other direction - a comment written `#- note` read as SQL, so a
   // `)` inside it ended a CTE body early and `WITH t AS (\n #- note )\n SELECT 1)
-  // DELETE FROM users` was typed a read and handed a bound, which MySQL applies to
+  // DELETE FROM users` was typed a read and handed a bound, which the engine applies to
   // the rows the DELETE removes. The grammar record answers it now (#292), and the
   // hybrid survives only as what a caller that named no dialect gets.
   // The third form, `//`, is a line comment only on a row that declares
@@ -594,17 +593,17 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
   // BOUNDARY to `statement-splitter.ts`, and
   // `/api/db/multi-query` runs what that returns - so on three shipped engines
   // `SELECT … // note; DROP …` was cut into a read and a bare DROP out of text every
-  // one of those servers reads as ONE statement (measured 2026-08-25 on Cassandra
-  // 5.0.9, ScyllaDB 2026.2.4 and ClickHouse 26.7.1). The grammar record answers it
-  // now, and it is deliberately NOT widened: PostgreSQL reads `//` as an operator
-  // NAME and the other five refuse the characters where they stand.
+  // one of those servers reads as ONE statement (measured 2026-08-25; the engines'
+  // packages state the versions). The grammar record answers it
+  // now, and it is deliberately NOT widened: one dialect reads `//` as an operator
+  // NAME and the others refuse the characters where they stand.
   if (opensLineComment(sql, index, grammar)) {
     // A line feed ends the comment, and under `lineCommentEndsAtCarriageReturn` a carriage return does too,
     // taking the line feed right after it, so a CR LF pair ends it once.
     const lineEnd = grammar.lineCommentEndsAtCarriageReturn ? /\r\n?|\n/g : /\n/g;
     lineEnd.lastIndex = index;
     let found = lineEnd.exec(sql);
-    // Under `lineCommentBackslashContinues` (Spark), a backslash right before a lone line feed continues the comment
+    // Under `lineCommentBackslashContinues`, a backslash right before a lone line feed continues the comment
     // onto the next line, as often as the lines end so; a line end that holds a carriage return continues nothing.
     while (
       grammar.lineCommentBackslashContinues &&
@@ -618,17 +617,17 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
     return { kind: "line-comment", end: found === null ? sql.length : found.index + found[0].length, terminated: true };
   }
 
-  // A `/*` written INSIDE a block comment opens a second one in PostgreSQL, SQL
-  // Server and ClickHouse and means nothing at all in MySQL, SQLite and Oracle, so
+  // A `/*` written INSIDE a block comment opens a second one in the dialects that
+  // nest block comments and means nothing at all in the flat ones, so
   // the two readings put the comment's end in different places - and everything
   // between the first `*\/` and the real end is either comment text or the
   // statement's own code depending on which one applies. Read flat where the
   // dialect nests, a `)` written in that region closed a CTE body that was still
   // open, so the statement was typed by a keyword the operator had commented out:
   // `WITH t AS (\n /* a /* b *\/ ) SELECT 1 *\/\n SELECT id FROM logs\n) INSERT …`
-  // was typed a read and handed a bound, which on PostgreSQL commits part of the
+  // was typed a read and handed a bound, which on a nesting dialect commits part of the
   // insert. The grammar record answers it now (#300), and the flat reading survives
-  // as MySQL's, SQLite's, Oracle's and what a caller that named no dialect gets.
+  // as the flat dialects' and what a caller that named no dialect gets.
   if (ch === "/" && sql[index + 1] === "*") {
     // Under `hintsAreCode` the lexer takes `/*+` as the opener of an optimizer hint, which is code, and every `*/` in
     // code as one token, the hint's closer, so a `/` right after a code `*` opens nothing either: `*/*` is the closer
@@ -642,24 +641,24 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
     return { kind: "block-comment", end: close + 2, terminated: true };
   }
 
-  // Oracle writes a literal that carries apostrophes as `q'{it's}'` (`nq'…'` for
-  // the national character set), and it is the only dialect here with the form.
+  // A dialect under `alternateQuoting` writes a literal that carries apostrophes as
+  // `q'{it's}'` (`nq'…'` for the national character set).
   // Read as code - all any reader here could do before it was told the dialect -
   // the first apostrophe INSIDE the body opens a string and everything after it is
   // read one construct out of step, which costs in both of the SQL readers'
   // directions: a `)` in the body ended a CTE body early, so the statement was
   // typed by a keyword written inside the literal and lost its bound, and a `--` in
   // the body made the rest of the literal look like trailing trivia, so the bound
-  // was inserted INSIDE the literal and the statement Oracle received was corrupt
+  // was inserted INSIDE the literal and the statement the engine received was corrupt
   // while the caller was told it was limited (#292).
   if (grammar.alternateQuoting) {
     const tagLength = measureAlternateQuoteTag(sql, index);
     if (tagLength > 0 && !continuesWord(sql, index)) return readAlternateQuoted(sql, index, tagLength);
   }
 
-  // Spark writes a literal that takes no escapes as `r'C:\'` (also `R` and `"`), and it ends at the first quote of its
-  // own kind. Read as an escaping literal, `r'C:\'` never closes, so a `;` and a write after it would hide inside one
-  // run; the grammar record answers it (`rawStrings`), and only where the `r` starts a token.
+  // A dialect under `rawStrings` writes a literal that takes no escapes as `r'C:\'` (also `R` and `"`), ending at the
+  // first quote of its own kind. Read as an escaping literal, `r'C:\'` never closes, so a `;` and a write after it
+  // would hide inside one run; the grammar record answers it (`rawStrings`), and only where the `r` starts a token.
   if (grammar.rawStrings && (ch === "r" || ch === "R") && !continuesWord(sql, index, true)) {
     const quote = sql[index + 1];
     if (quote === "'" || quote === '"') {
@@ -685,7 +684,7 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
     return readQuoted(sql, index, "'", "string", stringBackslash);
   }
   // `"` is a quoted identifier in every dialect this project supports except
-  // MySQL with its default settings, where it is a string - and therefore takes
+  // one with its default settings, where it is a string - and therefore takes
   // backslash escapes. Either way it is an opaque literal and the doubling rule is
   // the same, so one reading serves both. A dialect that declares
   // `doubleQuoteBackslashEscapes` overrides the backslash reading here alone.
@@ -696,7 +695,7 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
     }
     return readQuoted(sql, index, '"', "quoted-identifier", quoteBackslash);
   }
-  // Backticks are MySQL's identifier quotes. Without them a backtick-quoted CTE
+  // Backticks are identifier quotes in some dialects. Without them a backtick-quoted CTE
   // name would read as undeterminable input and cost that statement its bound. No
   // dialect but GoogleSQL gives a backslash meaning inside them, so one before the
   // closing delimiter is simply part of the name.
@@ -704,16 +703,16 @@ export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar 
     return readQuoted(sql, index, "`", "quoted-identifier", grammar.backtickBackslashEscapes ? "escapes" : "never");
   }
 
-  // `[…]` quotes an identifier in SQL Server and SQLite, and everything between the
+  // `[…]` quotes an identifier in the dialects under `bracket: "quoted-identifier"`, and everything between the
   // brackets is the NAME - `SELECT [a--b] FROM t` selects a column called `a--b`.
   // Leaving it as code let `statement-end.ts` read that `--` as trailing trivia, and
   // the insert-before-trivia rewrite then spliced the bound INTO the name:
   // `SELECT [a LIMIT 500--b] FROM t`, reported as limited. Emitting a corrupted
   // statement is worse than any missed bound, which is why this is a span even
   // though it is the one delimiter pair here that opens and closes with different
-  // characters. SQL Server's escape is a doubled closing bracket.
+  // characters. The escape is a doubled closing bracket.
   //
-  // ClickHouse spells an array with the same characters and nests them, and there
+  // A dialect under `bracket: "subscript"` spells an array with the same characters and nests them, and there
   // the name reading is wrong in both of its rules at once: `m['a]b']` is a
   // subscript whose key carries a close bracket (the name reading ends the run at
   // that bracket, and the CTE element around it can then not be crossed), and
@@ -781,12 +780,14 @@ export function hasUnterminatedSpan(sql: string, grammar: SqlGrammar = DEFAULT_S
 /**
  * Whether this text carries a line comment that holds a lone carriage return with code after it: a carriage return the
  * line feed right after it does not pair with, followed before the comment's line feed by anything but ASCII
- * whitespace. Only ASCII whitespace counts as nothing: measured, SQL Server 2022 runs what follows a U+00A0 or U+2028.
+ * whitespace. Only ASCII whitespace counts as nothing: measured, one shipped engine runs what follows a U+00A0 or
+ * U+2028 (its package states the reading).
  *
  * Engines disagree about where such a comment ENDS. Some end it at the carriage return, so what follows is code they
  * run; others run it on to the line feed, so what follows is comment text. One connection type can reach servers from
- * both groups (PostgreSQL ends it there and CockroachDB, which Studio reaches through the same PostgreSQL connection
- * type, does not), so no grammar row can settle it, and the caller whose mistake would be a write run unconfirmed or a bound written into a comment treats
+ * both groups (a wire-compatible server reached through another engine's connection type ends it elsewhere than that
+ * engine, as the engine's package states), so no grammar row can settle it, and the caller whose mistake would be a
+ * write run unconfirmed or a bound written into a comment treats
  * the text as ambiguous instead (docs/editor/query-optimization.md has the measured engines).
  *
  * The comment is read as running on to the line feed whatever `grammar` declares, which is the reading under which it
@@ -818,8 +819,8 @@ export function hasLoneCarriageReturnInLineComment(sql: string, grammar: SqlGram
  * class is refused, since its `test` would carry `lastIndex` from one character to the next.
  *
  * It is the question behind the provider refusals of a character the engine reads differently from Studio's readers,
- * such as a Unicode space the engine reads as a space where every reader here sees a code character: the Spark and
- * DuckDB providers each name the characters they measured and ask this.
+ * such as a Unicode space the engine reads as a space where every reader here sees a code character: a provider
+ * names the characters it measured and asks this.
  *
  * Under a row whose `[` opens a subscript, a `[` reads as code without a call to `readSqlSpan`, the one character the
  * walk does not hand it: `readSqlSpan` reads a subscript to the matching `]`, or to the end of the text when none

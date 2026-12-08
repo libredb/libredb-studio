@@ -55,7 +55,11 @@ export const S3_ACCESS_KEY_ID_MIN_CHARS = 3;
  * transport's 8,192-byte rule for a signer's values.
  */
 export const S3_ACCESS_KEY_ID_MAX_CHARS = 512;
-/** AWS's key limit; the one name of the key byte bound the console re-exports. */
+/**
+ * AWS's key limit; the one name of the key byte bound the console re-exports. Fully escaped, with a long
+ * continuation token, a key or prefix of this size fits the byte transport's 16,384-byte request target; MinIO caps a
+ * path at 32 KiB.
+ */
 export const S3_KEY_MAX_BYTES = 1_024;
 /** Rows the Source tab shows and a console `preview` shows by default. */
 export const S3_PREVIEW_DEFAULT_ROWS = 100;

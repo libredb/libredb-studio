@@ -15,10 +15,16 @@
  * integer, hex, octal, binary, numeric and real forms, with an identifier glued on read as trailing junk, so `0x1` is 1
  * and `0`, `0x0`, `0b0`, `0o0` and `0_0` are 0. `#` is an operator, a `'a\'` literal is closed, a `--` comment ends at
  * a bare carriage return, `(TABLE t)` is a complete query, `FROM ONLY products` reads `products`, and `TOP` is not
- * reserved, so `SELECT top(x) id FROM t` is a function's value under the alias `id`. Block comments nest, so a `;`
- * inside a nested comment ends no statement. On PostgreSQL 16 a select-list subquery supplied another table's value
- * under a name of this table's, so an edit overwrote `products.note` with a value typed for `orders`; two edited cells
- * wrote two rows, neither of them the ones on screen; and node-postgres keeps the LAST of two same-named result fields.
+ * reserved, so `SELECT top(x) id FROM t` is a function's value under the alias `id`. `//` is an operator name, so
+ * `SELECT 1 // 2` answers "operator does not exist: integer // integer" rather than reading a comment. CockroachDB,
+ * reached through this connection type, does not end a `--` comment at a bare carriage return, so no grammar row of
+ * the type settles where such a comment ends. Materialize, reached through it too, refuses a bound appended after
+ * its `AS OF` clause with `Expected end of statement, found LIMIT`, which is why the manifest's trailing limit
+ * clauses hold that clause. Block comments nest, so a `;` inside a nested comment ends no statement: measured on
+ * postgres 18, `/* a /* b *\/ ; DROP TABLE users; -- *\/ SELECT 1` is one read whose statement is `SELECT 1`. On
+ * PostgreSQL 16 a select-list subquery supplied another table's value under a name of this table's, so an edit
+ * overwrote `products.note` with a value typed for `orders`; two edited cells wrote two rows, neither of them the ones
+ * on screen; and node-postgres keeps the LAST of two same-named result fields.
  * On 18.6 a table of a schema off the search path is `relation "regions" does not exist` when written bare (#1397), and
  * completions quote a name by the server's keyword-aware `quote_ident` rule.
  *
@@ -32,6 +38,12 @@
  * `INSERT INTO ... SELECT` bounds the rows the statement writes (#287); an `OFFSET` may stand without a `LIMIT`; and a
  * bound written where the grammar does not take it answers `column "limit" does not exist`, `invalid input syntax for
  * type integer: "foo 501"` or `syntax error at or near "LIMIT"`.
+ *
+ * PostgreSQL readings the SDK's CTE, keyword and word readers were shaped by, moved here from their comments. The
+ * inlining hints `MATERIALIZED` and `NOT MATERIALIZED` sit between a CTE's `AS` and its body; a data-modifying CTE body
+ * runs exactly once and always to completion, however few of its rows the outer statement reads (manual 7.8.4), and
+ * CockroachDB and YugabyteDB allow the same, CockroachDB documenting its `UPSERT` as a CTE body too. A `$` may stand in
+ * an identifier after its first character. PostgreSQL 18 refuses a statement led by U+00A0, U+2028, U+3000 or a BOM.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

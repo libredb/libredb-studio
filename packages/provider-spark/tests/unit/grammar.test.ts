@@ -70,6 +70,8 @@ describe("the Spark grammar", () => {
   });
 
   test("`/*+` opens a hint read as code, and inside a comment it opens no level", () => {
+    // Spark refuses a nested comment that starts with `/*+`, so inside a comment those characters are comment text and
+    // the first `*/` after them closes the level they are in (moved here from the SDK span reader's comment).
     expect(grammar.hintsAreCode).toBe(true);
     expect(units("SELECT /*+ REPARTITION(2) */ a FROM t; SELECT 2")).toHaveLength(2);
     expect(readOperativeKeyword("/* a /*+ b */ DELETE FROM t", grammar)?.keyword).toBe("DELETE");

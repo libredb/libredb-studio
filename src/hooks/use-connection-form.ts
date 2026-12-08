@@ -210,7 +210,7 @@ export const CONNECTION_FORM_DEFAULTS = {
   port: "",
   queryTimeout: "",
   connectionString: "",
-  mongoConnectionMode: "host" as "host" | "connectionString",
+  connectionMode: "host" as "host" | "connectionString",
   // Unlabelled until the user picks a label: Other shows no badge, where Local put a
   // LOCAL badge on every connection nobody labelled, cloud ones included.
   environment: "other" as ConnectionEnvironment,
@@ -266,7 +266,7 @@ const TARGET_SCOPED: Record<keyof ConnectionFormDefaults, boolean> = {
   port: true,
   queryTimeout: false,
   connectionString: true,
-  mongoConnectionMode: true,
+  connectionMode: true,
   environment: false,
   showSSL: false,
   sslMode: false,
@@ -718,7 +718,7 @@ export function useConnectionForm({
   const [queryTimeout, setQueryTimeout] = useState(D.queryTimeout);
   const [isTesting, setIsTesting] = useState(false);
   const [connectionString, setConnectionString] = useState(D.connectionString);
-  const [mongoConnectionMode, setMongoConnectionMode] = useState<"host" | "connectionString">(D.mongoConnectionMode);
+  const [connectionMode, setConnectionMode] = useState<"host" | "connectionString">(D.connectionMode);
   const [environment, setEnvironment] = useState<ConnectionEnvironment>(D.environment);
   const [testResult, setTestResult] = useState<{
     tone: TestResultTone;
@@ -818,7 +818,7 @@ export function useConnectionForm({
       port: setPort,
       queryTimeout: setQueryTimeout,
       connectionString: setConnectionString,
-      mongoConnectionMode: setMongoConnectionMode,
+      connectionMode: setConnectionMode,
       environment: setEnvironment,
       showSSL: setShowSSL,
       sslMode: setSSLMode,
@@ -866,7 +866,7 @@ export function useConnectionForm({
         // An imported connection string is the one connected with, as a pasted one is.
         connectionString: (value) => {
           setConnectionString(value);
-          setMongoConnectionMode("connectionString");
+          setConnectionMode("connectionString");
         },
       }),
       [],
@@ -991,7 +991,7 @@ export function useConnectionForm({
       setConnectionString(editConnection.connectionString || "");
       setEnvironment(editConnection.environment || CONNECTION_FORM_DEFAULTS.environment);
       if (editConnection.connectionString) {
-        setMongoConnectionMode("connectionString");
+        setConnectionMode("connectionString");
       }
       // Every drawn field overwritten, not set only where the connection carries it: a connection that carries no
       // value for a field must show the field's start, or the previously edited connection's value is saved onto it.
@@ -1263,7 +1263,7 @@ export function useConnectionForm({
       // panel, and so the one control that turns it off, is hidden. `sshTunnel` is form-owned, so
       // an edit saved without it also clears a stored one.
       ...(sshConfig && offersSshTunnel(engineCatalog, engine) ? { sshTunnel: sshConfig } : {}),
-      ...(config.showConnectionStringToggle && mongoConnectionMode === "connectionString"
+      ...(config.showConnectionStringToggle && connectionMode === "connectionString"
         ? {
             connectionString,
             host: undefined,
@@ -1306,7 +1306,7 @@ export function useConnectionForm({
     port,
     queryTimeout,
     environment,
-    mongoConnectionMode,
+    connectionMode,
     connectionString,
     skipObjectScan,
     readOnly,
@@ -1576,7 +1576,7 @@ export function useConnectionForm({
       // of the fields parsed out of it.
       if (parsedForm.showConnectionStringToggle && parsed.connectionString) {
         setConnectionString(parsed.connectionString);
-        setMongoConnectionMode("connectionString");
+        setConnectionMode("connectionString");
       }
 
       // Auto-fill name if empty
@@ -1796,8 +1796,8 @@ export function useConnectionForm({
     setQueryTimeout,
     connectionString,
     setConnectionString,
-    mongoConnectionMode,
-    setMongoConnectionMode,
+    connectionMode,
+    setConnectionMode,
     environment,
     setEnvironment,
 

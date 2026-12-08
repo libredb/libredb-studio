@@ -14,6 +14,10 @@
  * IN (0.1)` matches nothing, the row holding 0.100000001490116; `DECIMAL(20,4)` arrives as the exact text
  * "1234567890123456.7891" over the text and the binary protocol; a bare `NUMERIC` or `decimal` column is
  * `DECIMAL(10,0)`; and mysql2 hands a `bit` value back as a Buffer.
+ *
+ * A reading Studio's SQL export was shaped by, moved here from its comments: a generated `CREATE TABLE` that declares
+ * a bare `varchar`, replayed into MySQL, answers `ERROR 1064` near the column after it, since a `varchar` needs its
+ * length.
  */
 import { type DeclaredColumnTypes, declaredColumnTypes } from "@libredb/provider-sdk/sql";
 

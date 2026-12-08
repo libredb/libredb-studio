@@ -283,8 +283,8 @@ function groupByPair(relations: readonly Relation[]): readonly (readonly Relatio
  * `engineDeclaresForeignKeys` is the run's `declaresForeignKeys` (`AgentEngineCapabilities`: for a provider package's
  * engine its object model's
  * claim, absent where the model states none), and it is a capability rather than an engine check for the rule `CLAUDE.md` states: engine
- * behaviour is declared by the provider that has it, and `=== 'mongodb'` outside a
- * provider class is how six of these would have been listed here and the seventh
+ * behaviour is declared by the provider that has it, and a comparison with one type id outside a
+ * provider is how six of these would have been listed here and the seventh
  * forgotten. The flag is optional on the published interface, so this reads `=== false`
  * and an absent value takes the other sentence — the one that claims least, which is
  * the right default for an engine nobody has decided about.

@@ -298,7 +298,7 @@ export type VerifiableAgentRun = Pick<
  * and that distinction is the whole of what this exemption still rests on. Which
  * engines can express one is not the load-bearing part and should not be guessed at:
  * a key-value engine's Operate plan was observed writing `INFO memory` and `CLIENT LIST` into a
- * block tagged `redis`, which that engine's editor runs, so "no SQL engine, therefore
+ * block tagged with that engine's id, which that engine's editor runs, so "no SQL engine, therefore
  * no statement" is an inference this file should not make. What stays true whatever
  * the engine is that a run which produced no block may have answered its objective
  * perfectly, and a bar demanding one would fail it.) That exemption is read off the workflow type here rather than duplicated as a

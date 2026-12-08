@@ -20,7 +20,13 @@ import { assertPersistableState } from "@/lib/agent/state-guard";
 import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
-import { ConnectionError, QueryError, RowBudgetRefusal, StudioProfileRefusal } from "@/lib/db/errors";
+import {
+  ConnectionError,
+  type ExecutionProfileDenyCode,
+  QueryError,
+  RowBudgetRefusal,
+  StudioProfileRefusal,
+} from "@/lib/db/errors";
 import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -85,6 +91,7 @@ import {
 } from "../../../helpers/planted-sql-overlay";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
+import { enginesNamedIn } from "../../../helpers/published-engines";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -1107,6 +1114,55 @@ describe("captureContextSnapshot — an environment failure on the composed path
     expect(capture.detail).toContain("changing the connection's user alone cannot help");
     expect(capture.detail).not.toContain("holds privileges no read-only boundary can contain");
     expect(capture.detail).not.toContain("the server accepted a write it should have refused");
+    // The setting's name is each engine's own, so the advice names none: a package's own refusal names its setting.
+    expect(capture.detail).toEndWith(
+      "Turn on the server's authorization and connect as a user holding only read privileges; changing the connection's user alone cannot help.",
+    );
+  });
+
+  /*
+    Every deny code, total over the code union, so a code added to `ExecutionProfileDenyCode` does not compile here
+    until its advice is read too. The advice is spoken on every engine, so it names none; only the sentence before it
+    names the connection's type.
+  */
+  const EVERY_DENY_CODE = {
+    UNSUPPORTED_PROFILE: true,
+    PROFILE_UNSUPPORTED_BY_PROVIDER: true,
+    PROFILE_ENGINE_NOT_REVIEWED: true,
+    PROFILE_UNSUPPORTED_TARGET: true,
+    PROFILE_PRIVILEGES_TOO_BROAD: true,
+    PROFILE_PRIVILEGES_TOO_NARROW: true,
+    PROFILE_SERVER_UNENFORCED: true,
+    AGENT_CREDENTIAL_UNRESOLVABLE: true,
+    AGENT_CREDENTIAL_WITH_CONNECTION_STRING: true,
+    CONNECTION_SECRET_UNRESOLVABLE: true,
+    AGENT_CREDENTIAL_REQUIRED: true,
+    READ_ROOTS_REQUIRED: true,
+  } as const satisfies Record<ExecutionProfileDenyCode, true>;
+
+  test("no profile refusal advice names an engine", async () => {
+    const h = harness("postgres");
+    const codes = Object.keys(EVERY_DENY_CODE) as ExecutionProfileDenyCode[];
+
+    // One after another, on one harness: run concurrently there, a capture came back without its refusal (measured).
+    const named: (readonly [ExecutionProfileDenyCode, readonly string[]])[] = [];
+    for (const code of codes) {
+      const capture = await captureContextSnapshot({
+        ...h.context,
+        sessions: failingOpen(() => {
+          throw new StudioProfileRefusal("refused", code);
+        }),
+      });
+
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      expect(capture.profileRefusal?.reasonCode).toBe(code);
+      const [, advice] = capture.detail.split("so its schema was not read for this run. ");
+      if (advice === undefined) throw new Error(`no advice sentence for ${code}: ${capture.detail}`);
+      named.push([code, enginesNamedIn(advice)]);
+    }
+
+    expect(named.map(([code]) => code)).toEqual(codes);
+    expect(named.filter(([, engines]) => engines.length > 0)).toEqual([]);
   });
 
   test("a target the profile cannot be granted against is described by what it is, naming no engine", async () => {
