@@ -77,6 +77,8 @@ describe("the login showcase", () => {
       // Right after SQL Server (#786): a mainstream relational engine, read beside Oracle and
       // SQL Server rather than among the search and analytical engines.
       "db2",
+      // After Db2: a relational engine of the same group, less known than the four before it.
+      "firebird",
       "elasticsearch",
       "opensearch",
       "cassandra",
