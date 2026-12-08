@@ -1,0 +1,108 @@
+# Features
+
+What Studio does, by area, one line each.
+Which engines a feature reaches is the engine's own declaration: the generated [provider list](DATABASE_PROVIDERS.md) states each engine's facts, and a control an engine does not declare is hidden or named as not offered rather than left to fail.
+
+## Connections
+
+- **Connection dialog:** every field comes from the engine's declared connection form, with SSL/TLS and an SSH tunnel where the engine declares them.
+- **Paste a URL:** the Paste URL box fills the form from a connection string in the forms the engine declares.
+- **Import:** an engine that declares a connection import (a kubeconfig, for example) fills the form from the pasted text, read on the server by its provider package.
+- **Test before saving:** the dialog tests the connection before it is saved.
+- **Environments:** a connection is marked production, staging, development, local or other, and the label is shown beside it.
+- **Groups, favourites and order:** connections are grouped, starred and reordered in the sidebar.
+- **Duplicate:** an editable connection opens as an independent copy in the dialog; a managed connection cannot be duplicated.
+- **Seed connections:** an operator provisions connections from a YAML file, by role, with secrets from environment variables or Vault ([guide](SEED_CONNECTIONS.md)).
+- **Read-only connections:** a managed connection can refuse every write on an engine that enforces it.
+
+## Query editor
+
+- **Monaco:** the editor of VS Code, served from Studio's own origin, so it works with no internet access ([editor](editor/README.md)).
+- **Completion:** keywords, functions, tables and columns from the connected schema, with table aliases resolved; an engine that is not SQL completes from its own declared table.
+- **Run target:** Run sends the selection, else the statement under the caret.
+- **Multi-tab workspace:** each tab keeps its own connection, text, results and run state; tabs can be renamed.
+- **Format:** the query is formatted in the engine's language.
+- **Confirmations:** a statement that changes or removes data asks before it runs, and on a production connection asks for the connection's name to be typed.
+- **Query safety analysis:** with a model configured, the confirmation can ask the model to assess the statement's risk first.
+- **Transactions:** begin, commit and roll back from the toolbar on engines that declare transactions.
+- **Cancel:** a running statement can be cancelled.
+- **Dry run:** while you type, the amount a query will process, on engines whose EXPLAIN is a free dry run.
+- **Visual EXPLAIN:** the plan drawn as a tree, against time when it ran and cost when it was only planned.
+- **Query history:** every run, searchable by query, connection or tab, filtered by status, exported as CSV or JSON.
+- **Saved queries:** a library of named queries, exported and imported as JSON; an entry for an engine this Studio does not serve is left out by name.
+- **Command palette:** tables, connections, saved queries and actions in one search box.
+- **Shortcuts dialog:** `?` outside the editor lists every shortcut.
+- **Keyboard shortcuts:** `Cmd/Ctrl+Enter` to execute the query (editor focused), `Alt+Shift+F` to format the query (editor focused), `Cmd/Ctrl+Shift+X` to open a new query tab (except while renaming a tab or while an object apply is in flight), `Cmd/Ctrl+K` to toggle the command palette.
+
+## Results
+
+- **Data grid:** virtualized, so a large result scrolls smoothly; columns resize and sort, numbers sort as numbers.
+- **Row bounds and paging:** a read is bounded to a page, and the next page is offered only when the engine can fetch it and one exists.
+- **Load all:** up to 100,000 rows, after a warning.
+- **Cell selection and copy:** ranges, rows and columns are selected with mouse or keyboard and copied as text a spreadsheet pastes.
+- **Row detail:** a row opens in a side sheet.
+- **Column filters:** a text filter per column.
+- **Inline editing:** a cell is edited in place where the engine declares the row update it needs.
+- **Export:** CSV (comma, semicolon or tab), JSON, Markdown, HTML, SQL INSERT and CREATE TABLE, saved as a file or copied to the clipboard.
+- **Graph view:** nodes and relationships a statement returns are drawn as a graph.
+- **Mobile view:** results as cards or a table on a phone.
+
+## Data tools
+
+- **Charts:** bar, line, pie, area, scatter, histogram, stacked bar and stacked area, with grouping by date and SUM, AVG, COUNT, MIN and MAX.
+- **Saved charts and dashboard:** a chart is saved, reloaded and shown with the others on a dashboard.
+- **Pivot table:** client-side pivoting with COUNT, SUM, AVG, MIN and MAX, and the SQL that computes it.
+- **Data profiler:** per-column nulls, distinct values, minimum, maximum and samples, with a written summary when a model is configured.
+- **Code generator:** TypeScript interfaces, Zod schemas, Prisma models, Go structs, Python dataclasses and Java classes from a table.
+- **Test data generator:** fake rows inferred from column names and types, written as the insert statement the engine's writing row declares.
+- **Data import:** a CSV, TSV or JSON file loaded into a table.
+- **Create table:** a form that writes the CREATE TABLE statement for the engine.
+- **Database documentation:** a searchable data dictionary of the schema, exported as Markdown.
+
+## Schema
+
+- **Object tree:** every container and object the engine declares, filtered by name, with each object's actions in its row menu.
+- **Keys panel:** a key browser for engines whose objects are keys or paths.
+- **Source tab:** an object's definition opens read-only, and where the engine declares an edit it is applied after a preview.
+- **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
+- **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
+- **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
+
+## Administration
+
+- **Admin dashboard:** Overview, Operations, Monitoring, Security, Accounts and Audit tabs, for the admin role only.
+- **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
+- **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
+- **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.
+- **Audit:** sign-ins, refusals, maintenance, object edits and agent and MCP operations, exported as CSV or JSON ([governance](GOVERNANCE.md)).
+- **Accounts:** local accounts in the server store are created and disabled, and their second factor and passkeys cleared, from the Accounts tab.
+
+## Display masking (preview)
+
+- **Pattern masking:** values under result columns whose names match a pattern (email, phone, card number and more) are masked in the browser.
+- **Rules:** an admin adds, edits, enables and disables patterns; settings are stored in the browser.
+- **Roles:** a user cannot reveal a masked cell; an admin can, for ten seconds.
+- **Exports:** files and clipboard copies carry the masked values while masking is on.
+- **Not server enforced:** the API still returns full values to a signed-in user.
+
+## AI
+
+- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables; with none set, no AI control is drawn and nothing leaves the network.
+- **Database agent:** a read-only run that drafts statements, reads their results and writes a report whose claims cite them ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
+- **Plan mode:** a model with no tools drafts a statement for you to run yourself.
+- **Explain a plan:** an EXPLAIN plan described in plain language.
+
+## Sign-in and access
+
+- **Local accounts:** email and password, with an optional second factor ([MFA](MFA.md)) and passkeys ([passkeys](PASSKEYS.md)).
+- **Single sign-on:** OpenID Connect with PKCE and role mapping from a claim ([OIDC](OIDC.md)), or the OpenShift OAuth server ([OpenShift](OPENSHIFT.md)).
+- **Launch sign-in:** a hosting platform signs a user in with a short-lived signed link ([launch](LAUNCH.md)).
+- **Roles:** admin and user; the admin role reaches the dashboard, maintenance and connection management.
+- **MCP server:** an AI client of your own reads Studio's connections through MCP, off by default, with tokens from the settings page.
+
+## Running Studio
+
+- **Install channels:** container image, Helm chart, operator, npx, Homebrew, deb and rpm, Snap, Windows packages and a desktop app ([distribution](DISTRIBUTION.md)).
+- **Storage:** connections and settings in the browser, or in SQLite or PostgreSQL on the server ([storage](STORAGE.md)).
+- **Embedding:** the `@libredb/studio` npm package renders the editor inside your own application.
+- **Themes:** light and dark ([theming](ui/theming.md)).

@@ -324,6 +324,7 @@ const ENGINE_CLAIM_SCANNED = [
   "README_pt.md",
   "README_ur.md",
   "docs/AGENT_DATA_FLOW.md",
+  "docs/FEATURES.md",
   "deploy/azure/listing/listing-fields.md",
   "deploy/aws/listing/listing-fields.md",
 ];
