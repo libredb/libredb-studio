@@ -565,6 +565,25 @@ describe("workflowAvailability", () => {
     });
   });
 
+  test("on an engine that offers agent mode no reading, an unmet requirement names only plan mode as the way forward", () => {
+    // PostgreSQL's served grants with its readings taken away, so the operations workflow does not open on it.
+    const postgres = servedPostgres();
+    const unread = { id: postgres.id, grants: { ...postgres.grants, agentReadings: [] }, offers: postgres.offers };
+    expect(workflowAvailability("agent", "query-optimization", unread, catalogOnly)).toEqual({
+      open: false,
+      cause: "requirement-unmet",
+      sentence:
+        "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
+    });
+    const neither = { ...catalogOnly, requirementEngines: { ...catalogOnly.requirementEngines, "sql-catalog": [] } };
+    expect(workflowAvailability("agent", "investigation", unread, neither)).toEqual({
+      open: false,
+      cause: "requirement-unmet",
+      sentence:
+        "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
+    });
+  });
+
   /*
     An engine whose language would open a statement workflow but whose grants hold no agent execution: driven through
     PostgreSQL's served grants with agent execution taken away, since no shipped engine has a language and no review.
@@ -768,13 +787,15 @@ describe("workflow availability on a package engine's record", () => {
     expect(openWorkflows("agent", silent)).toEqual([]);
 
     // A package granted sql that takes a read-only execute meets the SQL variants' requirements, which hold on legacy
-    // engines alone: every statement workflow is refused by the requirement it lacks.
+    // engines alone: every statement workflow is refused by the requirement it lacks. The package offers agent mode no
+    // reading, so the operations workflow does not open on it, and each refusal names plan mode alone.
     const read = engines.get("acmeexecutingread");
     if (read === undefined) throw new Error("the catalog holds no record of the package");
     expect(read.offers.readOnlyStatements).toBe(true);
+    expect(workflowAvailability("agent", "operations", read)).toEqual(AGENT_READINGS_REFUSAL);
     const unmet = new Set([
-      "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. The operations workflow runs here, and plan mode drafts here.",
-      "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Workflows that need less still run here, the operations workflow among them, and plan mode drafts here.",
+      "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
+      "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Plan mode drafts here.",
     ]);
     for (const workflow of statementWorkflows) {
       const answer = workflowAvailability("agent", workflow, read);

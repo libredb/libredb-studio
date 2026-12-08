@@ -418,19 +418,21 @@ export function noStatementSessionSentence(engineLabel: string, operationsOpens:
 }
 
 /**
- * Each requirement's refusal names what the engine lacks, and the ways forward that remain on every engine it can be
- * shown on. `sql-composers` is shown on engines that may still hold `sql-catalog`, so its sentence claims no missing
- * catalog and names no workflow but operations, the one that opens everywhere.
+ * Each requirement's refusal, given whether the operations workflow opens on the engine (`operationsWorkflowOpens`),
+ * names what the engine lacks and the ways forward that remain on it, as `noVariantSentence` does. `sql-composers` is
+ * shown on engines that may still hold `sql-catalog`, so its sentence claims no missing catalog and names no workflow
+ * but operations, and that one only where it opens.
  */
-const REQUIREMENT_SENTENCES: Readonly<Record<AgentVariantRequirement, string>> = Object.freeze({
-  "sql-catalog":
-    "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. The operations workflow runs here, and plan mode drafts here.",
-  "sql-composers":
-    "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Workflows that need less still run here, the operations workflow among them, and plan mode drafts here.",
-  "agent-readings":
-    "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
-  ...packRequirementProjection((spec) => spec.sentence),
-} satisfies Record<AgentVariantRequirement, string>);
+const REQUIREMENT_SENTENCES: Readonly<Record<AgentVariantRequirement, (operationsOpens: boolean) => string>> =
+  Object.freeze({
+    "sql-catalog": (operationsOpens) =>
+      `Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "The operations workflow runs here, and plan mode drafts here." : "Plan mode drafts here."}`,
+    "sql-composers": (operationsOpens) =>
+      `This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "Workflows that need less still run here, the operations workflow among them, and plan mode drafts here." : "Plan mode drafts here."}`,
+    "agent-readings": () =>
+      "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+    ...packRequirementProjection((spec) => () => spec.sentence),
+  } satisfies Record<AgentVariantRequirement, (operationsOpens: boolean) => string>);
 
 /** `agentVariant` over the given tables, guarded the same way against a workflow naming an inherited property. */
 function variantIn(
@@ -472,7 +474,7 @@ export function workflowAvailability(
   }
   if (workflow === "operations") {
     if (!operationsWorkflowOpens(engine)) {
-      return { open: false, cause: "requirement-unmet", sentence: REQUIREMENT_SENTENCES["agent-readings"] };
+      return { open: false, cause: "requirement-unmet", sentence: REQUIREMENT_SENTENCES["agent-readings"](false) };
     }
     return { open: true, statementLanguage: language, variant: OPERATIONS_VARIANT };
   }
@@ -488,7 +490,10 @@ export function workflowAvailability(
     return { open: false, cause: "no-variant", sentence: noVariantSentence(operationsWorkflowOpens(engine)) };
   }
   const unmet = variant.requires.find((requirement) => !holdsRequirement(requirement, engine, tables));
-  if (unmet !== undefined) return { open: false, cause: "requirement-unmet", sentence: REQUIREMENT_SENTENCES[unmet] };
+  if (unmet !== undefined) {
+    const sentence = REQUIREMENT_SENTENCES[unmet](operationsWorkflowOpens(engine));
+    return { open: false, cause: "requirement-unmet", sentence };
+  }
   return { open: true, statementLanguage: language, variant };
 }
 
