@@ -5,7 +5,8 @@
  *
  * It states the narrow shape the rest of the package reads and nothing more, every member one the driver's published
  * declarations (`lib/**\/*.d.ts`, reachable through its `exports`) declare public: the pool `pool(max, options)`
- * answers with its counters, an attachment's transaction and its cancel, a statement prepared in it with its output and input
+ * answers with its counters, an attachment of its own `attachAsync(options)` answers, an attachment's transaction and
+ * its cancel, a statement prepared in it with its output and input
  * descriptions, its execute, its fetch of a counted batch and its drop, and the reader a fetched BLOB cell is
  * (`PendingTextBlobResolver` and the `BlobFetchCallback` reader of lib/wire/connection.d.ts). No member whose name
  * starts with `_` is read, and never an attachment's `connection`.
@@ -19,7 +20,7 @@
  * that loads code (`native`, `embedded`, `nativeLibrary`) or reads a local file (`messageFile`, `dbCryptConfig`) can
  * never reach the driver, whatever the connection holds.
  */
-import { pool, type SupportedCharacterSet } from "node-firebird";
+import { attachAsync, pool, type SupportedCharacterSet } from "node-firebird";
 import { QueryError } from "./errors";
 
 /** A character set the driver declares it reads (`SupportedCharacterSet`). */
@@ -91,7 +92,7 @@ export interface FirebirdTransaction {
   rollback(): Promise<void>;
 }
 
-/** One attachment the pool lent. */
+/** One attachment: one the pool lent, or one of its own (`attachOnce`). */
 export interface FirebirdAttachment {
   startTransaction(options: { readonly readOnly: boolean }): Promise<FirebirdTransaction>;
   /**
@@ -99,7 +100,7 @@ export interface FirebirdAttachment {
    * cancel. The driver cancels whatever the attachment runs, so the session calls it only while its own statement runs.
    */
   cancel(): Promise<void>;
-  /** Hands the attachment back to the pool. */
+  /** Hands an attachment the pool lent back to the pool, and ends an attachment of its own. */
   release(): Promise<void>;
 }
 
@@ -274,6 +275,24 @@ function transactionOf(transaction: DriverTransaction): FirebirdTransaction {
   };
 }
 
+/** The package's attachment over the driver's `database`, whose detach `release` calls. */
+function attachmentOf(database: DriverDatabase): FirebirdAttachment {
+  return {
+    startTransaction: async (transactionOptions) =>
+      transactionOf(await database.transactionAsync({ readOnly: transactionOptions.readOnly })),
+    cancel: () => database.cancelAsync(),
+    release: () => database.detachAsync(),
+  };
+}
+
+/**
+ * An attachment of its own over `options`, outside every pool: its `release` detaches it, which ends it on the server,
+ * so nothing a statement left on it (a global temporary table's rows, a role set) reaches another statement.
+ */
+export async function attachOnce(options: FirebirdOptions): Promise<FirebirdAttachment> {
+  return attachmentOf((await attachAsync({ ...options })) as unknown as DriverDatabase);
+}
+
 /**
  * The pool of at most `max` attachments over `options`: each attachment the pool dials is attached with exactly these
  * options, so every one dials the same checked address.
@@ -281,15 +300,7 @@ function transactionOf(transaction: DriverTransaction): FirebirdTransaction {
 export function openPool(options: FirebirdOptions, max: number): FirebirdPool {
   const attachments = pool(max, { ...options });
   return {
-    acquire: async () => {
-      const database = (await attachments.getAsync()) as unknown as DriverDatabase;
-      return {
-        startTransaction: async (transactionOptions) =>
-          transactionOf(await database.transactionAsync({ readOnly: transactionOptions.readOnly })),
-        cancel: () => database.cancelAsync(),
-        release: () => database.detachAsync(),
-      };
-    },
+    acquire: async () => attachmentOf((await attachments.getAsync()) as unknown as DriverDatabase),
     counts: () => ({
       total: attachments.totalCount,
       idle: attachments.idleCount,

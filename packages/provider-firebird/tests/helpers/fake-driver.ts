@@ -1,10 +1,11 @@
 /**
- * A stand-in for node-firebird's public surface, as src/driver.ts reads it: `pool(max, options)`, an attachment's
- * transaction and its cancel, a statement prepared in it with its output and input descriptions, its execute, its
+ * A stand-in for node-firebird's public surface, as src/driver.ts reads it: `pool(max, options)`, an attachment of
+ * its own (`attachAsync(options)`), an attachment's transaction and its cancel, a statement prepared in it with its output and input descriptions, its execute, its
  * counted fetch and its drop, and a BLOB cell's reader.
  * A test installs it with `mock.module("node-firebird", ...)` before the record's open loads the driver, states each
  * statement's result by its text, and reads back what the package asked of the driver: every statement prepared, the
- * count of every fetch, the drops, each transaction started and ended with its attachment, and each cancel.
+ * count of every fetch, the drops, each attachment of its own, each transaction started and ended with its attachment,
+ * and each cancel. The pool's attachments and the ones of their own are numbered in one sequence.
  *
  * A BLOB cell is written in a result's rows as `blob(content)`; the fake answers it as the driver does: a reader the
  * package calls with its transaction, for a text BLOB (sub-type 1, read as text) one that answers `{ value }`, for any
@@ -66,6 +67,8 @@ export interface FakeLog {
   /** The attachment each end of `ends` was on, in the same order. */
   readonly endedOn: number[];
   readonly detaches: number[];
+  /** Each attachment of its own `attachAsync` made, never one the pool lent. */
+  readonly attaches: number[];
   readonly cancels: number[];
   /** Each BLOB read, by whether the package handed its reader the transaction the cursor runs in. */
   readonly blobReads: boolean[];
@@ -139,6 +142,7 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
     ends: [],
     endedOn: [],
     detaches: [],
+    attaches: [],
     cancels: [],
     blobReads: [],
   };
@@ -228,32 +232,46 @@ export function fakeDriver(results: ReadonlyMap<string, FakeResult>): {
     return transaction;
   };
 
+  /** A new attachment, numbered after every one before it. */
+  const attach = () => {
+    const attachment = ++attachments;
+    let cancel: () => void = () => {};
+    let cancelled = new Promise<void>((resolve) => {
+      cancel = resolve;
+    });
+    return {
+      attachment,
+      database: {
+        async transactionAsync(options: { readOnly: boolean }) {
+          log.starts.push({ attachment, readOnly: options.readOnly });
+          return transactionOn(attachment, () => cancelled);
+        },
+        async cancelAsync() {
+          log.cancels.push(attachment);
+          cancel();
+          cancelled = new Promise<void>((resolve) => {
+            cancel = resolve;
+          });
+        },
+        async detachAsync() {
+          log.detaches.push(attachment);
+        },
+      },
+    };
+  };
+
   const driver = {
+    async attachAsync(options: Record<string, unknown>) {
+      log.options.push(options);
+      const { attachment, database } = attach();
+      log.attaches.push(attachment);
+      return database;
+    },
     pool(_max: number, options: Record<string, unknown>) {
       log.options.push(options);
       return {
         async getAsync() {
-          const attachment = ++attachments;
-          let cancel: () => void = () => {};
-          let cancelled = new Promise<void>((resolve) => {
-            cancel = resolve;
-          });
-          return {
-            async transactionAsync(options: { readOnly: boolean }) {
-              log.starts.push({ attachment, readOnly: options.readOnly });
-              return transactionOn(attachment, () => cancelled);
-            },
-            async cancelAsync() {
-              log.cancels.push(attachment);
-              cancel();
-              cancelled = new Promise<void>((resolve) => {
-                cancel = resolve;
-              });
-            },
-            async detachAsync() {
-              log.detaches.push(attachment);
-            },
-          };
+          return attach().database;
         },
         async destroyAsync() {},
         get totalCount() {

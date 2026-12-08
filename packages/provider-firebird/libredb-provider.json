@@ -8,7 +8,8 @@
       "execute": {
         "honours": [
           "params",
-          "offset"
+          "offset",
+          "readOnly"
         ]
       },
       "cancel": "offered",
@@ -445,6 +446,7 @@
         "agentCredentialForm": "pair"
       },
       "mcp": {
+        "exposable": true,
         "metadataReadChangesState": false,
         "agentCredentialRequired": false
       },
@@ -472,6 +474,7 @@
           "deniedFileAccessRefusal": null,
           "readRootsRequired": false,
           "agentCredentialForm": null,
+          "exposable": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,

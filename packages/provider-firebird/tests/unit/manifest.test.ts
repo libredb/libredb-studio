@@ -3,9 +3,9 @@
  * the record over it, which `defineProvider` builds only where every function the manifest names is an own function
  * of the table and the table holds no other.
  *
- * The package serves the console, the object tree, maintenance and monitoring: an execute that binds parameters and
- * pages the cursor itself, its cancel and the held transaction, the tree and the stored source, `analyze` and `kill`,
- * the panels the `MON$` tables answer and the pool's counts.
+ * The package serves the console, the object tree, maintenance and monitoring: an execute that binds parameters,
+ * pages the cursor itself and runs the agent's read-only statements, its cancel and the held transaction, the tree and
+ * the stored source, `analyze` and `kill`, the panels the `MON$` tables answer and the pool's counts.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -40,10 +40,10 @@ describe("the manifest", () => {
     expect(engine.connection.hostPathFields).toEqual([]);
   });
 
-  test("the calls offer execute with params and offset, its cancel, the transaction, the tree, the source, maintenance's run, the panels and the pool's counts", () => {
+  test("the calls offer execute with params, offset and readOnly, its cancel, the transaction, the tree, the source, maintenance's run, the panels and the pool's counts", () => {
     expect(manifestJson.calls).toEqual({
       console: {
-        execute: { honours: ["params", "offset"] },
+        execute: { honours: ["params", "offset", "readOnly"] },
         cancel: "offered",
         endScope: "not-offered",
         transaction: "offered",
@@ -149,7 +149,7 @@ describe("the manifest", () => {
     expect(grammar.confirmCodeForms).toEqual([["GEN_ID"], ["NEXT", "VALUE", "FOR"]]);
   });
 
-  test("the grant reviews the grammar by its digest and grants no agent read, no statement read and no exposure yet", () => {
+  test("the grant reviews the grammar by its digest and exposes the engine to MCP, with no statement language, no agent execution and no statement read yet", () => {
     const { grammarSha256 } = engineDigests(manifest.engines[0] as NonNullable<(typeof manifest.engines)[0]>);
     if (grammarSha256 === null) throw new Error("the SDK answered no grammar digest for an engine that reads SQL text");
     expect(engine.grants).toEqual({
@@ -159,6 +159,7 @@ describe("the manifest", () => {
         deniedFileAccessRefusal: null,
         readRootsRequired: false,
         agentCredentialForm: null,
+        exposable: true,
         metadataReadChangesState: false,
         agentCredentialRequired: false,
         opensLocalFile: false,
@@ -171,6 +172,9 @@ describe("the manifest", () => {
         connectionFieldClasses: [{ field: "charset", class: "public" }],
       },
     });
+    // The claims the grant reviews: the engine is exposable to MCP, and states no statement read and no agent yet.
+    expect(engine.mcp).toEqual({ exposable: true, metadataReadChangesState: false, agentCredentialRequired: false });
+    expect("agent" in engine).toBe(false);
   });
 
   test("the compatibility names Firebird 5.0.4, measured through node-firebird 2.21.0", () => {

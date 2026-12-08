@@ -578,8 +578,9 @@ describe("the driver's code loads and script paths", () => {
       const script = `
         const { default: record } = await import(${JSON.stringify(entry)});
         const socketEgress = { lookup: () => (_host, _options, callback) => callback(null, "127.0.0.1", 4) };
+        const policy = { readOnly: false, sendsStatements: true, allowExternalFileAccess: false, refuseWrites: false, managed: false, literalSeedFile: false };
         try {
-          await record.impl.open({ connection: ${JSON.stringify(connection)}, socketEgress });
+          await record.impl.open({ connection: ${JSON.stringify(connection)}, socketEgress, policy });
           console.log(JSON.stringify({ opened: true }));
         } catch (error) {
           const record = error[Symbol.for("libredb.provider-error")];

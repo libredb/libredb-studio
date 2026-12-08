@@ -29,6 +29,11 @@
  * each statement read whole by the session's `records`, in a transaction of its own, under the call's signal and
  * deadline. Firebird has no container level, so a containers request answers none.
  *
+ * THE AGENT'S READS. A read-only execute runs on a session opened for the agent's read-only statements, each statement
+ * on an attachment of its own in a read-only transaction rolled back after its answer, which is held to the request's
+ * row and byte budget and refused whole past either (./agent-read); the `estimate-plan` mode is refused, since
+ * Firebird composes no plan. Such a session runs no plain execute, and no other session runs a read-only one.
+ *
  * MONITORING AND MAINTENANCE. `monitoring.panel` reads the panels the `MON$` tables answer through ./monitoring, and
  * `monitoring.poolStats` answers the pool's public counters with the ceiling the session asked for. `maintenance.run`
  * runs `analyze` and `kill` through ./maintenance. Each statement of theirs is read by the session's `records` as the
@@ -62,7 +67,8 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import { toThrown } from "./errors";
+import { READ_ONLY_SESSION_TAKES_READ_ONLY } from "./agent-read";
+import { QueryError, toThrown } from "./errors";
 import { runMaintenance } from "./maintenance";
 import { readPanel } from "./monitoring";
 import {
@@ -121,13 +127,22 @@ function sessionStateOf(session: FirebirdSession): SessionState {
 
 async function execute(session: FirebirdSession, request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> {
   const started = performance.now();
+  const call = {
+    ...(request.runId === undefined ? {} : { runId: request.runId }),
+    signal: ctx.signal,
+    deadline: ctx.deadline,
+  };
   try {
-    const { source, pageApplied } = await session.run(request.statement, request.params ?? [], request.page, {
-      ...(request.runId === undefined ? {} : { runId: request.runId }),
-      signal: ctx.signal,
-      deadline: ctx.deadline,
-      transaction: request.transaction === true,
-    });
+    if (request.readOnly === undefined && session.readOnlyStatements) {
+      throw new QueryError(READ_ONLY_SESSION_TAKES_READ_ONLY);
+    }
+    const { source, pageApplied } =
+      request.readOnly === undefined
+        ? await session.run(request.statement, request.params ?? [], request.page, {
+            ...call,
+            transaction: request.transaction === true,
+          })
+        : await session.runReadOnly(request.statement, request.page, request.readOnly, call);
     return {
       results: [edgeSource(source)],
       warnings: [],

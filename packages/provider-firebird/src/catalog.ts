@@ -246,6 +246,34 @@ export function catalogTypeName(row: Readonly<Record<string, unknown>>): string 
   return plain;
 }
 
+/**
+ * The SQL expression that spells, in the statement itself, the type `catalogTypeName` spells from the `RDB$FIELDS` row
+ * aliased `alias`, written from the same tables: for a statement whose answer is read as the server answers it, such
+ * as the agent's column inventory (./overlay). A type code the package does not know is spelled by its number.
+ */
+export function typeNameExpression(alias: string): string {
+  const type = `${alias}.RDB$FIELD_TYPE`;
+  const subType = `${alias}.RDB$FIELD_SUB_TYPE`;
+  const scale = `COALESCE(${alias}.RDB$FIELD_SCALE, 0)`;
+  const integerCodes = [...INTEGER_FIELDS.keys()].join(", ");
+  const digits = [...INTEGER_FIELDS].map(([code, [, most]]) => `WHEN ${code} THEN ${most}`).join(" ");
+  const arms = [
+    `WHEN ${type} IN (${integerCodes}) AND (COALESCE(${subType}, 0) IN (1, 2) OR ${scale} <> 0) ` +
+      `THEN CASE WHEN ${subType} = 2 THEN 'DECIMAL' ELSE 'NUMERIC' END || '(' || ` +
+      `COALESCE(NULLIF(${alias}.RDB$FIELD_PRECISION, 0), CASE ${type} ${digits} END) || ', ' || (-${scale}) || ')'`,
+    ...[...INTEGER_FIELDS].map(([code, [name]]) => `WHEN ${type} = ${code} THEN '${name}'`),
+    ...[...TEXT_FIELDS].map(
+      ([code, name]) =>
+        `WHEN ${type} = ${code} THEN '${name}(' || COALESCE(${alias}.RDB$CHARACTER_LENGTH, ${alias}.RDB$FIELD_LENGTH) || ')'`,
+    ),
+    ...[...PLAIN_FIELDS].map(([code, name]) => `WHEN ${type} = ${code} THEN '${name}'`),
+    `WHEN ${type} = ${BLOB_FIELD} THEN CASE ${subType} ` +
+      [...BLOB_SUB_TYPES].map(([code, name]) => `WHEN ${code} THEN '${name}'`).join(" ") +
+      ` ELSE 'BLOB SUB_TYPE ' || ${subType} END`,
+  ];
+  return `CASE ${arms.join(" ")} ELSE 'TYPE CODE ' || ${type} END`;
+}
+
 /** The head of a stored default: the word DEFAULT, as the author wrote it, and the space after it. */
 const DEFAULT_HEAD = /^\s*DEFAULT\s+/i;
 

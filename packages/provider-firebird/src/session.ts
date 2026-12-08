@@ -35,6 +35,12 @@
  * ends it and hands the attachment back; the server answered the start with the transaction's handle, so the begin
  * answers the state as reported. A call with no open transaction is refused with Studio's sentence, and a begin while
  * one is open is refused. `close` rolls an open transaction back before it closes the pool.
+ *
+ * THE READ-ONLY POLICY. A session opened under the read-only policy (`policy.readOnly`) starts the transaction of
+ * every run of its own read-only, the open's version read included. One opened for the agent's read-only statements (`readOnly`
+ * and `sendsStatements`) runs each read-only execute (`runReadOnly`) on an attachment of its own, outside the pool, in
+ * a transaction started read-only, never committed: rolled back when the run ends, and the attachment ended, so
+ * nothing the statement left on it outlives the run (./agent-read).
  */
 import {
   type BatchLimit,
@@ -42,15 +48,19 @@ import {
   type OpenContext,
   type PageBound,
   type PoolStats,
+  type ReadOnlyExecute,
   type ResultSource,
   type RowBatch,
   rowsSource,
 } from "@libredb/provider-sdk/calls";
+import { asTimeBudget, budgetedSource, NO_ESTIMATED_PLAN, READ_ONLY_EXECUTE_NEEDS_PROFILE } from "./agent-read";
 import { driverOptions } from "./connection";
 import {
+  attachOnce,
   type FetchedBatch,
   type FirebirdAttachment,
   type FirebirdColumn,
+  type FirebirdOptions,
   type FirebirdPool,
   type FirebirdStatement,
   type FirebirdTransaction,
@@ -249,13 +259,15 @@ class RunControl {
 }
 
 /**
- * Where a run's statement runs: an attachment and a transaction, and whether the run owns them, so its end commits or
- * rolls the transaction back and hands the attachment back, or leaves both to the held transaction's own calls.
+ * Where a run's statement runs: an attachment and a transaction, whether the run owns them, so its end commits or
+ * rolls the transaction back and hands the attachment back, or leaves both to the held transaction's own calls, and
+ * whether its end may commit, false for the agent's read-only run, which is always rolled back.
  */
 interface RunScope {
   readonly attachment: FirebirdAttachment;
   readonly transaction: FirebirdTransaction;
   readonly owned: boolean;
+  readonly commits: boolean;
 }
 
 /** What a run holds until it ends. */
@@ -269,17 +281,18 @@ interface Run {
 
 /**
  * Ends `run`: it stops listening and is forgotten, its statement is dropped, and where it owns its transaction, the
- * transaction is committed where `commit` is true and rolled back otherwise and the attachment handed back, each step
- * attempted whatever the one before it did. The first failure is raised after every step ran.
+ * transaction is committed where `commit` is true and the scope commits, rolled back otherwise, and the attachment
+ * handed back, each step attempted whatever the one before it did. The first failure is raised after every step ran.
  */
 async function endRun(run: Run, commit: boolean): Promise<void> {
   run.control.finish();
   run.forget();
   const { scope, statement } = run;
+  const commits = commit && scope.commits;
   await everyStep([
     ...(statement === undefined ? [] : [() => statement.drop()]),
     ...(scope.owned
-      ? [() => (commit ? scope.transaction.commit() : scope.transaction.rollback()), () => scope.attachment.release()]
+      ? [() => (commits ? scope.transaction.commit() : scope.transaction.rollback()), () => scope.attachment.release()]
       : []),
   ]);
 }
@@ -396,10 +409,17 @@ export class FirebirdSession {
   /** The stop of each run sent with a run id, by that id, until the run ends. */
   private readonly runs = new Map<string, RunControl>();
 
-  /** `poolMax` is the most attachments the pool holds, as the session asked for it. */
+  /**
+   * `poolMax` is the most attachments the pool holds, as the session asked for it; `options` the driver's options an
+   * attachment of its own is made with; `readOnly` the open policy's, and `readOnlyStatements` whether the session was
+   * opened for the agent's read-only statements.
+   */
   private constructor(
     private readonly attachments: FirebirdPool,
     private readonly poolMax: number,
+    private readonly options: FirebirdOptions,
+    private readonly readOnly: boolean,
+    readonly readOnlyStatements: boolean,
   ) {}
 
   /**
@@ -415,7 +435,8 @@ export class FirebirdSession {
     const options = await driverCall(() => driverOptions(ctx));
     const max = ctx.pool?.max ?? DEFAULT_POOL_MAX;
     const pool = openPool(options, max);
-    const session = new FirebirdSession(pool, max);
+    const { readOnly, sendsStatements } = ctx.policy;
+    const session = new FirebirdSession(pool, max, options, readOnly, readOnly && sendsStatements);
     try {
       const serverVersion = await session.serverVersion();
       return { session, serverVersion };
@@ -567,7 +588,49 @@ export class FirebirdSession {
    */
   async run(statement: string, params: readonly unknown[], page: PageBound, call: RunCall): Promise<StatementAnswer> {
     refuseStoppedCall(call);
-    const scope = call.transaction === true ? { ...this.heldTransaction(), owned: false } : await this.ownScope();
+    const scope =
+      call.transaction === true
+        ? { ...this.heldTransaction(), owned: false, commits: true }
+        : await this.ownScope(() => this.attachments.acquire(), this.readOnly, true);
+    return this.runIn(scope, statement, params, page, call);
+  }
+
+  /**
+   * Runs the agent's read-only `statement` under `call` on an attachment of its own, in a transaction started
+   * read-only and rolled back when the run ends, the attachment ended with it, and answers its result under `page`,
+   * held to the request's budget (./agent-read).
+   *
+   * @throws {QueryError} On a session not opened for the agent's read-only statements, and for the `estimate-plan`
+   *   mode, before anything is sent.
+   * @throws {FirebirdError} Of kind `time-budget-refusal` for a call whose deadline passed, before the statement was
+   *   sent or while it ran; of kind `cancelled` for a caller gone; and as `run` raises one otherwise.
+   */
+  async runReadOnly(
+    statement: string,
+    page: PageBound,
+    readOnly: ReadOnlyExecute,
+    call: RunCall,
+  ): Promise<StatementAnswer> {
+    if (!this.readOnlyStatements) throw new QueryError(READ_ONLY_EXECUTE_NEEDS_PROFILE);
+    if (readOnly.mode === "estimate-plan") throw new QueryError(NO_ESTIMATED_PLAN);
+    try {
+      refuseStoppedCall(call);
+      const scope = await this.ownScope(() => attachOnce(this.options), true, false);
+      const { source, pageApplied } = await this.runIn(scope, statement, [], page, { ...call, transaction: false });
+      return { source: budgetedSource(source, readOnly.budget), pageApplied };
+    } catch (error) {
+      throw asTimeBudget(error);
+    }
+  }
+
+  /** Runs `statement` with `params` under `call` in `scope`, as `run` describes. */
+  private async runIn(
+    scope: RunScope,
+    statement: string,
+    params: readonly unknown[],
+    page: PageBound,
+    call: RunCall,
+  ): Promise<StatementAnswer> {
     const control = new RunControl(scope.attachment, call.signal);
     const runId = call.runId;
     if (runId !== undefined) this.runs.set(runId, control);
@@ -603,15 +666,20 @@ export class FirebirdSession {
   }
 
   /**
-   * An attachment the pool lends, with a transaction of its own started on it.
+   * An attachment `attach` answers, the pool's or one of its own, with a transaction of its own started on it, read-only
+   * where `readOnly` is true, whose end commits where `commits` is true.
    *
    * @throws {FirebirdError} For the server's refusal, by its code, after the attachment was handed back.
    */
-  private async ownScope(): Promise<RunScope> {
-    const attachment = await driverCall(() => this.attachments.acquire());
+  private async ownScope(
+    attach: () => Promise<FirebirdAttachment>,
+    readOnly: boolean,
+    commits: boolean,
+  ): Promise<RunScope> {
+    const attachment = await driverCall(attach);
     try {
-      const transaction = await driverCall(() => attachment.startTransaction({ readOnly: false }));
-      return { attachment, transaction, owned: true };
+      const transaction = await driverCall(() => attachment.startTransaction({ readOnly }));
+      return { attachment, transaction, owned: true, commits };
     } catch (error) {
       return raiseAfter(error, "handing the attachment back", () => driverCall(() => attachment.release()));
     }
