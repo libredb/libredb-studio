@@ -179,6 +179,8 @@
     "yaml:entry:generate": "node scripts/generate-yaml-entry.mjs --write",
     "yaml:entry:check": "node scripts/generate-yaml-entry.mjs --check",
     "readme:check": "node scripts/readme-check.mjs",
+    "providers:docs": "bun scripts/providers-doc.ts --write",
+    "providers:docs:check": "bun scripts/providers-doc.ts --check",
     "manifest:types": "bun scripts/generate-manifest-types.ts --write",
     "editor:languages": "bun scripts/generate-monaco-languages.ts --write",
     "isolation:baseline": "bun scripts/isolation-ratchet.ts --write",

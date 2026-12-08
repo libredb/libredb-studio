@@ -142,50 +142,58 @@ PostgreSQL · MySQL · Oracle · Db2 LUW · SQL Server · SQLite · libSQL · Du
 
 スキーマエクスプローラ、ER図、スキーマ差分、モニタリングは全SQLエンジンで共通です。MongoDBとRedisはSQLエンジンではないため、ER図とスキーマ差分はありません。Druid、Elasticsearch、OpenSearch、TrinoはこのビルドがパースできるURI形式を持たないためhostとportで設定する二重の例外で、生成されるマイグレーションもDDLを出力せず制約を明示します（Couchbaseのスキーマレスなコレクションも同様）。検索クラスタのER図は箱だけで線がありません。インデックスは外部キーを宣言せず、エンジンのモデルにも宣言できる外部キーが存在しないためです。
 
-| データベース | ドライバ | 機能 |
-| :--- | :--- | :--- |
-| **PostgreSQL** | `pg` | フルSQL IDE、EXPLAIN、トランザクション、クエリキャンセル（`pg_cancel_backend`） |
-| **MySQL** | `mysql2` | フルSQL IDE、EXPLAIN、トランザクション、クエリキャンセル（`KILL QUERY`） |
-| **Oracle** | `oracledb`（Thinモード） | フルSQL IDE、`FETCH FIRST N ROWS`、`V$`監視ビュー、`ANALYZE TABLE`、`ALTER INDEX REBUILD`、トランザクション |
-| **Db2 LUW** | `db2-node`（RustのDRDAクライアント、ネイティブN-APIアドオン、IBMクライアント不要） | Db2 for Linux, UNIX and Windows向けSQL IDE、テーブル・ビュー・マテリアライズ照会表・別名・シーケンス・モジュール・ルーチン・トリガーのスキーマブラウザ、保存された定義、`FETCH FIRST` / `OFFSET`ページング、テーブル単位のRUNSTATSとREORG。ドライバーはTLSなしではパスワードを平文で送るため、明示的に無効化しない限りTLS必須。一部の型（非ASCIIテキスト、2^53を超えるBIGINT、BOOLEAN、XML、LOB）を誤読するため、インライン編集・インポート・EXPLAIN・トランザクション・キャンセルは無効。 |
-| **SQL Server** | `mssql` (tedious) | フルSQL IDE、`TOP N` / `OFFSET FETCH`、`sys.dm_*` DMV、`UPDATE STATISTICS`、`DBCC CHECKDB`、トランザクション、Azure SQL自動判別 |
-| **SQLite** | `bun:sqlite` / `node:sqlite`（実行時選択） | フルSQL IDE、ファイル型・インメモリ型 |
-| **libSQL** | ドライバなし、HTTPのみ（Hranaプロトコル、`POST /v2/pipeline`、8080） | フルSQL IDE。自前運用のlibSQLサーバー（`sqld`）とTurso Cloudの両方に同じtype-idで接続します。ネットワーク越しのSQLite方言で、`dbstat`による実測のテーブル・インデックスサイズが読めます。認証情報はパスワードではなくauthトークンです。メンテナンスはReindexと整合性チェックのみ。`VACUUM`、`ANALYZE`、`PRAGMA optimize`はサーバー側が拒否します |
-| **DuckDB** | `@duckdb/node-api`（ネイティブN-APIアドオン、プラットフォームごとに約68MBのバインディング） | アプリが動作するサーバ上のローカルDuckDBファイル、または`:memory:`に対するフルSQL IDE。`EXPLAIN (FORMAT JSON)`による物理プランツリー、`duckdb_*`カタログの自省、`pragma_storage_info`のブロック割り当てから得られる実際のテーブル別バイト数、ドライバ自身の`interrupt()`によるクエリキャンセル。メンテナンス操作は`VACUUM`・`ANALYZE`・`CHECKPOINT`の3つです。`REINDEX`はこのエンジンではパースエラーであり、`PRAGMA integrity_check`も`PRAGMA optimize`も存在しないため、それらの操作は提供しません。スロークエリログもセッション一覧もありません。DuckDBはどちらも公開していないため、これらのパネルは0を表示するのではなくその旨を伝えます。データベースファイルを開けるOSプロセスは1つだけで、読み取り専用モードでも2つ目は拒否されるため、このインスタンスが保持しているファイルを別のStudioインスタンスが開くことはできません |
-| **MongoDB** | `mongodb` | JSONクエリエディタ、コレクション操作（find、aggregate、insert、update、delete） |
-| **Couchbase** | ドライバなし、HTTPのみ（Query + 管理REST） | フルSQL++ IDE、EXPLAIN、bucket/scope/collectionエクスプローラ、`INFER`によるカラム推論 |
-| **Firestore** | ドライバなし、REST（Firestore REST API v1） | 読み取り専用：ツリーにトップレベルのコレクション、Keysパネルで任意の深さのドキュメントとサブコレクション、ドキュメントはSourceタブで表示。Admin SDKのクエリチェーンはStudioが解析し、JavaScriptとして実行しない。`count()`、`sum()`、`average()`、`findNearest`、Query Explainに対応 |
-| **ClickHouse** | ドライバなし、HTTPのみ（SQLインターフェース、8123） | フルSQL IDE、JSON EXPLAINツリー、システムテーブルからのスキーマ取得、`OPTIMIZE TABLE` |
-| **Apache Druid** | ドライバなし、HTTPのみ（`POST /druid/v2/sql`） | SQL IDE、ネイティブクエリのEXPLAINツリー、`INFORMATION_SCHEMA`、`sys.*`監視 |
-| **Elasticsearch** | ドライバなし、HTTPのみ（`POST /_sql?format=json`、9200） | SQL IDE、mappingベースのインデックス／フィールドエクスプローラ、クラスタヘルスとインデックスごとのドキュメント数・ストアサイズ。EXPLAINなし、メンテナンス操作なし、スロークエリ／セッションパネルなし。Elasticsearch SQLには`OFFSET`もないため、2ページ目以降は取得できません |
-| **OpenSearch** | ドライバなし、HTTPのみ（`POST /_plugins/_sql`、9200） | Elasticsearchと同じproviderモジュールによる、同じSQL IDEとエクスプローラ。こちらは`LIMIT n OFFSET m`が使えるため、ページングも使えます |
-| **Trino** | ドライバなし、HTTPのみ（クライアントプロトコル、`POST /v1/statement`、8080） | 設定済みの全カタログに対するフルSQL IDE、接続がピン留めしたカタログの`information_schema`スキーマツリー、`system.runtime`と`jmx`による監視、`SHOW STATS`による実際の行数、クエリキャンセルと`kill_query`メンテナンス。Trinoはクエリエンジンであり自身は何も保存しないため、主キー・外部キー・インデックスをどこにも宣言しません（ER図は箱だけで線がなく、インライン行編集は無効、サイズ系パネルはカタログ名を示します）。失敗したステートメントもHTTP 200で返り、認証を無効にしたクラスタでも平文HTTP上のパスワードは拒否されます |
-| **Databend** | ドライバなし、HTTPのみ（Databend独自のクエリAPI、`POST /v1/query`、8000） | セルフホストのDatabendサーバーまたはDatabend Cloudのウェアハウスに対するSQL IDE。ツリーにはカタログとデータベース、その中のテーブル・ビュー・マテリアライズドビュー・ダイナミックテーブル。テキストの`EXPLAIN`プラン、デフォルトカタログの`system.*`による監視、セッションパネルからの`KILL QUERY`によるクエリキャンセル。各ステートメントは専用のセッションで実行されるため、トランザクションや一時テーブルはそれを開いたステートメントとともに終わります。Databendはキーを宣言しないため、インライン行編集は無効で、Create Tableも無効です。ループバックでもトンネル経由でもないホストへ平文HTTPで送るパスワードは、接続が同意しない限り拒否。Cloudの接続はウェアハウスを指定し、ウェアハウスは最初のステートメントで再開して課金が始まります。接続を開く操作もオブジェクトツリーを読むため、これに含まれます。カスタムCAとクライアント証明書によるTLS、SSHトンネル |
-| **BigQuery** | ドライバなし、HTTPのみ（BigQuery REST API、`jobs.query`） | SQL（GoogleSQL）IDE：プロジェクト、データセット、テーブル、ビュー、マテリアライズドビューをツリーに表示し、`jobs.query` でステートメントを実行します。`EXPLAIN` はドライランで、処理バイト数を報告します。サービスアカウントキーまたはアクセストークンの認証情報を使用します |
-| **Snowflake** | ドライバなし、HTTPのみ（Snowflake SQL API v2） | SQL IDE：データベース、スキーマ、テーブル、ビュー、ストリーム、タスク、ステージなどをツリーに表示し、1リクエストにつき1ステートメントを実行します。`EXPLAIN USING JSON` は実行せずにコンパイルします。キーペアまたはプログラマティックアクセストークンでサインインし、すべてのステートメントを1つのロールで実行します |
-| **Apache Spark** | `@grpc/grpc-js` と `apache-arrow`、gRPC（Spark Connect、Spark 4.1 以降） | SQL IDE：ツリーにカタログと名前空間、そのテーブル・ビュー・関数、リクエストごとに 1 つの Spark セッション、`EXPLAIN FORMATTED` で実行せずにプランを表示。トークンは TLS、ループバック、または SSH トンネル経由、エージェントのプランモード |
-| **Apache Cassandra** | `cassandra-driver`（純JavaScript、ネイティブモジュールなし） | ネイティブプロトコル（9042）上のCQL IDE、パーティションキーとクラスタリングキーを明示するキースペースブラウザ、`system_views`によるオーバービュー・稼働時間・実行中ステートメント。接続には**`localDataCenter`が必須**です（ドライバがこれなしでは接続を拒否します）。EXPLAINはありません（CQLの文法にキーワードが存在しません）。クエリキャンセルもありません（プロトコルにキャンセルフレームがありません）。メンテナンス操作もありません（コンパクション・修復・フラッシュはいずれも`nodetool`のJMX操作です）。そして**行数もサイズも表示しません**：Cassandraが公開するのはフラッシュ済みファイルからのパーティション推定値（500行のクラスタリングテーブルで143と測定）と整数メビバイト（19,476バイトのテーブルで`1 MiB`）だけであり、誤った数値を出すより何も出さない方を選んでいます |
-| **Prometheus** | ドライバなし、HTTPのみ（Prometheus HTTP API、9090） | テキストをそのままサーバーに送るPromQLエディタ、結果はグリッドとチャートタブに表示（`rate(x[5m])[1h:1m]` のようなステップ付きサブクエリはタイムスタンプを横軸とする線グラフになります。タブは最初の系列だけを表示し、Y-Axisメニューから系列を追加すると1系列につき1本の線が描かれ、同時に描かれるのは最大8本で、それを超えると「Showing first 8 of N series」と表示されます。ただし、チャートは欠けたサンプルと数値の中の `NaN`・`Inf` を0として描くため、スクレイプのタイミングがターゲットごとに異なる生の範囲クエリでは偽のゼロが描かれます）、ラベル名をカラム・メタデータをソースとするメトリクスブラウザ、ルールグループと記録ルール・アラートルール（発火中のアラートはツリーに表示）、スクレイププールとターゲット（ダウンしたターゲットはツリーに表示）、ヘルス・バージョン・稼働時間・TSDB統計。設計上読み取り専用です：管理APIもremote writeも呼ばず、EXPLAINもなく（パース用エンドポイントは実験的なため）、メンテナンス操作もありません。平文HTTP上の認証情報は拒否されずに送信されるため、管理下にないネットワークを越える場合はTLSを有効にしてください |
-| **Apache Kafka** | `@platformatic/kafka`（純粋なTypeScript、9092） | トピックをパーティション、オフセット、タイムスタンプ、最古のオフセット、または最新のメッセージから読むJSONの読み取りリクエスト。キー、値、ヘッダーはJSON、テキスト、base64としてデコードされ、Confluent形式の値はスキーマIDで表示されます。パーティションとデフォルト以外の設定を持つトピックブラウザ（オフラインまたはレプリカ不足のトピックはツリーに表示）、両プロトコルのコンシューマーグループとパーティションごとのラグ、brokerとその設定、ヘルス・トピック数・ディスク上のサイズ。構造上読み取り専用です：producer送信、オフセットのコミット、コンシューマーグループへの参加、トピックの作成は行いません。独自CAとクライアント証明書によるTLS、SASL PLAINとSCRAMはTLS上のみ。brokerには各brokerが広告するアドレスで接続するため、SSHトンネルは使えません |
-| **etcd** | `@grpc/grpc-js`（純粋なJavaScript、gRPC、2379） | エディタでetcdctlのサブセット（`get`、`put`、`del`、`txn`、リース、上限付きの`watch`、メンバー、アラーム、ユーザーとロール）。ツリーにはキープレフィックスのグループ、キーパネルにはすべてのキー。キーの値はリビジョンを条件とする1つのトランザクションで編集されます。管理者向けにコンパクション、デフラグ、アラーム解除があり、いずれも接続名の入力で確認します。Kubernetesのプレフィックスや`compact_rev_key`への書き込みはすべて拒否され、KubernetesのSecretとprotobufまたは暗号化された値は表示されません。独自CAによるTLS、クライアント証明書（Common Nameがetcdユーザー）、TLS上のみのパスワード認証。SSHトンネル。シードで宣言する読み取り専用モード |
-| **Neo4j** | `neo4j-driver-lite`（純粋なJavaScript、Bolt、7687） | Neo4j 5.26 LTSに対する読み取り専用のCypherエディタ（1回の実行で1ステートメント）。ツリーにはノードラベルとリレーションシップタイプ（プロパティを列として）、インデックスと制約。ノード、リレーションシップ、パスはタグ付きJSONセルとしてグリッドに表示され、64ビット整数と日時の値は正確に保たれます。Communityが提供する監視パネル。すべてのステートメントはトークン単位の読み取りポリシー、`EXPLAIN`によるサーバー自身の分類（許可されたSHOW形式はこれを省略）、READセッションを通るため、書き込みは3つの層をすべて破る必要があります。EXPLAIN・PROFILEビューとメンテナンスはありません。エージェント実行はEnterprise Editionで、サーバーが読み取り専用と証明したユーザーに対して動作し、MCPクライアントは`run_cypher_read`で読み取ります。独自CAによるTLS、SSHトンネル。接続文字列なし |
-| **Milvus** | `@grpc/grpc-js`（純粋なJavaScript、gRPC、19530） | エディタでMilvus独自のREST v2リクエスト（1つのJSONボディを持つ`POST /v2/vectordb/<ルート>`）による読み取り、正確な件数、すべてのベクトル型でのベクトル検索（BM25とハイブリッド検索を含む）。ツリーにはデータベースとコレクション、そのフィールド、パーティション、インデックス、ロード状態。次元付きのベクトルセルと値全体のコピー。管理者向けのLoadとRelease（プレビューと確認付き）。Studioはデータを書き込まず、サーバーが別のサービスを呼び出すリクエストを拒否し、デフォルトの`root`パスワードを警告します。独自CAとクライアント証明書によるTLS。パスワードはTLS上、ループバック、またはSSHトンネル経由のみ。シードで宣言する読み取り専用モード |
-| **Qdrant** | なし、HTTP（QdrantのREST API、6333） | エディタでQdrant独自のRESTリクエスト（1つのJSONボディを持つ`メソッド /パス`）、17の読み取りルート：ポイントの取得、スクロール、正確な件数、ファセット、そして密・疎・マルチベクトルに対するクエリ、バッチ、グループ化クエリ（ローカルBM25モデルを含む）。ツリーにはコレクションとそのベクトル、payloadインデックス、payloadキーのサンプル表示。次元付きのベクトルセルと値全体のコピー。Studioは何も書き込まず、ローカルBM25以外の推論入力をすべて拒否し、有効期限のないJWTや管理権限を持つJWTを警告します。独自CAとクライアント証明書によるTLS。キーはTLS上、ループバック、またはSSHトンネル経由のみ。シードで宣言する読み取り専用モード |
-| **Weaviate** | なし、HTTP（WeaviateのREST API、1.39.7より前のサーバーでは検索にGraphQL、8080） | エディタでWeaviate独自のRESTリクエスト（1つのJSONボディを持つ`メソッド /v1/パス`）、17の読み取りルート：オブジェクトの一覧とid指定の読み取り、BM25、alpha 0のハイブリッド、near-vectorとnear-objectの検索、フィルタ、集計件数。検索はどのサーバーでもREST検索の形で書き、1.39.7より前のサーバーではGraphQLで実行。ツリーにはコレクションとそのプロパティ、ベクトル。テナントとエイリアスはコレクションのSourceに表示し、件数は正確。Studioは何も書き込まず、テキストをモデルに送るリクエストをすべて拒否し、コールドテナントを起こしません。独自CAによるTLS。APIキーやOIDCアクセストークンはTLS上、ループバック、またはSSHトンネル経由のみ。Weaviate 1.40.2、1.38.22、1.37.4でテスト済み |
-| **InfluxDB (InfluxQL)** | なし、HTTP（InfluxDBのv1 API、8086） | エディタで読み取り専用のInfluxQL。v1 `/query` API経由でInfluxDB 1.x、2.x、3を対象に、1回の実行につき`SELECT`、`SHOW`、`EXPLAIN`のいずれか1文。ツリーにはデータベースとmeasurement、measurementのタグとフィールドを列として表示。2^53を超える整数とナノ秒のタイムスタンプはグリッドで正確なまま。接続の設定にかかわらず読み取り専用：1.xと2.xでは`DROP DATABASE`の手前にあるのはStudio自身の読み取りポリシーだけなので、それ以外の文はリクエストの前にすべて拒否し、書き込みエンドポイントには一切届きません。ユーザーとパスワード、またはパスワード欄にトークン。ループバックでもトンネル経由でもないホストへ平文HTTPで送る資格情報は、接続が同意しない限り拒否。InfluxDB 3サーバーの`_internal`は読みません |
-| **InfluxDB 3 (SQL)** | なし、HTTP（InfluxDB 3のSQL API、8181） | エディタで読み取り専用のSQL。InfluxDB 3 CoreとEnterpriseが対象。ツリーには接続先データベースのテーブルとその列。接続の設定にかかわらず読み取り専用：ルート表は書き込み、トークン、キャッシュ、プラグインのエンドポイントに届かず、設定のエンドポイントで届くのはデータベース一覧のGETだけで、読み取りキーワードで始まらない文はリクエストの前に拒否し、さらにサーバーのプランナーがあらゆる書き込みを拒否します。トークンのみでユーザー名なし。ループバックでもトンネル経由でもないホストへ平文HTTPで送るトークンは、接続が同意しない限り拒否。1.xや2.xのサーバーに向けるとInfluxDB (InfluxQL)を選ぶよう案内します |
-| **Oxia** | `@grpc/grpc-js`（純粋なJavaScript、gRPC、6648） | 読み取り専用の`oxia client`コマンド（`get`、`list`、`range-scan`）。ツリーにはシャード、キーパネルにはすべてのキー |
-| **S3-compatible object storage** | なし、HTTP（S3 REST API、パス形式、Studio独自のSigV4コードで署名。Parquetのプレビューには`hyparquet`） | 読み取り専用のAWS CLI読み取りコマンド（`aws s3 ls`、`aws s3api list-buckets`、`aws s3api head-object`、`aws s3api list-object-versions`）とStudio独自の`preview`。ツリーにはバケット、キーパネルにはフォルダを1階層ずつ表示し、オブジェクトのメタデータとテキスト、JSON、CSV、Parquetの上限付きプレビューを表示します。MinIO、Silo、Garage、RustFSで検証済みで、AWS S3やホスト型サービスでは検証していません |
-| **Kubernetes** | ドライバなし、HTTPのみ（APIサーバーのREST API、6443） | 読み取り専用：エディタでkubectlのサブセット（`get`、`describe`、`logs`、`top`、`events`、`explain`、`auth can-i`）。ツリーには名前空間とその種類、各オブジェクトのYAMLビュー。接続ダイアログでkubeconfigをインポートできます。Secretの値は表示しません |
-| **MQTT** | `mqtt-packet`（パーサーのみ。Studioが送る5種類のパケット、接続マネージャー、一方向バルブはStudio独自のコード） | 構造上の読み取り専用。送信経路はCONNECT、SUBSCRIBE、UNSUBSCRIBE、PINGREQ、DISCONNECTのみをエンコードでき、PUBLISHを書く関数は存在せず、CONNECTはWillを持ちません。キーパネルは1回のサブスクリプションからトピックツリーを構築し、各行の横にサーバー自身が報告した残り有効期間を表示します。トピックを開くとペイロードとメタデータが見られます。MQTTにはトピックを一覧する命令がないため、どの読み取りも完全であると主張しません。各読み取りは、何を見たか、なぜ停止したか、何を失ったと証明できるかを報告します。`$share/`、`$queue/`、`$exclusive/`のフィルターはSUBSCRIBEを送る前に拒否されます。いずれもStudioと並んでサブスクライブしている機器からメッセージを奪うためです。Mosquitto、EMQX、HiveMQ CE、NanoMQ、RabbitMQ 4で検証済み |
-| **RabbitMQ** | なし（管理 HTTP API、ポート 15672 と、Studio 独自の AMQP 0-9-1 読み取りクライアント、ポート 5672） | 構造上の読み取り専用。読み取りクライアントは publish、メッセージの取り出し、宣言をエンコードできません。ツリーには仮想ホスト、ストリーム、キュー、エクスチェンジ。JSON の読み取りリクエストはストリームのメッセージを読み、キューのメッセージは読みません |
-| **OPC UA** | `node-opcua-client`（純粋なJavaScript、`opc.tcp`、ポート4840） | 構造上の読み取り専用。クライアントのシームはGetEndpoints、CreateSession、ActivateSession、Browse、BrowseNext、Read、HistoryRead、CloseSessionの8つの読み取りサービスだけを宣言し、Write、Call、HistoryUpdate、サブスクリプションはプロバイダのどこにもありません。キーパネルはアドレス空間を1階層ずつ、1階層につき1回のBrowseで辿ります。BrowseNameが区切り文字を含みうるため、キーはエスケープされたブラウズパスです。ノードを開くと値、ステータス、2つのタイムスタンプ、デコードされたAccessLevelが見られ、コンソールは現在値または生の履歴を1つのJSONリクエストとして読みます。境界値はサーバーが公開した上限ではなくStudio自身のものです。計測した4つのサーバーのうち2つは自ら公開した上限を超える要求も処理し、1つは上限を0として公開していました。Methodノードは一覧されるだけで呼び出されません。Microsoft OPC PLC 2.15.10、open62541 1.5.9、Python asyncua 2.1.0、Eclipse Miloのデモで検証済み |
-| **MTConnect** | なし：共用の `node:http(s)` トランスポート上で動く本リポジトリ独自のクライアント（ポート5000） | 構造上の読み取り専用。リクエスト表は九つのルートだけで、そのすべてがGETなので、送るPUTもPOSTもストリームもない。デバイスはコンテナ、data itemとconditionは値・タイムスタンプ・シーケンスを列に持つリレーション、各assetのXMLはSourceタブで開く |
-| **Modbus** | なし：共用の送信規則を通る raw socket 上で動く本リポジトリ独自のクライアント（ポート502、MODBUS/TCP Security は802） | 構造上の読み取り専用。エンコーダが組み立てられるのは四つの読み取りファンクションコードとデバイス識別だけで、書き込みを組み立てる関数は存在せず、バルブが送出する全バイトを再検査します。Modbus にはディスカバリがないため、ツリーは接続とともに保持されるレジスタマップから作られ、読み取りはそのマップが名前を付けたポイントに対する一つの JSON リクエストです |
-| **NETCONF** | `ssh2`（SSH トランスポートのみ。本リポジトリがソケットを開いて渡し、NETCONF のフレーミング、リクエスト、セッションは独自のもの、ポート830） | 構造上の読み取り専用。`requests.ts` が組み立てるリクエストボディは五つで、そのうち四つが読み取りの `<get-config>`、`<get>`、`<get-data>`、`<get-schema>` であり、五つめはセッションを閉じるもので、`<edit-config>`、`<copy-config>`、`<commit>`、`<lock>` を組み立てる関数は存在しません。データストアがコンテナ、その下の YANG モジュールがもう一つのコンテナで、モジュール最上位のコンテナまたはリストがオブジェクト、リストエントリのキーリーフがそのオブジェクトの列です |
-| **SNMP** | なし：共用の送信規則を通る本リポジトリ独自のUDPクライアント（ポート161） | 構造上の読み取り専用。送信側のバルブはGet、GetNext、GetBulk以外のPDUを拒むので、Setがソケットに届くことはない。オブジェクトグループはコンテナ、サブツリーのwalkが読み取りで、テーブルはGetBulkの応答から組み立てられる |
-| **Sparkplug B** | なし：共用の `node:net` と `node:tls` トランスポート上で動く本リポジトリ独自の有界MQTTセッション（ポート1883、SSL / TLSパネル経由では8883） | 構造上の読み取り専用。エンコーダにPUBLISHを書く関数はなく、CONNECTはwillを持たない。5.4がエッジノードの死亡証明書をwillとして登録するため、willを設定した読み取り側は自分のソケットが切れたときに死亡を公開してしまう。グループとエッジノードはコンテナ、metricは一行で、その値・タイムスタンプ・定義はそれを宣言した出生証明書から来る |
-| **Redis** | `ioredis` | コマンドエディタ、キーブラウザ、INFOベースの監視 |
+<!-- providers-start -->
+<!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
+
+| Engine | Other compatible products |
+| :--- | :--- |
+| Apache Cassandra | ScyllaDB |
+| Apache Druid |  |
+| Apache Kafka | Redpanda |
+| Apache Spark |  |
+| BigQuery |  |
+| ClickHouse |  |
+| Couchbase |  |
+| Databend |  |
+| Db2 LUW |  |
+| DuckDB |  |
+| Elasticsearch |  |
+| etcd |  |
+| Firebird |  |
+| Firestore |  |
+| InfluxDB (InfluxQL) |  |
+| InfluxDB 3 (SQL) |  |
+| Kubernetes |  |
+| LibreDB |  |
+| libSQL |  |
+| Milvus |  |
+| Modbus |  |
+| MongoDB | FerretDB |
+| MQTT | Eclipse Mosquitto, EMQX |
+| MTConnect |  |
+| MySQL | MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore |
+| Neo4j |  |
+| NETCONF |  |
+| OPC UA |  |
+| OpenSearch |  |
+| Oracle |  |
+| Oxia |  |
+| PostgreSQL | Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL |
+| Prometheus | VictoriaMetrics |
+| Qdrant |  |
+| RabbitMQ |  |
+| Redis | Valkey, DragonflyDB, KeyDB, Garnet |
+| S3-compatible object storage |  |
+| SNMP |  |
+| Snowflake |  |
+| Sparkplug B |  |
+| SQL Server |  |
+| SQLite |  |
+| Trino |  |
+| Weaviate |  |
+
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+<!-- providers-end -->
 
 > **トランスポート層のセキュリティはエンジンごとではなく横断的な機能です。** SSHトンネルはproviderが接続する前に張られ、接続先はローカルのエンドポイントに書き換えられます。つまりエンジンに依存せず、hostとportが設定された接続であれば適用されます。ただしKafkaの接続はトンネルを拒否します。Kafkaクライアントは各brokerにそのbrokerが広告するアドレスで接続し、1つのアドレスだけを転送するトンネルはそのアドレスを運べないためです。接続文字列で入力した接続（MongoDB、Couchbase、ClickHouseで選択できます）はhostもportも持たないためトンネルされません。SQLiteとDuckDBも同様です。SSL/TLSパネルが実際に効くのはPostgreSQL、MySQL、SQL Server、Couchbase、ClickHouse、Druid、Elasticsearch、OpenSearch、Trino、Prometheus、Apache Kafkaです。Trinoでは任意ではなく必須に近い意味を持ちます。コーディネータが平文HTTP上のパスワードを拒否するためです。Oracle、MongoDB、Redisはこの設定を無視するため、この3つで暗号化されるかどうかはダイアログの選択ではなく接続文字列の内容次第になります。
 
