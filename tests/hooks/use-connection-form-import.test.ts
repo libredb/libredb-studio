@@ -4,7 +4,6 @@ import { describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { type EditableEngine, SASL_MECHANISMS } from "../helpers/package-catalog";
 import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
@@ -30,38 +29,6 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
   // package serves in every catalog here (each planted one is planted beside the published engines).
   if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };
-}
-
-/**
- * A planted package engine that takes core's sign-in select, `authMethod`, drawn as a select of three choices. An import
- * fills core's fields only (`ImportedField`), so a select it fills is one of core's.
- */
-const SELECT_ENGINE = "acmeimportselect";
-
-/** `engine` taking `authMethod` after its port, a select of the three choices. */
-function withSignInSelect(engine: EditableEngine): void {
-  engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
-  engine.connection.dialog = {
-    ...(engine.connection.dialog as Record<string, unknown>),
-    options: [{ field: "authMethod", choices: SASL_MECHANISMS.map((choice) => ({ value: choice, label: choice })) }],
-  };
-}
-
-/** The bundled catalog beside {@link SELECT_ENGINE}, as the browser reads it. */
-function selectCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([SELECT_ENGINE], [], { [SELECT_ENGINE]: withSignInSelect }).client;
-}
-
-/** A planted package engine that takes core's region field after its credential. */
-const REGION_ENGINE = "acmeimportregion";
-
-/** The bundled catalog beside {@link REGION_ENGINE}, as the browser reads it. */
-function regionCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([REGION_ENGINE], [], {
-    [REGION_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "region"];
-    },
-  }).client;
 }
 
 /**
@@ -312,22 +279,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(result.current.testResult?.tone).toBe("success");
   });
 
-  test("an engine that takes core's region field takes {region}", () => {
-    const { result } = renderForm(null, regionCatalog());
-    act(() => result.current.setType(REGION_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { region: "eu-west-1" } })));
-    expect(result.current.region).toBe("eu-west-1");
-    expect(result.current.testResult?.tone).toBe("success");
-  });
-
-  test("an engine that takes a select of core's takes {authMethod}", () => {
-    const { result } = renderForm(null, selectCatalog());
-    act(() => result.current.setType(SELECT_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { authMethod: "SCRAM-SHA-256" } })));
-    expect(result.current.fieldValues.authMethod).toBe("SCRAM-SHA-256");
-    expect(result.current.testResult?.tone).toBe("success");
-  });
-
   test("the choices about how to connect are kept: read-only, the object scan and the query timeout", async () => {
     // A guarded grant, so the form writes the mode it keeps.
     const { result, onConnect } = renderForm(
@@ -479,15 +430,6 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
     ).not.toThrow();
     expect(filled).toBe(false);
     expect(result.current.testResult).toEqual({ tone: "error", message: SHAPE });
-  });
-
-  test("a choice the type's select does not offer", () => {
-    const { result } = renderForm(null, selectCatalog());
-    act(() => result.current.setType(SELECT_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { authMethod: "GSSAPI" } })));
-    expect(result.current.testResult).toEqual({ tone: "error", message: VALUE });
-    // Nothing is filled: the select keeps a new form's start, its first choice, since it offers no None.
-    expect(result.current.fieldValues.authMethod).toBe(SASL_MECHANISMS[0]);
   });
 
   // Every case above runs on PostgreSQL, which does not take the consent field, so this one runs on a planted package

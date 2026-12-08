@@ -129,9 +129,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // The warehouse: a compute name, from a cloud warehouse's DSN or account. It picks where a statement
   // runs and grants nothing; the password, token or key sent with it is the secret, classified above.
   warehouse: "public",
-  location: "public",
-  // A sign-in method such as `keypair` or `pat`: it says which credential is sent, not the credential itself.
-  authMethod: "public",
   // A PEM key's contents, the key-pair credential itself.
   privateKey: "secret",
   // What decrypts that key: a secret for the reason the key is.
@@ -139,9 +136,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // A role, a name the server itself prints in its errors and its query history. It decides what the
   // statements may do once signed in and grants nothing on its own; the key or token that signs in is the secret.
   role: "public",
-  // A signing region: a region name such as us-east-1, which the server publishes in its own errors. It decides
-  // how a request is signed and grants nothing; the secret access key that signs is classified above.
-  region: "public",
   // A cluster's or a broker's server path prefix, a list of namespace names and a certificate host
   // name. Each says where requests go or what the tree shows; the credential that authenticates them is classified
   // above or under ssl. The path and the certificate host name are identity: the path picks the cluster or broker

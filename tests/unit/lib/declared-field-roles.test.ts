@@ -273,8 +273,9 @@ describe("class and frames of a declared field", () => {
     expect(connectionIdentity(withFields({ brokerPort: "5672" }), fields)).not.toBe(
       connectionIdentity(withFields({ brokerPort: "5671" }), fields),
     );
-    // The part sits where the base framed its AMQP port: after the tunnel, before the role, the sign-in method and
-    // the location, each tagged.
+    // The part sits where the base framed its AMQP port: after the tunnel, before the role, each tagged. No core field
+    // is framed after the role since the sign-in method and the location moved into their engines' declarations
+    // (#3309), so a name this engine does not declare frames nothing.
     const connection = withFields({ brokerPort: "5672", role: "r", authMethod: "m", location: "l" });
     const expected = createHash("sha256")
       .update(
@@ -286,8 +287,6 @@ describe("class and frames of a declared field", () => {
           ...Array.from({ length: 13 }, () => ""),
           "brokerPort=5672",
           "role=r",
-          "authMethod=m",
-          "location=l",
         ]),
       )
       .digest("hex");

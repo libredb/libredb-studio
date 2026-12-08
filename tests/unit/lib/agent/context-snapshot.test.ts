@@ -3939,6 +3939,13 @@ describe("the identity a held inventory is filed under", () => {
   const repointed = (changes: Partial<DatabaseConnection>): string =>
     connectionIdentity({ ...CONNECTION, ...changes }, []);
 
+  /** The fields the published package of `type` declares for itself that the agent identity frames. */
+  const publishedAgentIdentityFields = (type: string): readonly string[] => {
+    const engine = publishedServerCatalog().engines.get(type);
+    if (engine === undefined) throw new Error(`no published package serves ${type}`);
+    return engine.connection.agentIdentityFields;
+  };
+
   test("the same connection is the same identity", () => {
     expect(connectionIdentity(CONNECTION, [])).toBe(connectionIdentity({ ...CONNECTION }, []));
   });
@@ -4020,13 +4027,16 @@ describe("the identity a held inventory is filed under", () => {
     expect(connectionIdentity({ ...databend, warehouse: "analytics" }, [])).toBe(connectionIdentity(databend, []));
   });
 
-  test("a region is the SAME identity, because it is a signing scope, not which store this is", () => {
+  test("an S3 region is the SAME identity, because it is a signing scope, not which store this is", () => {
     // A wrong region is refused rather than answered with another store's objects, so a held inventory stays true
-    // across regions.
-    expect(connectionIdentity({ ...CONNECTION, region: "eu-central-1" }, [])).toBe(
-      connectionIdentity({ ...CONNECTION, region: "us-east-1" }, []),
-    );
-    expect(connectionIdentity({ ...CONNECTION, region: "eu-central-1" }, [])).toBe(connectionIdentity(CONNECTION, []));
+    // across regions: S3's package declares the region (#3309) with no agent identity role.
+    const s3 = { ...CONNECTION, type: "s3" } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("s3");
+    expect(fields).not.toContain("region");
+    const identity = (region?: string) =>
+      connectionIdentity((region === undefined ? s3 : { ...s3, region }) as DatabaseConnection, fields);
+    expect(identity("eu-central-1")).toBe(identity("us-east-1"));
+    expect(identity("eu-central-1")).toBe(identity());
   });
 
   test("the identity carries no credential, because a process-lifetime key should not", () => {
@@ -4036,37 +4046,54 @@ describe("the identity a held inventory is filed under", () => {
     expect(identity).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test("a different Snowflake role or sign-in method is a different identity; an unset one moves nothing", () => {
-    // A role decides what every statement may read, and a method signs in as another principal. Tagged and appended
-    // only when set, so a connection that sets neither keeps the identity it had before either field existed.
+  test("a different role is a different identity; an unset one moves nothing", () => {
+    // A role decides what every statement may read. Tagged and appended only when set, so a connection that sets none
+    // keeps the identity it had before the field existed.
     expect(repointed({ role: "A" })).not.toBe(repointed({ role: "B" }));
     expect(repointed({ role: "A" })).not.toBe(connectionIdentity(CONNECTION, []));
-    expect(repointed({ authMethod: "keypair" })).not.toBe(repointed({ authMethod: "pat" }));
     expect(repointed({ role: "" })).toBe(connectionIdentity(CONNECTION, []));
   });
 
-  test("a moved BigQuery location is a different identity; an unset one moves nothing", () => {
+  test("a different Snowflake sign-in method, a field Snowflake declares for itself (#3309), is a different identity; an unset one moves nothing", () => {
+    // A method signs in as another principal, so Snowflake's package declares it with the agent identity role.
+    const snowflake = { ...CONNECTION, type: "snowflake", role: "STUDIO_RO" } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("snowflake");
+    expect(fields).toEqual(["authMethod"]);
+    const identity = (authMethod?: string) =>
+      connectionIdentity(
+        (authMethod === undefined ? snowflake : { ...snowflake, authMethod }) as DatabaseConnection,
+        fields,
+      );
+    expect(identity("keypair")).not.toBe(identity("pat"));
+    expect(identity("keypair")).not.toBe(identity());
+    expect(identity("")).toBe(identity());
+  });
+
+  test("a moved BigQuery location, a field BigQuery declares for itself (#3309), is a different identity; an unset one moves nothing", () => {
     // The location decides where a job runs and which regional datasets answer, so a moved location is another
     // catalog view. Tagged and appended only when set, so a connection without one keeps the identity it had.
-    const bigquery: DatabaseConnection = { ...CONNECTION, type: "bigquery", port: undefined };
-    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(
-      connectionIdentity({ ...bigquery, location: "US" }, []),
-    );
-    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(connectionIdentity(bigquery, []));
-    expect(connectionIdentity({ ...bigquery, location: "" }, [])).toBe(connectionIdentity(bigquery, []));
+    const bigquery = { ...CONNECTION, type: "bigquery", port: undefined } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("bigquery");
+    expect(fields).toEqual(["location"]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...bigquery, ...changes } as DatabaseConnection, fields);
+    expect(identity({ location: "EU" })).not.toBe(identity({ location: "US" }));
+    expect(identity({ location: "EU" })).not.toBe(identity());
+    expect(identity({ location: "" })).toBe(identity());
     // The tag keeps the value from reading as another field that holds the same text.
-    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(
-      connectionIdentity({ ...bigquery, role: "EU" }, []),
-    );
+    expect(identity({ location: "EU" })).not.toBe(identity({ role: "EU" }));
   });
 
   test("a reading held under one BigQuery location is not served under another", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, repointed({ location: "EU" }));
+    const fields = publishedAgentIdentityFields("bigquery");
+    const at = (location: string) =>
+      connectionIdentity({ ...CONNECTION, type: "bigquery", location } as DatabaseConnection, fields);
+    holdSnapshotForConnection(snapshot, at("EU"));
 
-    expect(heldSnapshotForConnection(repointed({ location: "US" }))).toBeNull();
-    expect(heldSnapshotForConnection(repointed({ location: "EU" }))).toEqual(snapshot);
+    expect(heldSnapshotForConnection(at("US"))).toBeNull();
+    expect(heldSnapshotForConnection(at("EU"))).toEqual(snapshot);
   });
 
   test("a rotated Snowflake key or passphrase is the SAME identity, on the password rule", () => {

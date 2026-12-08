@@ -158,12 +158,9 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   apiKeySecret: true,
   allowInsecureAuth: true,
   warehouse: true,
-  location: true,
-  region: true,
   apiPath: true,
   namespaces: true,
   tlsServerName: true,
-  authMethod: true,
   privateKey: true,
   privateKeyPassphrase: true,
   role: true,
@@ -305,6 +302,18 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
       "role",
     ],
     fieldLabels: { host: "Account", authMethod: "Sign-in", privateKey: "Private key", password: "Access token" },
+    // The sign-in select is a field the engine declares for itself, as Snowflake's package does (#3309).
+    declaredFields: {
+      authMethod: {
+        slot: "body",
+        save: "always",
+        label: "Sign-in",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "select", offerNone: false },
+      },
+    },
+    fieldClasses: { authMethod: "public" },
     fieldOptions: {
       authMethod: [
         { value: "keypair", label: "Key pair" },

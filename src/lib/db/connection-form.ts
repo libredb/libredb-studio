@@ -24,13 +24,10 @@ import type {
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import {
-  BODY_CONNECTION_FIELDS,
   type BodyFieldDescriptor,
-  type BodyFieldValues,
   bodyFieldDescriptor,
   CONNECTION_FIELD_DESCRIPTORS,
   type ConnectionFieldInput,
-  initialFieldValues,
   isBodyConnectionField,
   savedValueBy,
   type ConnectionField,
@@ -532,31 +529,12 @@ export function packageFieldRules(
 }
 
 /**
- * The values a new form of `config` holds when its engine is chosen: the empty box for every field, except a select
- * the engine takes whose control offers no None choice, which starts at a value the engine declares, its absent value
- * (`fieldDefaults`) where it declares one, else its first choice (`fieldOptions`, which the manifest schema holds to at
- * least one). Such a select cannot draw the empty
- * box, so the form holds the choice the select shows, and a save writes the value the dialog draws.
- */
-export function connectionFieldStarts(
-  config: Pick<ConnectionFormSpec, "connectionFields" | "fieldOptions" | "fieldDefaults">,
-): BodyFieldValues {
-  const starts = initialFieldValues();
-  for (const field of BODY_CONNECTION_FIELDS) {
-    const { control } = bodyFieldDescriptor(field);
-    const choices = config.fieldOptions?.[field];
-    if (control.kind !== "select" || control.offerNone || choices === undefined) continue;
-    if (!config.connectionFields.includes(field)) continue;
-    starts[field] = config.fieldDefaults?.[field] ?? choices[0].value;
-  }
-  return starts;
-}
-
-/**
  * The values a new form of `config` holds in the fields its engine declares for itself, keyed by name in declaration
  * order: the empty box for each, except a select whose control offers no None choice, which starts at its absent value
- * (`fieldDefaults`) where the engine declares one, else at its first choice (`fieldOptions`), as `connectionFieldStarts`
- * starts a core select. Empty for an engine that declares none.
+ * (`fieldDefaults`) where the engine declares one, else at its first choice (`fieldOptions`, which the manifest schema
+ * holds to at least one). Such a select cannot draw the empty box, so the form holds the choice the select shows, and a
+ * save writes the value the dialog draws. Empty for an engine that declares none. Every core field starts as the empty
+ * box (`initialFieldValues`): a select is always a field an engine declares for itself.
  */
 export function declaredFieldStarts(
   config: Pick<ConnectionFormSpec, "declaredFields" | "fieldOptions" | "fieldDefaults">,

@@ -16,6 +16,7 @@ import {
 } from "@/lib/seed/credential-resolver";
 import { resetVaultCache, VaultError } from "@/lib/seed/vault-client";
 import type { SeedConnection } from "@/lib/seed/types";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 const STAND_IN_PASSWORD = ["not", "a", "real", "password"].join("-");
 const STAND_IN_AGENT_PASSWORD = ["not", "a", "real", "agent", "password"].join("-");
@@ -221,11 +222,18 @@ describe("credential-resolver vault scheme", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain("not-a-real");
   });
 
-  it("resolves a ${vault:...} reference in region", async () => {
+  it("resolves a ${vault:...} reference in S3's region, a field its package declares resolvable (#3309)", async () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
+    const declared = publishedServerCatalog().engines.get("s3")?.connection.resolvableFields ?? [];
+    expect(declared).toContain("region");
+    const conn = {
+      ...baseConn,
+      type: "s3",
+      region: "${vault:secret/data/objects#region}",
+    } as unknown as SeedConnection;
 
-    const resolved = await resolveVaultCredentials({ ...baseConn, region: "${vault:secret/data/objects#region}" }, [], {
+    const resolved: Record<string, unknown> = await resolveVaultCredentials(conn, declared, {
       fetch: (async () =>
         new Response(JSON.stringify({ data: { data: { region: "eu-central-1" } } }), {
           status: 200,

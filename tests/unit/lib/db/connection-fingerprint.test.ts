@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { TUNNEL_FAR_END } from "@/lib/types";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import type { DatabaseConnection, SSHTunnelConfig, WithTunnelFarEnd } from "@/lib/types";
 
 /**
@@ -206,11 +207,14 @@ describe("connectionFingerprint", () => {
     expect(await connectionFingerprint(vary({ password: "rotated" }), [])).toBe(base);
   });
 
-  test("region is NOT in it: it changes how a request is signed, never which server receives it", async () => {
+  test("S3's region is NOT in it: it changes how a request is signed, never which server receives it", async () => {
     // An S3 region names a signing scope. Changing it alone can make the server refuse a request, never send a plan to
-    // another server, so by the docblock's criterion it is not a server field; the provider cache key frames it.
-    expect(await connectionFingerprint(vary({ region: "eu-central-1" }), [])).toBe(
-      await connectionFingerprint(BASE, []),
+    // another server, so S3's package declares it (#3309) with no fingerprint role; the provider cache key frames it.
+    const fields = publishedServerCatalog().engines.get("s3")?.connection.fingerprintFields;
+    expect(fields).toEqual([]);
+    const s3 = vary({ type: "s3" });
+    expect(await connectionFingerprint({ ...s3, region: "eu-central-1" } as DatabaseConnection, fields ?? [])).toBe(
+      await connectionFingerprint(s3, fields ?? []),
     );
   });
 

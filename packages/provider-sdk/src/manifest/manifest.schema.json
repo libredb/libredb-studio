@@ -1715,17 +1715,12 @@
       "type": "string",
       "enum": ["open", "advanced"]
     },
-    "selectFieldName": {
-      "description": "The fields the dialog draws as a select, whose choices each engine that takes one declares.",
-      "type": "string",
-      "enum": ["authMethod"]
-    },
     "fieldOptions": {
-      "description": "The choices of one select field, in the order the dialog lists them.",
+      "description": "The choices of one select field, a field the engine declares for itself and draws as a select, in the order the dialog lists them.",
       "type": "object",
       "properties": {
         "field": {
-          "$ref": "#/$defs/dialogSelectFieldName"
+          "$ref": "#/$defs/declaredFieldName"
         },
         "choices": {
           "type": "array",
@@ -2215,13 +2210,10 @@
         "allowInsecureAuth",
         "user",
         "password",
-        "authMethod",
         "privateKey",
         "privateKeyPassphrase",
         "database",
         "warehouse",
-        "location",
-        "region",
         "namespaces",
         "apiPath",
         "tlsServerName",
@@ -2367,17 +2359,6 @@
         }
       ]
     },
-    "dialogSelectFieldName": {
-      "description": "A field whose choices a connection dialog entry lists: a select field of the contract's closed vocabulary, or a field the engine declares for itself and draws as a select.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/selectFieldName"
-        },
-        {
-          "$ref": "#/$defs/declaredFieldName"
-        }
-      ]
-    },
     "connectionRecordMember": {
       "description": "The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, and the member the VS Code extension's stored entry lists its secret fields in, which no engine declares as a field of its own.",
       "type": "string",
@@ -2434,10 +2415,7 @@
       "description": "The public class: a value that grants nothing.",
       "type": "string",
       "enum": [
-        "authMethod",
         "warehouse",
-        "location",
-        "region",
         "namespaces",
         "schema",
         "role",

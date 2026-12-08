@@ -200,8 +200,7 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
  * because this list is hand-kept and the API key pair was once missing from it. The public fields
  * below (the agent user, what TLS presents and trusts, the auth database, the consent,
- * the warehouse, the region, the sign-in method, the role, the tunnel's auth method
- * and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
+ * the warehouse, the role, the tunnel's auth method and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
  *
  * - `password` is the connection's own secret. `connectionString` is NOT here because the
@@ -227,21 +226,16 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   and so which servers receive the password and which warehouse the cloud service resumes and bills, so a connection
  *   naming another warehouse must not be handed a provider whose requests name this one. The fingerprint does not frame
  *   it, and `connectionIdentity` leaves it out on purpose: it picks compute, not the catalog.
- * - `location` decides where a job runs, so a connection whose location moved must not be handed a
- *   provider opened with the old one. `connectionIdentity` frames it too: a moved location is another catalog view.
- * - `region` decides the scope every object storage request is signed for, so a connection naming another region must
- *   not be handed a provider whose signer uses this one. The fingerprint does not frame it and `connectionIdentity`
- *   leaves it out: it names a signing scope, not a server or a catalog.
  * - `namespaces` decides which namespaces a cluster API provider lists as containers, and a cached provider holds the
  *   list it was opened with, so a connection whose list changed must not be handed one that draws the old list. It
  *   changes no identity: the fingerprint and `connectionIdentity` leave it out.
  * - `agentReadRoots` decides which nodes an agent or MCP read proves readable, so a connection whose root list
  *   changed must not be handed a handle opened under the old list, whatever its engine's grant states. Framed as one JSON array, so where one root ends
  *   is part of the key. It changes no identity: the fingerprint and `connectionIdentity` leave it out.
- * - `authMethod`, `privateKey`, `privateKeyPassphrase` and `role` decide who a key-pair engine's connection signs in as
- *   and which role every statement runs as, so a connection differing in any of them must not be handed a provider
- *   opened with the other; the two secrets are also held by the census through `CONNECTION_FIELDS`, and `role` and
- *   `authMethod` by the public-field table.
+ * - `privateKey`, `privateKeyPassphrase` and `role` decide who a key-pair engine's connection signs in as and which
+ *   role every statement runs as, so a connection differing in any of them must not be handed a provider opened with
+ *   the other; the two secrets are also held by the census through `CONNECTION_FIELDS`, and `role` by the public-field
+ *   table.
  * - The tunnel's SECRETS and `hostKeyFingerprint`. Its ROUTE is deliberately absent: `tunnelRoute`
  *   frames the four route values inside the fingerprint already, and this is the half that file
  *   explicitly leaves out as "a credential, not a route".
@@ -291,10 +285,13 @@ async function credentialDigest(
     // frames a field of its own does so in the eleventh part.
     "",
     connection.warehouse ?? "",
-    connection.location ?? "",
-    connection.region ?? "",
+    // Two places core fields once held, kept as the empty text so every connection keeps the key it had; an engine
+    // that frames a field of its own does so in the eleventh part.
+    "",
+    "",
     connection.namespaces ?? "",
-    connection.authMethod ?? "",
+    // A place a core field once held, kept as the empty text for the same reason.
+    "",
     connection.privateKey ?? "",
     connection.privateKeyPassphrase ?? "",
     connection.role ?? "",

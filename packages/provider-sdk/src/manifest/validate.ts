@@ -589,14 +589,13 @@ function withDefaultsStated(schema: readonly SchemaRefusal[], stated: readonly S
 
 /**
  * The vocabularies of the schema the rules read: the contract's connection field names, the members of a stored
- * connection that are no field, the placeable and select field names, the generic fence tags, the kinds of a bare type
- * family in the schema's order, and the TLS modes in the schema's order.
+ * connection that are no field, the placeable field names, the generic fence tags, the kinds of a bare type family in
+ * the schema's order, and the TLS modes in the schema's order.
  */
 interface FieldVocabularies {
   readonly fieldNames: ReadonlySet<string>;
   readonly recordMembers: ReadonlySet<string>;
   readonly placeable: ReadonlySet<string>;
-  readonly select: ReadonlySet<string>;
   readonly genericFenceTags: ReadonlySet<string>;
   /** The inferred kinds of a bare type family, in the order of the schema's `typeFamilies`. */
   readonly typeFamilyKinds: readonly (keyof TypeFamilies)[];
@@ -607,8 +606,8 @@ interface FieldVocabularies {
 /**
  * The rules of an engine's connection dialog the schema cannot state, at pointers under `at`. Every entry names a field
  * the engine takes, once per list. Every placeable and every select field the engine takes has its placement and its
- * choices, a select field being one of the contract's or a field the engine declares for itself with a select control,
- * only a select field has choices, and no two choices of a field share a value. A condition reads a field with no
+ * choices, a select field being a field the engine declares for itself with a select control, only a select field has
+ * choices, and no two choices of a field share a value. A condition reads a field with no
  * condition of its own, and on a field with choices names one of them. An absent value is for a field a condition reads
  * and, where the field has choices, is one of them; every select field a condition reads has one. Where an entry is
  * repeated, the first is the one the other rules read.
@@ -633,7 +632,7 @@ function dialogRuleRefusals(
       .filter((entry) => entry.dialog?.control.kind === "select")
       .map(({ name }) => name),
   );
-  const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
+  const isSelect = (field: string) => declaredSelects.has(field);
   const entryLists = [
     ["labels", dialog?.labels ?? absentReading("engines[].connection.dialog.labels")],
     ["hints", dialog?.hints ?? absentReading("engines[].connection.dialog.hints")],
@@ -4051,7 +4050,6 @@ interface ServedSchema {
     readonly fieldName: { readonly enum: readonly string[] };
     readonly connectionRecordMember: { readonly enum: readonly string[] };
     readonly placeableFieldName: { readonly enum: readonly string[] };
-    readonly selectFieldName: { readonly enum: readonly string[] };
     readonly genericFenceTag: { readonly enum: readonly string[] };
     readonly typeFamilies: { readonly properties: Readonly<Record<keyof TypeFamilies, unknown>> };
     readonly tlsMode: { readonly enum: readonly TlsMode[] };
@@ -4082,7 +4080,6 @@ export function compileManifestValidator(schemaBytes: Uint8Array): ManifestValid
     fieldNames: new Set(schema.$defs.fieldName.enum),
     recordMembers: new Set(schema.$defs.connectionRecordMember.enum),
     placeable: new Set(schema.$defs.placeableFieldName.enum),
-    select: new Set(schema.$defs.selectFieldName.enum),
     genericFenceTags: new Set(schema.$defs.genericFenceTag.enum),
     typeFamilyKinds: Object.keys(schema.$defs.typeFamilies.properties) as (keyof TypeFamilies)[],
     tlsModes: schema.$defs.tlsMode.enum,

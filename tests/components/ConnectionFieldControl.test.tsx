@@ -180,12 +180,14 @@ describe("a select", () => {
   });
 
   test("offers only the engine's choices for a field that always holds one, and none where it declares none", () => {
-    const { container } = draw("authMethod", "pat", spec({ fieldOptions: options }));
+    // A sign-in select the engine declares for itself with no None choice, as Snowflake's package does (#3309).
+    const signIn = declaringSpec("authMethod", { kind: "select", offerNone: false }, "always");
+    const { container } = draw("authMethod", "pat", { ...signIn, fieldOptions: options });
     expect(Array.from((container.querySelector("select") as HTMLSelectElement).options).map((o) => o.value)).toEqual([
       "pat",
     ]);
     cleanup();
-    const bare = draw("authMethod", "", spec()).container.querySelector("select") as HTMLSelectElement;
+    const bare = draw("authMethod", "", signIn).container.querySelector("select") as HTMLSelectElement;
     expect(bare.options.length).toBe(0);
   });
 });

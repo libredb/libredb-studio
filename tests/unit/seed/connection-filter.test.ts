@@ -389,13 +389,13 @@ describe("filterByRoles: engine-specific fields", () => {
   it("a seed's region is copied onto the managed connection", () => {
     const s3 = { ...baseConn, type: "s3" } as SeedConnection;
     const result = withCommittedPackage("provider-s3", () =>
-      filterByRoles([{ ...s3, region: "eu-central-1" }], ["user"]),
+      filterByRoles([{ ...s3, region: "eu-central-1" } as SeedConnection], ["user"]),
     );
     const [none] = withCommittedPackage("provider-s3", () => filterByRoles([s3], ["user"]));
 
     expect(result).toHaveLength(1);
-    expect(result[0].region).toBe("eu-central-1");
-    expect(none.region).toBeUndefined();
+    expect((result[0] as unknown as Record<string, unknown>).region).toBe("eu-central-1");
+    expect((none as unknown as Record<string, unknown>).region).toBeUndefined();
   });
 
   it("a package engine's listed seed carries its connection string exactly where its record accepts one and opens a local file", async () => {

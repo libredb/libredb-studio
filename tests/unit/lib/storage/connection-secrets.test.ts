@@ -143,8 +143,6 @@ describe("the classification is exhaustive by construction", () => {
         // Whether the provider refuses writes on this connection (#1089). A mode, not a credential:
         // it grants nothing, and the browser reads it to draw the Read-only marker.
         "readOnly",
-        // The S3 signing region. A region NAME (`us-east-1`) that decides how a request is signed and grants nothing.
-        "region",
         "seedId",
         // Whether this browser reads the catalog when the connection opens (#765). A
         // display preference: it grants nothing and unlocks nothing.
@@ -157,8 +155,6 @@ describe("the classification is exhaustive by construction", () => {
         // The warehouse of Databend (design 6.1) and Snowflake. A compute NAME, which picks where a statement runs
         // and grants nothing, so `public`.
         "warehouse",
-        // BigQuery's job location: a region name, which grants nothing, so `public`.
-        "location",
         // Kubernetes' API path, namespace list and TLS server name: where requests go and what the tree draws. The API
         // path and the TLS server name are `identity` (readable, and bound into the record's sealed values), the
         // namespace list is `public`; the token and the client key that authenticate them are classified as secrets.
@@ -166,9 +162,8 @@ describe("the classification is exhaustive by construction", () => {
         "namespaces",
         "tlsServerName",
         // An AMQP port: an address, as port is, so `identity`: readable, and bound into the record's sealed values.
-        // Snowflake's sign-in method and role: which credential is sent and what the statements may do, so `public`.
-        // The PEM key and its passphrase are the credential and are classified as secrets.
-        "authMethod",
+        // Snowflake's role: what the statements may do, so `public`. The PEM key and its passphrase are the credential
+        // and are classified as secrets.
         "privateKey",
         "privateKeyPassphrase",
         "role",

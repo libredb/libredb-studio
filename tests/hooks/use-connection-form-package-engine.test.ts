@@ -24,16 +24,28 @@ const CATALOG = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: w
 type PlantedDialog = Record<string, unknown> & { options: unknown[]; shownWhen: unknown[] };
 
 /**
- * The planted engine with a select of its own choices on `authMethod`, whose descriptor offers no None choice, and no
- * absent value, since no condition reads it.
+ * The planted engine with a select it declares for itself, `authMethod`, which offers no None choice, and no absent
+ * value, since no condition reads it.
  */
 function withSignInChoices(engine: EditableEngine): void {
   withDialogFacts(engine);
   const { connection } = engine;
-  const dialog = connection.dialog as PlantedDialog;
+  const dialog = connection.dialog as PlantedDialog & { labels: unknown[] };
   connection.fields = [...(connection.fields as string[]), "authMethod"];
+  connection.declaredFields = [
+    ...(connection.declaredFields as unknown[]),
+    {
+      name: "authMethod",
+      class: "public",
+      cacheKey: true,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "key" },
+    },
+  ];
   connection.dialog = {
     ...dialog,
+    labels: [...dialog.labels, { field: "authMethod", text: "Sign-in" }],
     options: [
       ...dialog.options,
       {
@@ -129,12 +141,12 @@ describe("a provider package's engine in the connection form hook", () => {
   test("a select with no None choice starts at the engine's first declared choice, and Test sends that choice", async () => {
     const { result, sent } = renderForm(SIGN_IN_CATALOG);
     act(() => result.current.setType(PACKAGE_ENGINE));
-    expect(result.current.fieldValues.authMethod).toBe("password");
+    expect(result.current.declaredValues.authMethod).toBe("password");
     await act(async () => {
       await result.current.handleTestConnection();
     });
     expect(sent).toHaveLength(1);
-    // The connection type names only Snowflake's sign-in values, so the sent record is read as data.
+    // A field the engine declares for itself is no member of the connection type, so the sent record is read as data.
     const sentRecord: Record<string, unknown> = { ...sent[0] };
     expect(sentRecord.authMethod).toBe("password");
   });
@@ -145,9 +157,9 @@ describe("a provider package's engine in the connection form hook", () => {
     act(() => result.current.setType(PACKAGE_ENGINE));
     act(() => result.current.setFieldValue("saslMechanism", "keyfile"));
     act(() => result.current.setFieldValue("authMethod", "token"));
-    expect(result.current.fieldValues.authMethod).toBe("token");
+    expect(result.current.declaredValues.authMethod).toBe("token");
     act(() => result.current.setFieldValue("saslMechanism", "secret"));
-    expect(result.current.fieldValues.authMethod).toBe("password");
+    expect(result.current.declaredValues.authMethod).toBe("password");
   });
 
   // A pin, green before and after the seed load's stand-in: the dialog's evaluator is handed no stand-in, since Save

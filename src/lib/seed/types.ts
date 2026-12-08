@@ -514,12 +514,6 @@ export const SeedConnectionSchema = z
     // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection would
     // lose the warehouse its service refuses to run without, or the one it names over the user's default.
     warehouse: z.string().optional(),
-    // Read by the engine that declares it: the job location; absent, the provider detects it.
-    location: z.string().optional(),
-    // Read by the engine that declares it: the sign-in method. A string rather than an enum of the declared methods,
-    // because it is resolvable (`RESOLVABLE_FIELDS`) and the file is validated before anything is resolved, so an enum
-    // would refuse a `${ENV}` reference here; the provider refuses any value it does not declare.
-    authMethod: z.string().optional(),
     // Read by the engine that declares them: the PEM private key's contents and the passphrase of an encrypted key,
     // both secrets and both resolvable, so a deployment keeps them in its environment or Vault. Declared for the reason
     // skipObjectScan is: zod strips an undeclared key silently, and a seeded key-pair connection would be refused for a
@@ -529,10 +523,6 @@ export const SeedConnectionSchema = z
     // Read by the engine that declares it: the role every statement runs as, which its provider requires. Declared for
     // the reason skipObjectScan is.
     role: z.string().optional(),
-    // Read by the engine that declares it: the signing region. Declared for the reason skipObjectScan is: zod strips an
-    // undeclared key silently, and a seeded connection to a server with a region of its own would be refused for a
-    // region the file did name.
-    region: z.string().optional(),
     // Read by each engine that declares them: the API path (a path prefix on more than one engine), the namespaces the
     // tree lists and the TLS server name. Declared for the reason skipObjectScan is: zod strips an undeclared key
     // silently, and a seeded connection behind a reverse proxy would reach the proxy's own API with no word.

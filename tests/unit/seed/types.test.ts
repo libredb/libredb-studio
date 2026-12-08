@@ -645,10 +645,22 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
             "acme-seedmethod",
             admittedManifest("acmeseedmethod", (engine) => {
               withSaslMechanismField(engine);
+              // A sign-in select the engine declares for itself and resolves, as Snowflake's package declares its
+              // sign-in method (#3309): no core field is a select.
               engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
-              delete engine.connection.declaredFields;
+              engine.connection.declaredFields = [
+                {
+                  name: "authMethod",
+                  class: "public",
+                  cacheKey: true,
+                  resolvable: true,
+                  fingerprint: false,
+                  agentIdentity: true,
+                  dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "key" },
+                },
+              ];
               const dialog = engine.connection.dialog as Partial<Record<string, unknown>>;
-              delete dialog.labels;
+              dialog.labels = [{ field: "authMethod", text: "Sign-in" }];
               delete dialog.hints;
               dialog.options = [{ field: "authMethod", choices }];
             }),

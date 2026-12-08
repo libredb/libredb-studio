@@ -128,9 +128,6 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * is this", a question that has nothing to do with which kinds an engine will take an edit for,
  * and a field added on the day an engine becomes editable is a field nobody remembers to add.
  *
- * `region` (object storage) is NOT in the frame either: it changes how a request is signed, never which server receives
- * it; `src/lib/db/provider-cache-key.ts` frames it.
- *
  * WHICH SIDE FRAMES WHICH CONNECTION. The edit-plan and edit-apply routes frame the connection their request resolved,
  * so both sides digest the same fields. The provider cache key and the run-confirmation token frame the record itself, on one side only.
  *

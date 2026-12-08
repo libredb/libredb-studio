@@ -47,19 +47,13 @@ export type ConnectionField =
   // request header its cloud service requires, another as the warehouse field of every request body, optional, the
   // user's default warehouse when empty.
   | "warehouse"
-  // One engine only: the job location, one text box; empty means detected.
-  | "location"
-  // Object storage only: the signing region, one text box.
-  | "region"
   // A cluster API's server path prefix (a management proxy's per-cluster path), which a message broker also takes
   // as its Path prefix, and, for the cluster API only, the namespaces the tree lists and the TLS server name, three
   // text boxes.
   | "apiPath"
   | "namespaces"
   | "tlsServerName"
-  // One engine only: the sign-in method (a select), the pasted private key and its passphrase for a key pair, and
-  // the role every statement runs as.
-  | "authMethod"
+  // The pasted private key and its passphrase for a key pair, and the role every statement runs as.
   | "privateKey"
   | "privateKeyPassphrase"
   | "role";
@@ -205,15 +199,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     group: "login",
     carriesCredentialWarning: true,
   },
-  // Always saved, so a saved connection says how it signs in; a new form starts at the engine's declared start
-  // (`connectionFieldStarts` in ./connection-form), since the select offers no None choice.
-  authMethod: {
-    slot: "body",
-    save: "always",
-    label: "Sign-in",
-    icon: "key",
-    control: { kind: "select", offerNone: false },
-  },
   privateKey: {
     slot: "body",
     save: "nonEmpty",
@@ -238,23 +223,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     control: VERBATIM_MONO,
   },
   warehouse: { slot: "body", save: "typed", label: "Warehouse", icon: "server", control: VERBATIM_MONO },
-  location: {
-    slot: "body",
-    save: "trimmed",
-    label: "Location",
-    placeholder: "",
-    icon: "globe",
-    control: UNCHECKED_MONO,
-  },
-  // A box of spaces is saved, so the format rule refuses it rather than the provider signing for its default region.
-  region: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Region",
-    placeholder: "us-east-1",
-    icon: "globe",
-    control: UNCHECKED_MONO,
-  },
   namespaces: { slot: "body", save: "typed", label: "Namespaces", icon: "database", control: UNCHECKED_MONO },
   apiPath: { slot: "body", save: "typed", label: "API path", icon: "server", control: UNCHECKED_MONO },
   tlsServerName: { slot: "body", save: "typed", label: "TLS server name", icon: "server", control: UNCHECKED_MONO },
@@ -363,8 +331,8 @@ export type BodyFieldValues = { [F in BodyConnectionField]: string };
 
 /**
  * Every core field the renderer draws holding the empty box, as a fresh record: the form's values with no engine
- * chosen. A chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select
- * that offers no None choice at a value the engine declares.
+ * chosen and the start of a chosen engine's form, since no core field is drawn as a select. A field the engine declares
+ * for itself starts from `declaredFieldStarts` (./connection-form).
  */
 export function initialFieldValues(): BodyFieldValues {
   return Object.fromEntries(BODY_CONNECTION_FIELDS.map((field) => [field, ""])) as BodyFieldValues;

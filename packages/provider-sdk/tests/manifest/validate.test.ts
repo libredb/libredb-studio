@@ -1065,13 +1065,27 @@ function format(source: string, flags = ""): Json {
   return { pattern: { source, flags }, sentence: randomUUID() };
 }
 
+/** The sign-in select Snowflake declares for itself (#3309), as {@link signInShaped} declares it. */
+const SIGN_IN_SELECT = {
+  name: "authMethod",
+  class: "public",
+  cacheKey: true,
+  resolvable: true,
+  fingerprint: false,
+  agentIdentity: true,
+  dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "key" },
+};
+
 /**
- * The fixture's engine shaped like Snowflake's sign-in: a select, `authMethod`, whose choices are `keypair` and `pat`,
- * a private key shown only on `keypair`, a password shown only on `pat`, and `keypair` as the absent value.
+ * The fixture's engine shaped like Snowflake's sign-in: a select it declares for itself, `authMethod`, whose choices are
+ * `keypair` and `pat`, a private key shown only on `keypair`, a password shown only on `pat`, and `keypair` as the
+ * absent value.
  */
 function signInShaped(m: Json): void {
   const connection = connectionOf(m);
   connection.fields = ["host", "user", "authMethod", "privateKey", "password", "warehouse"];
+  connection.declaredFields = [SIGN_IN_SELECT];
+  dialogIn(connection).labels = [{ field: "authMethod", text: "Sign-in" }];
   dialogIn(connection).options = [
     {
       field: "authMethod",
@@ -1667,7 +1681,7 @@ describe("schema refusals", () => {
   });
 
   test("a refused entry without its sentence is refused as missing-key", () => {
-    const changed = manifest((m) => (connectionOf(m).refused = [{ field: "region" }]));
+    const changed = manifest((m) => (connectionOf(m).refused = [{ field: "warehouse" }]));
 
     expect(refusalsFor(changed)).toEqual([refusal("missing-key", "/engines/0/connection/refused/0", "refusal")]);
   });
@@ -1676,14 +1690,14 @@ describe("schema refusals", () => {
     ["an empty sentence", ""],
     ["a sentence longer than 2000 characters", "x".repeat(2001)],
   ])("a refused entry with %s is refused as out-of-range", (_name, sentence) => {
-    const changed = manifest((m) => (connectionOf(m).refused = [{ field: "region", refusal: sentence }]));
+    const changed = manifest((m) => (connectionOf(m).refused = [{ field: "warehouse", refusal: sentence }]));
 
     expect(refusalsFor(changed)).toEqual([refusal("out-of-range", "/engines/0/connection/refused/0/refusal")]);
   });
 
   test("a refused entry with a third key is refused as unknown-key", () => {
     const changed = manifest(
-      (m) => (connectionOf(m).refused = [{ field: "region", refusal: randomUUID(), value: randomUUID() }]),
+      (m) => (connectionOf(m).refused = [{ field: "warehouse", refusal: randomUUID(), value: randomUUID() }]),
     );
 
     expect(refusalsFor(changed)).toEqual([refusal("unknown-key", "/engines/0/connection/refused/0", "value")]);
@@ -4953,7 +4967,7 @@ describe("rules the schema cannot state", () => {
     const changed = manifest(
       (m) =>
         (m.engines[0].connection.refused = [
-          { field: "region", refusal: randomUUID() },
+          { field: "warehouse", refusal: randomUUID() },
           { field: "user", refusal: randomUUID() },
         ]),
     );
@@ -4965,9 +4979,9 @@ describe("rules the schema cannot state", () => {
     const changed = manifest(
       (m) =>
         (m.engines[0].connection.refused = [
-          { field: "region", refusal: randomUUID() },
+          { field: "warehouse", refusal: randomUUID() },
           { field: "apiKeyId", refusal: randomUUID() },
-          { field: "region", refusal: randomUUID() },
+          { field: "warehouse", refusal: randomUUID() },
         ]),
     );
 
@@ -4976,7 +4990,7 @@ describe("rules the schema cannot state", () => {
 
   test("a seed-only field the engine neither takes nor declares is refused as seed-only-field-undeclared", () => {
     const changed = manifest(
-      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["database", "region"] }),
+      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["database", "warehouse"] }),
     );
 
     expect(refusalsFor(changed)).toEqual([
@@ -5125,7 +5139,7 @@ describe("rules the schema cannot state", () => {
     // A name core already owns: a connection field, a member of the stored record (read roots among them), a server
     // marker core sets on a listed connection in code, and a name of Object.prototype, each refused at the entry's name.
     for (const name of [
-      "region",
+      "warehouse",
       "agentReadRoots",
       "sshTunnel",
       "roles",
@@ -5729,6 +5743,51 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(listing)).toEqual([]);
   });
 
+  test("an engine may declare authMethod as a select, and location and region, for itself, names core's connection field vocabulary no longer holds", () => {
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("authMethod", "location", "region");
+      connection.declaredFields = [
+        {
+          name: "authMethod",
+          class: "public",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: false,
+          agentIdentity: true,
+          dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "key" },
+        },
+        ...["location", "region"].map((name) => ({
+          name,
+          class: "public",
+          cacheKey: true,
+          fingerprint: false,
+          agentIdentity: name === "location",
+          dialog: TEXT_DIALOG,
+        })),
+      ];
+      dialogIn(connection).labels = [
+        { field: "authMethod", text: "Sign-in" },
+        { field: "location", text: "Location" },
+        { field: "region", text: "Region" },
+      ];
+      dialogIn(connection).options = [
+        {
+          field: "authMethod",
+          choices: [
+            { value: "keypair", label: "Key pair" },
+            { value: "pat", label: "Programmatic access token" },
+          ],
+        },
+      ];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+    // Listed without its declaration, the name is a field of neither the contract nor the engine.
+    const undeclared = manifest((m) => connectionOf(m).fields.push("region"));
+    expect(refusalsFor(undeclared)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+  });
+
   test("an engine may declare securityMode and serverCertificateThumbprint for itself, names core's connection field vocabulary no longer holds", () => {
     const declaring = manifest((m) => {
       const connection = connectionOf(m);
@@ -6062,7 +6121,7 @@ describe("rules the schema cannot state", () => {
   });
 
   test("a select field the engine takes with no options is refused as options-missing", () => {
-    const changed = manifest((m) => connectionOf(m).fields.push("authMethod"));
+    const changed = declaringFields([SIGN_IN_SELECT]);
 
     expect(refusalsFor(changed)).toEqual([refusal("options-missing", "/engines/0/connection/fields/5")]);
   });
@@ -6070,6 +6129,8 @@ describe("rules the schema cannot state", () => {
   test("two choices of one field with one value are refused as option-value-duplicate at the second", () => {
     const changed = manifest((m) => {
       connectionOf(m).fields.push("authMethod");
+      connectionOf(m).declaredFields = [SIGN_IN_SELECT];
+      dialogOf(m).labels = [{ field: "authMethod", text: "Sign-in" }];
       dialogOf(m).options = [
         {
           field: "authMethod",
@@ -6275,7 +6336,7 @@ describe("rules the schema cannot state", () => {
       );
 
     expect(billed(["warehouse"], [".cloud.example.com"])).toEqual([]);
-    expect(billed(["region"])).toEqual([refusal("billed-compute-field-not-taken", `${AT}/fields/0`)]);
+    expect(billed(["schema"])).toEqual([refusal("billed-compute-field-not-taken", `${AT}/fields/0`)]);
     // A port or a cleartext consent holds no text a request could name billed compute by.
     expect(billed(["warehouse", "port", "allowInsecureAuth"])).toEqual([
       refusal("billed-compute-field-not-taken", `${AT}/fields/1`),
@@ -10914,7 +10975,7 @@ describe("refusals carry no value", () => {
           }),
         ];
         connectionOf(m).import = { label: "Import kubeconfig", importer: "importer" };
-        connectionOf(m).refused = [{ field: "region", refusal: "Region is refused." }];
+        connectionOf(m).refused = [{ field: "warehouse", refusal: "Warehouse is refused." }];
         Object.assign(connectionStringOf(m), {
           scheme: "exampledb",
           paste: { reader: "pasteReader", catchAll: true, formats: ["exampledb://"] },

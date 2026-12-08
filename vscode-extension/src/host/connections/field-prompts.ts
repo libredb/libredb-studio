@@ -38,12 +38,9 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     // A checkbox in the web dialog.
     allowInsecureAuth: { label: "Allow credentials without TLS", input: "none" },
     warehouse: { label: "Warehouse", input: "text" },
-    location: { label: "Location", input: "text" },
-    region: { label: "Region", input: "text" },
     apiPath: { label: "API path", input: "text" },
     namespaces: { label: "Namespaces", input: "text" },
     tlsServerName: { label: "TLS server name", input: "text" },
-    authMethod: { label: "Sign-in method", input: "text" },
     // A multi-line box in the web dialog.
     privateKey: { label: "Private key", input: "none" },
     privateKeyPassphrase: { label: "Private key passphrase", input: "text" },

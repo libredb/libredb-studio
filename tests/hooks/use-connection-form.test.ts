@@ -15,7 +15,6 @@ import {
 } from "../helpers/package-catalog";
 import { publishedPlantedClientCatalog, publishedServerCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
-import { pemArmour } from "../helpers/pem-armour";
 
 // ── Shared mocks — process-wide singletons (no contamination) ────────────────
 import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
@@ -77,7 +76,6 @@ const DEFAULT_PORTS: Record<string, string> = {
   etcd: "2379",
   milvus: "19530",
   oxia: "6648",
-  acmesignin: "",
 };
 
 // The engines whose addressing fields diverge from the networked default. Spelled out
@@ -104,9 +102,7 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   acmeformconsent: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   // The planted engine that takes core's warehouse field.
   acmeformwarehouse: ["host", "port", "user", "password", "database", "warehouse"],
-  bigquery: ["database", "schema", "password", "location"],
-  // The planted engine that takes core's region field.
-  acmeformregion: ["host", "port", "user", "password", "region"],
+  bigquery: ["database", "schema", "password"],
   // The planted engine that takes no user, its token being the password, and core's namespace list, API path and TLS
   // server name.
   acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
@@ -117,19 +113,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The project, the database and one credential; no host, port, user or connection string (Firestore spec 4.1).
   firestore: ["database", "schema", "password"],
   rabbitmq: ["host", "port", "user", "password", "apiPath", "allowInsecureAuth"],
-  // A planted engine addressed by an account in Host with no port, a sign-in method and its two credentials, and a role.
-  acmesignin: [
-    "host",
-    "user",
-    "authMethod",
-    "privateKey",
-    "privateKeyPassphrase",
-    "password",
-    "warehouse",
-    "database",
-    "schema",
-    "role",
-  ],
   // The four engines with a field of their own that `buildConnection` wrote by type id until it read these lists, Oracle's
   // service name now the planted package engine's below.
   mssql: ["host", "port", "user", "password", "database", "instanceName"],
@@ -145,14 +128,12 @@ const mockFields = (type: string): string[] =>
   MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
 
 // The planted warehouse engine's form checks, with sentences of this file's own: this file tests that the dialog asks
-// before it sends. Every other type declares none but the planted region engine's Region format.
+// before it sends. Every other type declares none.
 const MOCK_USER_REQUIRED = "User is required (mock).";
 const MOCK_WAREHOUSE_FORMAT = "Warehouse must be a warehouse name (mock).";
-const MOCK_REGION_FORMAT = "Region must be a region name (mock).";
-const MOCK_FORMAT_SENTENCES: Record<string, string> = { warehouse: MOCK_WAREHOUSE_FORMAT, region: MOCK_REGION_FORMAT };
+const MOCK_FORMAT_SENTENCES: Record<string, string> = { warehouse: MOCK_WAREHOUSE_FORMAT };
 const MOCK_FIELD_RULES: Record<string, Record<string, { required?: string; format?: RegExp }>> = {
   acmeformwarehouse: { user: { required: MOCK_USER_REQUIRED }, warehouse: { format: /^[A-Za-z0-9_-]{1,63}$/ } },
-  acmeformregion: { region: { format: /^[A-Za-z0-9_-]{1,64}$/ } },
 };
 const mockFieldRefusal = (config: { label: string }, connection: Record<string, unknown>): string | undefined => {
   const rules = MOCK_FIELD_RULES[config.label.toLowerCase()] ?? {};
@@ -169,23 +150,6 @@ const mockFieldRefusal = (config: { label: string }, connection: Record<string, 
   return undefined;
 };
 
-// The planted sign-in engine's one-credential-at-a-time declaration, and a reader that mirrors the real one: an unset
-// controlling field reads as its first option. tests/unit/lib/db-ui-config.test.ts tests the real reader.
-const MOCK_SHOWN_WHEN: Record<string, Record<string, { field: string; equals: string }>> = {
-  acmesignin: {
-    privateKey: { field: "authMethod", equals: "keypair" },
-    privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
-    password: { field: "authMethod", equals: "pat" },
-  },
-};
-const MOCK_FIRST_OPTIONS: Record<string, Record<string, string>> = { acmesignin: { authMethod: "keypair" } };
-const mockFieldShown = (config: { label: string }, field: string, connection: Record<string, unknown>): boolean => {
-  const type = config.label.toLowerCase();
-  const condition = MOCK_SHOWN_WHEN[type]?.[field];
-  if (condition === undefined) return true;
-  return String(connection[condition.field] ?? MOCK_FIRST_OPTIONS[type]?.[condition.field]) === condition.equals;
-};
-
 // Where the four engines with a placeable field draw it, as in the real table: the dialog's layout reads it, and the
 // hook opens the Advanced accordion for a loaded or imported value of a field placed there.
 const MOCK_PLACEMENT: Record<string, Record<string, "open" | "advanced">> = {
@@ -198,26 +162,11 @@ const MOCK_PLACEMENT: Record<string, Record<string, "open" | "advanced">> = {
 mock.module("@/lib/db-ui-config", () => ({
   // The form the hook reads for an engine, from the catalog it is rendered in; the mock answers by type alone.
   engineConnectionForm: (_catalog: ClientCatalog, type: string) => ({
-    ...(MOCK_SHOWN_WHEN[type] ? { fieldShownWhen: MOCK_SHOWN_WHEN[type] } : {}),
     ...(MOCK_PLACEMENT[type] ? { fieldPlacement: MOCK_PLACEMENT[type] } : {}),
     label: type.charAt(0).toUpperCase() + type.slice(1),
     icon: "Database",
     color: "#000",
     defaultPort: DEFAULT_PORTS[type] ?? "5432",
-    // The planted sign-in engine's Account opens empty when it is chosen after another engine, and its Sign-in select
-    // offers no None choice, so a new form starts at its declared absent value.
-    ...(type === "acmesignin"
-      ? {
-          defaultHost: "",
-          fieldOptions: {
-            authMethod: [
-              { value: "keypair", label: "Key pair" },
-              { value: "pat", label: "Programmatic access token" },
-            ],
-          },
-          fieldDefaults: { authMethod: "keypair" },
-        }
-      : {}),
     // Mirrors the real config: the URI-addressed providers offer the toggle.
     showConnectionStringToggle: false,
     // Mirrors the real config: the file-addressed engines take a path and nothing
@@ -256,7 +205,9 @@ mock.module("@/lib/db-ui-config", () => ({
   }),
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   connectionFieldRefusal: mockFieldRefusal,
-  connectionFieldShown: mockFieldShown,
+  // No mocked engine draws a field under a condition: the real reader is held over Snowflake's sign-in in
+  // tests/hooks/use-connection-form-sign-in-location-region.test.ts.
+  connectionFieldShown: () => true,
   // The real rule: the tunnel grant of the engine's entry in the catalog the hook hands it (FND-2 slice 5). Each catalog
   // the hook hands it is recorded, so a test can hold that the hook reads the catalog it is rendered in.
   offersSshTunnel: (catalog: ClientCatalog, type: string) => {
@@ -3972,14 +3923,7 @@ describe("the warehouse field", () => {
   });
 });
 
-/**
- * A planted package engine that signs in by a key pair or an access token chosen in a select, each method showing its
- * own secret fields, rendered in a catalog that serves it: the mocked form answers its fields by type.
- */
-const SIGNIN_ENGINE = "acmesignin";
-const signinCatalog = publishedPlantedClientCatalog([SIGNIN_ENGINE]).client;
-
-describe("a sign-in select's method, key, passphrase and role", () => {
+describe("a refusal's fix statement", () => {
   const props = {
     isOpen: true,
     onClose: mock(() => {}),
@@ -3987,173 +3931,6 @@ describe("a sign-in select's method, key, passphrase and role", () => {
     onTestConnection: async () => ({ success: true }),
     editConnection: null as DatabaseConnection | null,
   };
-  beforeEach(() => {
-    props.onConnect.mockClear();
-  });
-
-  const saved = async (result: { current: ReturnType<typeof useConnectionForm> }) => {
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    expect(props.onConnect).toHaveBeenCalledTimes(1);
-    return props.onConnect.mock.calls[0][0];
-  };
-
-  const PEM = `${pemArmour("BEGIN")}\r\nstand-in\r\n${pemArmour("END")}\n`;
-  const PASSPHRASE = crypto.randomUUID();
-
-  test("buildConnection carries the four fields byte for byte for a type that takes them", async () => {
-    const { result } = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
-    act(() => result.current.setType(SIGNIN_ENGINE));
-    act(() => result.current.setHost("myorg-myaccount"));
-    act(() => result.current.setUser("studio_svc"));
-    act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setPrivateKeyPassphrase(PASSPHRASE));
-    act(() => result.current.setRole('"Studio RO"'));
-    const connection = await saved(result);
-    expect(connection.authMethod).toBe("keypair");
-    expect(connection.privateKey).toBe(PEM);
-    expect(connection.privateKeyPassphrase).toBe(PASSPHRASE);
-    expect(connection.role).toBe('"Studio RO"');
-  });
-
-  test("empty boxes write no key, and a type that does not take the fields drops them", async () => {
-    const empty = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
-    act(() => empty.result.current.setType(SIGNIN_ENGINE));
-    const blank = await saved(empty.result);
-    for (const field of ["privateKey", "privateKeyPassphrase", "role"]) expect(blank).not.toHaveProperty(field);
-
-    props.onConnect.mockClear();
-    const switched = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
-    act(() => switched.result.current.setType(SIGNIN_ENGINE));
-    act(() => switched.result.current.setAuthMethod("pat"));
-    act(() => switched.result.current.setPrivateKey(PEM));
-    act(() => switched.result.current.setRole("STUDIO_RO"));
-    act(() => switched.result.current.setType("postgres"));
-    const other = await saved(switched.result);
-    for (const field of ["authMethod", "privateKey", "privateKeyPassphrase", "role"]) {
-      expect(other).not.toHaveProperty(field);
-    }
-  });
-
-  test("editing loads the stored four, and a connection without them shows the defaults", () => {
-    const stored: DatabaseConnection = {
-      id: "c1",
-      name: "Account",
-      type: SIGNIN_ENGINE as DatabaseConnection["type"],
-      host: "myorg-myaccount",
-      authMethod: "pat",
-      privateKey: PEM,
-      privateKeyPassphrase: PASSPHRASE,
-      role: "STUDIO_RO",
-      createdAt: new Date(),
-    };
-    const bare: DatabaseConnection = {
-      ...stored,
-      id: "c2",
-      authMethod: undefined,
-      privateKey: undefined,
-      privateKeyPassphrase: undefined,
-      role: undefined,
-    };
-    const { result, rerender } = renderHook((p) => useConnectionForm(p), {
-      initialProps: { ...props, editConnection: stored },
-      catalog: signinCatalog,
-    });
-    expect(result.current.authMethod).toBe("pat");
-    expect(result.current.privateKey).toBe(PEM);
-    expect(result.current.privateKeyPassphrase).toBe(PASSPHRASE);
-    expect(result.current.role).toBe("STUDIO_RO");
-    rerender({ ...props, editConnection: bare });
-    expect(result.current.authMethod).toBe("keypair");
-    expect(result.current.privateKey).toBe("");
-    expect(result.current.privateKeyPassphrase).toBe("");
-    expect(result.current.role).toBe("");
-  });
-
-  const keyPairForm = () => {
-    const rendered = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
-    act(() => rendered.result.current.setType(SIGNIN_ENGINE));
-    act(() => rendered.result.current.setHost("myorg-myaccount"));
-    act(() => rendered.result.current.setUser("studio_svc"));
-    act(() => rendered.result.current.setRole("STUDIO_RO"));
-    return rendered;
-  };
-
-  test("a key pair saves the key and the passphrase byte for byte and no token", async () => {
-    const { result } = keyPairForm();
-    act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setPrivateKeyPassphrase(PASSPHRASE));
-    // A value typed into the hidden token box under another method is never saved with a key pair.
-    act(() => result.current.setPassword("left-behind"));
-    const connection = await saved(result);
-    expect(connection.authMethod).toBe("keypair");
-    expect(connection.privateKey).toBe(PEM);
-    expect(connection.privateKeyPassphrase).toBe(PASSPHRASE);
-    expect(connection.role).toBe("STUDIO_RO");
-    expect(connection).not.toHaveProperty("password");
-  });
-
-  test("switching to an access token clears the key and the passphrase, and saves the token alone", async () => {
-    const { result } = keyPairForm();
-    act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setPrivateKeyPassphrase(PASSPHRASE));
-    act(() => result.current.setAuthMethod("pat"));
-    expect(result.current.privateKey).toBe("");
-    expect(result.current.privateKeyPassphrase).toBe("");
-    act(() => result.current.setPassword("S-TOKEN"));
-    const connection = await saved(result);
-    expect(connection.authMethod).toBe("pat");
-    expect(connection.password).toBe("S-TOKEN");
-    expect(connection).not.toHaveProperty("privateKey");
-    expect(connection).not.toHaveProperty("privateKeyPassphrase");
-  });
-
-  test("switching back to a key pair clears the token", () => {
-    const { result } = keyPairForm();
-    act(() => result.current.setAuthMethod("pat"));
-    act(() => result.current.setPassword("S-TOKEN"));
-    act(() => result.current.setAuthMethod("keypair"));
-    expect(result.current.password).toBe("");
-    expect(result.current.authMethod).toBe("keypair");
-  });
-
-  test("an edited key-pair connection switched to a token and back holds no key until one is pasted again", async () => {
-    const stored: DatabaseConnection = {
-      id: "c1",
-      name: "Account",
-      type: SIGNIN_ENGINE as DatabaseConnection["type"],
-      host: "myorg-myaccount",
-      user: "studio_svc",
-      authMethod: "keypair",
-      privateKey: PEM,
-      privateKeyPassphrase: PASSPHRASE,
-      role: "STUDIO_RO",
-      createdAt: new Date(),
-    };
-    const { result } = renderHook(() => useConnectionForm({ ...props, editConnection: stored }), {
-      catalog: signinCatalog,
-    });
-    expect(result.current.privateKey).toBe(PEM);
-    act(() => result.current.setAuthMethod("pat"));
-    act(() => result.current.setAuthMethod("keypair"));
-    expect(result.current.privateKey).toBe("");
-    expect(result.current.privateKeyPassphrase).toBe("");
-    act(() => result.current.setAuthMethod("pat"));
-    act(() => result.current.setPassword("S-TOKEN"));
-    const connection = await saved(result);
-    expect(connection).toMatchObject({ authMethod: "pat", password: "S-TOKEN" });
-    expect(connection).not.toHaveProperty("privateKey");
-    expect(connection).not.toHaveProperty("privateKeyPassphrase");
-  });
-
-  test("a method set on a type that declares no conditional field clears nothing", () => {
-    const { result } = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
-    act(() => result.current.setType("postgres"));
-    act(() => result.current.setPassword("pw"));
-    act(() => result.current.setAuthMethod("keypair"));
-    expect(result.current.password).toBe("pw");
-  });
 
   test("a refusal's fix statement reaches the result the dialog reads, from the route and from an adapter", async () => {
     const statement = "ALTER USER STUDIO_SVC SET RSA_PUBLIC_KEY = 'MIIB'";
@@ -4210,26 +3987,6 @@ describe("a sign-in select's method, key, passphrase and role", () => {
       await plain.result.current.handleTestConnection();
     });
     expect(plain.result.current.testResult).not.toHaveProperty("fixStatement");
-  });
-
-  test("closing the dialog resets them", () => {
-    const { result, rerender } = renderHook((p) => useConnectionForm(p), {
-      initialProps: { ...props, isOpen: true },
-      catalog: signinCatalog,
-    });
-    act(() => result.current.setType("postgres"));
-    act(() => result.current.setAuthMethod("pat"));
-    act(() => result.current.setPrivateKey(PEM));
-    act(() => result.current.setRole("STUDIO_RO"));
-    rerender({ ...props, isOpen: false });
-    rerender({ ...props, isOpen: true, editConnection: null });
-    // With no engine chosen every field is the empty box; choosing the sign-in engine starts its Sign-in at the key pair.
-    expect(result.current.authMethod).toBe("");
-    expect(result.current.privateKey).toBe("");
-    expect(result.current.role).toBe("");
-    expect(CONNECTION_FORM_DEFAULTS.authMethod).toBe("");
-    act(() => result.current.setType(SIGNIN_ENGINE));
-    expect(result.current.authMethod).toBe("keypair");
   });
 });
 
@@ -4405,148 +4162,6 @@ describe("the form checks before Test Connection and Save", () => {
   });
 });
 
-/**
- * Core's region field on a planted package engine whose field list takes it, rendered in a catalog that serves it: the
- * mocked form answers its fields and its Region format by type, as for every other engine of this file.
- */
-const REGION_ENGINE = "acmeformregion";
-const regionCatalog = publishedPlantedClientCatalog([REGION_ENGINE]).client;
-
-describe("the region field", () => {
-  const props = {
-    isOpen: true,
-    onClose: mock(() => {}),
-    onConnect: mock<(connection: DatabaseConnection) => void>(() => {}),
-    onTestConnection: async () => ({ success: true }),
-    editConnection: null as DatabaseConnection | null,
-  };
-  beforeEach(() => {
-    props.onConnect.mockClear();
-  });
-
-  const saved = async (result: { current: ReturnType<typeof useConnectionForm> }) => {
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    expect(props.onConnect).toHaveBeenCalledTimes(1);
-    return props.onConnect.mock.calls[0][0];
-  };
-
-  test("buildConnection carries the region for an engine that takes it whenever the box is not empty", async () => {
-    const { result } = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
-    act(() => result.current.setType(REGION_ENGINE));
-    act(() => result.current.setRegion("eu-central-1"));
-    expect((await saved(result)).region).toBe("eu-central-1");
-  });
-
-  test("an empty box writes no key, and a type that does not take the field drops it", async () => {
-    const empty = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
-    act(() => empty.result.current.setType(REGION_ENGINE));
-    expect(await saved(empty.result)).not.toHaveProperty("region");
-
-    props.onConnect.mockClear();
-    const switched = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
-    act(() => switched.result.current.setType(REGION_ENGINE));
-    act(() => switched.result.current.setRegion("eu-central-1"));
-    act(() => switched.result.current.setType("postgres"));
-    expect(await saved(switched.result)).not.toHaveProperty("region");
-  });
-
-  test("editing loads the stored region, a connection without one shows an empty box, and emptying it removes it", async () => {
-    const named: DatabaseConnection = {
-      id: "c1",
-      name: "Objects",
-      type: REGION_ENGINE as DatabaseConnection["type"],
-      host: "objects.internal",
-      port: 3900,
-      region: "local",
-      createdAt: new Date(),
-    };
-    const unnamed: DatabaseConnection = { ...named, id: "c2", region: undefined };
-    const { result, rerender } = renderHook((p) => useConnectionForm(p), {
-      initialProps: { ...props, editConnection: named },
-      catalog: regionCatalog,
-    });
-    expect(result.current.region).toBe("local");
-    rerender({ ...props, editConnection: unnamed });
-    expect(result.current.region).toBe("");
-    rerender({ ...props, editConnection: named });
-    expect(result.current.region).toBe("local");
-    act(() => result.current.setRegion(""));
-    expect(await saved(result)).not.toHaveProperty("region");
-  });
-
-  test("closing the dialog resets it", () => {
-    const { result, rerender } = renderHook((p) => useConnectionForm(p), {
-      initialProps: { ...props, isOpen: true },
-      catalog: regionCatalog,
-    });
-    act(() => result.current.setType(REGION_ENGINE));
-    act(() => result.current.setRegion("eu-central-1"));
-    rerender({ ...props, isOpen: false });
-    rerender({ ...props, isOpen: true, editConnection: null });
-    expect(result.current.region).toBe("");
-    expect(CONNECTION_FORM_DEFAULTS.region).toBe("");
-  });
-});
-
-describe("the Region check before Test Connection and Save", () => {
-  const props = {
-    isOpen: true,
-    onClose: mock(() => {}),
-    onConnect: mock<(connection: DatabaseConnection) => void>(() => {}),
-    onTestConnection: mock(async () => ({ success: true })),
-    editConnection: null as DatabaseConnection | null,
-  };
-  beforeEach(() => {
-    props.onConnect.mockClear();
-    props.onTestConnection.mockClear();
-  });
-
-  const form = (region: string) => {
-    const { result } = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
-    act(() => result.current.setType(REGION_ENGINE));
-    act(() => result.current.setRegion(region));
-    return result;
-  };
-  const pressBoth = async (result: { current: ReturnType<typeof useConnectionForm> }) => {
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-    const tested = result.current.testResult;
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    return { tested, saved: result.current.testResult };
-  };
-
-  // A pasted Region keeps its stray whitespace, so the rule refuses it instead of the box being dropped
-  // and the connection signing for us-east-1 with no word.
-  test.each([
-    ["three spaces", "   "],
-    ["a leading space", " eu-central-1"],
-    ["a trailing newline from a paste", "eu-central-1\n"],
-  ])("a Region of %s is refused naming Region, and nothing is sent", async (_case, region) => {
-    const result = form(region);
-    const refusal = { tone: "error" as const, message: MOCK_REGION_FORMAT };
-    expect(await pressBoth(result)).toEqual({ tested: refusal, saved: refusal });
-    expect(props.onTestConnection).not.toHaveBeenCalled();
-    expect(props.onConnect).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    ["a region name", "eu-central-1"],
-    ["a one-word region", "local"],
-    ["an empty Region, which writes no key", ""],
-  ])("%s passes to the probe and the save", async (_case, region) => {
-    const result = form(region);
-    const { tested } = await pressBoth(result);
-    expect(tested?.tone).toBe("success");
-    expect(props.onTestConnection).toHaveBeenCalledTimes(2);
-    expect(props.onConnect).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("a paste and the fields of the form it replaces", () => {
   // Each setup step runs in its own act, so a step after one that chooses the engine reads that engine.
   const paste = (text: string, ...setups: ((form: ReturnType<typeof useConnectionForm>) => void)[]) => {
@@ -4612,7 +4227,6 @@ describe("the form's values and setters by field, for the dialog's one field ren
     const fields = Object.keys(result.current.fieldValues) as (keyof typeof result.current.fieldValues)[];
     expect(([...fields] as string[]).sort()).toEqual(([...BODY_CONNECTION_FIELDS] as string[]).sort());
     for (const field of fields) {
-      // The select and the Sign-in setter store a choice; any text stands in for one here.
       act(() => result.current.setFieldValue(field, `typed-${field}`));
     }
     for (const field of fields) {
@@ -4662,14 +4276,5 @@ describe("the form's values and setters by field, for the dialog's one field ren
     expect(saved.password).toBe(token);
     expect(saved).not.toHaveProperty("apiPath");
     expect(saved).not.toHaveProperty("user");
-  });
-
-  test("the Sign-in setter by field clears the credential the other method draws, as the select's own does", () => {
-    const { result } = renderHook(() => useConnectionForm(props), { catalog: signinCatalog });
-    act(() => result.current.setType(SIGNIN_ENGINE));
-    act(() => result.current.setPrivateKey("not-a-real-key"));
-    act(() => result.current.setFieldValue("authMethod", "pat"));
-    expect(result.current.authMethod).toBe("pat");
-    expect(result.current.privateKey).toBe("");
   });
 });

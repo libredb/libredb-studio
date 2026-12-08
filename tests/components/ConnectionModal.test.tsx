@@ -183,10 +183,8 @@ function getDefaultForm() {
     setNamespaces: mockSetNamespaces,
     tlsServerName: "",
     setTlsServerName: mockSetTlsServerName,
-    region: "",
     setRegion: mockSetRegion,
     setAmqpPort: mockSetAmqpPort,
-    authMethod: "keypair",
     setAuthMethod: mockSetAuthMethod,
     privateKey: "",
     setPrivateKey: mockSetPrivateKey,
@@ -348,12 +346,14 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   qdrant: ["host", "port", "password"],
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
-  // A planted engine that takes core's region field and the consent to plain HTTP.
+  // A planted engine that declares a region field for itself, as S3's package does (#3309), and takes the consent to
+  // plain HTTP.
   acmeformregion: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
   // A planted engine that takes core's namespace list, API path and TLS server name, and no user.
   acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
   rabbitmq: ["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"],
-  // A planted engine addressed by an account name alone, signing in by a key pair or a token chosen in a select.
+  // A planted engine addressed by an account name alone, signing in by a key pair or a token chosen in a select it
+  // declares for itself, as Snowflake's package does (#3309).
   acmesignin: [
     "host",
     "user",
@@ -397,6 +397,7 @@ interface MockFieldCopy {
   readonly fieldShownWhen?: Readonly<Record<string, { readonly field: string; readonly equals: string }>>;
   readonly declaredFields?: Readonly<Record<string, unknown>>;
   readonly fieldClasses?: Readonly<Record<string, "secret" | "public" | "identity">>;
+  readonly fieldDefaults?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -557,8 +558,20 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
     },
   },
-  // A planted engine that takes core's region field, with copy of its own for its region and its consent box.
+  // A planted engine that declares its region field for itself, granted public, with copy of its own for its region and
+  // its consent box.
   acmeformregion: {
+    declaredFields: {
+      region: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Region",
+        placeholder: "us-east-1",
+        icon: "globe",
+        control: { kind: "text", typing: "unchecked", monospace: true },
+      },
+    },
+    fieldClasses: { region: "public" },
     fieldLabels: { region: "Region", allowInsecureAuth: "Connect without TLS" },
     fieldPlaceholders: { database: "every database", region: "us-east-1" },
     fieldHints: {
@@ -636,6 +649,18 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
  * no port, and no hint under the Account box.
  */
 const MOCK_SIGNIN_COPY: MockFieldCopy = {
+  declaredFields: {
+    authMethod: {
+      slot: "body",
+      save: "always",
+      label: "Sign-in",
+      placeholder: "",
+      icon: "key",
+      control: { kind: "select", offerNone: false },
+    },
+  },
+  fieldClasses: { authMethod: "public" },
+  fieldDefaults: { authMethod: "keypair" },
   fieldLabels: {
     host: "Account",
     user: "User",
@@ -2228,7 +2253,7 @@ describe("ConnectionModal", () => {
     });
 
     test("draws the Region box only for an engine whose field list takes it, labelled, hinted and with its placeholder from its declaration", () => {
-      mockFormOverrides = { type: "acmeformregion", region: "eu-central-1" };
+      mockFormOverrides = { type: "acmeformregion", declaredValues: { region: "eu-central-1" } };
       // A declared label and placeholder that differ from the dialog's own, so the second half proves the fallback.
       mockDeclaredCopy = {
         fieldLabels: { ...MOCK_FIELD_COPY.acmeformregion.fieldLabels, region: "Signing region" },
@@ -2512,7 +2537,7 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
       .map((label) => label.textContent ?? "");
 
   test("draws the fields in order, the key and passphrase for a key pair and the token for an access token", () => {
-    mockFormOverrides = { type: "acmesignin", authMethod: "keypair" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "keypair" } };
     const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
     expect(drawnLabels(container)).toEqual([
       "Account",
@@ -2532,7 +2557,7 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
       );
     }
 
-    mockFormOverrides = { type: "acmesignin", authMethod: "pat" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "pat" } };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(drawnLabels(container)).toEqual([
       "Account",
@@ -2553,7 +2578,7 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
   });
 
   test("offers the two sign-in methods and no None, and hands a choice to the form", () => {
-    mockFormOverrides = { type: "acmesignin", authMethod: "keypair" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "keypair" } };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const select = container.querySelector("#authMethod") as HTMLSelectElement;
     expect(select.value).toBe("keypair");
@@ -2566,7 +2591,7 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
   });
 
   test("takes the key in a textarea with spell check, autocorrect and autocapitalise off, and hands it on unchanged", () => {
-    mockFormOverrides = { type: "acmesignin", authMethod: "keypair", privateKey: "stored" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "keypair" }, privateKey: "stored" };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     // A key the form holds is not drawn until Show key (SF-014).
     expect(container.querySelector("#privateKey")).toBeNull();

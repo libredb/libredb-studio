@@ -9,7 +9,6 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   composeServedForm,
   connectionFieldLabel,
-  connectionFieldStarts,
   connectionFormOf,
   declaredFieldStarts,
   sslPanelOffered,
@@ -393,55 +392,32 @@ describe("sslPanelOffered", () => {
   });
 });
 
-describe("connectionFieldStarts", () => {
+describe("declaredFieldStarts over a select's absent value", () => {
+  // No core field is a select since Snowflake declared its sign-in method for itself (#3309), so the start a select
+  // takes before its first choice is the declared field's alone.
   test("a select with no None choice starts at its declared absent value, before its first choice", () => {
+    const select = {
+      slot: "body" as const,
+      save: "always" as const,
+      label: "Sign-in",
+      placeholder: "",
+      control: { kind: "select" as const, offerNone: false },
+    };
     expect(
-      connectionFieldStarts({
-        connectionFields: ["host", "authMethod"],
+      declaredFieldStarts({
+        declaredFields: { signIn: select },
         fieldOptions: {
-          authMethod: [
-            { value: "keypair", label: "Key pair" },
-            { value: "pat", label: "Access token" },
-          ],
-        },
-        fieldDefaults: { authMethod: "keypair" },
-      }),
-    ).toEqual({ ...initialFieldValues(), authMethod: "keypair" });
-    expect(
-      connectionFieldStarts({
-        connectionFields: ["authMethod"],
-        fieldOptions: {
-          authMethod: [
+          signIn: [
             { value: "password", label: "Password" },
             { value: "token", label: "Token" },
           ],
         },
-        fieldDefaults: { authMethod: "token" },
-      }).authMethod,
-    ).toBe("token");
-  });
-
-  test("with no absent value it starts at the first declared choice", () => {
-    const starts = connectionFieldStarts({
-      connectionFields: ["host", "authMethod"],
-      fieldOptions: {
-        authMethod: [
-          { value: "password", label: "Password" },
-          { value: "token", label: "Token" },
-        ],
-      },
-    });
-    expect(starts).toEqual({ ...initialFieldValues(), authMethod: "password" });
-  });
-
-  test("a select offering None, a select the engine does not take and every other field start empty", () => {
-    expect(connectionFieldStarts(connectionFormOf(plantedEngine()))).toEqual(initialFieldValues());
-    expect(
-      connectionFieldStarts({
-        connectionFields: ["host"],
-        fieldOptions: { authMethod: [{ value: "password", label: "Password" }] },
+        fieldDefaults: { signIn: "token" },
       }),
-    ).toEqual(initialFieldValues());
+    ).toEqual({ signIn: "token" });
+  });
+
+  test("every core field starts empty", () => {
     expect(Object.values(initialFieldValues()).every((value) => value === "")).toBe(true);
   });
 });

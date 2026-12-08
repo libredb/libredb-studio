@@ -47,6 +47,28 @@ const INDEX_DECLINE =
   "-- Snowflake: Cannot generate index DDL. Snowflake has indexes only on hybrid tables; write the index change by hand.";
 
 describe("the manifest", () => {
+  test("the manifest declares authMethod as its own connection field, with the class and roles core gave it", () => {
+    // The base's roles (#3309): stored public, framed in the provider cache key and the agent identity, never in the
+    // server fingerprint, resolved where a seed writes it as a reference, and drawn as a select with no None choice
+    // whose save always writes the method, so a saved connection says how it signs in.
+    expect(engine?.connection.fields).toContain("authMethod");
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "authMethod",
+        class: "public",
+        cacheKey: true,
+        resolvable: true,
+        fingerprint: false,
+        agentIdentity: true,
+        dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "key" },
+      },
+    ]);
+    expect(engine?.connection.dialog?.labels?.find(({ field }) => field === "authMethod")?.text).toBe("Sign-in");
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.connectionFieldClasses).toEqual([
+      { field: "authMethod", class: "public" },
+    ]);
+  });
+
   test("the manifest validates with the SDK's validator for the one engine snowflake", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
     const verdict = compileManifestValidator(schema).validate(manifestJson);
@@ -124,17 +146,22 @@ describe("the manifest", () => {
     expect(legacyDeclaration.connection).not.toHaveProperty("billedCompute");
   });
 
-  test("the grants equal the legacy register row with its three reasons byte for byte", () => {
+  test("the grants equal the legacy register row with its three reasons byte for byte, beside the public class of the sign-in method", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    // The digests are of the manifest's own text, restated when #3253 left its none members out. The sign-in method's
+    // class and its reason came with its declaration (#3309).
+    const { connectionFieldClasses: why, ...reasons } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
     expect(composeEngineGrant(engine?.grants as EngineGrant)).toEqual({
       grants: {
         ...legacyRow.grants,
         ...engineDigests(engine as NonNullable<typeof engine>),
         metadataEndpoint: false,
+        connectionFieldClasses: [{ field: "authMethod", class: "public" }],
       },
-      reasons: legacyRow.reasons,
+      reasons: { ...legacyRow.reasons, connectionFieldClasses: why },
     } as never);
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(why).toContain("stored public before Snowflake declared it for itself");
     expect(Object.keys(legacyRow.reasons).sort()).toEqual([
       "agentCredential",
       "confirmExemptForms",

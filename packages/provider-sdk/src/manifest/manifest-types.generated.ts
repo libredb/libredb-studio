@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4533a1cd024ea500de9b622af979341e23c7f805643ffc02a0d3e76f624f0f52";
+export const MANIFEST_SCHEMA_SHA256 = "b28a11ddd876b4fd6a26c4474cfeac96c91f29aa7291a557542fff7833ad44e8";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -611,12 +611,9 @@ export type PlaceableFieldName = "authSource" | "localDataCenter" | "serviceName
 /** open: drawn with the other fields. advanced: drawn behind Advanced. */
 export type FieldPlacement = "open" | "advanced";
 
-/** The fields the dialog draws as a select, whose choices each engine that takes one declares. */
-export type SelectFieldName = "authMethod";
-
-/** The choices of one select field, in the order the dialog lists them. */
+/** The choices of one select field, a field the engine declares for itself and draws as a select, in the order the dialog lists them. */
 export interface FieldOptions {
-  readonly field: DialogSelectFieldName;
+  readonly field: DeclaredFieldName;
   readonly choices: readonly FieldChoice[];
 }
 
@@ -791,13 +788,10 @@ export type FieldName =
   | "allowInsecureAuth"
   | "user"
   | "password"
-  | "authMethod"
   | "privateKey"
   | "privateKeyPassphrase"
   | "database"
   | "warehouse"
-  | "location"
-  | "region"
   | "namespaces"
   | "apiPath"
   | "tlsServerName"
@@ -854,9 +848,6 @@ export interface DeclaredTextareaControl {
 /** A field a connection dialog entry or a field rule names: a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
 export type DialogFieldName = FieldName | DeclaredFieldName;
 
-/** A field whose choices a connection dialog entry lists: a select field of the contract's closed vocabulary, or a field the engine declares for itself and draws as a select. */
-export type DialogSelectFieldName = SelectFieldName | DeclaredFieldName;
-
 /** The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, and the member the VS Code extension's stored entry lists its secret fields in, which no engine declares as a field of its own. */
 export type ConnectionRecordMember =
   | "id"
@@ -908,15 +899,7 @@ export type IdentityFieldName =
   | "instanceName";
 
 /** The public class: a value that grants nothing. */
-export type PublicFieldName =
-  | "authMethod"
-  | "warehouse"
-  | "location"
-  | "region"
-  | "namespaces"
-  | "schema"
-  | "role"
-  | "localDataCenter";
+export type PublicFieldName = "warehouse" | "namespaces" | "schema" | "role" | "localDataCenter";
 
 /** What the engine offers beyond its queries. */
 export interface Facets {

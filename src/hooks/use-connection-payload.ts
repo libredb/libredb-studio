@@ -146,17 +146,12 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The warehouse a statement runs on (X21): two copies differing only here reach different compute, so a copy
   // naming another warehouse does not resolve to the seed's connection.
   warehouse: "resolution",
-  location: "resolution",
-  // The sign-in method, the key and its passphrase decide as whom the connection signs in, as user and
-  // password do, and the role decides what every statement may read and change, so a copy differing in any of them
-  // does not resolve to the seed's connection.
-  authMethod: "resolution",
+  // The key and its passphrase decide as whom the connection signs in, as user and password do, and the role decides
+  // what every statement may read and change, so a copy differing in any of them does not resolve to the seed's
+  // connection.
   privateKey: "resolution",
   privateKeyPassphrase: "resolution",
   role: "resolution",
-  // The region every request is signed for: a copy naming another region signs for another scope and a server
-  // with a region of its own refuses it, so it does not resolve to the seed's connection, the warehouse reasoning.
-  region: "resolution",
   // The API path and the TLS server name pick which cluster answers behind one host and port, so a copy
   // differing in either reaches another cluster; a broker's path prefix, the same field, picks the broker the same way.
   // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.

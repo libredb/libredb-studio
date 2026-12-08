@@ -5,7 +5,7 @@
  * (the address row, the login row and the API-key pair) placed by rule rather than by engine.
  */
 import { describe, expect, test } from "bun:test";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
+import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
 import {
   BODY_CONNECTION_FIELDS,
   CONNECTION_FIELD_DESCRIPTORS,
@@ -14,6 +14,7 @@ import {
   initialFieldValues,
   savedFieldValue,
   savedFieldValues,
+  savedValueBy,
 } from "@/lib/db/connection-fields";
 import { composeConnection, type ConnectionSource } from "@/lib/db/connection-compose";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
@@ -100,7 +101,7 @@ describe("what a field's descriptor says about its value", () => {
     expect(([...BODY_CONNECTION_FIELDS] as string[]).sort()).toEqual(body);
   });
 
-  test("starts every drawn field empty, since a select's start is the engine's (connectionFieldStarts)", () => {
+  test("starts every drawn field empty, since no core field is a select and a declared field starts from its engine's declaration", () => {
     const initial = initialFieldValues();
     for (const field of BODY_CONNECTION_FIELDS) {
       expect({ field, value: initial[field] }).toEqual({ field, value: "" });
@@ -108,13 +109,13 @@ describe("what a field's descriptor says about its value", () => {
   });
 
   test("reads the form's values as a save writes them, each field a save leaves out absent", () => {
-    const values = { ...initialFieldValues(), authSource: "", authMethod: "", region: " ", location: " eu " };
+    const values = { ...initialFieldValues(), authSource: "", schema: " ", warehouse: " wh " };
     expect(savedFieldValues(values)).toEqual({
       ...Object.fromEntries(
         BODY_CONNECTION_FIELDS.filter((field) => savedFieldValue(field, "") === "").map((field) => [field, ""]),
       ),
-      region: " ",
-      location: "eu",
+      schema: " ",
+      warehouse: " wh ",
     });
     expect(savedFieldValues(values)).not.toHaveProperty("authSource");
   });
@@ -125,12 +126,12 @@ describe("what a field's descriptor says about its value", () => {
 
   test("saves an always-written field even when it is empty", () => {
     expect(savedFieldValue("user", "")).toBe("");
-    expect(savedFieldValue("authMethod", "pat")).toBe("pat");
+    expect(savedFieldValue("password", "")).toBe("");
   });
 
   test("saves a field written when not empty byte for byte, and nothing for an empty box", () => {
     expect(savedFieldValue("privateKey", "  {}\n")).toBe("  {}\n");
-    expect(savedFieldValue("region", "  ")).toBe("  ");
+    expect(savedFieldValue("schema", "  ")).toBe("  ");
     expect(savedFieldValue("privateKey", "")).toBeUndefined();
   });
 
@@ -139,9 +140,9 @@ describe("what a field's descriptor says about its value", () => {
     expect(savedFieldValue("warehouse", "   ")).toBeUndefined();
   });
 
-  test("saves a trimmed field trimmed, and nothing for a box of spaces", () => {
-    expect(savedFieldValue("location", " EU ")).toBe("EU");
-    expect(savedFieldValue("location", "  ")).toBeUndefined();
+  test("saves under the trimmed rule, which only a declared field states since no core field takes it, trimmed, and nothing for a box of spaces", () => {
+    expect(savedValueBy("trimmed", " EU ")).toBe("EU");
+    expect(savedValueBy("trimmed", "  ")).toBeUndefined();
   });
 });
 
@@ -164,11 +165,6 @@ describe("the connection form layout", () => {
     ]);
   });
 
-  test("keeps a select the engine declares before the login fields ahead of the login row", () => {
-    const layout = connectionFormLayout(spec(["host", "port", "authMethod", "user", "password"]), {});
-    expect(layout.body.map(word)).toEqual(["address", "authMethod", "login(user,password)"]);
-  });
-
   test("draws the login row, empty, after the address row of an engine that takes no credential", () => {
     expect(connectionFormLayout(spec(["host", "port", "database"]), {}).body.map(word)).toEqual([
       "address",
@@ -187,13 +183,13 @@ describe("the connection form layout", () => {
 
   test("draws an engine's fields in its declared dialog order where it has one", () => {
     // The field list keeps another order, the one the VS Code extension prompts in.
-    const ordered = spec(["database", "schema", "password", "location"], {
-      dialogOrder: ["password", "database", "location", "schema"],
+    const ordered = spec(["database", "schema", "password", "warehouse"], {
+      dialogOrder: ["password", "database", "warehouse", "schema"],
     });
     expect(connectionFormLayout(ordered, {}).body.map(word)).toEqual([
       "login(password)",
       "database",
-      "location",
+      "warehouse",
       "schema",
     ]);
   });
@@ -204,31 +200,10 @@ describe("the connection form layout", () => {
   });
 
   test("draws a field the engine shows under a condition at its own place, outside the login row", () => {
-    // A sign-in select whose key pair, its declared absent value, shows the key and its passphrase, and whose access
-    // token shows the password box.
-    const signin = spec(
-      [
-        "host",
-        "user",
-        "authMethod",
-        "privateKey",
-        "privateKeyPassphrase",
-        "password",
-        "warehouse",
-        "database",
-        "schema",
-        "role",
-      ],
-      {
-        fieldShownWhen: {
-          privateKey: { field: "authMethod", equals: "keypair" },
-          privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
-          password: { field: "authMethod", equals: "pat" },
-        },
-        fieldDefaults: { authMethod: "keypair" },
-      },
-    );
-    const body = (values: Partial<Record<ConnectionField, string>> = {}) =>
+    // Snowflake's sign-in select, a field its package declares for itself, whose key pair, its declared absent value,
+    // shows the key and its passphrase, and whose access token shows the password box.
+    const signin = engineConnectionForm(publishedClientCatalog(), "snowflake");
+    const body = (values: Partial<Record<DialogField, string>> = {}) =>
       connectionFormLayout(signin, values).body.map(word);
     expect(body()).toEqual([
       "address",

@@ -995,9 +995,8 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * Over-keying is deliberately the safe direction. A miss costs ONE catalog read, because
  * a plan run captures its own inventory when the hold has nothing for it; a false hit
  * costs a confident answer about a database nobody looked at. So the user fields are in
- * here too, since a least-privilege user sees a different catalog, and so are the role
- * and the sign-in method, while the password is not: rotating a credential does not
- * change which database this is.
+ * here too, since a least-privilege user sees a different catalog, and so is the role,
+ * while the password is not: rotating a credential does not change which database this is.
  *
  * Hashed rather than concatenated because `connectionString` can carry a password, and a
  * process-lifetime map should not hold one as a key.
@@ -1005,9 +1004,11 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * A field the connection's engine declares for itself is in here where its declaration says another value of it is
  * another catalog: `declaredFields` is the engine record's `connection.agentIdentityFields` (src/lib/db/server-catalog.ts),
  * which holds no field Studio stores as secret. Each that holds a truthy value is a tagged `<name>=<value>` part, in
- * declaration order, after the tunnel and before the role, the sign-in method and the location: the place core framed
- * an engine's own port field in before its engine declared it, so an identity a run stored keeps its bytes when the
- * field moves into its engine's declaration, a follow-up does not read its connection as re-pointed.
+ * declaration order, after the tunnel and before the role: the place core framed an engine's own port field in before
+ * its engine declared it, so an identity a run stored keeps its bytes when that field moved into its engine's
+ * declaration, a follow-up does not read its connection as re-pointed. The two fields core framed tagged after the role
+ * until their engines declared them (#3309) are framed here too, so a connection holding a role beside one of them is
+ * re-pointed once.
  */
 export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
@@ -1045,8 +1046,6 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         // `warehouse` is deliberately absent: it picks compute, not the catalog. Every warehouse of a tenant reads
         // the same databases and tables, so a held inventory stays true across them; the provider cache key frames it
         // instead, where it decides which servers a request reaches.
-        // `region` is deliberately absent: it is the scope a request is signed for, not the catalog; a wrong region
-        // is refused rather than answered with other objects.
         // The API path and the TLS server name pick which server answers behind one host and port, so either names
         // another catalog; an engine that reads the API path as a path prefix picks its server the same way. The
         // namespace list is deliberately absent: it changes what the tree draws, not which server this is.
@@ -1072,15 +1071,9 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         // Each field the engine declares for the agent identity, only when set and tagged, in the place core framed
         // an engine's own port field in before its engine declared it, so an identity a run stored keeps its bytes.
         ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
-        // The role and the sign-in method, tagged and only when set, so no connection that has neither moves: a
-        // role sees another catalog, and a method signs in as another principal. A private key and its passphrase are
-        // excluded on the password rule.
+        // The role, tagged and only when set, so no connection without one moves: a role sees another catalog. A
+        // private key and its passphrase are excluded on the password rule.
         ...(connection.role ? [`role=${connection.role}`] : []),
-        ...(connection.authMethod ? [`authMethod=${connection.authMethod}`] : []),
-        // The location decides where a job runs and which regional datasets answer, so a moved location is
-        // another catalog view; the provider cache key frames it too. Tagged and only when set, so no connection
-        // without one moves.
-        ...(connection.location ? [`location=${connection.location}`] : []),
       ]),
     )
     .digest("hex");

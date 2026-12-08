@@ -257,8 +257,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
     ["warehouse", { ...base, warehouse: "analytics" }, { ...base, warehouse: "etl" }],
-    ["location", { ...base, location: "EU" }, { ...base, location: "US" }],
-    ["region", { ...base, region: "eu-central-1" }, { ...base, region: "us-east-1" }],
     ["namespaces", { ...base, namespaces: "shop" }, { ...base, namespaces: "web" }],
     [
       "agentReadRoots",
@@ -272,7 +270,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
       { ...base, agentReadRoots: ["nsu=urn:p;s=A\u0000B"] },
     ],
     ["role", { ...base, role: "STUDIO_RO" }, { ...base, role: "STUDIO_RW" }],
-    ["authMethod", { ...base, authMethod: "keypair" }, { ...base, authMethod: "pat" }],
     ["managed", { ...base, managed: true }, base],
     [
       "sshTunnel.authMethod",
@@ -293,9 +290,46 @@ describe("providerCacheKey frames every public field that decides who a connecti
   test("an absent authSource and a named one answer different keys", async () => {
     expect(await providerCacheKey({ ...base, authSource: "admin" })).not.toBe(await providerCacheKey(base));
   });
+});
 
-  test("an empty region and an absent one answer the same key, because both mean us-east-1", async () => {
-    expect(await providerCacheKey({ ...base, region: "" })).toBe(await providerCacheKey(base));
+/**
+ * The three public fields core framed in fixed places until their engines declared them for themselves (#3309):
+ * Snowflake's sign-in method, BigQuery's location and S3's region. Each package declares its field with the cache key
+ * role, so each still moves its engine's key, framed among the declared fields, and its former fixed place keeps the
+ * empty text.
+ */
+describe("providerCacheKey frames the sign-in method, the location and the region their engines declare (#3309)", () => {
+  const MOVED = servingCommittedPackages("provider-snowflake", "provider-bigquery", "provider-s3");
+  const rows: [string, string, string, string][] = [
+    ["snowflake", "authMethod", "keypair", "pat"],
+    ["bigquery", "location", "EU", "US"],
+    ["s3", "region", "eu-central-1", "us-east-1"],
+  ];
+
+  test.each(rows)(
+    "%s's %s moves the key, and the record without it keys apart from both",
+    async (type, field, one, two) => {
+      const record = (value?: string) =>
+        ({ ...base, type, ...(value === undefined ? {} : { [field]: value }) }) as DatabaseConnection;
+      const keys = await inPlaceOfFileCatalog(MOVED, async () => {
+        expect(MOVED.engines.get(type)?.connection.cacheKeyFields).toContain(field);
+        return [
+          await providerCacheKey(record(one)),
+          await providerCacheKey(record(two)),
+          await providerCacheKey(record()),
+        ];
+      });
+      expect(new Set(keys).size).toBe(3);
+    },
+  );
+
+  test("an empty S3 region and an absent one answer the same key, because both mean us-east-1", async () => {
+    const s3 = { ...base, type: "s3" } as DatabaseConnection;
+    const [empty, absent] = await inPlaceOfFileCatalog(MOVED, async () => [
+      await providerCacheKey({ ...s3, region: "" } as DatabaseConnection),
+      await providerCacheKey(s3),
+    ]);
+    expect(empty).toBe(absent);
   });
 });
 

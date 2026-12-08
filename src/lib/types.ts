@@ -249,12 +249,6 @@ export interface DatabaseConnection {
    */
   warehouse?: string;
   /**
-   * The region every request is signed for, on an engine whose connection group declares it. What absent means,
-   * and how a server answers a request signed for another region, is the provider's rule. It names no credential
-   * and no address, and it is not a secret. Absent and empty are one value.
-   */
-  region?: string;
-  /**
    * A server path prefix every API request is sent under, on an engine whose connection group declares it, such as a
    * reverse proxy location; each provider applies its own rule for the segments it accepts before any request. It
    * picks which server answers behind one host and port, so it is part of the connection's identity. Absent and
@@ -273,17 +267,6 @@ export interface DatabaseConnection {
    * engine whose connection group declares it. Absent and empty mean Host, or the SSH tunnel's far end.
    */
   tlsServerName?: string;
-  /**
-   * Where the engine's jobs run (`EU`, `US`, `europe-west3`, ...), on an engine whose connection group declares it.
-   * What absent reads as is the provider's rule. Absent and empty are one value.
-   */
-  location?: string;
-  /**
-   * How the connection signs in, on an engine whose connection group declares it: `keypair` (a key-pair JWT signed
-   * with `privateKey`) or `pat` (a programmatic access token in `password`). Absent reads as `keypair`. Not the SSH
-   * tunnel's `sshTunnel.authMethod`, which is a field of another feature.
-   */
-  authMethod?: "keypair" | "pat";
   /**
    * The contents of a PEM private key, PKCS#8 or PKCS#1, encrypted or not, on an engine whose connection group
    * declares it: the key a key-pair JWT is signed with, or a device's SSH key (#1724), since both hold the same

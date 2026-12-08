@@ -23,7 +23,6 @@ import {
   type ConnectionField,
 } from "@/lib/db-ui-config";
 import {
-  connectionFieldStarts,
   type ConnectionFormSpec,
   declaredFieldStarts,
   dialogFieldDescriptor,
@@ -242,8 +241,8 @@ export const CONNECTION_FORM_DEFAULTS = {
   sshPassword: "",
   sshPrivateKey: "",
   sshPassphrase: "",
-  // Every core field the dialog's one renderer draws, as the empty box; choosing an engine starts its form from
-  // `connectionFieldStarts`. A leftover credential, context or choice would reach the next connection, another server,
+  // Every core field the dialog's one renderer draws, as the empty box, which is also where choosing an engine starts
+  // it. A leftover credential, context or choice would reach the next connection, another server,
   // as one nobody typed for it, so each is reset with the rest.
   ...initialFieldValues(),
 };
@@ -882,7 +881,6 @@ export function useConnectionForm({
       if (isBodyConnectionField(field)) setField(field, value);
       else setDeclaredValue(field, value);
       const config = formOf(forType);
-      const starts = connectionFieldStarts(config);
       const declaredStarts = declaredFieldStarts(config);
       for (const [shown, condition] of Object.entries(config.fieldShownWhen ?? {})) {
         if (condition === undefined || condition.field !== field || condition.equals === value) continue;
@@ -892,8 +890,6 @@ export function useConnectionForm({
           continue;
         }
         resetField(shown as keyof ConnectionFormDefaults);
-        // A select with no None choice goes back to its start rather than to an empty box it cannot draw.
-        if (isBodyConnectionField(shown) && starts[shown] !== "") setField(shown, starts[shown]);
       }
     },
     [setField, setDeclaredValue, resetField, formOf],
@@ -995,7 +991,7 @@ export function useConnectionForm({
       }
       // Every drawn field overwritten, not set only where the connection carries it: a connection that carries no
       // value for a field must show the field's start, or the previously edited connection's value is saved onto it.
-      const loaded = connectionFieldStarts(formOf(editConnection.type));
+      const loaded = initialFieldValues();
       for (const field of BODY_CONNECTION_FIELDS) loaded[field] = editConnection[field] ?? loaded[field];
       setFieldValues(loaded);
       setDeclaredValues(declaredValuesOf(formOf(editConnection.type), editConnection));
@@ -1084,8 +1080,8 @@ export function useConnectionForm({
    * The form emptied for another engine or server, so nothing typed for one is sent to another (SF-002): every
    * credential the server reads (password or token, private key and passphrase, API key pair, auth database, the
    * consent to a cleartext password), every engine-specific context field (user, database, schema, warehouse, role,
-   * sign-in method, connection string and the rest) and every field the engine declares for itself goes back to its
-   * default. Kept: what says nothing
+   * connection string and the rest) and every field the engine declares for itself, a sign-in method among them, goes
+   * back to its default. Kept: what says nothing
    * about the server (name, environment, query timeout, the read-only and no-scan choices, as `applyImported` keeps
    * them), the Host box as `nextHost` gives it, and the network path, the SSL / TLS panel and the SSH tunnel, which a
    * type switch has always kept (`buildConnection` sends them only to an engine that offers them) and whose secrets go
@@ -1094,7 +1090,7 @@ export function useConnectionForm({
   const startNewTarget = useCallback(
     (next: string, nextHost: string) => {
       for (const key of TARGET_SCOPED_FIELDS) resetField(key);
-      setFieldValues(connectionFieldStarts(formOf(next)));
+      setFieldValues(initialFieldValues());
       // Every declared field is typed for the server and the engine it was typed for.
       setDeclaredValues(declaredFieldStarts(formOf(next)));
       setType(next);
@@ -1662,7 +1658,7 @@ export function useConnectionForm({
       setSkipObjectScan(kept.skipObjectScan);
       setQueryTimeout(kept.queryTimeout);
       setPort(formOf(engine).defaultPort);
-      const imported = connectionFieldStarts(formOf(engine));
+      const imported = initialFieldValues();
       for (const [field, value] of entry.fields) {
         if (isBodyConnectionField(field)) {
           imported[field] = value;

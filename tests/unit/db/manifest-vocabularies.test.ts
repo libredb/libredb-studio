@@ -34,7 +34,6 @@ import type {
   ScriptFacts,
   ScriptUnit,
   SeedAgentCredentialForm,
-  SelectFieldName,
   SqlDialect,
   StatementRedaction,
   TypeFamilies,
@@ -129,13 +128,17 @@ describe("the vocabularies", () => {
     expect(enumOf("agentReading")).toEqual([...CURATED_OPERATION_KINDS]);
   });
 
-  test("the placeable fields are PLACEABLE_FIELDS and the select fields are those the descriptors draw as a select", () => {
+  test("the placeable fields are PLACEABLE_FIELDS, and the schema names no select field, since no core field is drawn as a select", () => {
     const selects = Object.entries(CONNECTION_FIELD_DESCRIPTORS)
       .filter(([, descriptor]) => descriptor.slot === "body" && descriptor.control.kind === "select")
       .map(([field]) => field);
 
     expect(sorted(enumOf("placeableFieldName"))).toEqual(sorted(PLACEABLE_FIELDS));
-    expect(sorted(enumOf("selectFieldName"))).toEqual(sorted(selects));
+    // A select is a field an engine declares for itself with a select control (#3309): the sign-in method, the last
+    // core select, is Snowflake's own.
+    expect(selects).toEqual([]);
+    expect(Object.hasOwn(SCHEMA.$defs, "selectFieldName")).toBe(false);
+    expect(Object.hasOwn(SCHEMA.$defs, "dialogSelectFieldName")).toBe(false);
   });
 
   test("the generated unions are Studio's own types", () => {
@@ -148,7 +151,6 @@ describe("the vocabularies", () => {
       Equal<ManifestCredentialWarning["kind"], CredentialWarning["kind"]>,
       Equal<JwtAccessClaim, Extract<CredentialWarning, { kind: "jwt" }>["access"][number]>,
       Equal<PlaceableFieldName, PlaceableField>,
-      Equal<SelectFieldName, "authMethod">,
       Equal<HashRule, HashGrammar>,
       Equal<BracketRule, BracketGrammar>,
       Equal<BlockCommentRule, BlockCommentGrammar>,
@@ -208,10 +210,9 @@ describe("the vocabularies", () => {
       true,
       true,
       true,
-      true,
     ];
 
-    expect<readonly boolean[]>(parity).toEqual(Array.from({ length: 34 }, () => true));
+    expect<readonly boolean[]>(parity).toEqual(Array.from({ length: 33 }, () => true));
     // The SDK names a statement language by its form, not Studio's list: every language of Studio's agent is a name
     // of that form, so a declaration may request each.
     const form = new RegExp(SCHEMA.$defs.statementLanguage?.pattern ?? "^$");
