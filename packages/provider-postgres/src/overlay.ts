@@ -1,8 +1,9 @@
 /**
- * PostgreSQL's agent overlay functions: the ten names its manifest states under `agent.overlay.dialect`, served in the
- * record's function table (`POSTGRES_FUNCTIONS`), which Studio calls from its own copy of the table to compose agent
- * mode's catalog reads, its table profile's shape tests, its statistics reading and its grounding capture, and to
- * retry a catalog read once on a server without the extension catalogs (`retryMatches`, `retryRewrite`). Ported from
+ * PostgreSQL's agent overlay functions: the ten names its manifest states under `agent.overlay.dialect` beside its plan
+ * reading's, which ./plan serves, all served in the record's function table (`POSTGRES_FUNCTIONS`), which Studio calls
+ * from its own copy of the table to compose agent mode's catalog reads, its table profile's shape tests, its statistics
+ * reading and its grounding capture, and to retry a catalog read once on a server without the extension catalogs
+ * (`retryMatches`, `retryRewrite`). Ported from
  * Studio's legacy overlay (src/lib/agent/languages/sql/engines/postgres.ts at 704cd08d5, whose retry was
  * `isMissingExtensionCatalogError` and `withoutExtensionOwnershipTest`) with its statements unchanged.
  *
@@ -46,6 +47,7 @@ import {
 } from "@libredb/provider-sdk/agent";
 import { discoveredConnection } from "./discovery";
 import { pasteReader } from "./paste";
+import { planStatement, renderPlan, summarisePlan } from "./plan";
 import { resourceConnection } from "./resource-discovery";
 import { postgresLiteral } from "./sql-writing";
 
@@ -579,8 +581,8 @@ export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
 
 /**
  * The record's function table: postgres's ten overlay functions, its export's typed literal (./sql-writing), its paste
- * reader (`paste.ts`), its container discovery function (`discovery.ts`) and its resource discovery function
- * (`resource-discovery.ts`), under the names its manifest states.
+ * reader (`paste.ts`), its container discovery function (`discovery.ts`), its resource discovery function
+ * (`resource-discovery.ts`) and its three plan functions (./plan), under the names its manifest states.
  */
 export const POSTGRES_FUNCTIONS = {
   postgres: {
@@ -598,5 +600,8 @@ export const POSTGRES_FUNCTIONS = {
     pasteReader,
     discoveredConnection,
     resourceConnection,
+    planStatement,
+    renderPlan,
+    summarisePlan,
   },
 };

@@ -168,6 +168,10 @@
               "kind": "prefix",
               "prefix": "EXPLAIN (FORMAT JSON)"
             },
+            "planReading": {
+              "summarise": "summarisePlan",
+              "costed": true
+            },
             "profileComposition": {
               "shapeTests": {
                 "email": "emailShapeTest",
@@ -228,6 +232,11 @@
           "postgres-text-analyze",
           "postgres-text"
         ],
+        "plan": {
+          "statement": "planStatement",
+          "render": "renderPlan",
+          "background": true
+        },
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
