@@ -236,6 +236,54 @@
       "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
     },
     {
+      "token": "STORAGE_POSTGRES_SCHEMA",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "GOVERNANCE_POSTGRES_SCHEMA",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "GOVERNANCE_SOURCE",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "@workflow/world-postgres",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the npm package of the workflow runtime's PostgreSQL world, which holds Studio's own run state"
+    },
+    {
       "token": "better-sqlite3",
       "words": [
         "postgres",
@@ -893,6 +941,40 @@
         "postgres"
       ],
       "reason": "a STORAGE_PROVIDER value naming the storage backend, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": ".env.example",
+      "line": "# \"sqlite\"          = SQLite file on server (persistent, single-node)",
+      "words": [
+        "sqlite"
+      ],
+      "reason": "a value of STORAGE_PROVIDER, the backend of Studio's own storage, not the engine"
+    },
+    {
+      "file": ".env.example",
+      "line": "# \"postgres\"        = PostgreSQL database (persistent, multi-node, enterprise)",
+      "words": [
+        "postgres",
+        "postgresql"
+      ],
+      "reason": "a value of STORAGE_PROVIDER, the backend of Studio's own storage, not the engine"
+    },
+    {
+      "file": ".env.example",
+      "line": "# unset or empty, and then nothing below is read. \"postgres\" switches it on.",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the value of GOVERNANCE_SOURCE that selects Studio's own governance store, not the engine"
+    },
+    {
+      "file": ".env.example",
+      "line": "# The governance source, as a postgresql:// or postgres:// URL for Studio's own",
+      "words": [
+        "postgresql",
+        "postgres"
+      ],
+      "reason": "the URL schemes of Studio's own governance source, not the engine"
     }
   ],
   "jsonMembers": [
