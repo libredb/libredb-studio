@@ -43,7 +43,7 @@ function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
 
 /**
  * Whether the browser is served `record`'s SQL text: the record states SQL text and its grant says a register row
- * reviewed the grammar it declares (docs/providers/CONTRACT.md, clause C-116). The one reading of it: the client
+ * reviewed the grammar it declares. The one reading of it: the client
  * catalog serves the text exactly here (`clientSqlTextOf`), and a record's capabilities withhold Format from an SQL
  * engine exactly where it does not hold (`recordCapabilities` in src/lib/db/client-capabilities.ts), since the browser
  * names the formatter's language from that text.

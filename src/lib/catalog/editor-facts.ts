@@ -4,18 +4,17 @@
  * type: the tab type an engine's tabs open under, the Monaco language a tab type renders in, the accent an agent
  * answer's statement block takes in a Monaco language, the execution UI (the rolled-back notice's commit keyword
  * and the consent card's deadline), and how the engine's plan is asked and when (`planOfferOf`). Query history's mask is the dialect row of the same entry
- * (`historyMaskOf` in src/lib/history-mask.ts). The server composes each entry from its package's declaration
- * (docs/providers/CONTRACT.md, clauses S-23, M-50 and C-116).
+ * (`historyMaskOf` in src/lib/history-mask.ts). The server composes each entry from its package's declaration.
  *
  * No reader of the entry's explain format is here: a provider may answer a connection's explain format per connection
  * (some engines measure theirs at connect), so the editor keeps reading the
- * connection's own answer from provider-meta (clause M-49), which for a package engine is its entry's value. How the
+ * connection's own answer from provider-meta, which for a package engine is its entry's value. How the
  * plan is asked is the engine's, not the connection's, so it is read from the entry. The
  * dialect row's four offers and the editor language registry's stated facts are read from the generated records still,
  * and move onto the entry in a later change.
  *
- * The tab type is the engine's dialect name or its query language's tab type, text a package may name
- * (docs/providers/CONTRACT.md, clause M-50), and `QueryTab["type"]` is text, so it is read as the entry states it. The
+ * The tab type is the engine's dialect name or its query language's tab type, text a package may name,
+ * and `QueryTab["type"]` is text, so it is read as the entry states it. The
  * Monaco id is typed as the published `EditorLanguage`, and is a member: admission holds a package's Monaco id to the
  * names Studio holds, unless the package states that language's console or tokenizer as data under an id the installed
  * editor does not register itself (src/lib/provider-host/held-names.ts), the composer refuses a package whose dialect,
@@ -107,7 +106,7 @@ export function tabTypeOf(engine: ClientEngine | null): QueryTab["type"] {
  * lookup, so `"constructor"` is a type no engine states.
  *
  * @throws {Error} For a catalog in which two engines state two Monaco ids for one tab type: a host defect, which the
- * server's composition refuses (clause C-106's set rules).
+ * server's composition refuses by its set rules (`catalogConflicts` in src/lib/db/server-catalog-compose.ts).
  */
 export function editorLanguageOfTabType(catalog: EditorFactsCatalog, type: unknown): EditorLanguage {
   const monacoId = typeof type === "string" ? indexOf(catalog).monacoIdOfTabType.get(type) : undefined;
