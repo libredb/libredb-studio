@@ -42,6 +42,42 @@
           "apiKeyId",
           "apiKeySecret"
         ],
+        "declaredFields": [
+          {
+            "name": "apiKeyId",
+            "class": "secret",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unfilled",
+                "monospace": true
+              },
+              "save": "nonEmpty",
+              "icon": "key"
+            }
+          },
+          {
+            "name": "apiKeySecret",
+            "class": "secret",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "verbatim",
+                "monospace": true
+              },
+              "save": "nonEmpty",
+              "icon": "shield"
+            }
+          }
+        ],
         "defaults": {
           "port": 9200
         },
@@ -71,6 +107,34 @@
           "supersededBy": [
             "apiKeyId",
             "apiKeySecret"
+          ]
+        },
+        "dialog": {
+          "labels": [
+            {
+              "field": "apiKeyId",
+              "text": "API Key ID"
+            },
+            {
+              "field": "apiKeySecret",
+              "text": "API Key Secret"
+            }
+          ],
+          "hints": [
+            {
+              "field": "apiKeySecret",
+              "text": "Kibana shows this pair under the key's \"Beats\" or \"Logstash\" format. Preferred over username/password when both are set; leave either half empty to fall back to them."
+            }
+          ],
+          "placeholders": [
+            {
+              "field": "apiKeyId",
+              "text": "EWkMhKACjF5eHMlg6Car"
+            },
+            {
+              "field": "apiKeySecret",
+              "text": "***"
+            }
           ]
         }
       },

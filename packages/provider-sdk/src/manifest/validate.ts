@@ -91,6 +91,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "compatibility-endpoint-untested",
   "refused-field-declared",
   "refused-field-duplicate",
+  "refused-field-reserved",
+  "superseding-field-undeclared",
   "seed-only-field-undeclared",
   "host-path-field-undeclared",
   "host-path-field-secret",
@@ -106,8 +108,11 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "declared-secret-cache-key",
   "declared-secret-fingerprint",
   "declared-secret-agent-identity",
+  "declared-cosmetic-class",
+  "declared-cosmetic-framed",
+  "declared-advanced-control",
+  "declared-advanced-icon",
   "dialog-entry-duplicate",
-  "placement-missing",
   "options-missing",
   "options-not-select",
   "option-value-duplicate",
@@ -589,14 +594,12 @@ function withDefaultsStated(schema: readonly SchemaRefusal[], stated: readonly S
 
 /**
  * The vocabularies of the schema the rules read: the contract's connection field names, the members of a stored
- * connection that are no field, the placeable and select field names, the generic fence tags, the kinds of a bare type
- * family in the schema's order, and the TLS modes in the schema's order.
+ * connection that are no field, the generic fence tags, the kinds of a bare type family in
+ * the schema's order, and the TLS modes in the schema's order.
  */
 interface FieldVocabularies {
   readonly fieldNames: ReadonlySet<string>;
   readonly recordMembers: ReadonlySet<string>;
-  readonly placeable: ReadonlySet<string>;
-  readonly select: ReadonlySet<string>;
   readonly genericFenceTags: ReadonlySet<string>;
   /** The inferred kinds of a bare type family, in the order of the schema's `typeFamilies`. */
   readonly typeFamilyKinds: readonly (keyof TypeFamilies)[];
@@ -606,9 +609,9 @@ interface FieldVocabularies {
 
 /**
  * The rules of an engine's connection dialog the schema cannot state, at pointers under `at`. Every entry names a field
- * the engine takes, once per list. Every placeable and every select field the engine takes has its placement and its
- * choices, a select field being one of the contract's or a field the engine declares for itself with a select control,
- * only a select field has choices, and no two choices of a field share a value. A condition reads a field with no
+ * the engine takes, once per list. Every select field the engine takes has its choices, a select field being a field
+ * the engine declares for itself with a select control, only a select field has
+ * choices, and no two choices of a field share a value. A condition reads a field with no
  * condition of its own, and on a field with choices names one of them. An absent value is for a field a condition reads
  * and, where the field has choices, is one of them; every select field a condition reads has one. Where an entry is
  * repeated, the first is the one the other rules read.
@@ -622,7 +625,6 @@ function dialogRuleRefusals(
   // A dialog leaves out each list it has no entry for, its conditions where it draws every field, its order where it
   // keeps its own, and is itself left out where it states none of them.
   const { dialog } = connection;
-  const placement = dialog?.placement ?? absentReading("engines[].connection.dialog.placement");
   const options = dialog?.options ?? absentReading("engines[].connection.dialog.options");
   const shownWhen = dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen");
   const absentValues = dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues");
@@ -633,12 +635,11 @@ function dialogRuleRefusals(
       .filter((entry) => entry.dialog?.control.kind === "select")
       .map(({ name }) => name),
   );
-  const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
+  const isSelect = (field: string) => declaredSelects.has(field);
   const entryLists = [
     ["labels", dialog?.labels ?? absentReading("engines[].connection.dialog.labels")],
     ["hints", dialog?.hints ?? absentReading("engines[].connection.dialog.hints")],
     ["placeholders", dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders")],
-    ["placement", placement],
     ["options", options],
     ["shownWhen", shownWhen],
     ["absentValues", absentValues],
@@ -656,7 +657,6 @@ function dialogRuleRefusals(
     if (!fields.has(field)) refusals.push(schemaRefusal("field-undeclared", `${base}/order/${index}`));
   });
 
-  const placed = new Set<string>(placement.map((entry) => entry.field));
   const choicesOf = new Map<string, ReadonlySet<string>>();
   options.forEach((entry, index) => {
     const values = new Set<string>();
@@ -672,9 +672,6 @@ function dialogRuleRefusals(
     }
   });
   connection.fields.forEach((field, index) => {
-    if (vocabularies.placeable.has(field) && !placed.has(field)) {
-      refusals.push(schemaRefusal("placement-missing", `${at}/connection/fields/${index}`));
-    }
     if (isSelect(field) && !choicesOf.has(field)) {
       refusals.push(schemaRefusal("options-missing", `${at}/connection/fields/${index}`));
     }
@@ -1869,15 +1866,15 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
  * field: Studio writes a name the server session listed into the field, so a field that picks the server or carries a
  * credential would let a listing redirect the session.
  */
-const SERVER_LEVEL_VOCABULARY_FIELDS: readonly string[] = Object.freeze(["database", "serviceName"]);
+const SERVER_LEVEL_VOCABULARY_FIELDS: readonly string[] = Object.freeze(["database"]);
 
 /**
  * The rules of an engine that states `connection.serverLevel`, whose connection that leaves the level's field empty
  * and names no connection string reaches every database of the server: Studio lists the server's databases above the
  * levels the engine's model states, under the level's words, and sends each database's requests to a session opened
  * with that database in the level's field. So the connection takes the field, refused at the field as
- * `server-level-field-undeclared`; the field names a database on the server, `database` or `serviceName` of the
- * vocabulary or a field the engine declares as its agent identity and outside its server fingerprint, since a listed
+ * `server-level-field-undeclared`; the field names a database on the server, `database` of the vocabulary or a field
+ * the engine declares as its agent identity and outside its server fingerprint, since a listed
  * name is written into it and two databases' runs must not share one agent identity, refused at the field as
  * `server-level-field-role`; the model states no catalog level of its own, since Studio's database level goes above
  * it, refused at the levels as `server-level-catalog-declared`; the model states no key scan, which Studio never sends
@@ -3357,7 +3354,12 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
  * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides. For
  * the same reason a field declared secret states that neither the server fingerprint (`declared-secret-fingerprint`)
  * nor the agent's connection identity (`declared-secret-agent-identity`) frames it: Studio frames no field it stores as
- * secret in either, since the fingerprint leaves the server and the identity is stored.
+ * secret in either, since the fingerprint leaves the server and the identity is stored. A cosmetic field, one whose
+ * other value changes only how the connection is presented, is declared public (`declared-cosmetic-class`), since a
+ * field stored as identity or as secret decides which server or as whom, and neither the fingerprint nor the agent
+ * identity frames it (`declared-cosmetic-framed`), since another value of a framed field reaches another server or
+ * another catalog. A field drawn behind the Advanced accordion is drawn there as the smaller box with no icon, so it is
+ * a text box (`declared-advanced-control`) and names no icon (`declared-advanced-icon`).
  */
 function declaredFieldRefusals(
   connection: EngineDeclaration["connection"],
@@ -3387,6 +3389,21 @@ function declaredFieldRefusals(
       }
       if (declaredClass === "secret" && roles.agentIdentity) {
         refusals.push(schemaRefusal("declared-secret-agent-identity", `${entry}/agentIdentity`));
+      }
+      const cosmetic = roles.cosmetic ?? absentReading("engines[].connection.declaredFields[].cosmetic");
+      if (cosmetic && declaredClass !== "public") {
+        refusals.push(schemaRefusal("declared-cosmetic-class", `${entry}/cosmetic`));
+      }
+      if (cosmetic && (roles.fingerprint || roles.agentIdentity)) {
+        refusals.push(schemaRefusal("declared-cosmetic-framed", `${entry}/cosmetic`));
+      }
+      const advanced =
+        dialog !== null && (dialog.advanced ?? absentReading("engines[].connection.declaredFields[].dialog.advanced"));
+      if (advanced && dialog.control.kind !== "text") {
+        refusals.push(schemaRefusal("declared-advanced-control", `${entry}/dialog/advanced`));
+      }
+      if (advanced && dialog.icon !== undefined) {
+        refusals.push(schemaRefusal("declared-advanced-icon", `${entry}/dialog/advanced`));
       }
       const pointer = `${entry}/name`;
       const reserved =
@@ -3419,8 +3436,25 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (fields.has(field)) refusals.push(schemaRefusal("refused-field-declared", pointer));
     if (refusedSeen.has(field)) refusals.push(schemaRefusal("refused-field-duplicate", pointer));
     refusedSeen.add(field);
+    // A refused name outside the contract's vocabulary is of the declared field form, and like a declared name it is
+    // no member core reads itself.
+    const reserved = vocabularies.recordMembers.has(field) || PROTOTYPE_NAMES.includes(field);
+    if (!vocabularies.fieldNames.has(field) && reserved) {
+      refusals.push(schemaRefusal("refused-field-reserved", pointer));
+    }
   });
   const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
+  // A field superseding the agent credential outside the contract's vocabulary is of the declared field form, and is a
+  // field the engine declares for itself, the only other field its provider can sign in with.
+  (connection.agentCredential ?? absentReading("engines[].connection.agentCredential"))?.supersededBy.forEach(
+    (field, index) => {
+      if (!vocabularies.fieldNames.has(field) && !declaredFields.some(({ name }) => name === field)) {
+        refusals.push(
+          schemaRefusal("superseding-field-undeclared", `${at}/connection/agentCredential/supersededBy/${index}`),
+        );
+      }
+    },
+  );
   const operatorOnly = new Set<string>(declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name));
   (connection.seedOnly ?? absentReading("engines[].connection.seedOnly"))?.fields.forEach((field, index) => {
     if (!fields.has(field) && !operatorOnly.has(field)) {
@@ -4050,8 +4084,6 @@ interface ServedSchema {
   readonly $defs: {
     readonly fieldName: { readonly enum: readonly string[] };
     readonly connectionRecordMember: { readonly enum: readonly string[] };
-    readonly placeableFieldName: { readonly enum: readonly string[] };
-    readonly selectFieldName: { readonly enum: readonly string[] };
     readonly genericFenceTag: { readonly enum: readonly string[] };
     readonly typeFamilies: { readonly properties: Readonly<Record<keyof TypeFamilies, unknown>> };
     readonly tlsMode: { readonly enum: readonly TlsMode[] };
@@ -4081,8 +4113,6 @@ export function compileManifestValidator(schemaBytes: Uint8Array): ManifestValid
   const vocabularies: FieldVocabularies = {
     fieldNames: new Set(schema.$defs.fieldName.enum),
     recordMembers: new Set(schema.$defs.connectionRecordMember.enum),
-    placeable: new Set(schema.$defs.placeableFieldName.enum),
-    select: new Set(schema.$defs.selectFieldName.enum),
     genericFenceTags: new Set(schema.$defs.genericFenceTag.enum),
     typeFamilyKinds: Object.keys(schema.$defs.typeFamilies.properties) as (keyof TypeFamilies)[],
     tlsModes: schema.$defs.tlsMode.enum,
@@ -4160,6 +4190,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The refused field at ${at} is also one of the engine's connection fields.`;
     case "refused-field-duplicate":
       return `The refused field at ${at} is already refused by an earlier entry.`;
+    case "refused-field-reserved":
+      return `The refused field at ${at} names a member core reads itself: a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
+    case "superseding-field-undeclared":
+      return `The superseding field at ${at} is neither a field of the contract's closed vocabulary nor a field the engine declares for itself.`;
     case "seed-only-field-undeclared":
       return `The seed-only field at ${at} is neither one of the engine's connection fields nor a field the engine declares with no dialog.`;
     case "host-path-field-undeclared":
@@ -4190,10 +4224,16 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declared field at ${at} is declared secret and states that the server fingerprint frames it, but Studio frames no field it stores as secret in the fingerprint.`;
     case "declared-secret-agent-identity":
       return `The declared field at ${at} is declared secret and states that the agent's connection identity frames it, but Studio frames no field it stores as secret in the agent identity.`;
+    case "declared-cosmetic-class":
+      return `The declared field at ${at} is cosmetic but not declared public: a field Studio stores as identity or as secret decides which server a connection reaches or as whom.`;
+    case "declared-cosmetic-framed":
+      return `The declared field at ${at} is cosmetic and states that the server fingerprint or the agent's connection identity frames it, but another value of a framed field reaches another server or another catalog.`;
+    case "declared-advanced-control":
+      return `The declared field at ${at} is drawn behind Advanced but is not a text box: the Advanced accordion draws only the smaller text box.`;
+    case "declared-advanced-icon":
+      return `The declared field at ${at} is drawn behind Advanced and names an icon, but the Advanced accordion draws its boxes with no icon.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
-    case "placement-missing":
-      return `The placeable field at ${at} has no placement in the engine's connection dialog.`;
     case "options-missing":
       return `The select field at ${at} has no choices in the engine's connection dialog.`;
     case "options-not-select":
@@ -4537,7 +4577,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "server-level-field-undeclared":
       return `The server level's field at ${at} is not one of the fields the engine's connection takes, and Studio sets that field to each database's name on the database's session.`;
     case "server-level-field-role":
-      return `The server level's field at ${at} is not one that names a database on the server: database or serviceName of the contract's vocabulary, or a field the engine declares as its agent identity and outside its server fingerprint.`;
+      return `The server level's field at ${at} is not one that names a database on the server: database of the contract's vocabulary, or a field the engine declares as its agent identity and outside its server fingerprint.`;
     case "server-level-model-unstated":
       return `The server level at ${at} is stated for an engine that states no object model, or whose package does not offer objects.tree, the call that lists the server's databases.`;
     case "server-level-catalog-declared":

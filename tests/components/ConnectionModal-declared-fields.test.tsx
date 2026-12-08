@@ -7,7 +7,7 @@ import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import type { DatabaseConnection } from "@/lib/types";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { DECLARING_ENGINE_NAME, declaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
 /**
@@ -114,5 +114,30 @@ describe("ConnectionModal: a field an engine declares for itself", () => {
       record?.viewNote,
       "planNote" in (record ?? {}),
     ]).toEqual(["eu", phrase, "a -> b", "a view", false]);
+  });
+});
+
+describe("ConnectionModal: Elasticsearch's API key pair, which its package declares secret (#3309)", () => {
+  test("the pair is drawn as two rows, one under the other, both masked, with the Kibana sentence under the second (A8, A9)", () => {
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: defaultClientCatalog() });
+    fireEvent.click(screen.getByRole("button", { name: "Elasticsearch" }));
+    const id = element<HTMLInputElement>("apiKeyId");
+    const secret = element<HTMLInputElement>("apiKeySecret");
+    // Studio stores both halves as secret, so both boxes are masked, the key id too, which the base drew in the clear.
+    expect([id.type, secret.type]).toEqual(["password", "password"]);
+    expect([id.placeholder, secret.placeholder]).toEqual(["EWkMhKACjF5eHMlg6Car", "***"]);
+    // No row holds both boxes side by side: the closest element holding both is the form body, which holds the Host
+    // box too.
+    let common: HTMLElement | null = id.parentElement;
+    while (common !== null && !common.contains(secret)) common = common.parentElement;
+    expect(common?.contains(element("host"))).toBe(true);
+    expect(id.compareDocumentPosition(secret) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The sentence the pair's row carried is the second box's declared hint, drawn once.
+    const hint = element("apiKeySecret-hint");
+    expect(hint.textContent).toBe(
+      'Kibana shows this pair under the key\'s "Beats" or "Logstash" format. Preferred over username/password when both are set; leave either half empty to fall back to them.',
+    );
+    expect(secret.getAttribute("aria-describedby")).toBe("apiKeySecret-hint");
+    expect(screen.getAllByText(/Kibana shows this pair/)).toHaveLength(1);
   });
 });

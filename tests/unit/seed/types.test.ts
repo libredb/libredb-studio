@@ -645,10 +645,22 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
             "acme-seedmethod",
             admittedManifest("acmeseedmethod", (engine) => {
               withSaslMechanismField(engine);
+              // A sign-in select the engine declares for itself and resolves, as Snowflake's package declares its
+              // sign-in method (#3309): no core field is a select.
               engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
-              delete engine.connection.declaredFields;
+              engine.connection.declaredFields = [
+                {
+                  name: "authMethod",
+                  class: "public",
+                  cacheKey: true,
+                  resolvable: true,
+                  fingerprint: false,
+                  agentIdentity: true,
+                  dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "key" },
+                },
+              ];
               const dialog = engine.connection.dialog as Partial<Record<string, unknown>>;
-              delete dialog.labels;
+              dialog.labels = [{ field: "authMethod", text: "Sign-in" }];
               delete dialog.hints;
               dialog.options = [{ field: "authMethod", choices }];
             }),
@@ -1363,36 +1375,29 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
-  // Held on PostgreSQL's record crafted so it declares the API key pair among its connection fields and its agent
-  // credential grant names the pair as fields its provider signs in with in preference to a user and password, as
-  // Elasticsearch's package states for its own.
+  // Held on Elasticsearch's package, which declares the API key pair for itself and names both halves as fields its
+  // provider signs in with in preference to a user and password (#3309).
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
-    const superseding = withEngineRecord(SERVING_POSTGRES, "postgres", (engine) => ({
-      ...engine,
-      connection: Object.freeze({
-        ...engine.connection,
-        fields: Object.freeze([...engine.connection.fields, "apiKeyId", "apiKeySecret"]),
-      }),
-      grants: Object.freeze({
-        ...engine.grants,
-        agentCredential: Object.freeze({
-          form: "pair",
-          supersededBy: Object.freeze(["apiKeyId", "apiKeySecret"] as const),
-        }),
-      }),
-    })) as ServerCatalog;
-    const pair = { agentUser: "agent", agentPassword: "${MYSQL_AGENT_PASSWORD}" };
-    installedWhile(superseding, () => {
-      expect(issues("postgres", { ...pair, apiKeyId: "${PG_API_KEY_ID}" })).toEqual([
+    const search = servingCommittedPackages("provider-elasticsearch");
+    expect(search.engines.get("elasticsearch")?.grants.agentCredential?.supersededBy).toEqual([
+      "apiKeyId",
+      "apiKeySecret",
+    ]);
+    const pair = {
+      agentUser: "agent",
+      agentPassword: "${ES_AGENT_PASSWORD}",
+    };
+    installedWhile(search, () => {
+      expect(issues("elasticsearch", { ...pair, apiKeyId: "${ES_API_KEY_ID}" })).toEqual([
         [
           "agentUser",
-          'Seed connection "store" sets an agent credential beside apiKeyId, which the postgres provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
+          'Seed connection "store" sets an agent credential beside apiKeyId, which the elasticsearch provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
         ],
       ]);
-      expect(issues("postgres", { ...pair, apiKeySecret: "${PG_API_KEY_SECRET}" })[0]?.[1]).toContain(
+      expect(issues("elasticsearch", { ...pair, apiKeySecret: "${ES_API_KEY_SECRET}" })[0]?.[1]).toContain(
         "beside apiKeySecret,",
       );
-      expect(issues("postgres", pair)).toEqual([]);
+      expect(issues("elasticsearch", pair)).toEqual([]);
     });
   });
 
@@ -1574,6 +1579,18 @@ describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () =
     ]);
     expect(JSON.stringify(result.data.unavailable)).not.toContain("CANARY");
     expect(JSON.stringify(result.data.unavailable)).not.toContain("acme.example");
+  });
+
+  // Elasticsearch's API key pair (#3309), on an entry whose engine no installed package serves: neither half is
+  // validated, resolved or kept, whichever classifies the pair once its package is served.
+  it("strips an API key pair from an entry whose engine no installed package serves, unread", () => {
+    const pair = { apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() };
+    const logs = { id: "logs", name: "Logs", type: "elasticsearch", host: "logs.internal", ...pair, roles: ["*"] };
+    const result = parse([logs, pg]);
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.data.connections.map((conn) => conn.id)).toEqual(["pg"]);
+    expect(result.data.unavailable).toEqual([{ id: "logs", name: "Logs", type: "elasticsearch", roles: ["*"] }]);
+    for (const value of Object.values(pair)) expect(JSON.stringify(result.data)).not.toContain(value);
   });
 
   it("carries the envelope's optional fields when the entry sets them", () => {
@@ -1966,15 +1983,19 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
   });
 
   it("a reference is left to resolution only in a field the resolver resolves, and every value is judged whole in literal mode", () => {
-    install("acmeseedliteral", (engine) => {
-      withFieldRules(engine);
-      engine.connection.fields = [...(engine.connection.fields as string[]), "serviceName"];
-      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
-      (engine.connection.fieldRules as unknown[]).push({
-        field: "serviceName",
-        format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
-      });
-    });
+    install(
+      "acmeseedliteral",
+      (engine) => {
+        withFieldRules(engine);
+        // A field the engine declares for itself that the resolver does not resolve, as Oracle's service name is.
+        withDeclaredFields([{ name: "serviceName", class: "identity", cacheKey: false }])(engine);
+        (engine.connection.fieldRules as unknown[]).push({
+          field: "serviceName",
+          format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
+        });
+      },
+      { connectionFieldClasses: [{ field: "serviceName", class: "identity" }] },
+    );
     const entry = {
       id: "acme",
       name: "Acme",
@@ -1987,8 +2008,8 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       "connections.0.serviceName",
       'Seed connection "acme": serviceName is refused: Service name is lowercase letters.',
     ];
-    // serviceName is not a field the resolver resolves (RESOLVABLE_FIELDS in src/lib/seed/credential-resolver.ts), so
-    // reference text there is the literal value the package receives, judged whole as any other literal.
+    // serviceName is not a field the resolver resolves (its declaration leaves `resolvable` out), so reference text
+    // there is the literal value the package receives, judged whole as any other literal.
     expect(issues([{ ...entry, serviceName: "${ACME_SERVICE}" }])).toEqual([serviceNameRefusal]);
     expect(issues([{ ...entry, serviceName: "${vault:secret/acme#service}" }])).toEqual([serviceNameRefusal]);
     expect(issues([{ ...entry, serviceName: "acme" }])).toEqual([]);

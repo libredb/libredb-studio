@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-one identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the seventeen identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -105,16 +105,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   group: "public",
   ssl: "nested",
   sshTunnel: "nested",
-  serviceName: "identity",
-  instanceName: "identity",
-  // A data-centre NAME (`datacenter1`), which the server publishes itself in
-  // `system.local.data_center` and prints in the driver's own error message when it
-  // is wrong. Nothing about it is a credential.
-  localDataCenter: "public",
-  // A DATABASE NAME (`admin`), not a credential. The password that authenticates
-  // against it is the secret, and it is classified above. Identity: it is the database the
-  // principal lives in, so another value names another principal.
-  authSource: "identity",
   schema: "public",
   queryTimeout: "public",
   // A display preference: whether this browser reads the catalog when the connection
@@ -129,9 +119,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // The warehouse: a compute name, from a cloud warehouse's DSN or account. It picks where a statement
   // runs and grants nothing; the password, token or key sent with it is the secret, classified above.
   warehouse: "public",
-  location: "public",
-  // A sign-in method such as `keypair` or `pat`: it says which credential is sent, not the credential itself.
-  authMethod: "public",
   // A PEM key's contents, the key-pair credential itself.
   privateKey: "secret",
   // What decrypts that key: a secret for the reason the key is.
@@ -139,27 +126,15 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // A role, a name the server itself prints in its errors and its query history. It decides what the
   // statements may do once signed in and grants nothing on its own; the key or token that signs in is the secret.
   role: "public",
-  // A signing region: a region name such as us-east-1, which the server publishes in its own errors. It decides
-  // how a request is signed and grants nothing; the secret access key that signs is classified above.
-  region: "public",
-  // A cluster's or a broker's server path prefix, a list of namespace names and a certificate host
-  // name. Each says where requests go or what the tree shows; the credential that authenticates them is classified
-  // above or under ssl. The path and the certificate host name are identity: the path picks the cluster or broker
-  // behind one host, and the name is what the server certificate is checked against.
+  // A cluster's or a broker's server path prefix. It says where requests go; the credential that authenticates them is
+  // classified above or under ssl. Identity: the path picks the cluster or broker behind one host.
   apiPath: "identity",
-  namespaces: "public",
-  tlsServerName: "identity",
   managed: "public",
   seedId: "public",
   agentUser: "identity",
   agentPassword: "secret",
   // Node ids an operator declared readable, not a credential and not an address.
   agentReadRoots: "public",
-  // Not `user`'s twin. `user` is a name an operator chose and can re-type; this is one
-  // generated, opaque half of a credential pair, so leaving it readable narrows what a
-  // leak has to guess from two values to one. See the field's own doc in types.ts.
-  apiKeyId: "secret",
-  apiKeySecret: "secret",
 };
 
 export const SSL_FIELDS: Record<keyof SSLConfig, FieldClass> = {

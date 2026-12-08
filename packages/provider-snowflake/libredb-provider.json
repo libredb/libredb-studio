@@ -44,6 +44,24 @@
           "schema",
           "role"
         ],
+        "declaredFields": [
+          {
+            "name": "authMethod",
+            "class": "public",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "select",
+                "offerNone": false
+              },
+              "save": "always",
+              "icon": "key"
+            }
+          }
+        ],
         "defaults": {
           "host": ""
         },
@@ -976,9 +994,16 @@
               "UNSET"
             ]
           ],
-          "grammarSha256": "ef4009ef7a241d0e9979323053f316a0fdfbfa9559acf03e5d6407ba06b5d5d1"
+          "grammarSha256": "ef4009ef7a241d0e9979323053f316a0fdfbfa9559acf03e5d6407ba06b5d5d1",
+          "connectionFieldClasses": [
+            {
+              "field": "authMethod",
+              "class": "public"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The sign-in method says which credential is sent, a key pair or a programmatic access token, never the credential itself, and it was stored public before Snowflake declared it for itself, so every stored record reads as before.",
           "metadataReadChangesState": "Not marked though its provider declares `resumesBilledCompute`: this engine lists its catalog with `SHOW` statements that need no running warehouse.",
           "agentCredential": "Null although the granted agent credential form is the pair: this engine's key-pair sign-in ignores the password and every statement runs as the connection's role, so an agent pair would narrow nothing.",
           "confirmExemptForms": "Each Snowflake statement runs in its own session, so a session setting cannot outlive the statement that sets or unsets it (SF-030)."

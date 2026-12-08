@@ -29,21 +29,10 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     schema: { label: "Schema", input: "text" },
     // Asked only through the paste step.
     connectionString: { label: "Connection string", input: "none" },
-    serviceName: { label: "Service name", input: "text" },
-    instanceName: { label: "Instance name", input: "text" },
-    localDataCenter: { label: "Local data center", input: "text" },
-    authSource: { label: "Authentication database", input: "text" },
-    apiKeyId: { label: "API key ID", input: "text" },
-    apiKeySecret: { label: "API key secret", input: "text" },
     // A checkbox in the web dialog.
     allowInsecureAuth: { label: "Allow credentials without TLS", input: "none" },
     warehouse: { label: "Warehouse", input: "text" },
-    location: { label: "Location", input: "text" },
-    region: { label: "Region", input: "text" },
     apiPath: { label: "API path", input: "text" },
-    namespaces: { label: "Namespaces", input: "text" },
-    tlsServerName: { label: "TLS server name", input: "text" },
-    authMethod: { label: "Sign-in method", input: "text" },
     // A multi-line box in the web dialog.
     privateKey: { label: "Private key", input: "none" },
     privateKeyPassphrase: { label: "Private key passphrase", input: "text" },

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { resolveBootstrapPath } from "@/lib/auth-bootstrap";
 import { getDataDir } from "@/lib/data-dir";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import type {
@@ -12,6 +13,11 @@ import type {
   StorageData,
 } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
+import {
+  SINGLE_ENGINE_TYPES,
+  servingSingleEnginePackages,
+  singleEngineConnection,
+} from "../helpers/single-engine-fields";
 
 /**
  * Threat: someone who obtains the server store - a stolen SQLite file, a PostgreSQL dump, a leaked
@@ -291,6 +297,64 @@ describe("the SQLite default-key backup boundary the docs carve out", () => {
     } finally {
       if (original === undefined) delete process.env.STORAGE_SQLITE_PATH;
       else process.env.STORAGE_SQLITE_PATH = original;
+    }
+  });
+});
+
+/**
+ * The eleven connection field names one engine states (#3309): a connection of each of the nine engines that state one,
+ * served by its package as boot admits it. Elasticsearch's API key pair is a credential, so neither half reaches the
+ * store, and every connection reads back as written.
+ */
+describe("no plaintext API key reaches the server store, for the engines that state a field alone", () => {
+  test("neither half of Elasticsearch's API key pair is in the bytes handed to the store, through either write, and each of the nine engines' connections reads back as written", async () => {
+    installServerCatalog(servingSingleEnginePackages());
+    try {
+      const connections = SINGLE_ENGINE_TYPES.map((type) => singleEngineConnection(type));
+      const keys = connections.find((connection) => connection.type === "elasticsearch") as unknown as Record<
+        string,
+        string
+      >;
+      const halves = [keys.apiKeyId, keys.apiKeySecret] as string[];
+      const passwords = connections.map((connection) => connection.password as string);
+      for (const write of ["setCollection", "mergeData"] as const) {
+        const inner = new CaptureProvider();
+        const provider = withCredentialEncryption(inner);
+        await provider.initialize();
+        if (write === "setCollection") await provider.setCollection("u@example.org", "connections", connections);
+        else await provider.mergeData("u@example.org", { connections, history: [] });
+        for (const value of [...halves, ...passwords]) {
+          expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
+        }
+        expect(await provider.getCollection("u@example.org", "connections")).toEqual(connections);
+      }
+    } finally {
+      forgetServerCatalog();
+    }
+  });
+
+  test("an Elasticsearch connection holding a plaintext API key pair is refused by the store while Elasticsearch's package is not served, and nothing reaches it", async () => {
+    // Elasticsearch declares the pair secret for itself (#3309): with no catalog installed nothing says which of its
+    // fields are secret, so a plaintext value is never written readable.
+    forgetServerCatalog();
+    const keyed = { ...(singleEngineConnection("elasticsearch") as unknown as Record<string, string>) };
+    delete keyed.password;
+    const halves = [keyed.apiKeyId, keyed.apiKeySecret] as string[];
+    for (const write of ["setCollection", "mergeData"] as const) {
+      const inner = new CaptureProvider();
+      const provider = withCredentialEncryption(inner);
+      await provider.initialize();
+      const connections = [keyed as unknown as DatabaseConnection];
+      const writing =
+        write === "setCollection"
+          ? provider.setCollection("u@example.org", "connections", connections)
+          : provider.mergeData("u@example.org", { connections, history: [] });
+      await expect(writing).rejects.toThrow(
+        "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
+      );
+      for (const value of halves) {
+        expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
+      }
     }
   });
 });

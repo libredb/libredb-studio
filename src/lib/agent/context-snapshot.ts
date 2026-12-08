@@ -995,9 +995,8 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * Over-keying is deliberately the safe direction. A miss costs ONE catalog read, because
  * a plan run captures its own inventory when the hold has nothing for it; a false hit
  * costs a confident answer about a database nobody looked at. So the user fields are in
- * here too, since a least-privilege user sees a different catalog, and so are the role
- * and the sign-in method, while the password is not: rotating a credential does not
- * change which database this is.
+ * here too, since a least-privilege user sees a different catalog, and so is the role,
+ * while the password is not: rotating a credential does not change which database this is.
  *
  * Hashed rather than concatenated because `connectionString` can carry a password, and a
  * process-lifetime map should not hold one as a key.
@@ -1005,17 +1004,19 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  * A field the connection's engine declares for itself is in here where its declaration says another value of it is
  * another catalog: `declaredFields` is the engine record's `connection.agentIdentityFields` (src/lib/db/server-catalog.ts),
  * which holds no field Studio stores as secret. Each that holds a truthy value is a tagged `<name>=<value>` part, in
- * declaration order, after the tunnel and before the role, the sign-in method and the location: the place core framed
- * an engine's own port field in before its engine declared it, so an identity a run stored keeps its bytes when the
- * field moves into its engine's declaration, a follow-up does not read its connection as re-pointed.
+ * declaration order, after the tunnel and before the role: the place core framed an engine's own port field in before
+ * its engine declared it, so an identity a run stored keeps its bytes when that field moved into its engine's
+ * declaration, a follow-up does not read its connection as re-pointed. The two fields core framed tagged after the role
+ * until their engines declared them (#3309) are framed here too, so a connection holding a role beside one of them is
+ * re-pointed once; so are the fields core framed at places of their own until their engines declared them (#3309),
+ * whose places stay as the empty text, so a connection holding one is re-pointed once. A search engine's API key id,
+ * framed at a place of its own until its engine declared it secret (#3309), is framed nowhere now, so an edit of the
+ * key id alone keeps the identity; the provider cache key still frames it, so no provider opened with another key is
+ * handed out.
  */
 export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
-  // `apiKeyId` below is the identifier of WHICH pre-configured key is used (this
-  // function's analogue of `user`, see #708 comment below), not the credential;
-  // `apiKeySecret` is the actual secret and is excluded from this hash. This builds
-  // a cache-key fingerprint, not credential storage, so a slow KDF is not the right
-  // tool regardless.
+  // This builds a cache-key fingerprint, not credential storage, so a slow KDF is not the right tool.
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -1026,32 +1027,28 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         connection.database ?? "",
         connection.schema ?? "",
         connection.connectionString ?? "",
-        connection.serviceName ?? "",
-        connection.instanceName ?? "",
+        // Two places core fields once held, kept as the empty text so the identity a run stored for any connection
+        // without them keeps its bytes; an engine that frames a field of its own does so at the declared place below.
+        "",
+        "",
         connection.user ?? "",
-        // The database the user is looked up in. Same name, different auth database is
-        // a different user record, so it can be a different catalog view - the reason
-        // the user fields are in here.
-        connection.authSource ?? "",
-        // The API key id (#708) is this field's analogue of `user`: it
-        // identifies WHICH pre-configured key, and a key carries its own role
-        // descriptors on the cluster, so two connections differing only here can see
-        // different indices. `apiKeySecret` is excluded on the password rule two lines
-        // up - it admits you as that key, it does not decide what the key can see.
-        connection.apiKeyId ?? "",
+        // Two places core fields once held, kept as the empty text for the same reason. The second held a search
+        // engine's API key id until its engine declared the pair for itself, secret (#3309): Studio frames no field it
+        // stores as secret here, since the identity is stored, so a connection holding one is re-pointed once.
+        "",
+        "",
         // A place a core field once held, kept as the empty text so the identity a run stored for any connection keeps
         // its bytes; an engine that frames a field of its own does so at the declared place below.
         "",
         // `warehouse` is deliberately absent: it picks compute, not the catalog. Every warehouse of a tenant reads
         // the same databases and tables, so a held inventory stays true across them; the provider cache key frames it
         // instead, where it decides which servers a request reaches.
-        // `region` is deliberately absent: it is the scope a request is signed for, not the catalog; a wrong region
-        // is refused rather than answered with other objects.
-        // The API path and the TLS server name pick which server answers behind one host and port, so either names
-        // another catalog; an engine that reads the API path as a path prefix picks its server the same way. The
-        // namespace list is deliberately absent: it changes what the tree draws, not which server this is.
+        // The API path picks which server answers behind one host and port, so it names another catalog; an engine
+        // that reads the API path as a path prefix picks its server the same way.
         connection.apiPath ?? "",
-        connection.tlsServerName ?? "",
+        // A place a core field once held, kept as the empty text so the identity a run stored for any connection
+        // without it keeps its bytes; an engine that frames a field of its own does so at the declared place below.
+        "",
         connection.agentUser ?? "",
         // The tunnel is part of the ROUTE and not part of the credentials: `host` and
         // `port` above are resolved at the FAR END of it, so the same `db:5432` reached
@@ -1072,15 +1069,9 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
         // Each field the engine declares for the agent identity, only when set and tagged, in the place core framed
         // an engine's own port field in before its engine declared it, so an identity a run stored keeps its bytes.
         ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
-        // The role and the sign-in method, tagged and only when set, so no connection that has neither moves: a
-        // role sees another catalog, and a method signs in as another principal. A private key and its passphrase are
-        // excluded on the password rule.
+        // The role, tagged and only when set, so no connection without one moves: a role sees another catalog. A
+        // private key and its passphrase are excluded on the password rule.
         ...(connection.role ? [`role=${connection.role}`] : []),
-        ...(connection.authMethod ? [`authMethod=${connection.authMethod}`] : []),
-        // The location decides where a job runs and which regional datasets answer, so a moved location is
-        // another catalog view; the provider cache key frames it too. Tagged and only when set, so no connection
-        // without one moves.
-        ...(connection.location ? [`location=${connection.location}`] : []),
       ]),
     )
     .digest("hex");

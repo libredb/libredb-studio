@@ -47,6 +47,25 @@ const GOLDEN_LINES = readFileSync(path.join(import.meta.dir, "../fixtures/legacy
 );
 
 describe("the manifest", () => {
+  test("the manifest declares location as its own connection field, with the class and roles core gave it", () => {
+    // The base's roles (#3309): stored public, framed in the provider cache key and the agent identity, never in the
+    // server fingerprint, not resolved, and drawn as an unchecked monospace box whose save trims the text.
+    expect(engine?.connection.fields).toContain("location");
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "location",
+        class: "public",
+        cacheKey: true,
+        fingerprint: false,
+        agentIdentity: true,
+        dialog: { control: { kind: "text", typing: "unchecked", monospace: true }, save: "trimmed", icon: "globe" },
+      },
+    ]);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.connectionFieldClasses).toEqual([
+      { field: "location", class: "public" },
+    ]);
+  });
+
   test("the manifest validates with the SDK's validator for the one engine bigquery", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
     const verdict = compileManifestValidator(schema).validate(manifestJson);
@@ -60,13 +79,20 @@ describe("the manifest", () => {
     // The register gained metadataEndpoint after the move. The package declares the metadata server the legacy
     // provider's metadata lane dialled with the link-local refusal off, behind the same opt-in, and its row grants it.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    // The location's class and its reason came with its declaration (#3309).
     expect(composeEngineGrant(engine?.grants as EngineGrant).grants).toEqual({
       ...legacyRow.grants,
       ...engineDigests(engine as NonNullable<typeof engine>),
       metadataEndpoint: true,
+      connectionFieldClasses: [{ field: "location", class: "public" }],
     } as never);
-    const { metadataEndpoint: why, ...reasons } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
+    const {
+      metadataEndpoint: why,
+      connectionFieldClasses: classWhy,
+      ...reasons
+    } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
     expect(reasons).toEqual(legacyRow.reasons);
+    expect(classWhy).toContain("stored public before BigQuery declared it for itself");
     expect(why).toContain("BIGQUERY_SERVER_CREDENTIALS=true");
     expect(manifest.runtime.metadataEndpoint).toEqual({
       optInEnv: "BIGQUERY_SERVER_CREDENTIALS",

@@ -7,14 +7,22 @@
  * Types, and the sentences the dialog and the server route of an import share, with no import of a value, so the
  * route can name them without importing the dialog, its icons or anything else of the browser.
  */
+import type { DeclaredFieldName } from "@libredb/provider-sdk/manifest";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { SSLConfig } from "@/lib/types";
 
 /**
- * The connection fields an import may fill: every addressing field except the consent to send a password without TLS,
- * which only the person filling the form may give.
+ * The core connection fields an import may fill: every addressing field except the consent to send a password without
+ * TLS, which only the person filling the form may give.
  */
 export type ImportedField = Exclude<ConnectionField, "allowInsecureAuth">;
+
+/**
+ * A field an imported entry may name: a core field an import may fill (`ImportedField`), or a field the engine declares
+ * for itself with a dialog, which the form holds with the engine's other declared values. The form refuses an entry
+ * naming a field its engine does not take.
+ */
+export type ImportedFieldName = ImportedField | DeclaredFieldName;
 
 /** The SSL / TLS settings an import may fill: the ones the dialog draws a control for. */
 export type ImportedSsl = Pick<SSLConfig, "mode" | "caCert" | "clientCert" | "clientKey">;
@@ -23,7 +31,7 @@ export type ImportedSsl = Pick<SSLConfig, "mode" | "caCert" | "clientCert" | "cl
 export interface ImportedContext {
   /** The entry's own name, shown in the picker and used as the connection name when the dialog has none. */
   readonly name: string;
-  readonly fields: Readonly<Partial<Record<ImportedField, string>>>;
+  readonly fields: Readonly<Partial<Record<ImportedFieldName, string>>>;
   readonly ssl?: Readonly<Partial<ImportedSsl>>;
   /** Sentences about this entry, such as a setting that was not imported and why; never a value from the text. */
   readonly notices: readonly string[];

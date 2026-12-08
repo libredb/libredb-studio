@@ -4,8 +4,9 @@ import { describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { type EditableEngine, SASL_MECHANISMS } from "../helpers/package-catalog";
+import { withApiKeyPair, withDeclaredFields } from "../helpers/package-catalog";
 import { publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import { DECLARING_ENGINE, publishedDeclaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -33,96 +34,40 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
 }
 
 /**
- * A planted package engine that takes core's sign-in select, `authMethod`, drawn as a select of three choices. An import
- * fills core's fields only (`ImportedField`), so a select it fills is one of core's.
- */
-const SELECT_ENGINE = "acmeimportselect";
-
-/** `engine` taking `authMethod` after its port, a select of the three choices. */
-function withSignInSelect(engine: EditableEngine): void {
-  engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
-  engine.connection.dialog = {
-    ...(engine.connection.dialog as Record<string, unknown>),
-    options: [{ field: "authMethod", choices: SASL_MECHANISMS.map((choice) => ({ value: choice, label: choice })) }],
-  };
-}
-
-/** The bundled catalog beside {@link SELECT_ENGINE}, as the browser reads it. */
-function selectCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([SELECT_ENGINE], [], { [SELECT_ENGINE]: withSignInSelect }).client;
-}
-
-/** A planted package engine that takes core's region field after its credential. */
-const REGION_ENGINE = "acmeimportregion";
-
-/** The bundled catalog beside {@link REGION_ENGINE}, as the browser reads it. */
-function regionCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([REGION_ENGINE], [], {
-    [REGION_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "region"];
-    },
-  }).client;
-}
-
-/**
- * A planted package engine that takes core's service name field, placed behind Advanced: no engine Studio bundles takes
- * it since Oracle moved into its provider package.
+ * A planted package engine that declares a service name of its own behind Advanced (`dialog.advanced`), as Oracle's
+ * manifest does.
  */
 const SERVICE_ENGINE = "acmeimportservice";
 
 /** The bundled catalog beside {@link SERVICE_ENGINE}, as the browser reads it. */
 function serviceCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([SERVICE_ENGINE], [], {
-    [SERVICE_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
-      engine.connection.dialog = {
-        ...(engine.connection.dialog as Record<string, unknown>),
-        placement: [{ field: "serviceName", where: "advanced" }],
-      };
+  return publishedPlantedClientCatalog(
+    [SERVICE_ENGINE],
+    [],
+    {
+      [SERVICE_ENGINE]: withDeclaredFields([
+        {
+          name: "serviceName",
+          class: "identity",
+          cacheKey: false,
+          dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+        },
+      ]),
     },
-  }).client;
+    {},
+    { [SERVICE_ENGINE]: { connectionFieldClasses: [{ field: "serviceName", class: "identity" as const }] } },
+  ).client;
 }
 
-/** A planted package engine that takes core's authentication database field, placed in the open. */
-const AUTH_DB_ENGINE = "acmeimportauthdb";
-
-/** The bundled catalog beside {@link AUTH_DB_ENGINE}, as the browser reads it. */
-function authDbCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([AUTH_DB_ENGINE], [], {
-    [AUTH_DB_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
-      engine.connection.dialog = {
-        ...(engine.connection.dialog as Record<string, unknown>),
-        placement: [{ field: "authSource", where: "open" }],
-      };
-    },
-  }).client;
-}
-
-/** A planted package engine that takes the API key pair. */
+/** A planted package engine that declares the API key pair for itself, as Elasticsearch's package does (#3309). */
 const KEY_PAIR_ENGINE = "acmeimportkeypair";
 
 /** The bundled catalog beside {@link KEY_PAIR_ENGINE}, as the browser reads it. */
 function keyPairCatalog(): ClientCatalog {
   return publishedPlantedClientCatalog([KEY_PAIR_ENGINE], [], {
     [KEY_PAIR_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
-    },
-  }).client;
-}
-
-/** A planted package engine that takes core's local data centre field, placed in the open. */
-const DATA_CENTRE_ENGINE = "acmeimportdatacentre";
-
-/** The bundled catalog beside {@link DATA_CENTRE_ENGINE}, as the browser reads it. */
-function dataCentreCatalog(): ClientCatalog {
-  return publishedPlantedClientCatalog([DATA_CENTRE_ENGINE], [], {
-    [DATA_CENTRE_ENGINE]: (engine) => {
-      engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
-      engine.connection.dialog = {
-        ...(engine.connection.dialog as Record<string, unknown>),
-        placement: [{ field: "localDataCenter", where: "open" }],
-      };
+      engine.connection.fields = ["host", "port", "user", "password"];
+      withApiKeyPair(engine);
     },
   }).client;
 }
@@ -279,19 +224,11 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(result.current.testResult?.tone).toBe("success");
   });
 
-  test("an engine that takes core's service name field takes {serviceName}", () => {
+  test("an engine that declares a field of its own behind Advanced takes it", () => {
     const { result } = renderForm(null, serviceCatalog());
     act(() => result.current.setType(SERVICE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
-    expect(result.current.serviceName).toBe("ORCLPDB1");
-    expect(result.current.testResult?.tone).toBe("success");
-  });
-
-  test("an engine that takes core's authentication database field takes {authSource}", () => {
-    const { result } = renderForm(null, authDbCatalog());
-    act(() => result.current.setType(AUTH_DB_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { authSource: "admin" } })));
-    expect(result.current.authSource).toBe("admin");
+    expect(result.current.declaredValues.serviceName).toBe("ORCLPDB1");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -300,32 +237,51 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     const { result } = renderForm(null, keyPairCatalog());
     act(() => result.current.setType(KEY_PAIR_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { apiKeyId: "id", apiKeySecret } })));
-    expect(result.current.apiKeySecret).toBe(apiKeySecret);
+    expect([result.current.declaredValues.apiKeyId, result.current.declaredValues.apiKeySecret]).toEqual([
+      "id",
+      apiKeySecret,
+    ]);
     expect(result.current.testResult?.tone).toBe("success");
   });
 
-  test("an engine that takes core's local data centre field takes {localDataCenter}", () => {
-    const { result } = renderForm(null, dataCentreCatalog());
-    act(() => result.current.setType(DATA_CENTRE_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { localDataCenter: "dc1" } })));
-    expect(result.current.localDataCenter).toBe("dc1");
+  test("an engine that declares fields of its own takes them, a choice its declared select offers among them (#3309)", () => {
+    const tenantPhrase = randomUUID();
+    const { result } = renderForm(null, publishedDeclaredFieldsCatalog());
+    act(() => result.current.setType(DECLARING_ENGINE));
+    act(() =>
+      result.current.applyImported(
+        entry({ fields: { host: "db.example", tenantRegion: "us", tenantPhrase, viewNote: "imported" } as never }),
+      ),
+    );
     expect(result.current.testResult?.tone).toBe("success");
+    expect(result.current.host).toBe("db.example");
+    // Each declared field the entry gives is filled, and each it does not give starts as a new form's does.
+    expect(result.current.declaredValues).toEqual({
+      tenantRegion: "us",
+      tenantPhrase,
+      routeMap: "",
+      viewNote: "imported",
+      planNote: "",
+    });
   });
 
-  test("an engine that takes core's region field takes {region}", () => {
-    const { result } = renderForm(null, regionCatalog());
-    act(() => result.current.setType(REGION_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { region: "eu-west-1" } })));
-    expect(result.current.region).toBe("eu-west-1");
+  test("Kubernetes takes {tlsServerName}, a field its package declares for itself, and a save writes it (#3309)", async () => {
+    const { result, onConnect } = renderForm();
+    act(() => result.current.setType("kubernetes"));
+    act(() =>
+      result.current.applyImported(
+        entry({ fields: { host: "api.cluster.internal", port: "6443", tlsServerName: "kubernetes" } as never }),
+      ),
+    );
     expect(result.current.testResult?.tone).toBe("success");
-  });
-
-  test("an engine that takes a select of core's takes {authMethod}", () => {
-    const { result } = renderForm(null, selectCatalog());
-    act(() => result.current.setType(SELECT_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { authMethod: "SCRAM-SHA-256" } })));
-    expect(result.current.fieldValues.authMethod).toBe("SCRAM-SHA-256");
-    expect(result.current.testResult?.tone).toBe("success");
+    expect(result.current.declaredValues.tlsServerName).toBe("kubernetes");
+    expect(result.current.declaredValues.namespaces).toBe("");
+    act(() => result.current.setSSLMode("verify-system"));
+    await act(async () => {
+      await result.current.handleConnect();
+    });
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onConnect.mock.calls[0]?.[0]).toMatchObject({ tlsServerName: "kubernetes" });
   });
 
   test("the choices about how to connect are kept: read-only, the object scan and the query timeout", async () => {
@@ -377,7 +333,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   // A connection string switching the form to its connection-string mode left: MongoDB's move took the last legacy
   // engine whose dialog offers one (backlog PP383).
 
-  test("a service or instance name opens the Advanced section, as the edit load does", () => {
+  test("a value of a field declared behind Advanced opens the Advanced section, as the edit load does", () => {
     const { result } = renderForm(null, serviceCatalog());
     act(() => result.current.setType(SERVICE_ENGINE));
     act(() => result.current.applyImported(entry({ fields: { serviceName: "ORCLPDB1" } })));
@@ -481,15 +437,6 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
     expect(result.current.testResult).toEqual({ tone: "error", message: SHAPE });
   });
 
-  test("a choice the type's select does not offer", () => {
-    const { result } = renderForm(null, selectCatalog());
-    act(() => result.current.setType(SELECT_ENGINE));
-    act(() => result.current.applyImported(entry({ fields: { authMethod: "GSSAPI" } })));
-    expect(result.current.testResult).toEqual({ tone: "error", message: VALUE });
-    // Nothing is filled: the select keeps a new form's start, its first choice, since it offers no None.
-    expect(result.current.fieldValues.authMethod).toBe(SASL_MECHANISMS[0]);
-  });
-
   // Every case above runs on PostgreSQL, which does not take the consent field, so this one runs on a planted package
   // engine that does: no legacy engine takes it.
   test("the consent to send a password without TLS, on a type that takes it", () => {
@@ -510,6 +457,19 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
     );
     expect(result.current.testResult).toEqual({ tone: "error", message: FIELD });
     expect([result.current.allowInsecureAuth, result.current.host]).toEqual([false, "kept.example"]);
+  });
+
+  test("a choice the type's declared select does not offer (#3309)", () => {
+    const { result } = renderForm(null, publishedDeclaredFieldsCatalog());
+    act(() => result.current.setType(DECLARING_ENGINE));
+    act(() => result.current.applyImported(entry({ fields: { tenantRegion: "apac" } as never })));
+    expect(result.current.testResult).toEqual({
+      tone: "error",
+      message:
+        "The imported entry gives a value that is not text, or a choice this connection type does not offer, so nothing was filled.",
+    });
+    // Nothing is filled: the select keeps a new form's start, its absent value, since it offers no None.
+    expect(result.current.declaredValues.tenantRegion).toBe("eu");
   });
 
   test("an edited connection is never filled", () => {

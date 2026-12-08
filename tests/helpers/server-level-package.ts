@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
 import type { RegisterGrants } from "@libredb/grant-register";
-import type { EditableEngine } from "./package-catalog";
+import { type EditableEngine, withDeclaredFields } from "./package-catalog";
 import { type SessionPackage, setHooks } from "./package-session-fixture";
 
 /** The declared object model: one schema level, addressed exactly, holding the one kind `item`. */
@@ -50,8 +50,8 @@ export const DATABASE_SERVER_LEVEL: ServerLevel = Object.freeze({
 });
 
 /**
- * The package `name` serving `engine`, offering the tree and requesting the server level `level`, its field added to
- * the connection's fields, and placed in the dialog's advanced section, where the minimal manifest's do not hold it.
+ * The package `name` serving `engine`, offering the tree and requesting the server level `level`, its field declared
+ * by the engine for itself behind Advanced (`dialog.advanced`), where the minimal manifest's fields do not hold it.
  */
 export function serverLevelPackage(
   name: string,
@@ -65,14 +65,19 @@ export function serverLevelPackage(
     edit: (declared: EditableEngine) => {
       declared.objects = structuredClone(SCHEMA_MODEL) as never;
       declared.connection.serverLevel = { ...level };
-      const fields = declared.connection.fields as readonly string[];
-      if (!fields.includes(level.field)) {
-        const dialog = declared.connection.dialog as { placement?: readonly unknown[] } | undefined;
-        declared.connection.fields = [...fields, level.field];
-        declared.connection.dialog = {
-          ...dialog,
-          placement: [...(dialog?.placement ?? []), { field: level.field, where: "advanced" }],
-        };
+      if (!(declared.connection.fields as readonly string[]).includes(level.field)) {
+        // A field that names a database on the server: the engine's agent identity, outside its server fingerprint,
+        // drawn behind Advanced.
+        withDeclaredFields([
+          {
+            name: level.field,
+            class: "identity",
+            cacheKey: false,
+            fingerprint: false,
+            agentIdentity: true,
+            dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+          },
+        ])(declared);
       }
     },
   };

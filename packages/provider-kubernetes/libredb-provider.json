@@ -60,6 +60,42 @@
           "apiPath",
           "tlsServerName"
         ],
+        "declaredFields": [
+          {
+            "name": "namespaces",
+            "class": "public",
+            "cacheKey": true,
+            "cosmetic": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unchecked",
+                "monospace": true
+              },
+              "save": "typed",
+              "icon": "database"
+            }
+          },
+          {
+            "name": "tlsServerName",
+            "class": "identity",
+            "cacheKey": false,
+            "resolvable": true,
+            "fingerprint": true,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unchecked",
+                "monospace": true
+              },
+              "save": "typed",
+              "icon": "server"
+            }
+          }
+        ],
         "defaults": {
           "port": 6443
         },
@@ -2330,9 +2366,20 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "befb27dee89f4d037edce84e37a74562ab94757caec017681f9b1c850b922010"
+          "languageSha256": "befb27dee89f4d037edce84e37a74562ab94757caec017681f9b1c850b922010",
+          "connectionFieldClasses": [
+            {
+              "field": "namespaces",
+              "class": "public"
+            },
+            {
+              "field": "tlsServerName",
+              "class": "identity"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The namespace list names what the tree draws and the TLS server name the host the API server's certificate is checked against, neither a credential; the list was stored public and the name identity before Kubernetes declared them for itself, so every stored record reads as before and keeps the digest its sealed values were bound to.",
           "writeReach": "Read-only whatever the flag says: the request policy admits GET and the three self reviews only, before any socket (src/request-policy.ts), and the package offers no object edit and no maintenance operation.",
           "agentCredentialForm": "The agent's bearer token, whose RBAC bounds what the agent reads.",
           "exposable": "Offered with every answer machine-redacted: `run_kubectl_read` runs the package's agent read, whose answer is the machine projection that masks every Secret name and value (src/machine-read.ts, src/machine-redaction.ts), and `inspect_schema` lists relations alone, which no Kubernetes kind is, so no object name, a Secret's included, reaches it.",

@@ -64,7 +64,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: false,
       label: "View note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false },
+        control: { kind: "text", typing: "free" },
         save: "trimmed",
       },
     },
@@ -74,7 +74,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: false,
       label: "Plan note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false },
+        control: { kind: "text", typing: "free" },
         save: "typed",
       },
     },

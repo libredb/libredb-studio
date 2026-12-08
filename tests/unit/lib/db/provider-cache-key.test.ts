@@ -159,14 +159,49 @@ describe("providerCacheKey frames the warehouse a statement runs on", () => {
   });
 });
 
-describe("providerCacheKey frames the Elasticsearch API key pair", () => {
-  test("two connections differing only in either half, or in having a pair at all, answer different keys", async () => {
-    const paired = await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" });
+/**
+ * Elasticsearch's API key pair, which its package declares as two secret fields of its own (#3309): Studio frames every
+ * field it stores as secret in the provider cache key, and neither in the agent identity.
+ */
+describe("providerCacheKey frames the Elasticsearch API key pair its package declares (#3309)", () => {
+  const SEARCH = servingCommittedPackages("provider-elasticsearch");
+  const search = { ...base, type: "elasticsearch", port: 9200 } as DatabaseConnection;
+  const paired = (apiKeyId: string, apiKeySecret: string) =>
+    ({ ...search, apiKeyId, apiKeySecret }) as DatabaseConnection;
 
-    expect(paired).not.toBe(await providerCacheKey(base));
-    expect(paired).not.toBe(await providerCacheKey({ ...base, apiKeyId: "key-two", apiKeySecret: "secret-one" }));
-    expect(paired).not.toBe(await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-two" }));
-    expect(await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" })).toBe(paired);
+  test("two connections differing only in either half, or in having a pair at all, answer different keys", async () => {
+    const [one, bare, otherId, otherSecret, again] = await inPlaceOfFileCatalog(SEARCH, async () => {
+      expect(SEARCH.engines.get("elasticsearch")?.connection.cacheKeyFields).toEqual(["apiKeyId", "apiKeySecret"]);
+      return [
+        await providerCacheKey(paired("key-one", "secret-one")),
+        await providerCacheKey(search),
+        await providerCacheKey(paired("key-two", "secret-one")),
+        await providerCacheKey(paired("key-one", "secret-two")),
+        await providerCacheKey(paired("key-one", "secret-one")),
+      ];
+    });
+
+    expect(one).not.toBe(bare);
+    expect(one).not.toBe(otherId);
+    expect(one).not.toBe(otherSecret);
+    expect(again).toBe(one);
+  });
+
+  test("an edit of the API key id alone keeps the agent identity and still moves the provider cache key (A6)", async () => {
+    // The agent identity framed the key id at a place of its own until Elasticsearch declared it secret (#3309); Studio
+    // frames no field it stores as secret in the agent identity, so a held inventory read under one key id is served
+    // under another. The provider cache key still frames both halves, so no provider opened with another key is handed
+    // out.
+    const fields = SEARCH.engines.get("elasticsearch")?.connection.agentIdentityFields;
+    expect(fields).toEqual([]);
+    const identity = (connection: DatabaseConnection) => connectionIdentity(connection, fields ?? []);
+    expect(identity(paired("key-one", "secret-one"))).toBe(identity(paired("key-two", "secret-one")));
+    expect(identity(paired("key-one", "secret-one"))).toBe(identity(search));
+    const [one, other] = await inPlaceOfFileCatalog(SEARCH, async () => [
+      await providerCacheKey(paired("key-one", "secret-one")),
+      await providerCacheKey(paired("key-two", "secret-one")),
+    ]);
+    expect(one).not.toBe(other);
   });
 });
 
@@ -220,7 +255,7 @@ describe("providerCacheKey frames every field the connection store classifies as
 
   test("the walk reaches the secrets of all three maps", () => {
     const keys = secretFields.map(({ key }) => key);
-    for (const known of ["password", "connectionString", "apiKeyId", "apiKeySecret", "clientKey", "privateKey"]) {
+    for (const known of ["password", "connectionString", "agentPassword", "clientKey", "privateKey"]) {
       expect(keys).toContain(known);
     }
   });
@@ -254,12 +289,8 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["ssl.caCert", { ...base, ssl: { ...ssl, caCert: "other-ca" } }, { ...base, ssl }],
     ["ssl.clientCert", { ...base, ssl: { ...ssl, clientCert: "other-cert" } }, { ...base, ssl }],
     ["ssl.rejectUnauthorized", { ...base, ssl: { ...ssl, rejectUnauthorized: false } }, { ...base, ssl }],
-    ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
     ["warehouse", { ...base, warehouse: "analytics" }, { ...base, warehouse: "etl" }],
-    ["location", { ...base, location: "EU" }, { ...base, location: "US" }],
-    ["region", { ...base, region: "eu-central-1" }, { ...base, region: "us-east-1" }],
-    ["namespaces", { ...base, namespaces: "shop" }, { ...base, namespaces: "web" }],
     [
       "agentReadRoots",
       { ...base, agentReadRoots: ["nsu=urn:plant;s=A"] },
@@ -272,7 +303,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
       { ...base, agentReadRoots: ["nsu=urn:p;s=A\u0000B"] },
     ],
     ["role", { ...base, role: "STUDIO_RO" }, { ...base, role: "STUDIO_RW" }],
-    ["authMethod", { ...base, authMethod: "keypair" }, { ...base, authMethod: "pat" }],
     ["managed", { ...base, managed: true }, base],
     [
       "sshTunnel.authMethod",
@@ -289,13 +319,58 @@ describe("providerCacheKey frames every public field that decides who a connecti
   test.each(rows)("%s", async (_field, one, two) => {
     expect(await providerCacheKey(one)).not.toBe(await providerCacheKey(two));
   });
+});
 
-  test("an absent authSource and a named one answer different keys", async () => {
-    expect(await providerCacheKey({ ...base, authSource: "admin" })).not.toBe(await providerCacheKey(base));
-  });
+/**
+ * The five fields core framed in fixed places until their engines declared them for themselves (#3309): Snowflake's
+ * sign-in method, BigQuery's location, S3's region, Kubernetes' namespace list and MongoDB's authentication database.
+ * Each package declares its field with the cache key role, so each still moves its engine's key, framed among the
+ * declared fields, and its former fixed place keeps the empty text.
+ */
+describe("providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
+  const MOVED = servingCommittedPackages(
+    "provider-snowflake",
+    "provider-bigquery",
+    "provider-s3",
+    "provider-kubernetes",
+    "provider-mongodb",
+  );
+  const rows: [string, string, string, string][] = [
+    ["snowflake", "authMethod", "keypair", "pat"],
+    ["bigquery", "location", "EU", "US"],
+    ["s3", "region", "eu-central-1", "us-east-1"],
+    // Kubernetes' namespace list (#3309): a cached provider holds the list it was opened with, so a connection whose
+    // list changed must not be handed one that draws the old list.
+    ["kubernetes", "namespaces", "shop", "web"],
+    // MongoDB looks the user up in the database its authentication database names, so the same user against two of
+    // them signs in as two principals.
+    ["mongodb", "authSource", "admin", "app"],
+  ];
 
-  test("an empty region and an absent one answer the same key, because both mean us-east-1", async () => {
-    expect(await providerCacheKey({ ...base, region: "" })).toBe(await providerCacheKey(base));
+  test.each(rows)(
+    "%s's %s moves the key, and the record without it keys apart from both",
+    async (type, field, one, two) => {
+      const record = (value?: string) =>
+        ({ ...base, type, ...(value === undefined ? {} : { [field]: value }) }) as DatabaseConnection;
+      const keys = await inPlaceOfFileCatalog(MOVED, async () => {
+        expect(MOVED.engines.get(type)?.connection.cacheKeyFields).toContain(field);
+        return [
+          await providerCacheKey(record(one)),
+          await providerCacheKey(record(two)),
+          await providerCacheKey(record()),
+        ];
+      });
+      expect(new Set(keys).size).toBe(3);
+    },
+  );
+
+  test("an empty S3 region and an absent one answer the same key, because both mean us-east-1", async () => {
+    const s3 = { ...base, type: "s3" } as DatabaseConnection;
+    const [empty, absent] = await inPlaceOfFileCatalog(MOVED, async () => [
+      await providerCacheKey({ ...s3, region: "" } as DatabaseConnection),
+      await providerCacheKey(s3),
+    ]);
+    expect(empty).toBe(absent);
   });
 });
 

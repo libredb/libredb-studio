@@ -60,7 +60,8 @@ function addressOf(conn: ManagedConnection | undefined) {
     database: conn?.database,
     user: conn?.user,
     password: conn?.password,
-    authSource: conn?.authSource,
+    // A field MongoDB's package declares for itself (#3309), which the managed connection's type names none of.
+    authSource: (conn as Readonly<Record<string, unknown>> | undefined)?.authSource,
   };
 }
 

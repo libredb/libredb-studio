@@ -591,6 +591,19 @@ describe("a connection that sets a field its engine refuses is refused, to conne
     expect(leftOut.connection.refused).toEqual({});
     expect(refusedWith(leftOut, { database: "d", apiKeyId: "k", namespaces: "n" })).toBeUndefined();
   });
+
+  test("OpenSearch refuses each half of the API key pair Elasticsearch declares for itself, with its package's sentence (#3309)", () => {
+    const opensearch = committedPackageEngine("provider-elasticsearch", "opensearch").record;
+    const elasticsearch = committedPackageEngine("provider-elasticsearch", "elasticsearch").record;
+    const address = { host: "search.internal", port: 9200 };
+    for (const half of ["apiKeyId", "apiKeySecret"]) {
+      const sentence = opensearch.connection.refused[half];
+      expect(sentence).toStartWith("OpenSearch does not accept API key authentication.");
+      expect(refusedWith(opensearch, { ...address, [half]: randomUUID() })).toBe(sentence);
+      // The engine that declares the pair takes it.
+      expect(refusedWith(elasticsearch, { ...address, [half]: randomUUID() })).toBeUndefined();
+    }
+  });
 });
 
 describe("a package's host and port (clause C-109)", () => {

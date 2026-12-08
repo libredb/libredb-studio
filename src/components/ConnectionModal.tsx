@@ -1031,7 +1031,6 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                     <ConnectionFieldGroupRow
                       key={slot.group}
                       config={uiConfig}
-                      group={slot.group}
                       fields={slot.fields}
                       values={fieldValues}
                       onChange={setFieldValue}
@@ -1046,7 +1045,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
         </>
       </div>
 
-      {/* Advanced Settings: drawn for an engine that places a field behind it (`fieldPlacement`). */}
+      {/* Advanced Settings: drawn for an engine that declares a field behind it (`dialog.advanced`). */}
       {layout.advanced.length > 0 && (
         <div className="space-y-2">
           <button
@@ -1056,7 +1055,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           >
             <Settings2 strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-orange" />
             <span>Advanced</span>
-            {layout.advanced.some((field) => fieldValues[field] !== "") && (
+            {layout.advanced.some((field) => (declaredValues[field] ?? "") !== "") && (
               <span className="ml-1 px-1.5 py-0.5 rounded text-[0.625rem] bg-hue-orange-tint/10 text-hue-orange border border-hue-orange-tint/20">
                 SET
               </span>

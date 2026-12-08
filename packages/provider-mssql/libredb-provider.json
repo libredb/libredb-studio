@@ -44,6 +44,23 @@
           "database",
           "instanceName"
         ],
+        "declaredFields": [
+          {
+            "name": "instanceName",
+            "class": "identity",
+            "cacheKey": false,
+            "fingerprint": true,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "free"
+              },
+              "save": "nonEmpty",
+              "advanced": true
+            }
+          }
+        ],
         "defaults": {
           "port": 1433
         },
@@ -82,16 +99,22 @@
           "supersededBy": []
         },
         "dialog": {
+          "labels": [
+            {
+              "field": "instanceName",
+              "text": "Instance Name"
+            }
+          ],
           "hints": [
             {
               "field": "instanceName",
               "text": "For named instances (e.g. SQLEXPRESS). Leave empty for default instance."
             }
           ],
-          "placement": [
+          "placeholders": [
             {
               "field": "instanceName",
-              "where": "advanced"
+              "text": "SQLEXPRESS"
             }
           ]
         }
@@ -598,9 +621,16 @@
             "nameQuote": "["
           },
           "readsSqlText": true,
-          "grammarSha256": "a6b08df204d5a594610aedeb4f2fd475be2c40090669cd3a67616cef47a2deff"
+          "grammarSha256": "a6b08df204d5a594610aedeb4f2fd475be2c40090669cd3a67616cef47a2deff",
+          "connectionFieldClasses": [
+            {
+              "field": "instanceName",
+              "class": "identity"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The instance name names the named instance on the host, never a credential, and it was stored identity before SQL Server declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
           "agentExecution": "This engine has no read-only transaction of any kind, so the open verifies that the session's principal cannot write, and each statement is then admitted one at a time by asking the optimizer to compile it without running it.",
           "redaction": "`[` is a name under every session setting. A double quote is a string while `QUOTED_IDENTIFIER` is off, so it is masked like any literal."
         }

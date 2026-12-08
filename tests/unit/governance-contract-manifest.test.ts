@@ -22,6 +22,7 @@ import {
 import * as contract from "@/lib/governance/contract";
 import { SETTINGS_REGISTRY } from "@/lib/governance/settings-registry";
 import { SeedConnectionSchema } from "@/lib/seed/types";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const SCRIPT = path.join(ROOT, "scripts/generate-governance-manifest.ts");
@@ -415,10 +416,34 @@ function violations(table: string, row: Record<string, unknown>): string[] {
   return found;
 }
 
-/** The value domain `SeedConnectionSchema` gives the field at a dotted definition path, optional wrappers removed. */
+/**
+ * The wire keys of the contract that name a field one engine declares for itself (#3309), by that engine: the contract
+ * keeps them as wire keys (it is published and versioned), and a governed record of the engine is admitted by its
+ * engine's seed schema, which takes each field the engine's grants class as text.
+ */
+const DECLARED_WIRE_KEYS: Readonly<Record<string, string>> = {
+  serviceName: "oracle",
+  instanceName: "mssql",
+  authSource: "mongodb",
+};
+const DECLARING_ENGINES = servingCommittedPackages("provider-oracle", "provider-mssql", "provider-mongodb");
+
+/**
+ * The value domain the seed schema gives the field at a dotted definition path, optional wrappers removed: the one
+ * `SeedConnectionSchema` gives it, or, for a field its engine declares for itself, the text the engine's seed schema
+ * takes it as (`packageSeedSchema` in src/lib/seed/types.ts), once the engine's committed package is read to class it.
+ */
 function seedFieldSchema(dottedPath: string): z.ZodType {
   const unwrap = (schema: z.ZodType): z.ZodType =>
     schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodType) : schema;
+  const declaring = DECLARED_WIRE_KEYS[dottedPath];
+  if (declaring !== undefined) {
+    const classes = DECLARING_ENGINES.engines.get(declaring)?.grants.connectionFieldClasses ?? [];
+    if (!classes.some(({ field }) => field === dottedPath)) {
+      throw new Error(`the committed ${declaring} package classes no declared field ${dottedPath}`);
+    }
+    return z.string();
+  }
   let schema: z.ZodType = SeedConnectionSchema;
   for (const segment of dottedPath.split(".")) {
     const shape = (unwrap(schema) as z.ZodObject).shape as Record<string, z.ZodType | undefined>;

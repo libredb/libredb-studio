@@ -237,7 +237,9 @@ describe("the mapping of each engine", () => {
     const pw = randomUUID();
     const svc = service("mongo:7", { MONGO_INITDB_ROOT_USERNAME: "root", MONGO_INITDB_ROOT_PASSWORD: pw });
     const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result).toEqual({
+    // MongoDB's authentication database is a field its package declares for itself (#3309), which the seed
+    // connection's type names none of.
+    expect(result as unknown).toEqual({
       ok: true,
       connection: {
         id: "caprover-app1",

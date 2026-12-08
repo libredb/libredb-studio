@@ -60,8 +60,6 @@ function fullConnection(): DatabaseConnection {
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     agentUser: "agent-ro",
     agentPassword: "CANARY-AGENT-PASSWORD",
-    apiKeyId: "CANARY-API-KEY-ID",
-    apiKeySecret: "CANARY-API-KEY-SECRET",
     privateKey: "CANARY-SNOWFLAKE-PRIVATE-KEY",
     privateKeyPassphrase: "CANARY-SNOWFLAKE-PASSPHRASE",
     ssl: {
@@ -92,8 +90,6 @@ const CANARIES = [
   "CANARY-SSH-PRIVATE-KEY",
   "CANARY-SSH-PASSPHRASE",
   "CANARY-AGENT-PASSWORD",
-  "CANARY-API-KEY-ID",
-  "CANARY-API-KEY-SECRET",
   "CANARY-SNOWFLAKE-PRIVATE-KEY",
   "CANARY-SNOWFLAKE-PASSPHRASE",
 ];
@@ -114,14 +110,6 @@ describe("the classification is exhaustive by construction", () => {
         // Db2's consent to a cleartext password (#786). A choice about the transport, not a credential, so `identity`:
         // readable, and bound into the record's sealed values.
         "allowInsecureAuth",
-        // Elasticsearch's API key pair (#708). Unlike `user`, an id is one generated,
-        // opaque half of a credential pair rather than a name an operator chose, so
-        // both halves are classified secret below.
-        "apiKeyId",
-        "apiKeySecret",
-        // MongoDB's auth database. A database NAME, not a credential, so `identity`: readable, and bound into the
-        // record's sealed values. The password checked against it is the secret and is classified below.
-        "authSource",
         "color",
         "connectionString",
         "createdAt",
@@ -131,10 +119,6 @@ describe("the classification is exhaustive by construction", () => {
         "group",
         "host",
         "id",
-        "instanceName",
-        // Cassandra's required data centre (#424 Phase 4). A data-centre NAME, which
-        // the server publishes itself in `system.local.data_center`, so `public`.
-        "localDataCenter",
         "managed",
         "name",
         "password",
@@ -143,13 +127,10 @@ describe("the classification is exhaustive by construction", () => {
         // Whether the provider refuses writes on this connection (#1089). A mode, not a credential:
         // it grants nothing, and the browser reads it to draw the Read-only marker.
         "readOnly",
-        // The S3 signing region. A region NAME (`us-east-1`) that decides how a request is signed and grants nothing.
-        "region",
         "seedId",
         // Whether this browser reads the catalog when the connection opens (#765). A
         // display preference: it grants nothing and unlocks nothing.
         "skipObjectScan",
-        "serviceName",
         "ssl",
         "sshTunnel",
         "type",
@@ -157,18 +138,12 @@ describe("the classification is exhaustive by construction", () => {
         // The warehouse of Databend (design 6.1) and Snowflake. A compute NAME, which picks where a statement runs
         // and grants nothing, so `public`.
         "warehouse",
-        // BigQuery's job location: a region name, which grants nothing, so `public`.
-        "location",
-        // Kubernetes' API path, namespace list and TLS server name: where requests go and what the tree draws. The API
-        // path and the TLS server name are `identity` (readable, and bound into the record's sealed values), the
-        // namespace list is `public`; the token and the client key that authenticate them are classified as secrets.
+        // An API path: where requests go, so `identity` (readable, and bound into the record's sealed values); the
+        // token and the client key that authenticate them are classified as secrets.
         "apiPath",
-        "namespaces",
-        "tlsServerName",
         // An AMQP port: an address, as port is, so `identity`: readable, and bound into the record's sealed values.
-        // Snowflake's sign-in method and role: which credential is sent and what the statements may do, so `public`.
-        // The PEM key and its passphrase are the credential and are classified as secrets.
-        "authMethod",
+        // Snowflake's role: what the statements may do, so `public`. The PEM key and its passphrase are the credential
+        // and are classified as secrets.
         "privateKey",
         "privateKeyPassphrase",
         "role",
@@ -179,7 +154,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the eleven credential-bearing fields are classified secret", () => {
+  test("exactly the nine credential-bearing fields are classified secret", () => {
     const secrets = [
       ...Object.keys(CONNECTION_FIELDS).filter((k) => CONNECTION_FIELDS[k as never] === "secret"),
       ...Object.keys(SSL_FIELDS)
@@ -193,8 +168,6 @@ describe("the classification is exhaustive by construction", () => {
     expect(secrets).toEqual(
       [
         "agentPassword",
-        "apiKeyId",
-        "apiKeySecret",
         "connectionString",
         "password",
         "privateKey",
@@ -207,7 +180,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty-one identity fields are classified identity", () => {
+  test("exactly the seventeen identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -228,12 +201,8 @@ describe("the classification is exhaustive by construction", () => {
         "port",
         "user",
         "database",
-        "serviceName",
-        "instanceName",
-        "authSource",
         "allowInsecureAuth",
         "apiPath",
-        "tlsServerName",
         "agentUser",
         "ssl.mode",
         "ssl.rejectUnauthorized",
@@ -246,7 +215,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(21);
+    expect(identity).toHaveLength(17);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -283,8 +252,6 @@ describe("encryptConnections", () => {
     expect(encrypted.sshTunnel?.password?.startsWith(prefix)).toBe(true);
     expect(encrypted.sshTunnel?.privateKey?.startsWith(prefix)).toBe(true);
     expect(encrypted.sshTunnel?.passphrase?.startsWith(prefix)).toBe(true);
-    expect(encrypted.apiKeyId?.startsWith(prefix)).toBe(true);
-    expect(encrypted.apiKeySecret?.startsWith(prefix)).toBe(true);
   });
 
   test("leaves the fields an operator needs to identify the deployment readable", () => {
@@ -479,8 +446,8 @@ describe("decryptConnections", () => {
     resetStorageEncryptionKey();
     const result = decryptConnections(OWNER, encrypted, "v1-accepted", storedFieldClasses);
 
-    // Eleven unreadable fields on one record, each named by its connection and path.
-    expect(result.omitted).toHaveLength(11);
+    // Nine unreadable fields on one record, each named by its connection and path.
+    expect(result.omitted).toHaveLength(9);
     expect(result.omitted[0]).toEqual({ id: "c1", path: "password", reason: "unopenable" });
     // The record SURVIVES. Dropping it would be persisted as a deletion by the write-through
     // cache on the next sync, destroying ciphertext a restored key could still have opened.
@@ -505,7 +472,7 @@ describe("decryptConnections", () => {
     resetStorageEncryptionKey();
     const { omitted } = decryptConnections(OWNER, encrypted, "v1-accepted", storedFieldClasses);
 
-    expect(omitted).toHaveLength(22);
+    expect(omitted).toHaveLength(18);
     expect(new Set(omitted.map(({ id }) => id))).toEqual(new Set(["c1", "c2"]));
   });
 
@@ -525,8 +492,6 @@ function generatedConnection(overrides: Record<string, unknown> = {}): {
     password: randomUUID(),
     connectionString: `postgres://app:${randomUUID()}@db.internal:5432/prod`,
     agentPassword: randomUUID(),
-    apiKeyId: randomUUID(),
-    apiKeySecret: randomUUID(),
     privateKey: randomUUID(),
     privateKeyPassphrase: randomUUID(),
     ssl: { ...fullConnection().ssl, clientKey: randomUUID() },
@@ -546,8 +511,6 @@ const SECRET_PATHS = [
   "privateKey",
   "privateKeyPassphrase",
   "agentPassword",
-  "apiKeyId",
-  "apiKeySecret",
   "ssl.clientKey",
   "sshTunnel.password",
   "sshTunnel.privateKey",
@@ -630,7 +593,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(21);
+    expect(Object.keys(outcomes)).toHaveLength(17);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 
@@ -718,7 +681,7 @@ describe("the binding", () => {
     const previous = {
       ...connection,
       password: sealVersionOne(values.password),
-      apiKeyId: unopenable,
+      privateKeyPassphrase: unopenable,
     } as DatabaseConnection;
     const [sealed] = encryptConnections(OWNER, [{ ...connection, id: "c2" }], storedFieldClasses, null);
 
@@ -726,18 +689,18 @@ describe("the binding", () => {
 
     expect(result.resealed).toBe(SECRET_PATHS.length - 1);
     expect(result.kept).toBe(SECRET_PATHS.length);
-    expect(result.unopened).toEqual([{ id: "c1", path: "apiKeyId", reason: "unopenable" }]);
+    expect(result.unopened).toEqual([{ id: "c1", path: "privateKeyPassphrase", reason: "unopenable" }]);
     expect(result.unopenedVersionOne).toEqual([]);
     expect(result.refused).toEqual([]);
     const [after, kept] = result.connections;
-    expect(after.apiKeyId).toBe(unopenable);
+    expect(after.privateKeyPassphrase).toBe(unopenable);
     expect(kept).toEqual(sealed);
     expect(after.password?.startsWith("v2:")).toBe(true);
     expect(after.agentPassword?.startsWith("v2:")).toBe(true);
     const read = decryptConnections(OWNER, [after], "v1-retired", storedFieldClasses);
     expect(read.connections[0].password).toBe(values.password);
     expect(read.connections[0].agentPassword).toBe(values.agentPassword);
-    expect(read.omitted).toEqual([{ id: "c1", path: "apiKeyId", reason: "unopenable" }]);
+    expect(read.omitted).toEqual([{ id: "c1", path: "privateKeyPassphrase", reason: "unopenable" }]);
   });
 
   test("resealConnections names a well-formed version 1 envelope the key in use does not open apart from a malformed claim, and leaves both as they are", () => {
@@ -761,14 +724,19 @@ describe("the binding", () => {
     const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const unsealedValue = randomUUID();
     const envelope = sealVersionOne(randomUUID());
-    const stored = { ...sealed, connectionString: unsealedValue, agentPassword: envelope, apiKeyId: [randomUUID()] };
+    const stored = {
+      ...sealed,
+      connectionString: unsealedValue,
+      agentPassword: envelope,
+      privateKeyPassphrase: [randomUUID()],
+    };
 
     const result = resealConnections(OWNER, [stored as unknown as DatabaseConnection], storedFieldClasses);
 
     expect(result.resealed).toBe(0);
     expect(result.kept).toBe(SECRET_PATHS.length - 3);
     expect(result.refused).toEqual([
-      { id: "c1", path: "apiKeyId", reason: "not-text" },
+      { id: "c1", path: "privateKeyPassphrase", reason: "not-text" },
       { id: "c1", path: "connectionString", reason: "mixed" },
       { id: "c1", path: "agentPassword", reason: "mixed" },
     ]);
@@ -827,7 +795,7 @@ describe("withoutSecretFields", () => {
   test("leaves an empty secret as it is", () => {
     const withheld = withoutSecretFields({ ...fullConnection(), password: "" }, null);
     expect(withheld.password).toBe("");
-    expect("apiKeySecret" in withheld).toBe(false);
+    expect("privateKeyPassphrase" in withheld).toBe(false);
   });
 
   test("a managed connection keeps its warehouse and loses its password", () => {

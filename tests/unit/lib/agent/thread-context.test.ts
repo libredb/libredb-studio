@@ -14,6 +14,7 @@ import type {
   AgentThreadStep,
 } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 /**
  * `deriveThreadContext` is pure: it assembles the conversation a follow-up run is
@@ -375,18 +376,24 @@ describe("the database a conversation was established against", () => {
   });
 
   test("a follow-up after a BigQuery location moved carries no steps, because another region answers", () => {
-    const bigquery: DatabaseConnection = { ...PROD, type: "bigquery", location: "EU" };
+    // The location is a field BigQuery's package declares for itself with the agent identity role (#3309).
+    const fields = publishedServerCatalog().engines.get("bigquery")?.connection.agentIdentityFields;
+    expect(fields).toEqual(["location"]);
+    const bigquery = { ...PROD, type: "bigquery", location: "EU" } as DatabaseConnection;
     const inEu = record({
       runId: "arun_1",
       objective: "count orders by region",
-      connectionIdentity: connectionIdentity(bigquery, []),
+      connectionIdentity: connectionIdentity(bigquery, fields ?? []),
       events: [reportEvent("Orders in EMEA outnumber every other region")],
     });
 
-    const moved = threadContextFor(inEu, connectionIdentity({ ...bigquery, location: "US" }, []));
+    const moved = threadContextFor(
+      inEu,
+      connectionIdentity({ ...bigquery, location: "US" } as DatabaseConnection, fields ?? []),
+    );
     expect(moved.declined).toBe("repointed");
     expect(moved.steps).toEqual([]);
-    expect(threadContextFor(inEu, connectionIdentity(bigquery, [])).steps).toHaveLength(1);
+    expect(threadContextFor(inEu, connectionIdentity(bigquery, fields ?? [])).steps).toHaveLength(1);
   });
 
   test("a predecessor whose ledger recorded no database identity is carried, not refused", () => {

@@ -350,18 +350,9 @@ const CONNECTION_CENSUS = {
     reason:
       "Core opens the SSH tunnel itself and hands the provider the tunnel's local endpoint as the host and port fields.",
   },
-  serviceName: connectionField(),
-  instanceName: connectionField(),
-  localDataCenter: connectionField(),
-  authSource: connectionField(),
   allowInsecureAuth: connectionField(),
   warehouse: connectionField(),
-  region: connectionField(),
   apiPath: connectionField(),
-  namespaces: connectionField(),
-  tlsServerName: connectionField(),
-  location: connectionField(),
-  authMethod: connectionField(),
   privateKey: connectionField(),
   privateKeyPassphrase: connectionField(),
   role: connectionField(),
@@ -389,8 +380,6 @@ const CONNECTION_CENSUS = {
     member: "agentReadRoots",
     note: "only on a read-only session of an engine whose grant holds agent and MCP reads to them, as core checked their form",
   },
-  apiKeyId: connectionField(),
-  apiKeySecret: connectionField(),
 } as const satisfies ConnectionCensus;
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */
@@ -988,7 +977,7 @@ describe("the call surface census", () => {
       .filter(([, placement]) => placement.where === "connection")
       .map(([key]) => key);
 
-    expect(connectionFields.length).toBeGreaterThan(20);
+    expect(connectionFields).toHaveLength(fieldNames.size);
     expect(connectionFields.filter((key) => !fieldNames.has(key))).toEqual([]);
     expect([...fieldNames].filter((name) => !connectionFields.includes(name))).toEqual([]);
     expect(Object.keys(BUILD_CONTEXT_CENSUS)).toContain("egress");

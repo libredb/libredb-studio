@@ -78,17 +78,16 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  *   path is qualified: measured on that engine, its source read answers the fully qualified name,
  *   so the case needs a user edit that drops the qualification, which the pane cannot stop and the
  *   seal is not entitled to assume away.
- * - `serviceName` is one engine's connect-string tail, its package building `host:port/serviceName`,
- *   so it selects WHICH DATABASE on that listener.
+ * - A service name, one engine's connect-string tail that selects WHICH DATABASE on its listener, and a
+ *   named instance, which another engine's server resolves to a different server process, were framed here at
+ *   two places of their own until their packages declared them (#3309); both places stay as the empty text, and
+ *   each package frames its field at the declared place below.
  * - `sshTunnel` is the ROUTE and not a credential. `openPackageEntry`
  *   (`src/lib/db/factory.ts`) REWRITES `host` and `port` to the tunnel's local endpoint
  *   before the session is opened, so with a tunnel enabled the bastion, and not the record's
  *   own `host`, decides which machine the sealed statement reaches. Only the four route values are
  *   framed, by `tunnelRoute` above. Live under the day-one editable set: any of the three engines
  *   can carry one.
- * - `instanceName` is a NAMED INSTANCE, read by one engine's package and resolved by that server's
- *   browser service to a different server process, typically on a port that is not the one in the
- *   record.
  *
  * WHICH `host` AND `port`, AND WHY IT IS THE FAR END (X23). That same rewrite made the tunnelled
  * population unable to edit anything at all: the provider framed `127.0.0.1:<ephemeral>` and the
@@ -128,9 +127,6 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * is this", a question that has nothing to do with which kinds an engine will take an edit for,
  * and a field added on the day an engine becomes editable is a field nobody remembers to add.
  *
- * `region` (object storage) is NOT in the frame either: it changes how a request is signed, never which server receives
- * it; `src/lib/db/provider-cache-key.ts` frames it.
- *
  * WHICH SIDE FRAMES WHICH CONNECTION. The edit-plan and edit-apply routes frame the connection their request resolved,
  * so both sides digest the same fields. The provider cache key and the run-confirmation token frame the record itself, on one side only.
  *
@@ -159,16 +155,18 @@ export async function connectionFingerprint(
     connection.user ?? "",
     connection.connectionString ?? "",
     connection.schema ?? "",
-    connection.serviceName ?? "",
-    connection.instanceName ?? "",
+    // Two places core fields once held, kept as the empty text so the digest of every connection without them keeps
+    // its bytes; an engine that frames a field of its own does so at the declared place below.
+    "",
+    "",
     // The record's own tunnel route. See the `sshTunnel` bullet above.
     tunnelRoute(connection.sshTunnel),
-    // A cluster API: one host and port can serve many clusters (a management proxy by path, an ingress by TLS name), so
-    // both pick the server. Framed only when set and tagged, so every other connection's digest is unchanged.
+    // A cluster API: one host and port can serve many clusters (a management proxy by path), so the path picks the
+    // server. Framed only when set and tagged, so every other connection's digest is unchanged.
     ...(connection.apiPath ? [`apiPath=${connection.apiPath}`] : []),
-    ...(connection.tlsServerName ? [`tlsServerName=${connection.tlsServerName}`] : []),
     // Each field the engine declares for the fingerprint, only when set and tagged, after core's parts, where core
-    // framed a message broker's port before its package declared it, so its digest is unchanged.
+    // framed a message broker's port and a cluster API's TLS server name before their packages declared them, so their
+    // digests are unchanged.
     ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
   ]
     .map((value) => `${value.length}:${value}`)

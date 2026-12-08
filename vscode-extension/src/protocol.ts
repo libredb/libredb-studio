@@ -6,7 +6,6 @@ import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { RunConfirmationOffer } from "@/lib/api/run-confirmation";
 import type { TestConnectionAnswer } from "@/lib/api/test-connection";
 import type { ParsedConnection } from "@/lib/connection-string-parser";
-import type { FieldPlacement } from "@/lib/db/connection-fields";
 import type { ErrorKind, ExecuteOutcome } from "@libredb/provider-sdk/errors";
 import type {
   Container,
@@ -247,8 +246,11 @@ export interface EngineField {
   hint: string | null;
   /** The `dialog.placeholders` entry's text for the field, with "" and none sent as null. */
   placeholder: string | null;
-  /** The `dialog.placement` entry's `where` for one of PLACEABLE_FIELDS, "open" for every other field. */
-  placement: FieldPlacement;
+  /**
+   * "advanced" for a field the engine declares behind the web dialog's Advanced accordion (its declaration's
+   * `dialog.advanced`), "open" for every other field.
+   */
+  placement: "open" | "advanced";
   /** null for one of Studio's connection fields; for a field the engine declares for itself, how it is asked and stored. */
   declared: DeclaredEngineField | null;
 }

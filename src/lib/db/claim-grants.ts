@@ -105,8 +105,8 @@
  * A record's row is looked up as an own property, so a key on the prototype chain is no row. A request value outside
  * its claim's vocabulary is refused by name, naming the claim and the engine, never read at a default; a write reach
  * or host path fields value of a register row outside it is refused naming Studio's record, the claim and the engine; an
- * agent credential row naming a superseding field that is not a text field a connection form draws is refused by
- * `rowAgentCredential` when the row is read, naming the engine and the field; and every other value is the
+ * agent credential row naming a superseding field that is neither a text field a connection form draws nor a field the
+ * engine declares for itself is refused by `rowAgentCredential` when the row is read, naming the engine and the field; and every other value is the
  * register's own, validated against its schema when it was read.
  *
  * Studio's review of each policy, MCP and connection claim, of the agent mode claims `agent.statementLanguage` and
@@ -150,7 +150,6 @@ import {
   type RegisterRow,
   readGrantRegister,
 } from "@libredb/grant-register";
-import type { DatabaseConnection } from "@/lib/types";
 import { BODY_CONNECTION_FIELDS, type SeedAgentCredential } from "./connection-fields";
 import type {
   AgentClaims,
@@ -259,8 +258,9 @@ export const STUDIO_GRANT_REGISTER: GrantRegister = readGrantRegister([]);
  * The agent credential `grants`, engine `engine`'s register row's grants, grant it, its superseding fields narrowed to
  * `fields`: a null grant stays null, and every other is a fresh frozen form and list. The register holds a superseding
  * field as plain text, so each is found by name in `fields` and taken from there, never cast. Studio hands it
- * `BODY_CONNECTION_FIELDS`, the text fields a connection form draws, and never an engine's own row of
- * `CONNECTION_FIELDS`, so reading a row reads no engine's connection row.
+ * `BODY_CONNECTION_FIELDS`, the text fields a connection form draws, followed by the names of the fields the engine's
+ * request declares for itself, and never an engine's own row of `CONNECTION_FIELDS`, so reading a row reads no engine's
+ * connection row.
  *
  * @throws {Error} Naming the engine and the field, for a superseding field `fields` does not hold: a misspelt field
  * would otherwise never equal a request, closing the engine to an agent credential silently.
@@ -268,7 +268,7 @@ export const STUDIO_GRANT_REGISTER: GrantRegister = readGrantRegister([]);
 function rowAgentCredential(
   engine: string,
   grants: RegisterGrants,
-  fields: readonly (keyof DatabaseConnection)[],
+  fields: readonly string[],
 ): SeedAgentCredential | null {
   const credential = grants.agentCredential;
   if (credential === null) return null;
@@ -276,7 +276,7 @@ function rowAgentCredential(
     const field = fields.find((candidate) => candidate === name);
     if (field === undefined) {
       throw new Error(
-        `the grant register's row for ${engine} names ${JSON.stringify(name)} among the fields superseding its agent credential, which is not a text field a connection form draws`,
+        `the grant register's row for ${engine} names ${JSON.stringify(name)} among the fields superseding its agent credential, which is neither a text field a connection form draws nor a field the engine declares for itself`,
       );
     }
     return field;
@@ -713,6 +713,16 @@ function isDeclaredFieldList(value: unknown): value is ConnectionFieldRequest["d
 }
 
 /**
+ * The names of the fields `engine` declares for itself in `requested`, in its order; a list that is not one is refused
+ * by name, as `grantedFieldClasses` refuses it.
+ */
+function declaredFieldNames(engine: string, requested: ConnectionFieldRequest): readonly string[] {
+  const { declaredFields } = requested;
+  if (!isDeclaredFieldList(declaredFields)) refused(engine, "connection.declaredFields", declaredFields);
+  return declaredFields.map(({ name }) => name);
+}
+
+/**
  * The class granted to each field `engine` declares for itself, `requested`, against `records`, in the request's
  * order, frozen: the requested class where it is `secret`, or where the row lists the field with that same class, and
  * `secret` otherwise and where no row exists.
@@ -998,9 +1008,9 @@ const NO_ROW: ClaimRecords = Object.freeze({
 /**
  * Engine `engine`'s records of every claim from `grants`, the grants of its register row: each member a record of that
  * engine's row alone, the agent credential narrowed by `rowAgentCredential` to the text fields a connection form
- * draws.
+ * draws and `declaredNames`, the names of the fields the engine declares for itself.
  */
-function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
+function rowRecords(engine: string, grants: RegisterGrants, declaredNames: readonly string[]): ClaimRecords {
   const one = <T>(value: T): Rows<T> => Object.freeze({ [engine]: value });
   return Object.freeze({
     writeReach: one(grants.writeReach),
@@ -1018,7 +1028,7 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
     hostPathFields: one(grants.hostPathFields),
     serverLevelWithoutDatabase: one(grants.serverLevelWithoutDatabase),
     sshTunnel: one(grants.sshTunnel),
-    agentCredential: one(rowAgentCredential(engine, grants, BODY_CONNECTION_FIELDS)),
+    agentCredential: one(rowAgentCredential(engine, grants, [...BODY_CONNECTION_FIELDS, ...declaredNames])),
     statementLanguage: one(grants.statementLanguage),
     agentReadings: one(grants.agentReadings),
     catalogReadCommandShaped: one(grants.catalogReadCommandShaped),
@@ -1057,7 +1067,7 @@ export function grantEngineClaims(
   }
   const languageSha256 = languageSha256Request(engine, languageData.languageSha256);
   const reviewedLanguage = row !== null && languageSha256 === row.grants.languageSha256;
-  const records = row === null ? NO_ROW : rowRecords(engine, row.grants);
+  const records = row === null ? NO_ROW : rowRecords(engine, row.grants, declaredFieldNames(engine, connectionFields));
   const granted = grantEngine(engine, requested, records);
   const unshippedState = stateDirectory.stated && !stateDirectory.shipped;
   const connectionFieldClasses = grantedFieldClasses(engine, connectionFields.declaredFields, records);

@@ -23,6 +23,26 @@ const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
 describe("the manifest", () => {
+  test("the manifest declares region as its own connection field, with the class and roles core gave it", () => {
+    // The base's roles (#3309): stored public, framed in the provider cache key, in neither the server fingerprint nor
+    // the agent identity, resolved where a seed writes it as a reference, and drawn as an unchecked monospace box whose
+    // save writes any text but the empty one, so a box of spaces reaches the format rule.
+    expect(engine?.connection.fields).toContain("region");
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "region",
+        class: "public",
+        cacheKey: true,
+        resolvable: true,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control: { kind: "text", typing: "unchecked", monospace: true }, save: "nonEmpty", icon: "globe" },
+      },
+    ]);
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
+    expect(stated?.grants.connectionFieldClasses).toEqual([{ field: "region", class: "public" }]);
+  });
+
   test("the manifest validates with the SDK's validator and declares s3 alone", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
     const verdict = compileManifestValidator(schema).validate(manifestJson);
@@ -53,8 +73,19 @@ describe("the manifest", () => {
     const digests = engineDigests(engine as NonNullable<typeof engine>);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
-    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    // The region's class and its reason came with its declaration (#3309).
+    expect(stated.grants).toEqual({
+      ...legacyRow.grants,
+      ...digests,
+      metadataEndpoint: false,
+      connectionFieldClasses: [{ field: "region", class: "public" }],
+    } as never);
+    const {
+      languageSha256: reviewed,
+      connectionFieldClasses: classWhy,
+      ...reasons
+    } = stated.reasons as Record<string, string>;
+    expect(classWhy).toContain("stored public before S3 declared it for itself");
     // The reasons are the legacy row's but those that cited a parked document or the legacy provider's guard: a reason
     // states where its claim is held, and after S3's move the package holds each, so each names the package's modules.
     const restated = ["statementRead", "readsSqlText", "decidesAlone", "writeReach"];

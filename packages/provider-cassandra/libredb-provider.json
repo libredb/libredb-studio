@@ -42,6 +42,24 @@
           "database",
           "localDataCenter"
         ],
+        "declaredFields": [
+          {
+            "name": "localDataCenter",
+            "class": "public",
+            "cacheKey": false,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "free",
+                "monospace": true
+              },
+              "save": "nonEmpty",
+              "icon": "server"
+            }
+          }
+        ],
         "defaults": {
           "port": 9042
         },
@@ -68,6 +86,10 @@
             {
               "field": "database",
               "text": "Keyspace Name"
+            },
+            {
+              "field": "localDataCenter",
+              "text": "Local Data Center"
             }
           ],
           "hints": [
@@ -84,12 +106,10 @@
             {
               "field": "database",
               "text": "probe"
-            }
-          ],
-          "placement": [
+            },
             {
               "field": "localDataCenter",
-              "where": "open"
+              "text": "datacenter1"
             }
           ]
         }
@@ -517,9 +537,16 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "grammarSha256": "6077b7b2806c3a5302eeef3b6f6e68dd0e24cdac42aeaa5eceb52d78caca0091"
+          "grammarSha256": "6077b7b2806c3a5302eeef3b6f6e68dd0e24cdac42aeaa5eceb52d78caca0091",
+          "connectionFieldClasses": [
+            {
+              "field": "localDataCenter",
+              "class": "public"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The local data center names the data center the driver sends requests to first, never a credential, and it was stored public before Apache Cassandra declared it for itself, so every stored record reads as before.",
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a role proven before every statement to hold only SELECT on the connection's keyspace, on a server that enforces it, and a provider check that sends one SELECT of that keyspace or of system_schema (packages/provider-cassandra/src/agent-boundary.ts).",
           "sshTunnel": "A route per node the server advertises is a later contract minor; until then the engine takes no tunnel, and no direct dial is made in its place.",
           "agentExecution": "The boundary is the role's: one holding only SELECT on the connection's keyspace, which the server refuses every write, DDL and GRANT statement as Unauthorized, proven before every statement to be no superuser, to hold no other permission, and to reach no column masked with a user-defined function, on a 5.0 server whose own refusal of a DROP proves it enforces grants, each statement on a session of its own."

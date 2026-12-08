@@ -18,7 +18,6 @@ const MOVED_READERS = [
   "connectionFieldLabel",
   "connectionFieldPlaceholder",
   "connectionFieldHint",
-  "connectionFieldPlacement",
 ] as const;
 /** The dialog's two field rule evaluators, which db-ui-config re-exports from the shared rule module. */
 const RULE_READERS = ["connectionFieldShown", "connectionFieldRefusal"] as const;

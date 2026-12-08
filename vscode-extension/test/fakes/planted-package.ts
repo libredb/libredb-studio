@@ -261,7 +261,7 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
             fingerprint: false,
             agentIdentity: false,
             dialog: {
-              control: { kind: "text", typing: "verbatim", monospace: false },
+              control: { kind: "text", typing: "verbatim" },
               save: "typed",
             },
           }

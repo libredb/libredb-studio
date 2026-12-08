@@ -38,6 +38,7 @@ import {
   SECOND_SAMPLE_PATH,
 } from "../helpers/planted-declared-sample";
 import { DECLARED_FIELD_NAMES, DECLARING_ENGINE, declaredFieldsCatalog } from "../helpers/planted-declared-fields";
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 
 /** A seed descriptor as `GET /api/connections/managed` serializes it. */
 function descriptor(overrides: Partial<ManagedConnectionPayload> = {}): ManagedConnectionPayload {
@@ -159,13 +160,39 @@ describe("which connection a run may be started on", () => {
     expect(startableId(browserCopy(server, { warehouse: undefined }), loaded(server))).toBeNull();
   });
 
-  test("a copy naming another region, or none, is not startable by the seed id", () => {
+  test("an S3 copy naming another region, or none, is not startable by the seed id, since S3 declares the region for itself (#3309)", () => {
     // The scope every S3 request is signed for: a server with a region of its own refuses another one, so the
-    // region is a resolution field, on the warehouse reasoning. The field is read the same way on every type.
-    const server = descriptor({ region: "eu-central-1" });
-    expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
-    expect(startableId(browserCopy(server, { region: "us-east-1" }), loaded(server))).toBeNull();
-    expect(startableId(browserCopy(server, { region: undefined }), loaded(server))).toBeNull();
+    // region is a resolution field, on the warehouse reasoning, read as a field S3's package declares.
+    const declared = declaredFieldNames(publishedClientCatalog(), "s3");
+    expect(declared).toContain("region");
+    const server = descriptor({ type: "s3", region: "eu-central-1" } as Partial<ManagedConnectionPayload>);
+    const startableS3 = (edits: Record<string, unknown>) =>
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+        .id;
+    expect(startableS3({})).toBe("seed:sales");
+    expect(startableS3({ region: "us-east-1" })).toBeNull();
+    expect(startableS3({ region: undefined })).toBeNull();
+  });
+
+  test("a Kubernetes copy listing other namespaces is startable by the seed id, and one naming another TLS server name is not, since Kubernetes declares both for itself and the namespace list as cosmetic (#3309)", () => {
+    // The namespace list changes only which namespaces the tree draws; the TLS server name picks which cluster answers
+    // behind one host and port. The page's catalog leaves the cosmetic field out of the names a key reads.
+    const declared = declaredFieldNames(publishedClientCatalog(), "kubernetes");
+    expect(declared).toEqual(["tlsServerName"]);
+    const server = descriptor({
+      type: "kubernetes",
+      port: 6443,
+      namespaces: "shop",
+      tlsServerName: "api.cluster.internal",
+    } as Partial<ManagedConnectionPayload>);
+    const startableKubernetes = (edits: Record<string, unknown>) =>
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+        .id;
+    expect(startableKubernetes({})).toBe("seed:sales");
+    expect(startableKubernetes({ namespaces: "shop billing" })).toBe("seed:sales");
+    expect(startableKubernetes({ namespaces: undefined })).toBe("seed:sales");
+    expect(startableKubernetes({ tlsServerName: "other.cluster.internal" })).toBeNull();
+    expect(startableKubernetes({ tlsServerName: undefined })).toBeNull();
   });
 
   // The field a hand-written comparison forgets: it changes which role the agent

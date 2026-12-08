@@ -64,6 +64,8 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingSingleEnginePackages, singleEngineConnection } from "../../../helpers/single-engine-fields";
 import { CONNECTION_FIELDS, SSH_TUNNEL_FIELDS, SSL_FIELDS, type FieldClass } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -210,6 +212,27 @@ describe("providerTextScrub", () => {
     const scrub = providerTextScrub(connectionWith({ password: "" }), "any");
     expect(scrub.forms).toEqual([]);
     expect(scrubProviderText(scrub, "any text")).toBe("any text");
+  });
+
+  // Elasticsearch's API key pair (#3309), its engine served by its package as boot admits it: a text holding either
+  // half is withheld, whichever classification map stores the pair as secret.
+  test("withholds a provider text holding either half of an Elasticsearch connection's API key pair", () => {
+    installServerCatalog(servingSingleEnginePackages());
+    try {
+      const connection = singleEngineConnection("elasticsearch") as unknown as DatabaseConnection &
+        Record<"apiKeyId" | "apiKeySecret", string>;
+      for (const reach of ["profiled", "any"] as const) {
+        const scrub = providerTextScrub(connection, reach);
+        for (const half of [connection.apiKeyId, connection.apiKeySecret]) {
+          expect({ reach, text: scrubProviderText(scrub, `rejected ${half}`) }).toEqual({
+            reach,
+            text: PROVIDER_TEXT_WITHHELD,
+          });
+        }
+      }
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   test("names the connection's type", () => {

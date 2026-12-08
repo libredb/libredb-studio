@@ -25,6 +25,27 @@ const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
 describe("the manifest", () => {
+  test("the manifest declares authSource as its own connection field, with the class and roles core gave it", () => {
+    // The base's roles (#3309): the database the credentials live in is stored identity, framed in the agent identity
+    // and the provider cache key, not in the server fingerprint, and drawn in the open as a free monospace box whose save
+    // writes the text unless it is empty, under the dialog's own label and example.
+    expect(engine?.connection.fields).toContain("authSource");
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "authSource",
+        class: "identity",
+        cacheKey: true,
+        fingerprint: false,
+        agentIdentity: true,
+        dialog: { control: { kind: "text", typing: "free", monospace: true }, save: "nonEmpty", icon: "key" },
+      },
+    ]);
+    expect(engine?.connection.dialog?.labels).toContainEqual({ field: "authSource", text: "Authentication Database" });
+    expect(engine?.connection.dialog?.placeholders).toContainEqual({ field: "authSource", text: "admin" });
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
+    expect(stated?.grants.connectionFieldClasses).toEqual([{ field: "authSource", class: "identity" }]);
+  });
+
   test("the manifest validates with the SDK's validator for the one engine mongodb", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
     const verdict = compileManifestValidator(schema).validate(manifestJson);
@@ -79,11 +100,22 @@ describe("the manifest", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
     const digests = engineDigests(engine as NonNullable<typeof engine>);
-    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
+    // The field's class and its reason came with its declaration (#3309).
+    expect(stated.grants).toEqual({
+      ...legacyRow.grants,
+      ...digests,
+      metadataEndpoint: false,
+      connectionFieldClasses: [{ field: "authSource", class: "identity" }],
+    } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     expect(stated.grants.languageSha256).toMatch(/^[0-9a-f]{64}$/);
-    const { languageSha256: languageReason, ...rowReasons } = stated.reasons as Record<string, string>;
+    const {
+      languageSha256: languageReason,
+      connectionFieldClasses: classWhy,
+      ...rowReasons
+    } = stated.reasons as Record<string, string>;
     expect(rowReasons).toEqual(legacyRow.reasons);
+    expect(classWhy).toContain("before MongoDB declared it for itself");
     expect(languageReason).toContain("src/agent-request.ts");
     expect(languageReason).toContain("src/inventory-check.ts");
     for (const reason of Object.values(stated.reasons as Record<string, string>)) {

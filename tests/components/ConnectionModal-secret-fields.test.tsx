@@ -8,6 +8,7 @@ import { ConnectionModal } from "@/components/ConnectionModal";
 import { engineConnectionForm, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { withApiKeyPair } from "../helpers/package-catalog";
 import { pemArmour } from "../helpers/pem-armour";
 
 /**
@@ -143,17 +144,19 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
   });
 
   test("on a planted package engine that takes the API key pair", () => {
-    // No bundled engine takes the pair since Elasticsearch moved into its provider package, so its secret half is
-    // walked on a planted engine whose fields take it, as the package's do.
+    // The pair walked on a planted engine that declares it for itself, secret, as Elasticsearch's package does (#3309):
+    // both halves are masked, the key id too.
     const catalog = plantedClientCatalog([KEY_PAIR_ENGINE], [], {
       [KEY_PAIR_ENGINE]: (engine) => {
-        engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
+        engine.connection.fields = ["host", "port", "user", "password"];
+        withApiKeyPair(engine);
       },
     }).client;
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
     fireEvent.click(screen.getByRole("button", { name: "ExampleDB" }));
     const found = new Map<string, Field>();
     collect(found);
+    expect([...found.keys()]).toContain("apiKeyId");
     expect([...found.keys()]).toContain("apiKeySecret");
     for (const [key, field] of found) reached.set(key, field);
     expect(offending(found)).toEqual([]);

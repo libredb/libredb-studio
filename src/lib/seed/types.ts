@@ -467,24 +467,6 @@ export const SeedConnectionSchema = z
     roles: z.array(AllowedRoleSchema).min(1, "At least one role is required"),
     managed: z.boolean().optional(),
     ssl: SSLConfigSchema,
-    serviceName: z.string().optional(),
-    instanceName: z.string().optional(),
-    // Read by the engine that declares it, and REQUIRED by that driver rather than optional
-    // to it: a seeded connection of that engine without it cannot open at all. Optional here
-    // because the other type-ids have no use for the field; the provider is what refuses a
-    // connection that omits it.
-    localDataCenter: z.string().optional(),
-    // Read by the engine that declares it: the database its credentials live in. Optional
-    // because the driver falls back to the database being opened, which is right only when
-    // the two are the same.
-    authSource: z.string().optional(),
-    // Read by the engine that declares it (#708): an API key pair, preferred over
-    // user/password when both are set. Same silent-strip risk as every field on this schema -
-    // see the note below. The refine below is the type gate: without it a seed of an engine
-    // that does not take the pair validates, is copied through, and the transport would have
-    // dropped it with no error. Refuse at parse instead.
-    apiKeyId: z.string().optional(),
-    apiKeySecret: z.string().optional(),
     schema: z.string().optional(),
     // Read no catalog when this connection opens (#765). Declarable in the seed file
     // because the deployment that ships a 40,000-object owner is the one that knows, and
@@ -514,12 +496,6 @@ export const SeedConnectionSchema = z
     // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection would
     // lose the warehouse its service refuses to run without, or the one it names over the user's default.
     warehouse: z.string().optional(),
-    // Read by the engine that declares it: the job location; absent, the provider detects it.
-    location: z.string().optional(),
-    // Read by the engine that declares it: the sign-in method. A string rather than an enum of the declared methods,
-    // because it is resolvable (`RESOLVABLE_FIELDS`) and the file is validated before anything is resolved, so an enum
-    // would refuse a `${ENV}` reference here; the provider refuses any value it does not declare.
-    authMethod: z.string().optional(),
     // Read by the engine that declares them: the PEM private key's contents and the passphrase of an encrypted key,
     // both secrets and both resolvable, so a deployment keeps them in its environment or Vault. Declared for the reason
     // skipObjectScan is: zod strips an undeclared key silently, and a seeded key-pair connection would be refused for a
@@ -529,16 +505,10 @@ export const SeedConnectionSchema = z
     // Read by the engine that declares it: the role every statement runs as, which its provider requires. Declared for
     // the reason skipObjectScan is.
     role: z.string().optional(),
-    // Read by the engine that declares it: the signing region. Declared for the reason skipObjectScan is: zod strips an
-    // undeclared key silently, and a seeded connection to a server with a region of its own would be refused for a
-    // region the file did name.
-    region: z.string().optional(),
-    // Read by each engine that declares them: the API path (a path prefix on more than one engine), the namespaces the
-    // tree lists and the TLS server name. Declared for the reason skipObjectScan is: zod strips an undeclared key
-    // silently, and a seeded connection behind a reverse proxy would reach the proxy's own API with no word.
+    // Read by each engine that declares it: the API path, a path prefix on more than one engine. Declared for the
+    // reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection behind a reverse proxy
+    // would reach the proxy's own API with no word.
     apiPath: z.string().optional(),
-    namespaces: z.string().optional(),
-    tlsServerName: z.string().optional(),
     // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
     // (a database role, a key-value store's user, an access key ID), and that principal's secret, or on a secret-only
     // engine the whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan

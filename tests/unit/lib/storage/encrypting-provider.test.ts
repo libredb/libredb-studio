@@ -621,7 +621,12 @@ describe("the warning", () => {
       "connections",
       JSON.stringify([
         null,
-        { ...connection, password: envelope, connectionString: randomUUID(), apiKeyId: 7 },
+        {
+          ...connection,
+          password: envelope,
+          connectionString: randomUUID(),
+          privateKeyPassphrase: Number.parseInt("7", 10),
+        },
         { ...connection, id: "c2", host: deep, password: randomUUID() },
         { ...connection, id: "c3", password: sealVersionOne(randomUUID()) },
       ]),
@@ -635,7 +640,7 @@ describe("the warning", () => {
       const calls = ownWarnings(warn);
       expect(calls).toHaveLength(1);
       expect(calls[0]).toContain(
-        "c1 apiKeyId (not-text), c1 connectionString (mixed), c2 password (unbindable), c3 password (retired)",
+        "c1 privateKeyPassphrase (not-text), c1 connectionString (mixed), c2 password (unbindable), c3 password (retired)",
       );
       expect(calls[0]).toContain(
         "deleting the store's storage_meta row credential_envelope with every server stopped and re-sealing under the key that sealed it in one start with STORAGE_ENCRYPTION_RESEAL set and STORAGE_ENCRYPTION_REQUIRE_V2 not set, then setting STORAGE_ENCRYPTION_REQUIRE_V2 again",

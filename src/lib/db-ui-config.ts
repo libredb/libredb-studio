@@ -7,7 +7,6 @@ export {
   connectionFieldHint,
   connectionFieldLabel,
   connectionFieldPlaceholder,
-  connectionFieldPlacement,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
   sslPanelOffered,

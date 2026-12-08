@@ -5,7 +5,7 @@
  * (the address row, the login row and the API-key pair) placed by rule rather than by engine.
  */
 import { describe, expect, test } from "bun:test";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
+import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
 import {
   BODY_CONNECTION_FIELDS,
   CONNECTION_FIELD_DESCRIPTORS,
@@ -14,11 +14,13 @@ import {
   initialFieldValues,
   savedFieldValue,
   savedFieldValues,
+  savedValueBy,
 } from "@/lib/db/connection-fields";
 import { composeConnection, type ConnectionSource } from "@/lib/db/connection-compose";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
+import { withDeclaredFields } from "../../../helpers/package-catalog";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -100,7 +102,7 @@ describe("what a field's descriptor says about its value", () => {
     expect(([...BODY_CONNECTION_FIELDS] as string[]).sort()).toEqual(body);
   });
 
-  test("starts every drawn field empty, since a select's start is the engine's (connectionFieldStarts)", () => {
+  test("starts every drawn field empty, since no core field is a select and a declared field starts from its engine's declaration", () => {
     const initial = initialFieldValues();
     for (const field of BODY_CONNECTION_FIELDS) {
       expect({ field, value: initial[field] }).toEqual({ field, value: "" });
@@ -108,13 +110,13 @@ describe("what a field's descriptor says about its value", () => {
   });
 
   test("reads the form's values as a save writes them, each field a save leaves out absent", () => {
-    const values = { ...initialFieldValues(), authSource: "", authMethod: "", region: " ", location: " eu " };
+    const values = { ...initialFieldValues(), authSource: "", schema: " ", warehouse: " wh " };
     expect(savedFieldValues(values)).toEqual({
       ...Object.fromEntries(
         BODY_CONNECTION_FIELDS.filter((field) => savedFieldValue(field, "") === "").map((field) => [field, ""]),
       ),
-      region: " ",
-      location: "eu",
+      schema: " ",
+      warehouse: " wh ",
     });
     expect(savedFieldValues(values)).not.toHaveProperty("authSource");
   });
@@ -125,12 +127,12 @@ describe("what a field's descriptor says about its value", () => {
 
   test("saves an always-written field even when it is empty", () => {
     expect(savedFieldValue("user", "")).toBe("");
-    expect(savedFieldValue("authMethod", "pat")).toBe("pat");
+    expect(savedFieldValue("password", "")).toBe("");
   });
 
   test("saves a field written when not empty byte for byte, and nothing for an empty box", () => {
     expect(savedFieldValue("privateKey", "  {}\n")).toBe("  {}\n");
-    expect(savedFieldValue("region", "  ")).toBe("  ");
+    expect(savedFieldValue("schema", "  ")).toBe("  ");
     expect(savedFieldValue("privateKey", "")).toBeUndefined();
   });
 
@@ -139,9 +141,9 @@ describe("what a field's descriptor says about its value", () => {
     expect(savedFieldValue("warehouse", "   ")).toBeUndefined();
   });
 
-  test("saves a trimmed field trimmed, and nothing for a box of spaces", () => {
-    expect(savedFieldValue("location", " EU ")).toBe("EU");
-    expect(savedFieldValue("location", "  ")).toBeUndefined();
+  test("saves under the trimmed rule, which only a declared field states since no core field takes it, trimmed, and nothing for a box of spaces", () => {
+    expect(savedValueBy("trimmed", " EU ")).toBe("EU");
+    expect(savedValueBy("trimmed", "  ")).toBeUndefined();
   });
 });
 
@@ -153,20 +155,14 @@ describe("the connection form layout", () => {
       "database",
     ]);
     // An engine that takes no user and fields of its own after its database, as a field list states them.
-    const own = spec(["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"]);
+    const own = spec(["host", "port", "password", "database", "apiPath", "warehouse"]);
     expect(connectionFormLayout(own, {}).body.map(word)).toEqual([
       "address",
       "login(password)",
       "database",
-      "namespaces",
       "apiPath",
-      "tlsServerName",
+      "warehouse",
     ]);
-  });
-
-  test("keeps a select the engine declares before the login fields ahead of the login row", () => {
-    const layout = connectionFormLayout(spec(["host", "port", "authMethod", "user", "password"]), {});
-    expect(layout.body.map(word)).toEqual(["address", "authMethod", "login(user,password)"]);
   });
 
   test("draws the login row, empty, after the address row of an engine that takes no credential", () => {
@@ -187,13 +183,13 @@ describe("the connection form layout", () => {
 
   test("draws an engine's fields in its declared dialog order where it has one", () => {
     // The field list keeps another order, the one the VS Code extension prompts in.
-    const ordered = spec(["database", "schema", "password", "location"], {
-      dialogOrder: ["password", "database", "location", "schema"],
+    const ordered = spec(["database", "schema", "password", "warehouse"], {
+      dialogOrder: ["password", "database", "warehouse", "schema"],
     });
     expect(connectionFormLayout(ordered, {}).body.map(word)).toEqual([
       "login(password)",
       "database",
-      "location",
+      "warehouse",
       "schema",
     ]);
   });
@@ -204,31 +200,10 @@ describe("the connection form layout", () => {
   });
 
   test("draws a field the engine shows under a condition at its own place, outside the login row", () => {
-    // A sign-in select whose key pair, its declared absent value, shows the key and its passphrase, and whose access
-    // token shows the password box.
-    const signin = spec(
-      [
-        "host",
-        "user",
-        "authMethod",
-        "privateKey",
-        "privateKeyPassphrase",
-        "password",
-        "warehouse",
-        "database",
-        "schema",
-        "role",
-      ],
-      {
-        fieldShownWhen: {
-          privateKey: { field: "authMethod", equals: "keypair" },
-          privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
-          password: { field: "authMethod", equals: "pat" },
-        },
-        fieldDefaults: { authMethod: "keypair" },
-      },
-    );
-    const body = (values: Partial<Record<ConnectionField, string>> = {}) =>
+    // Snowflake's sign-in select, a field its package declares for itself, whose key pair, its declared absent value,
+    // shows the key and its passphrase, and whose access token shows the password box.
+    const signin = engineConnectionForm(publishedClientCatalog(), "snowflake");
+    const body = (values: Partial<Record<DialogField, string>> = {}) =>
       connectionFormLayout(signin, values).body.map(word);
     expect(body()).toEqual([
       "address",
@@ -253,33 +228,70 @@ describe("the connection form layout", () => {
     ]);
   });
 
-  test("draws the API-key pair as one row", () => {
-    const keyPair = spec(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"]);
+  test("draws Elasticsearch's API key pair, which its package declares for itself, as two rows after the login row (A9)", () => {
+    const keyPair = engineConnectionForm(publishedClientCatalog(), "elasticsearch");
     expect(connectionFormLayout(keyPair, {}).body.map(word)).toEqual([
       "address",
       "login(user,password)",
-      "apiKey(apiKeyId,apiKeySecret)",
+      "apiKeyId",
+      "apiKeySecret",
     ]);
   });
 
-  test("draws a placeable field where the engine places it", () => {
-    // No engine Studio bundles places a field in the open, so a form entry placing one there.
-    const placedOpen = spec(["host", "port", "user", "password", "database", "localDataCenter"], {
-      fieldPlacement: { localDataCenter: "open" },
+  test("draws a declared field behind Advanced where its declaration says so, as the smaller box, masked where Studio stores it as secret", () => {
+    // A planted engine declaring two fields behind Advanced: a public free box its row grants, and a monospace one it
+    // declares secret, which Studio stores as secret, so the accordion's box masks it (#3309).
+    const catalog = plantedClientCatalog(
+      ["acmeadvanced"],
+      [],
+      {
+        acmeadvanced: withDeclaredFields([
+          {
+            name: "tenantNote",
+            class: "public",
+            cacheKey: false,
+            label: "Tenant note",
+            dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+          },
+          {
+            name: "tenantSeal",
+            class: "secret",
+            cacheKey: true,
+            label: "Tenant seal",
+            dialog: {
+              control: { kind: "text", typing: "unfilled", monospace: true },
+              save: "nonEmpty",
+              advanced: true,
+            },
+          },
+        ]),
+      },
+      {},
+      { acmeadvanced: { connectionFieldClasses: [{ field: "tenantNote", class: "public" }] } },
+    ).client;
+    const form = engineConnectionForm(catalog, "acmeadvanced");
+    const layout = connectionFormLayout(form, {});
+    expect(layout.advanced).toEqual(["tenantNote", "tenantSeal"]);
+    expect(layout.body.map(word)).not.toContain("tenantNote");
+    expect(layout.body.map(word)).not.toContain("tenantSeal");
+    expect(form.declaredFields?.tenantNote?.control).toEqual({ kind: "text", typing: "free", compact: true });
+    expect(form.declaredFields?.tenantSeal?.control).toEqual({
+      kind: "text",
+      typing: "secret",
+      monospace: true,
+      compact: true,
     });
-    expect(connectionFormLayout(placedOpen, {}).body.map(word)).toEqual([
-      "address",
-      "login(user,password)",
-      "database",
-      "localDataCenter",
-    ]);
-    // No engine Studio bundles places a field behind Advanced since Oracle moved into its provider package, so a
-    // form entry placing one there.
-    const placedAdvanced = spec(["host", "port", "user", "password", "database", "localDataCenter"], {
-      fieldPlacement: { localDataCenter: "advanced" },
-    });
-    expect(connectionFormLayout(placedAdvanced, {}).advanced).toEqual(["localDataCenter"]);
     expect(connectionFormLayout(POSTGRES_FORM, {}).advanced).toEqual([]);
+  });
+
+  test("draws Oracle's service name and SQL Server's instance name behind Advanced, and MongoDB's authentication database and Cassandra's local data center in the open, as their packages declare", () => {
+    const catalog = publishedClientCatalog();
+    expect(connectionFormLayout(engineConnectionForm(catalog, "oracle"), {}).advanced).toEqual(["serviceName"]);
+    expect(connectionFormLayout(engineConnectionForm(catalog, "mssql"), {}).advanced).toEqual(["instanceName"]);
+    const mongodb = connectionFormLayout(engineConnectionForm(catalog, "mongodb"), {});
+    expect([mongodb.advanced, mongodb.body.map(word).includes("authSource")]).toEqual([[], true]);
+    const cassandra = connectionFormLayout(engineConnectionForm(catalog, "cassandra"), {});
+    expect([cassandra.advanced, cassandra.body.map(word).includes("localDataCenter")]).toEqual([[], true]);
   });
 
   test("says whether the address row has a port and whether the cleartext consent is offered", () => {
@@ -312,7 +324,7 @@ describe("the connection form layout", () => {
     expect(layout.body.map(word)).toEqual(["address", "login(user,password)", "database"]);
   });
 
-  test("a declared field takes its place in the engine's field order and is never grouped or placed behind Advanced", () => {
+  test("a declared field takes its place in the engine's field order, is never grouped, and stays out of Advanced unless it states dialog.advanced", () => {
     const form = engineConnectionForm(declaredFieldsCatalog(), DECLARING_ENGINE);
     // routeMap is drawn while tenantRegion is eu, its absent value too.
     expect(connectionFormLayout(form, {}).body.map(word)).toEqual([

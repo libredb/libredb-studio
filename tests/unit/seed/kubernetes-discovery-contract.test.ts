@@ -1085,7 +1085,9 @@ describe("the MongoDB Community row", () => {
 
   it("the first pod-record host and port of the URI, user db as authSource, first non-admin role db as database", () => {
     const result = mapKubernetesDatabase(mongo());
-    expect(result).toEqual({
+    // MongoDB's authentication database is a field its package declares for itself (#3309), which the seed
+    // connection's type names none of.
+    expect(result as unknown).toEqual({
       ok: true,
       key: "team-m/catalog/appuser",
       connection: {
@@ -1120,7 +1122,7 @@ describe("the MongoDB Community row", () => {
     });
     expect(database({ roles: [{ db: "admin" }] })).toMatchObject({ database: "admin", authSource: "admin" });
     expect(database({ db: "appdb", roles: [] }).database).toBe("appdb");
-    expect(database({ db: "appdb", roles: [] }).authSource).toBe("appdb");
+    expect((database({ db: "appdb", roles: [] }) as Readonly<Record<string, unknown>>).authSource).toBe("appdb");
     expect(database({ db: undefined, roles: [] })).toMatchObject({ database: "admin", authSource: "admin" });
   });
 

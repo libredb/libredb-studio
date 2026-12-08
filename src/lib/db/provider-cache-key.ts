@@ -198,28 +198,19 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *
  * Every field `src/lib/storage/secret-fields.ts` classifies as `secret` has to move this digest
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
- * because this list is hand-kept and the API key pair was once missing from it. The public fields
+ * because this list is hand-kept and a search engine's API key pair was once missing from it. The public fields
  * below (the agent user, what TLS presents and trusts, the auth database, the consent,
- * the warehouse, the region, the sign-in method, the role, the tunnel's auth method
- * and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
+ * the warehouse, the role, the tunnel's auth method and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
  *
  * - `password` is the connection's own secret. `connectionString` is NOT here because the
  *   fingerprint already frames it whole, credentials and all.
- * - `apiKeyId` and `apiKeySecret` are who a search engine's connection authenticates as: its
- *   transport sends `Authorization: ApiKey` built from the pair in preference to `user` and
- *   `password` (the `http-transport.ts` of its provider package), so a connection differing
- *   only in either half must not be handed a provider opened with the other.
  * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles and a
  *   provider package's read-only sessions open as (#328). They are an identity, so a connection differing only in them must not be handed a
  *   pool opened as the privileged user.
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under a server's certificate authentication) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `authSource` names the database a document engine looks the user up in (`buildConnectionString` in its provider
- *   package), so the same user and password under another auth
- *   database are another principal's record. `connectionIdentity` in
- *   `src/lib/agent/context-snapshot.ts` frames it for the same reason.
  * - `allowInsecureAuth` decides whether a provider that declares it sends its secret with no TLS (#786): its
  *   password, its token, or, for object storage, the connection over plain HTTP at all, so a connection whose consent
  *   was taken back must not be handed a provider opened under it.
@@ -227,21 +218,13 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   and so which servers receive the password and which warehouse the cloud service resumes and bills, so a connection
  *   naming another warehouse must not be handed a provider whose requests name this one. The fingerprint does not frame
  *   it, and `connectionIdentity` leaves it out on purpose: it picks compute, not the catalog.
- * - `location` decides where a job runs, so a connection whose location moved must not be handed a
- *   provider opened with the old one. `connectionIdentity` frames it too: a moved location is another catalog view.
- * - `region` decides the scope every object storage request is signed for, so a connection naming another region must
- *   not be handed a provider whose signer uses this one. The fingerprint does not frame it and `connectionIdentity`
- *   leaves it out: it names a signing scope, not a server or a catalog.
- * - `namespaces` decides which namespaces a cluster API provider lists as containers, and a cached provider holds the
- *   list it was opened with, so a connection whose list changed must not be handed one that draws the old list. It
- *   changes no identity: the fingerprint and `connectionIdentity` leave it out.
  * - `agentReadRoots` decides which nodes an agent or MCP read proves readable, so a connection whose root list
  *   changed must not be handed a handle opened under the old list, whatever its engine's grant states. Framed as one JSON array, so where one root ends
  *   is part of the key. It changes no identity: the fingerprint and `connectionIdentity` leave it out.
- * - `authMethod`, `privateKey`, `privateKeyPassphrase` and `role` decide who a key-pair engine's connection signs in as
- *   and which role every statement runs as, so a connection differing in any of them must not be handed a provider
- *   opened with the other; the two secrets are also held by the census through `CONNECTION_FIELDS`, and `role` and
- *   `authMethod` by the public-field table.
+ * - `privateKey`, `privateKeyPassphrase` and `role` decide who a key-pair engine's connection signs in as and which
+ *   role every statement runs as, so a connection differing in any of them must not be handed a provider opened with
+ *   the other; the two secrets are also held by the census through `CONNECTION_FIELDS`, and `role` by the public-field
+ *   table.
  * - The tunnel's SECRETS and `hostKeyFingerprint`. Its ROUTE is deliberately absent: `tunnelRoute`
  *   frames the four route values inside the fingerprint already, and this is the half that file
  *   explicitly leaves out as "a credential, not a route".
@@ -275,8 +258,10 @@ async function credentialDigest(
   const tunnel = connection.sshTunnel;
   const framed = [
     connection.password ?? "",
-    connection.apiKeyId ?? "",
-    connection.apiKeySecret ?? "",
+    // Two places core fields once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own, such as a search engine's API key pair, does so in the eleventh part.
+    "",
+    "",
     connection.agentUser ?? "",
     connection.agentPassword ?? "",
     ssl?.mode ?? "",
@@ -285,16 +270,21 @@ async function credentialDigest(
     ssl?.clientKey ?? "",
     ssl === undefined ? "" : String(ssl.rejectUnauthorized ?? ""),
     declaredKeyPart(connection, declaredKeyFields),
-    connection.authSource ?? "",
+    // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own does so in the eleventh part.
+    "",
     connection.allowInsecureAuth === true ? "insecure-auth" : "",
     // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
     // frames a field of its own does so in the eleventh part.
     "",
     connection.warehouse ?? "",
-    connection.location ?? "",
-    connection.region ?? "",
-    connection.namespaces ?? "",
-    connection.authMethod ?? "",
+    // Two places core fields once held, kept as the empty text so every connection keeps the key it had; an engine
+    // that frames a field of its own does so in the eleventh part.
+    "",
+    "",
+    // Two places core fields once held, kept as the empty text for the same reason.
+    "",
+    "",
     connection.privateKey ?? "",
     connection.privateKeyPassphrase ?? "",
     connection.role ?? "",

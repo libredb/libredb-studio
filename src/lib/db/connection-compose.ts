@@ -53,17 +53,22 @@ export interface ConnectionSource {
   readonly connectBudgetMs?: Connection["connectBudgetMs"];
 }
 
-/** A declared field's dialog with its icon composed: null where the dialog draws none. */
-export interface ComposedDeclaredFieldDialog extends Omit<DeclaredFieldDialog, "icon"> {
+/**
+ * A declared field's dialog with its icon composed, null where the dialog draws none, and whether it is drawn behind
+ * the Advanced accordion composed, false where it is drawn in the open.
+ */
+export interface ComposedDeclaredFieldDialog extends Omit<DeclaredFieldDialog, "icon" | "advanced"> {
   readonly icon: NonNullable<DeclaredFieldDialog["icon"]> | null;
+  readonly advanced: boolean;
 }
 
 /**
- * A field an engine declares for itself, with whether a reference written in it is resolved composed, false where
- * unstated, and its dialog's icon composed (`ComposedDeclaredFieldDialog`).
+ * A field an engine declares for itself, with whether a reference written in it is resolved and whether it is cosmetic
+ * composed, each false where unstated, and its dialog's icon composed (`ComposedDeclaredFieldDialog`).
  */
-export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable" | "dialog"> {
+export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "resolvable" | "cosmetic" | "dialog"> {
   readonly resolvable: boolean;
+  readonly cosmetic: boolean;
   readonly dialog: ComposedDeclaredFieldDialog | null;
 }
 
@@ -94,16 +99,18 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
   const declaredFields = connection.declaredFields ?? absentReading("engines[].connection.declaredFields");
   return Object.freeze({
     declaredFields: Object.freeze(
-      declaredFields.map(({ resolvable, dialog, ...field }) =>
+      declaredFields.map(({ resolvable, cosmetic, dialog, ...field }) =>
         Object.freeze({
           ...field,
           resolvable: resolvable ?? absentReading("engines[].connection.declaredFields[].resolvable"),
+          cosmetic: cosmetic ?? absentReading("engines[].connection.declaredFields[].cosmetic"),
           dialog:
             dialog === null
               ? null
               : Object.freeze({
                   ...dialog,
                   icon: dialog.icon ?? absentReading("engines[].connection.declaredFields[].dialog.icon"),
+                  advanced: dialog.advanced ?? absentReading("engines[].connection.declaredFields[].dialog.advanced"),
                 }),
         }),
       ),
@@ -127,7 +134,7 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
 
 /**
  * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
- * dialog's labels, hints, placeholders, placements and choices, none where the dialog keeps its own word or the engine
+ * dialog's labels, hints, placeholders and choices, none where the dialog keeps its own word or the engine
  * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
  * draws every field; the dialog's order, none where it keeps the engine's own; the Host URI schemes, none where the
  * Host box accepts no URI; the import, null where the dialog offers none; the field rules, none where the dialog
@@ -174,7 +181,6 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
       labels: dialog?.labels ?? absentReading("engines[].connection.dialog.labels"),
       hints: dialog?.hints ?? absentReading("engines[].connection.dialog.hints"),
       placeholders: dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders"),
-      placement: dialog?.placement ?? absentReading("engines[].connection.dialog.placement"),
       options: dialog?.options ?? absentReading("engines[].connection.dialog.options"),
       shownWhen: dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
       absentValues: dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues"),

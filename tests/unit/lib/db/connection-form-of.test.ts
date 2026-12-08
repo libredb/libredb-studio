@@ -9,7 +9,6 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   composeServedForm,
   connectionFieldLabel,
-  connectionFieldStarts,
   connectionFormOf,
   declaredFieldStarts,
   sslPanelOffered,
@@ -68,7 +67,10 @@ describe("connectionFormOf", () => {
       "database",
       "serviceName",
     ]);
-    expect(form.fieldPlacement).toEqual({ serviceName: "advanced" });
+    // The field it declares behind Advanced is composed as the accordion's compact box, masked, since no register row
+    // grants it a class other than secret.
+    expect(form.fieldClasses?.serviceName).toBe("secret");
+    expect(form.declaredFields?.serviceName?.control).toEqual({ kind: "text", typing: "secret", compact: true });
     expect(form.showConnectionStringToggle).toBe(false);
   });
 
@@ -139,7 +141,7 @@ describe("connectionFormOf", () => {
     const engine = plantedClientCatalog(["acmebare"], [], {
       acmebare: (planted) => {
         withDialogFacts(planted);
-        // Fields that need neither a placement nor choices, so each of the dialog's lists has nothing to state and the
+        // Fields that need neither a declaration nor choices, so each of the dialog's lists has nothing to state and the
         // dialog is left out whole (#3252), with the Host URI schemes and the engine's own fields.
         planted.connection.fields = ["host", "port", "user", "password", "database"];
         delete planted.connection.declaredFields;
@@ -153,7 +155,7 @@ describe("connectionFormOf", () => {
 
     const form = connectionFormOf(engine);
     expect(
-      ["fieldLabels", "fieldHints", "fieldPlaceholders", "fieldPlacement", "fieldOptions", "hostAcceptsUri"].filter(
+      ["fieldLabels", "fieldHints", "fieldPlaceholders", "declaredFields", "fieldOptions", "hostAcceptsUri"].filter(
         (member) => Object.hasOwn(form, member),
       ),
     ).toEqual([]);
@@ -393,55 +395,32 @@ describe("sslPanelOffered", () => {
   });
 });
 
-describe("connectionFieldStarts", () => {
+describe("declaredFieldStarts over a select's absent value", () => {
+  // No core field is a select since Snowflake declared its sign-in method for itself (#3309), so the start a select
+  // takes before its first choice is the declared field's alone.
   test("a select with no None choice starts at its declared absent value, before its first choice", () => {
+    const select = {
+      slot: "body" as const,
+      save: "always" as const,
+      label: "Sign-in",
+      placeholder: "",
+      control: { kind: "select" as const, offerNone: false },
+    };
     expect(
-      connectionFieldStarts({
-        connectionFields: ["host", "authMethod"],
+      declaredFieldStarts({
+        declaredFields: { signIn: select },
         fieldOptions: {
-          authMethod: [
-            { value: "keypair", label: "Key pair" },
-            { value: "pat", label: "Access token" },
-          ],
-        },
-        fieldDefaults: { authMethod: "keypair" },
-      }),
-    ).toEqual({ ...initialFieldValues(), authMethod: "keypair" });
-    expect(
-      connectionFieldStarts({
-        connectionFields: ["authMethod"],
-        fieldOptions: {
-          authMethod: [
+          signIn: [
             { value: "password", label: "Password" },
             { value: "token", label: "Token" },
           ],
         },
-        fieldDefaults: { authMethod: "token" },
-      }).authMethod,
-    ).toBe("token");
-  });
-
-  test("with no absent value it starts at the first declared choice", () => {
-    const starts = connectionFieldStarts({
-      connectionFields: ["host", "authMethod"],
-      fieldOptions: {
-        authMethod: [
-          { value: "password", label: "Password" },
-          { value: "token", label: "Token" },
-        ],
-      },
-    });
-    expect(starts).toEqual({ ...initialFieldValues(), authMethod: "password" });
-  });
-
-  test("a select offering None, a select the engine does not take and every other field start empty", () => {
-    expect(connectionFieldStarts(connectionFormOf(plantedEngine()))).toEqual(initialFieldValues());
-    expect(
-      connectionFieldStarts({
-        connectionFields: ["host"],
-        fieldOptions: { authMethod: [{ value: "password", label: "Password" }] },
+        fieldDefaults: { signIn: "token" },
       }),
-    ).toEqual(initialFieldValues());
+    ).toEqual({ signIn: "token" });
+  });
+
+  test("every core field starts empty", () => {
     expect(Object.values(initialFieldValues()).every((value) => value === "")).toBe(true);
   });
 });

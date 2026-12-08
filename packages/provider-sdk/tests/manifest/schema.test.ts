@@ -794,7 +794,7 @@ describe("the manifest schema", () => {
     // keyboard and a dialog with no field condition leave the member out (#3247); so do a connection string with no
     // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
     // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
-    // placement, choices, order or absent value, a connection string no seed check reads and a field rule that refuses
+    // choices, order or absent value, a connection string no seed check reads and a field rule that refuses
     // no blank field or states no format (#3252), and a field rule that checks no length and a connection string that
     // names no local file (#3253).
     expect(optional("connectionStringOffer")).toEqual(["accepted", "dialogOffersUri", "paste", "scheme", "seedCheck"]);
@@ -802,10 +802,13 @@ describe("the manifest schema", () => {
     expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
     expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
     expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);
-    expect(optional("declaredConnectionField")).toEqual(["resolvable"]);
-    expect(optional("declaredTextControl")).toEqual(["numeric"]);
-    // A declared field drawn with no icon beside its label leaves the icon out (#3185).
-    expect(optional("declaredFieldDialog")).toEqual(["icon"]);
+    // A field another value of which still reaches the same server and the same catalog states cosmetic (#3309).
+    expect(optional("declaredConnectionField")).toEqual(["cosmetic", "resolvable"]);
+    // A text box drawn in the dialog's own font leaves monospace out (#3309).
+    expect(optional("declaredTextControl")).toEqual(["monospace", "numeric"]);
+    // A declared field drawn with no icon beside its label leaves the icon out (#3185), and one drawn in the open leaves
+    // advanced out (#3309).
+    expect(optional("declaredFieldDialog")).toEqual(["advanced", "icon"]);
     expect(optional("connectionDialog")).toEqual([
       "absentValues",
       "hints",
@@ -813,7 +816,6 @@ describe("the manifest schema", () => {
       "options",
       "order",
       "placeholders",
-      "placement",
       "shownWhen",
     ]);
     // A discovery variant recognised by no image or by no env key, and a host endpoint scheme with no default port, leave

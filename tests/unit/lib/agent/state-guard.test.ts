@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { AgentStateError, assertPersistableState } from "@/lib/agent/state-guard";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -350,8 +351,6 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
         "privateKey",
         "privateKeyPassphrase",
         "passphrase",
-        "apiKeyId",
-        "apiKeySecret",
       ]),
     );
   });
@@ -393,6 +392,16 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
       expect(error.path).toBe(`run.connection.${field}`);
     }
   });
+
+  // Elasticsearch's API key pair (#3309): refused by the credential stems its names spell, whichever classification
+  // map, core's or its engine's declared fields, stores the pair as secret.
+  test.each(["apiKeyId", "apiKeySecret"])(
+    "refuses a run state holding %p by its name, whatever classifies it",
+    (key) => {
+      const error = captureRefusal({ connection: { [key]: randomUUID() } }, "run");
+      expect([error.reasonCode, error.path]).toEqual(["CREDENTIAL_KEY", `run.connection.${key}`]);
+    },
+  );
 
   test("refuses the LLM provider key, the credential the agent path itself holds", () => {
     expect(captureRefusal({ apiKey: "sk-live-000" }).reasonCode).toBe("CREDENTIAL_KEY");

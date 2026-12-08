@@ -27,18 +27,6 @@ export type ConnectionField =
   | "database"
   | "schema"
   | "connectionString"
-  | "serviceName"
-  | "instanceName"
-  // One engine only, and it is REQUIRED rather than advanced: its driver refuses to
-  // construct a load-balancing policy without a local data centre, so a connection
-  // with this empty cannot open at all.
-  | "localDataCenter"
-  // One document engine only: the database its credentials live in, which the driver
-  // otherwise assumes is the one being opened.
-  | "authSource"
-  // One search engine only (#708): an API key pair, sent in preference to user/password.
-  | "apiKeyId"
-  | "apiKeySecret"
   // Every engine that declares this field (#786): the consent to connect without TLS, drawn as a checkbox while SSL
   // Mode is disable, under the sentence the type declares in `fieldHints`. The provider refuses a connection with no
   // TLS unless it is set, whether the secret at stake is a password, a token or the connection itself.
@@ -47,32 +35,13 @@ export type ConnectionField =
   // request header its cloud service requires, another as the warehouse field of every request body, optional, the
   // user's default warehouse when empty.
   | "warehouse"
-  // One engine only: the job location, one text box; empty means detected.
-  | "location"
-  // Object storage only: the signing region, one text box.
-  | "region"
   // A cluster API's server path prefix (a management proxy's per-cluster path), which a message broker also takes
-  // as its Path prefix, and, for the cluster API only, the namespaces the tree lists and the TLS server name, three
-  // text boxes.
+  // as its Path prefix, one text box.
   | "apiPath"
-  | "namespaces"
-  | "tlsServerName"
-  // One engine only: the sign-in method (a select), the pasted private key and its passphrase for a key pair, and
-  // the role every statement runs as.
-  | "authMethod"
+  // The pasted private key and its passphrase for a key pair, and the role every statement runs as.
   | "privateKey"
   | "privateKeyPassphrase"
   | "role";
-/**
- * The fields the connection dialog draws either in the open or behind its Advanced accordion, as the engine's
- * `fieldPlacement` in src/lib/db/connection-form.ts says. Every other field is drawn in the open by the dialog's own
- * layout.
- */
-export const PLACEABLE_FIELDS = ["authSource", "localDataCenter", "serviceName", "instanceName"] as const;
-export type PlaceableField = (typeof PLACEABLE_FIELDS)[number];
-/** Where the connection dialog draws a placeable field. */
-export type FieldPlacement = "open" | "advanced";
-
 /**
  * The icon drawn beside a field's label, named rather than imported so this module stays UI-free. A body field whose
  * descriptor names none, a compact box or a declared field whose declaration states no icon, is drawn with no icon.
@@ -93,7 +62,8 @@ export type ConnectionFieldTyping = "free" | "unfilled" | "unchecked" | "verbati
 export type ConnectionFieldInput =
   /**
    * A one-line box. `numeric` asks a touch keyboard for digits; `compact` is the smaller box with no icon and no
-   * label association that the Advanced accordion's fields have always had.
+   * label association that the Advanced accordion's fields have always had, the box of a field its engine declares
+   * behind Advanced (`dialog.advanced` of its declaration), masked and drawn monospace as its typing says.
    */
   | {
       readonly kind: "text";
@@ -127,16 +97,10 @@ export interface ConnectionFieldGroup {
    * takes no address: the place, and the spacing, the login row has always had.
    */
   readonly alwaysDrawn: boolean;
-  /** The dialog's own sentence under the whole row. */
-  readonly note?: string;
 }
 
 const CONNECTION_FIELD_GROUP_ROWS = {
   login: { alwaysDrawn: true },
-  apiKey: {
-    alwaysDrawn: false,
-    note: 'Kibana shows this pair under the key\'s "Beats" or "Logstash" format. Preferred over username/password when both are set; leave either half empty to fall back to them.',
-  },
 } as const satisfies Record<string, ConnectionFieldGroup>;
 export type ConnectionFieldGroupName = keyof typeof CONNECTION_FIELD_GROUP_ROWS;
 
@@ -205,15 +169,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     group: "login",
     carriesCredentialWarning: true,
   },
-  // Always saved, so a saved connection says how it signs in; a new form starts at the engine's declared start
-  // (`connectionFieldStarts` in ./connection-form), since the select offers no None choice.
-  authMethod: {
-    slot: "body",
-    save: "always",
-    label: "Sign-in",
-    icon: "key",
-    control: { kind: "select", offerNone: false },
-  },
   privateKey: {
     slot: "body",
     save: "nonEmpty",
@@ -238,26 +193,7 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     control: VERBATIM_MONO,
   },
   warehouse: { slot: "body", save: "typed", label: "Warehouse", icon: "server", control: VERBATIM_MONO },
-  location: {
-    slot: "body",
-    save: "trimmed",
-    label: "Location",
-    placeholder: "",
-    icon: "globe",
-    control: UNCHECKED_MONO,
-  },
-  // A box of spaces is saved, so the format rule refuses it rather than the provider signing for its default region.
-  region: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Region",
-    placeholder: "us-east-1",
-    icon: "globe",
-    control: UNCHECKED_MONO,
-  },
-  namespaces: { slot: "body", save: "typed", label: "Namespaces", icon: "database", control: UNCHECKED_MONO },
   apiPath: { slot: "body", save: "typed", label: "API path", icon: "server", control: UNCHECKED_MONO },
-  tlsServerName: { slot: "body", save: "typed", label: "TLS server name", icon: "server", control: UNCHECKED_MONO },
   schema: {
     slot: "body",
     save: "nonEmpty",
@@ -268,54 +204,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     note: "Used for unqualified table names in queries and Create Table. Leave empty to qualify names yourself. Run SHOW SCHEMAS to list the catalog's schemas.",
   },
   role: { slot: "body", save: "typed", label: "Role", icon: "shield", control: VERBATIM_MONO },
-  authSource: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Authentication Database",
-    placeholder: "admin",
-    icon: "key",
-    control: { kind: "text", typing: "free", monospace: true },
-  },
-  apiKeyId: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "API Key ID",
-    placeholder: "EWkMhKACjF5eHMlg6Car",
-    icon: "key",
-    control: { kind: "text", typing: "unfilled", monospace: true },
-    group: "apiKey",
-  },
-  apiKeySecret: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "API Key Secret",
-    placeholder: "***",
-    icon: "shield",
-    control: { kind: "text", typing: "secret", monospace: true },
-    group: "apiKey",
-  },
-  localDataCenter: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Local Data Center",
-    placeholder: "datacenter1",
-    icon: "server",
-    control: { kind: "text", typing: "free", monospace: true },
-  },
-  serviceName: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Service Name",
-    placeholder: "ORCL or XEPDB1",
-    control: { kind: "text", typing: "free", compact: true },
-  },
-  instanceName: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Instance Name",
-    placeholder: "SQLEXPRESS",
-    control: { kind: "text", typing: "free", compact: true },
-  },
 } as const satisfies Record<ConnectionField, ConnectionFieldDescriptor>;
 
 /** A core field the renderer draws, as opposed to one the dialog's own layout draws. */
@@ -363,8 +251,8 @@ export type BodyFieldValues = { [F in BodyConnectionField]: string };
 
 /**
  * Every core field the renderer draws holding the empty box, as a fresh record: the form's values with no engine
- * chosen. A chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select
- * that offers no None choice at a value the engine declares.
+ * chosen and the start of a chosen engine's form, since no core field is drawn as a select. A field the engine declares
+ * for itself starts from `declaredFieldStarts` (./connection-form).
  */
 export function initialFieldValues(): BodyFieldValues {
   return Object.fromEntries(BODY_CONNECTION_FIELDS.map((field) => [field, ""])) as BodyFieldValues;
@@ -437,6 +325,9 @@ export function seedOnlyRefusal(row: SeedOnlyFields, field: string): string {
  */
 export interface SeedAgentCredential {
   readonly form: "pair" | "dedicated-pair" | "secret";
-  /** Fields the provider signs in with in preference to user and password; an agent credential beside one is refused. */
-  readonly supersededBy: readonly (keyof DatabaseConnection)[];
+  /**
+   * Fields the provider signs in with in preference to user and password, each a text field a connection form draws or
+   * one the engine declares for itself; an agent credential beside one is refused.
+   */
+  readonly supersededBy: readonly string[];
 }

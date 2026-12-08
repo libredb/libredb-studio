@@ -1626,7 +1626,7 @@ describe("readFrame", () => {
       );
     const unreadable = (pointer: string) => refusal("frame-value-unreadable", "open", "context", pointer);
 
-    expect(fieldNames).toHaveLength(24);
+    expect(fieldNames).toHaveLength(13);
     expect(connection(Object.fromEntries(fieldNames.map((name) => [name, marker()])))).toEqual([]);
     expect(connection({ host: marker(), port: 1, allowInsecureAuth: true, namespaces: [marker(), marker()] })).toEqual(
       [],

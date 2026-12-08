@@ -23,7 +23,6 @@ import {
   type ConnectionField,
 } from "@/lib/db-ui-config";
 import {
-  connectionFieldStarts,
   type ConnectionFormSpec,
   declaredFieldStarts,
   dialogFieldDescriptor,
@@ -37,12 +36,14 @@ import {
   initialFieldValues,
   isBodyConnectionField,
   savedFieldValue,
+  savedFieldValues,
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import type {
   ImportedContext,
   ImportedField,
+  ImportedFieldName,
   ImportedSsl,
   ServerImportAnswer,
   ServerImportReading,
@@ -242,8 +243,8 @@ export const CONNECTION_FORM_DEFAULTS = {
   sshPassword: "",
   sshPrivateKey: "",
   sshPassphrase: "",
-  // Every core field the dialog's one renderer draws, as the empty box; choosing an engine starts its form from
-  // `connectionFieldStarts`. A leftover credential, context or choice would reach the next connection, another server,
+  // Every core field the dialog's one renderer draws, as the empty box, which is also where choosing an engine starts
+  // it. A leftover credential, context or choice would reach the next connection, another server,
   // as one nobody typed for it, so each is reset with the rest.
   ...initialFieldValues(),
 };
@@ -596,7 +597,7 @@ const CLIENT_CERT_SSL_MODES: ReadonlySet<SSLMode> = new Set<SSLMode>(["verify-ca
 interface ImportedSnapshot {
   readonly name: string;
   readonly notices: readonly string[];
-  readonly fields: readonly (readonly [ImportedField, string])[];
+  readonly fields: readonly (readonly [ImportedFieldName, string])[];
   readonly ssl: Readonly<Partial<ImportedSsl>> | undefined;
 }
 
@@ -620,7 +621,7 @@ function snapshotImported(context: ImportedContext): ImportedSnapshot | undefine
     return {
       name,
       notices: noticeList as string[],
-      fields: Object.entries(fields) as [ImportedField, string][],
+      fields: Object.entries(fields) as [ImportedFieldName, string][],
       ssl: ssl === undefined ? undefined : (Object.fromEntries(Object.entries(ssl)) as Partial<ImportedSsl>),
     };
   } catch {
@@ -680,7 +681,7 @@ function readImported(
  */
 const WHOLE_VALUE_INPUTS: ReadonlySet<string> = new Set(["insertFromPaste", "insertFromDrop"]);
 
-/** A drawn field's setter by its own name, `setNamespaces` for `namespaces`. */
+/** A drawn field's setter by its own name, `setApiPath` for `apiPath`. */
 type NamedFieldSetters = { readonly [F in BodyConnectionField as `set${Capitalize<F>}`]: (value: string) => void };
 
 function setterName(field: BodyConnectionField): string {
@@ -882,7 +883,6 @@ export function useConnectionForm({
       if (isBodyConnectionField(field)) setField(field, value);
       else setDeclaredValue(field, value);
       const config = formOf(forType);
-      const starts = connectionFieldStarts(config);
       const declaredStarts = declaredFieldStarts(config);
       for (const [shown, condition] of Object.entries(config.fieldShownWhen ?? {})) {
         if (condition === undefined || condition.field !== field || condition.equals === value) continue;
@@ -892,8 +892,6 @@ export function useConnectionForm({
           continue;
         }
         resetField(shown as keyof ConnectionFormDefaults);
-        // A select with no None choice goes back to its start rather than to an empty box it cannot draw.
-        if (isBodyConnectionField(shown) && starts[shown] !== "") setField(shown, starts[shown]);
       }
     },
     [setField, setDeclaredValue, resetField, formOf],
@@ -921,14 +919,18 @@ export function useConnectionForm({
   );
 
   /**
-   * Opens the Advanced accordion where a field the type places there holds a value, so a loaded or imported value is
-   * never filled out of sight.
+   * Opens the Advanced accordion where a field the type declares there holds a value, so a loaded or imported value is
+   * never filled out of sight: `values` the core fields' values and `declared` the declared fields' values, read as a
+   * save writes them, as the dialog lays the form out.
    */
   const revealAdvanced = useCallback(
-    (forType: string, values: BodyFieldValues) => {
-      if (connectionFormLayout(formOf(forType), values).advanced.some((field) => values[field] !== "")) {
-        setShowAdvanced(true);
-      }
+    (forType: string, values: BodyFieldValues, declared: Readonly<Record<string, string>>) => {
+      const config = formOf(forType);
+      const layout = connectionFormLayout(config, {
+        ...savedFieldValues(values),
+        ...savedDeclaredValues(config, declared),
+      });
+      if (layout.advanced.some((field) => (declared[field] ?? "") !== "")) setShowAdvanced(true);
     },
     [formOf],
   );
@@ -995,11 +997,12 @@ export function useConnectionForm({
       }
       // Every drawn field overwritten, not set only where the connection carries it: a connection that carries no
       // value for a field must show the field's start, or the previously edited connection's value is saved onto it.
-      const loaded = connectionFieldStarts(formOf(editConnection.type));
+      const loaded = initialFieldValues();
       for (const field of BODY_CONNECTION_FIELDS) loaded[field] = editConnection[field] ?? loaded[field];
       setFieldValues(loaded);
-      setDeclaredValues(declaredValuesOf(formOf(editConnection.type), editConnection));
-      revealAdvanced(editConnection.type, loaded);
+      const declared = declaredValuesOf(formOf(editConnection.type), editConnection);
+      setDeclaredValues(declared);
+      revealAdvanced(editConnection.type, loaded, declared);
       // Overwritten, not set only when true: a connection that reads its catalog has to
       // show an unticked box, or the previously edited connection's choice is saved onto
       // it and the catalog silently stops being read.
@@ -1082,10 +1085,10 @@ export function useConnectionForm({
 
   /**
    * The form emptied for another engine or server, so nothing typed for one is sent to another (SF-002): every
-   * credential the server reads (password or token, private key and passphrase, API key pair, auth database, the
-   * consent to a cleartext password), every engine-specific context field (user, database, schema, warehouse, role,
-   * sign-in method, connection string and the rest) and every field the engine declares for itself goes back to its
-   * default. Kept: what says nothing
+   * credential the server reads (password or token, private key and passphrase, the consent to a cleartext password),
+   * every engine-specific context field (user, database, schema, warehouse, role, connection string and the rest) and
+   * every field the engine declares for itself, a sign-in method, an API key pair or an auth database among them, goes
+   * back to its default. Kept: what says nothing
    * about the server (name, environment, query timeout, the read-only and no-scan choices, as `applyImported` keeps
    * them), the Host box as `nextHost` gives it, and the network path, the SSL / TLS panel and the SSH tunnel, which a
    * type switch has always kept (`buildConnection` sends them only to an engine that offers them) and whose secrets go
@@ -1094,7 +1097,7 @@ export function useConnectionForm({
   const startNewTarget = useCallback(
     (next: string, nextHost: string) => {
       for (const key of TARGET_SCOPED_FIELDS) resetField(key);
-      setFieldValues(connectionFieldStarts(formOf(next)));
+      setFieldValues(initialFieldValues());
       // Every declared field is typed for the server and the engine it was typed for.
       setDeclaredValues(declaredFieldStarts(formOf(next)));
       setType(next);
@@ -1662,18 +1665,24 @@ export function useConnectionForm({
       setSkipObjectScan(kept.skipObjectScan);
       setQueryTimeout(kept.queryTimeout);
       setPort(formOf(engine).defaultPort);
-      const imported = connectionFieldStarts(formOf(engine));
+      const config = formOf(engine);
+      const imported = initialFieldValues();
+      // Each declared field the entry does not name starts as a new form's does.
+      const declared: Record<string, string> = { ...declaredFieldStarts(config) };
       for (const [field, value] of entry.fields) {
         if (isBodyConnectionField(field)) {
           imported[field] = value;
+        } else if (isDeclaredField(config, field)) {
+          declared[field] = value;
         } else {
-          importSetters[field](value);
+          // `readImported` admitted only a field the engine takes, so a field neither drawn by core's renderer nor
+          // declared by the engine is one of the fields the dialog lays out itself.
+          importSetters[field as Exclude<ImportedField, BodyConnectionField>](value);
         }
       }
       setFieldValues(imported);
-      // An import fills core's fields only; the engine's declared fields start as a new form's do.
-      setDeclaredValues(declaredFieldStarts(formOf(engine)));
-      revealAdvanced(engine, imported);
+      setDeclaredValues(declared);
+      revealAdvanced(engine, imported, declared);
       const ssl = entry.ssl;
       if (ssl?.mode !== undefined) {
         setSSLMode(ssl.mode);
@@ -1757,7 +1766,7 @@ export function useConnectionForm({
         });
 
   /**
-   * Each drawn field's value and setter by its own name (`namespaces`, `setNamespaces`), derived from the record, for
+   * Each drawn field's value and setter by its own name (`apiPath`, `setApiPath`), derived from the record, for
    * a caller that reads one field: the dialog itself reads the record through `fieldValues` and `setFieldValue`.
    */
   const fieldsByName = {

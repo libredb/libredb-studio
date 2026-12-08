@@ -43,6 +43,25 @@
           "region",
           "allowInsecureAuth"
         ],
+        "declaredFields": [
+          {
+            "name": "region",
+            "class": "public",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unchecked",
+                "monospace": true
+              },
+              "save": "nonEmpty",
+              "icon": "globe"
+            }
+          }
+        ],
         "defaults": {
           "port": 9000
         },
@@ -1806,9 +1825,16 @@
           "readsSqlText": false,
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97"
+          "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97",
+          "connectionFieldClasses": [
+            {
+              "field": "region",
+              "class": "public"
+            }
+          ]
         },
         "reasons": {
+          "connectionFieldClasses": "The region names the scope every request is signed for, which the server publishes in its own errors, never a credential, and it was stored public before S3 declared it for itself, so every stored record reads as before.",
           "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the package's client (src/client.ts) sends only GET and HEAD.",
           "agentCredentialForm": "An access key ID and secret of its own: an agent key ID equal to the connection's names the same key.",
           "exposable": "Offered with every answer metadata only, as agent mode reads it, and only under the seed's agent read key, which its `mcp.agentCredentialRequired` grant requires: object keys are withheld, so `inspect_schema` refuses an S3 connection by name, since a bucket declares no relation kind, and `run_s3_read` answers bucket names, counts and flags under that key's grants.",

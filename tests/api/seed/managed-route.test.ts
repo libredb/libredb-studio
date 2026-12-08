@@ -387,6 +387,48 @@ describe("GET /api/connections/managed", () => {
     }
   });
 
+  // Elasticsearch's API key pair (#3309), on seeds of the engine its own package serves, as boot admits it: a managed
+  // seed hands neither half to the browser and an editable one hands both, whichever classification map stores the
+  // pair as secret.
+  it("hands an Elasticsearch seed's API key pair to a browser only for an editable seed", async () => {
+    const origPath = process.env.SEED_CONFIG_PATH;
+    const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-keys-"));
+    const file = path.join(dir, "seed-connections.json");
+    const pairOf = () => ({ apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() });
+    const [managedPair, editablePair] = [pairOf(), pairOf()];
+    const logs = { type: "elasticsearch", host: "logs.internal", port: 9200, roles: ["*"] };
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: "1",
+        connections: [
+          { ...logs, id: "logs-managed", name: "Logs", ...managedPair },
+          { ...logs, id: "logs-editable", name: "Logs editable", managed: false, ...editablePair },
+        ],
+      }),
+    );
+    process.env.SEED_CONFIG_PATH = file;
+    resetCache();
+    try {
+      const keysCatalog = await servingCommittedPackagesWithFunctions("provider-postgres", "provider-elasticsearch");
+      const res = await withCatalogInPlaceOf(fileCatalog, keysCatalog, () => GET());
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      const managed = data.connections.find((c: { seedId: string }) => c.seedId === "logs-managed");
+      const editable = data.connections.find((c: { seedId: string }) => c.seedId === "logs-editable");
+      // Control: both are listed, and what is not a credential still reaches the browser.
+      expect([managed.host, editable.host]).toEqual(["logs.internal", "logs.internal"]);
+      expect(["apiKeyId" in managed, "apiKeySecret" in managed]).toEqual([false, false]);
+      expect(JSON.stringify(managed)).not.toContain(managedPair.apiKeyId);
+      expect(JSON.stringify(managed)).not.toContain(managedPair.apiKeySecret);
+      expect([editable.apiKeyId, editable.apiKeySecret]).toEqual([editablePair.apiKeyId, editablePair.apiKeySecret]);
+    } finally {
+      process.env.SEED_CONFIG_PATH = origPath;
+      resetCache();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns 401 when no session", async () => {
     (getSession as ReturnType<typeof mock>).mockImplementation(() => null);
     const res = await GET();

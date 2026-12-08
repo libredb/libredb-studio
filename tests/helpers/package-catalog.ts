@@ -641,6 +641,19 @@ const SASL_MECHANISM_DECLARATION = Object.freeze({
   dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
 });
 
+/**
+ * The declaration of `serviceName` a planted engine draws behind Advanced (`dialog.advanced`), as Oracle's manifest
+ * declares its own: identity, framed in the fingerprint and the agent identity, never in the provider cache key.
+ */
+const REALM_DECLARATION = Object.freeze({
+  name: "serviceName",
+  class: "identity",
+  cacheKey: false,
+  fingerprint: true,
+  agentIdentity: true,
+  dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
+});
+
 /** The register row's grant of a planted engine that declares `saslMechanism`: the identity class it asks for. */
 export const SASL_MECHANISM_GRANTS: Partial<RegisterGrants> = {
   connectionFieldClasses: [{ field: "saslMechanism", class: "identity" }],
@@ -672,15 +685,16 @@ export function withSaslMechanismField(
 
 /**
  * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, whether the
- * provider cache key frames it, whether a seed reference written in it is resolved, the server fingerprint frames it
- * and the agent identity frames it (each false where left out), how the dialog draws and saves it (a free text box
- * saved as typed, with no icon, where left out), and its label (its name where left out).
+ * provider cache key frames it, whether a seed reference written in it is resolved, whether it is cosmetic, the server
+ * fingerprint frames it and the agent identity frames it (each false where left out), how the dialog draws and saves it
+ * (a free text box saved as typed, with no icon, where left out), and its label (its name where left out).
  */
 export interface PlantedDeclaredField {
   readonly name: string;
   readonly class: "secret" | "public" | "identity";
   readonly cacheKey: boolean;
   readonly resolvable?: boolean;
+  readonly cosmetic?: boolean;
   readonly fingerprint?: boolean;
   readonly agentIdentity?: boolean;
   readonly dialog?: DeclaredFieldDialog;
@@ -689,7 +703,7 @@ export interface PlantedDeclaredField {
 
 /** The dialog of a planted declared field that states none: a free text box, saved as typed, with no icon. */
 export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
-  control: Object.freeze({ kind: "text", typing: "free", monospace: false }),
+  control: Object.freeze({ kind: "text", typing: "free" }),
   save: "typed",
 });
 
@@ -706,6 +720,8 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
       cacheKey: entry.cacheKey,
       // A field whose references are not resolved leaves the member out, its only spelling of none (#3252).
       ...(entry.resolvable === true ? { resolvable: true } : {}),
+      // A field that is not cosmetic leaves the member out, its only spelling of none (#3309).
+      ...(entry.cosmetic === true ? { cosmetic: true } : {}),
       fingerprint: entry.fingerprint ?? false,
       agentIdentity: entry.agentIdentity ?? false,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
@@ -750,12 +766,37 @@ export const API_KEY_PAIR_REFUSAL =
   "apiKeyId and apiKeySecret are Acme Key's only: no other engine's provider reads them.";
 
 /**
- * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, and states the
- * pair as its seed-only "set" row, as a package whose provider alone reads a pair states it:
- * a seed of another engine carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL`.
+ * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, declared for
+ * itself as two secret fields with their labels, as Elasticsearch's package declares them (#3309), and states the pair
+ * as its seed-only "set" row, as a package whose provider alone reads a pair states it: a seed of another engine
+ * carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL`.
  */
 export function withApiKeyPair(engine: EditableEngine): void {
   engine.connection.fields = [...(engine.connection.fields as string[]), "apiKeyId", "apiKeySecret"];
+  engine.connection.declaredFields = [
+    ...((engine.connection.declaredFields as unknown[] | undefined) ?? []),
+    ...[
+      ["apiKeyId", "unfilled", "key"],
+      ["apiKeySecret", "verbatim", "shield"],
+    ].map(([name, typing, icon]) => ({
+      name,
+      class: "secret",
+      cacheKey: true,
+      resolvable: true,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: { control: { kind: "text", typing, monospace: true }, save: "nonEmpty", icon },
+    })),
+  ];
+  const dialog = (engine.connection.dialog as Record<string, unknown[]> | undefined) ?? {};
+  engine.connection.dialog = {
+    ...dialog,
+    labels: [
+      ...(dialog.labels ?? []),
+      { field: "apiKeyId", text: "API Key ID" },
+      { field: "apiKeySecret", text: "API Key Secret" },
+    ],
+  };
   engine.connection.seedOnly = {
     fields: ["apiKeyId", "apiKeySecret"],
     scope: "set",
@@ -1003,7 +1044,8 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
 /**
  * Every fact of an engine's connection dialog declared, under neutral names, for the tests of the dialog drawn from a
  * provider package's catalog entry: the display name "Acme Form"; eight fields in a declared order other than their
- * list's; a label, hint or placeholder on four of them; a placeable field behind Advanced; a select with two choices
+ * list's; a label, hint or placeholder on four of them; a field of its own behind Advanced (`serviceName`, as
+ * `REALM_DECLARATION` declares it); a select with two choices
  * (on `saslMechanism`, a field the engine declares for itself as `withSaslMechanismField` does, offering None, so a new
  * form starts it at None) and its absent value; a field shown
  * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
@@ -1013,7 +1055,7 @@ export function withDialogFacts(engine: EditableEngine): void {
   (engine as Record<string, unknown>).displayName = "Acme Form";
   const { connection } = engine;
   connection.fields = ["host", "port", "user", "password", "privateKey", "saslMechanism", "database", "serviceName"];
-  connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION)];
+  connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION), structuredClone(REALM_DECLARATION)];
   connection.defaults = { host: "acme.example", port: 7443 };
   connection.tls = { modes: ["disable", "verify-full"] };
   connection.hostUriSchemes = ["https"];
@@ -1034,7 +1076,6 @@ export function withDialogFacts(engine: EditableEngine): void {
       { field: "host", text: "acme.example" },
       { field: "database", text: "main" },
     ],
-    placement: [{ field: "serviceName", where: "advanced" }],
     options: [
       {
         field: "saslMechanism",

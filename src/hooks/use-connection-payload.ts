@@ -72,8 +72,8 @@ export function catalogField(catalog: string | undefined): { catalog?: string } 
  * Core's fields only: a field an engine declares for itself is no member of `DatabaseConnection`, so it has no row
  * here. Every such field is read as `resolution`, from the engine's entry in the page's catalog
  * (`declaredFieldNames` in src/lib/catalog/client-catalog.ts), which each caller of `connectionResolutionKey` and
- * `resolveAgentRunConnectionId` hands in: no declared field is yet only cosmetic, and reading one that is as
- * resolution only reads a connection again, never another database as this one.
+ * `resolveAgentRunConnectionId` hands in, except a field its declaration states cosmetic, which that list leaves out,
+ * as this table reads a `cosmetic` row.
  *
  * `Record<keyof T, ...>` rather than a list of names, for the reason
  * `secret-fields.ts` gives about credentials: a list fails silently. Add a field
@@ -117,16 +117,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   database: "resolution",
   schema: "resolution",
   connectionString: "resolution",
-  serviceName: "resolution",
-  instanceName: "resolution",
-  // Which data centre the driver balances against. It decides which NODES a
-  // statement reaches, and a wrong value refuses the connection outright, so two
-  // connections differing only here are not the same connection.
-  localDataCenter: "resolution",
-  // Which database the credentials are checked against. A copy that authenticates
-  // somewhere else is authenticating as a different principal, so it does not resolve
-  // to the same connection.
-  authSource: "resolution",
   // The role a run executes as. A copy that carries its own is a different execution
   // profile even when it points at the same database (#328).
   agentUser: "resolution",
@@ -134,35 +124,21 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The browser never holds it: the managed listing strips it, and a run resolves the seed's own roots on the server,
   // so an editable copy without it is still the seed.
   agentReadRoots: "cosmetic",
-  // The key ID carries its own role descriptors on the cluster, so two connections
-  // differing only here can see different indices - the same "changes which catalog
-  // it reaches" test `authSource` is classified by above, not an analogy to `user`.
-  // The secret half authenticates but does not itself decide the catalog view.
-  apiKeyId: "resolution",
-  apiKeySecret: "resolution",
   // Whether a connection may connect with no TLS at all (#786): like every transport field
   // below, it decides whether, and how, the connection connects.
   allowInsecureAuth: "resolution",
   // The warehouse a statement runs on (X21): two copies differing only here reach different compute, so a copy
   // naming another warehouse does not resolve to the seed's connection.
   warehouse: "resolution",
-  location: "resolution",
-  // The sign-in method, the key and its passphrase decide as whom the connection signs in, as user and
-  // password do, and the role decides what every statement may read and change, so a copy differing in any of them
-  // does not resolve to the seed's connection.
-  authMethod: "resolution",
+  // The key and its passphrase decide as whom the connection signs in, as user and password do, and the role decides
+  // what every statement may read and change, so a copy differing in any of them does not resolve to the seed's
+  // connection.
   privateKey: "resolution",
   privateKeyPassphrase: "resolution",
   role: "resolution",
-  // The region every request is signed for: a copy naming another region signs for another scope and a server
-  // with a region of its own refuses it, so it does not resolve to the seed's connection, the warehouse reasoning.
-  region: "resolution",
-  // The API path and the TLS server name pick which cluster answers behind one host and port, so a copy
-  // differing in either reaches another cluster; a broker's path prefix, the same field, picks the broker the same way.
-  // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.
+  // The API path picks which cluster answers behind one host and port, so a copy differing in it reaches another
+  // cluster; a broker's path prefix, the same field, picks the broker the same way.
   apiPath: "resolution",
-  tlsServerName: "resolution",
-  namespaces: "cosmetic",
   ssl: "nested",
   sshTunnel: "nested",
 };

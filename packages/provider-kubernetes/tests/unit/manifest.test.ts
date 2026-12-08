@@ -33,6 +33,43 @@ function asLegacyStates(stated: readonly object[], legacy: readonly object[]): o
 }
 
 describe("the manifest", () => {
+  test("the manifest declares namespaces and tlsServerName as its own connection fields, with the class and roles core gave them", () => {
+    // The base's roles (#3309). The namespace list is stored public and framed in the provider cache key alone, in
+    // neither the server fingerprint nor the agent identity, and it is cosmetic: it changes only which namespaces the tree
+    // draws, so an editable seed copy differing in it still resolves to its seed. The TLS server name is stored identity,
+    // framed in the server fingerprint and the agent identity, and in the provider cache key through the fingerprint
+    // only, and resolved where a seed writes it as a reference. Both are drawn as unchecked monospace boxes whose save
+    // writes the text unless it holds only spaces.
+    expect(engine?.connection.fields).toContain("namespaces");
+    expect(engine?.connection.fields).toContain("tlsServerName");
+    const box = { kind: "text", typing: "unchecked", monospace: true } as const;
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "namespaces",
+        class: "public",
+        cacheKey: true,
+        cosmetic: true,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control: box, save: "typed", icon: "database" },
+      },
+      {
+        name: "tlsServerName",
+        class: "identity",
+        cacheKey: false,
+        resolvable: true,
+        fingerprint: true,
+        agentIdentity: true,
+        dialog: { control: box, save: "typed", icon: "server" },
+      },
+    ]);
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
+    expect(stated?.grants.connectionFieldClasses).toEqual([
+      { field: "namespaces", class: "public" },
+      { field: "tlsServerName", class: "identity" },
+    ]);
+  });
+
   test("the manifest validates with the SDK's validator and declares kubernetes alone", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
     const verdict = compileManifestValidator(schema).validate(manifestJson);
@@ -58,13 +95,27 @@ describe("the manifest", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
     const digests = engineDigests(engine as NonNullable<typeof engine>);
-    expect(grants).toEqual({ ...legacyGrants, grammarSha256: digests.grammarSha256, metadataEndpoint: false } as never);
+    // The two fields' classes and their reason came with their declarations (#3309).
+    expect(grants).toEqual({
+      ...legacyGrants,
+      grammarSha256: digests.grammarSha256,
+      metadataEndpoint: false,
+      connectionFieldClasses: [
+        { field: "namespaces", class: "public" },
+        { field: "tlsServerName", class: "identity" },
+      ],
+    } as never);
     expect(legacyDigest).toBeNull();
     expect(languageSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(languageSha256).toBe(digests.languageSha256 as string);
     // The reasons are the legacy row's but those that named the legacy provider, Studio's agent read or a parked
     // document: each now names where the package holds the claim.
-    const { languageSha256: reason, ...reasons } = (stated.reasons ?? {}) as Record<string, string>;
+    const {
+      languageSha256: reason,
+      connectionFieldClasses: classWhy,
+      ...reasons
+    } = (stated.reasons ?? {}) as Record<string, string>;
+    expect(classWhy).toContain("before Kubernetes declared them for itself");
     const restated = ["writeReach", "exposable", "readsSqlText", "decidesAlone"];
     const legacyReasons = legacyRow.reasons as Record<string, string>;
     expect(Object.keys(reasons).sort()).toEqual(Object.keys(legacyReasons).sort());

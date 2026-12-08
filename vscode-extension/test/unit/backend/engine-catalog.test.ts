@@ -242,21 +242,6 @@ describe("engines/list's projection", () => {
     );
   });
 
-  it("refuses a placeable field the engine declares no placement for, as the web dialog does", () => {
-    const postgres = served("postgres");
-    const record: EngineRecord = Object.freeze({
-      ...postgres,
-      client: Object.freeze({
-        ...postgres.client,
-        connection: Object.freeze({
-          ...postgres.client.connection,
-          fields: Object.freeze([...postgres.client.connection.fields, "authSource" as const]),
-        }),
-      }),
-    });
-    assert.throws(() => engineForm(record), new Error("PostgreSQL declares no placement for authSource"));
-  });
-
   it("offers the four v0 engines in the picker's order when the channel enables them (criterion 2)", () => {
     assert.deepEqual(
       engineCatalog(SERVED, V0).engines.map((e) => [e.type, e.label]),
@@ -321,7 +306,7 @@ describe("engines/list's projection", () => {
     });
   });
 
-  it("projects SQL Server with its instance name behind More Options and its hint", () => {
+  it("projects SQL Server with the instance name it declares behind Advanced, its label, example and hint", () => {
     const record = SERVED.get("mssql");
     assert.ok(record !== undefined, "the served catalog holds no mssql");
     assert.deepEqual(engineForm(record), {
@@ -336,17 +321,17 @@ describe("engines/list's projection", () => {
         ...ADDRESS,
         {
           name: "instanceName",
-          label: null,
-          placeholder: null,
+          label: "Instance Name",
+          placeholder: "SQLEXPRESS",
           placement: "advanced",
           hint: "For named instances (e.g. SQLEXPRESS). Leave empty for default instance.",
-          declared: null,
+          declared: { class: "identity", input: "text" },
         },
       ],
     });
   });
 
-  it("projects MongoDB with its kept string, its placeholder and its open authentication database", () => {
+  it("projects MongoDB with its kept string, its placeholder and the authentication database it declares in the open", () => {
     const mongodb = SERVED.get("mongodb");
     assert.ok(mongodb !== undefined, "the committed MongoDB package serves no mongodb engine");
     assert.deepEqual(engineForm(mongodb), {
@@ -369,11 +354,11 @@ describe("engines/list's projection", () => {
         },
         {
           name: "authSource",
-          label: null,
-          placeholder: null,
+          label: "Authentication Database",
+          placeholder: "admin",
           placement: "open",
           hint: "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",
-          declared: null,
+          declared: { class: "identity", input: "text" },
         },
       ],
     });

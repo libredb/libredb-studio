@@ -208,13 +208,34 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(false);
   });
 
+  test("the manifest declares localDataCenter as its own connection field, with the class and roles core gave it", () => {
+    // The base's roles (#3309): the local data center is stored public and framed in none of the provider cache key,
+    // the server fingerprint and the agent identity, and drawn in the open as a free monospace box whose save writes the
+    // text unless it is empty, under the dialog's own label and example.
+    expect(engine?.connection.fields).toContain("localDataCenter");
+    expect(engine?.connection.declaredFields).toEqual([
+      {
+        name: "localDataCenter",
+        class: "public",
+        cacheKey: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control: { kind: "text", typing: "free", monospace: true }, save: "nonEmpty", icon: "server" },
+      },
+    ]);
+    expect(engine?.connection.dialog?.labels).toContainEqual({ field: "localDataCenter", text: "Local Data Center" });
+    expect(engine?.connection.dialog?.placeholders).toContainEqual({ field: "localDataCenter", text: "datacenter1" });
+  });
+
   test("the grants equal the legacy register row but the statementRead reason, which names the package's module", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    // The digests are of the manifest's own text, restated when #3253 left its none members out. The field's class and
+    // its reason came with its declaration (#3309).
     expect(composeEngineGrant(engine?.grants as EngineGrant).grants).toEqual({
       ...legacyRow.grants,
       ...engineDigests(engine as NonNullable<typeof engine>),
       metadataEndpoint: false,
+      connectionFieldClasses: [{ field: "localDataCenter", class: "public" }],
     } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);
@@ -226,7 +247,10 @@ describe("the manifest", () => {
       ),
     );
     expect(reasons?.statementRead).not.toBe(legacyRow.reasons.statementRead);
-    expect(Object.keys(reasons ?? {}).sort()).toEqual(Object.keys(legacyRow.reasons).sort());
+    expect(reasons?.connectionFieldClasses).toContain("before Apache Cassandra declared it for itself");
+    expect(Object.keys(reasons ?? {}).sort()).toEqual(
+      [...Object.keys(legacyRow.reasons), "connectionFieldClasses"].sort(),
+    );
     // The grammar digest the row grants is the declaration's own text's, restated when #3253 left its none members out.
     expect(engine?.grants?.grants.grammarSha256).toBe(
       engineDigests(engine as NonNullable<typeof engine>).grammarSha256,

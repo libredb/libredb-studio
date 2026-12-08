@@ -118,7 +118,7 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
   ],
   [`${CONNECTION}.fieldRules[].required`, () => composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.required],
   [`${CONNECTION}.fieldRules[].format`, () => composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.format],
-  ...(["labels", "hints", "placeholders", "placement", "options", "order", "absentValues"] as const).map(
+  ...(["labels", "hints", "placeholders", "options", "order", "absentValues"] as const).map(
     (list) =>
       [
         `${CONNECTION}.dialog.${list}` as AbsentReadingMember,

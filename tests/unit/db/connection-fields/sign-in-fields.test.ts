@@ -1,8 +1,8 @@
 /**
- * Four of Studio's own connection fields, the sign-in fields a provider package reads (authMethod, privateKey,
- * privateKeyPassphrase, role; Snowflake's package reads all four), end to end through every layer a field passes
- * before a provider reads it: the seed schema, the seed filter, the credential resolver, the storage classification,
- * the cache key and the agent's connection identity.
+ * Three of Studio's own connection fields, the sign-in fields a provider package reads (privateKey,
+ * privateKeyPassphrase, role; Snowflake's package reads all three, beside the sign-in method it declares for itself
+ * since #3309), end to end through every layer a field passes before a provider reads it: the seed schema, the seed
+ * filter, the credential resolver, the storage classification, the cache key and the agent's connection identity.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
@@ -18,11 +18,11 @@ import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catal
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 
-/** A planted package engine that takes the four sign-in fields beside a host, a user, a password and a warehouse. */
+/** A planted package engine that takes the three sign-in fields beside a host, a user, a password and a warehouse. */
 const PLANTED = "acmesignin";
 
 // Every engine is served from its provider package since LibreDB's move, the last legacy engine's, so each case reads a
-// planted package engine that declares the four fields, as Snowflake's manifest does.
+// planted package engine that lists the three fields, as Snowflake's manifest does.
 beforeAll(() =>
   installServerCatalog(
     composeServerCatalog(
@@ -36,23 +36,11 @@ beforeAll(() =>
               "password",
               "database",
               "warehouse",
-              "authMethod",
               "privateKey",
               "privateKeyPassphrase",
               "role",
             ];
             delete engine.connection.defaults;
-            // The minimal manifest's engine leaves its dialog out (#3252), so the choices are its first member.
-            engine.connection.dialog ??= {};
-            (engine.connection.dialog as Record<string, unknown>).options = [
-              {
-                field: "authMethod",
-                choices: [
-                  { value: "keypair", label: "Key pair" },
-                  { value: "pat", label: "Access token" },
-                ],
-              },
-            ];
           }),
         ),
       ],
@@ -77,7 +65,6 @@ const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.expor
   format: "pem",
 }) as string;
 const FIELDS = {
-  authMethod: "keypair",
   privateKey: PEM,
   privateKeyPassphrase: "stand-in-pass",
   role: "STUDIO_RO",
@@ -87,17 +74,15 @@ afterEach(() => {
   delete process.env.SF_TEST_KEY;
   delete process.env.SF_TEST_PASS;
   delete process.env.SF_TEST_ROLE;
-  delete process.env.SF_TEST_METHOD;
 });
 
-describe("the seed layer keeps all four", () => {
+describe("the seed layer keeps all three", () => {
   test("the schema declares them, so zod does not strip them", () => {
     // A package engine's seed entry is parsed by its engine's seed schema, which takes the fields it declares.
     const parsed = LiteralSeedEntrySchema.safeParse({ ...seed, ...FIELDS });
     expect(parsed.success).toBe(true);
     const data = parsed.data as Partial<Record<keyof typeof FIELDS, unknown>> | undefined;
-    expect([data?.authMethod, data?.privateKey, data?.privateKeyPassphrase, data?.role]).toEqual([
-      FIELDS.authMethod,
+    expect([data?.privateKey, data?.privateKeyPassphrase, data?.role]).toEqual([
       FIELDS.privateKey,
       FIELDS.privateKeyPassphrase,
       FIELDS.role,
@@ -105,15 +90,14 @@ describe("the seed layer keeps all four", () => {
   });
 
   test("a value that is not a string is refused, naming the field", () => {
-    const parsed = LiteralSeedEntrySchema.safeParse({ ...seed, authMethod: 7 });
+    const parsed = LiteralSeedEntrySchema.safeParse({ ...seed, role: 7 });
     expect(parsed.success).toBe(false);
-    expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toEqual(["authMethod"]);
+    expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toEqual(["role"]);
   });
 
   test("the role filter copies them onto the managed connection", () => {
     const [managed] = filterByRoles([{ ...seed, ...FIELDS }], ["user"]);
-    expect([managed.authMethod, managed.privateKey, managed.privateKeyPassphrase, managed.role]).toEqual([
-      FIELDS.authMethod,
+    expect([managed.privateKey, managed.privateKeyPassphrase, managed.role]).toEqual([
       FIELDS.privateKey,
       FIELDS.privateKeyPassphrase,
       FIELDS.role,
@@ -124,38 +108,32 @@ describe("the seed layer keeps all four", () => {
     process.env.SF_TEST_KEY = PEM;
     process.env.SF_TEST_PASS = "from-env";
     process.env.SF_TEST_ROLE = '"Mixed Role"';
-    process.env.SF_TEST_METHOD = "pat";
     const resolved = resolveConnectionCredentials(
       {
         ...seed,
         privateKey: "${SF_TEST_KEY}",
         privateKeyPassphrase: "${SF_TEST_PASS}",
         role: "${SF_TEST_ROLE}",
-        authMethod: "${SF_TEST_METHOD}" as never,
       },
       [],
     );
     expect(resolved.privateKey).toBe(PEM);
     expect(resolved.privateKey?.split("\n").length).toBeGreaterThan(3);
-    expect([resolved.privateKeyPassphrase, resolved.role, resolved.authMethod]).toEqual([
-      "from-env",
-      '"Mixed Role"',
-      "pat",
-    ]);
+    expect([resolved.privateKeyPassphrase, resolved.role]).toEqual(["from-env", '"Mixed Role"']);
   });
 });
 
 describe("classification", () => {
-  test("the key and its passphrase are secrets; the method and the role are public", () => {
+  test("the key and its passphrase are secrets; the role is public", () => {
     expect([CONNECTION_FIELDS.privateKey, CONNECTION_FIELDS.privateKeyPassphrase]).toEqual(["secret", "secret"]);
-    expect([CONNECTION_FIELDS.authMethod, CONNECTION_FIELDS.role]).toEqual(["public", "public"]);
+    expect(CONNECTION_FIELDS.role).toBe("public");
   });
 });
 
 /**
- * The identity of one connection per shipped type, with neither `role` nor `authMethod`, measured before either joined
- * `connectionIdentity`: a connection that sets neither must keep the identity it had, so no held inventory and no
- * agent conversation of an existing connection is declined as re-pointed. SHA-256 hex, which holds no secret.
+ * The identity of one connection per shipped type, with no `role`, measured before it joined `connectionIdentity`: a
+ * connection that sets none must keep the identity it had, so no held inventory and no agent conversation of an
+ * existing connection is declined as re-pointed. SHA-256 hex, which holds no secret.
  */
 const IDENTITY_BEFORE: Record<string, string> = {
   postgres: "6c2440b2ad91d660d375a4e2bfd3957013e14655be653092ed0462536f7acaca",
@@ -206,11 +184,8 @@ const pinned = (type: string): DatabaseConnection =>
   }) as never;
 
 describe("the cache key and the agent identity", () => {
-  const moved: [string, Partial<DatabaseConnection>, Partial<DatabaseConnection>][] = [
-    ["role", { role: "A" }, { role: "B" }],
-    ["authMethod", { authMethod: "keypair" }, { authMethod: "pat" }],
-  ];
-  test.each(moved)("%s moves both the identity and the cache key", async (_field, one, two) => {
+  test("the role moves both the identity and the cache key", async () => {
+    const [one, two] = [{ role: "A" }, { role: "B" }];
     expect(connectionIdentity({ ...base, ...one }, [])).not.toBe(connectionIdentity({ ...base, ...two }, []));
     expect(await providerCacheKey({ ...base, ...one })).not.toBe(await providerCacheKey({ ...base, ...two }));
   });
@@ -226,12 +201,11 @@ describe("the cache key and the agent identity", () => {
     expect(await providerCacheKey({ ...base, ...one })).not.toBe(await providerCacheKey({ ...base, ...two }));
   });
 
-  test("an empty role or method reads as unset", () => {
+  test("an empty role reads as unset", () => {
     expect(connectionIdentity({ ...base, role: "" }, [])).toBe(connectionIdentity(base, []));
-    expect(connectionIdentity({ ...base, authMethod: "" as never }, [])).toBe(connectionIdentity(base, []));
   });
 
-  test("a connection with neither role nor authMethod keeps the identity it had before these fields", () => {
+  test("a connection with no role keeps the identity it had before the role joined it", () => {
     expect(Object.keys(IDENTITY_BEFORE)).toHaveLength(32);
     for (const [type, digest] of Object.entries(IDENTITY_BEFORE)) {
       expect(connectionIdentity(pinned(type), [])).toBe(digest);

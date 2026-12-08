@@ -59,6 +59,49 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
+  test("Elasticsearch declares its API key pair as its own secret connection fields, with the roles core gave them, and OpenSearch still refuses each half", () => {
+    // The base's roles (#3309): both halves are stored secret, framed in the provider cache key and in neither the
+    // server fingerprint nor the agent identity, resolvable from a seed reference, and drawn as monospace boxes whose
+    // save writes the text unless it is empty, under the dialog's own labels and examples. The Kibana sentence the
+    // pair's row carried reads under the second half.
+    const elasticsearch = engine("elasticsearch").connection;
+    expect(elasticsearch.fields).toEqual(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"]);
+    const secret = { class: "secret", cacheKey: true, resolvable: true, fingerprint: false, agentIdentity: false };
+    expect(elasticsearch.declaredFields).toEqual([
+      {
+        name: "apiKeyId",
+        ...secret,
+        dialog: { control: { kind: "text", typing: "unfilled", monospace: true }, save: "nonEmpty", icon: "key" },
+      },
+      {
+        name: "apiKeySecret",
+        ...secret,
+        dialog: { control: { kind: "text", typing: "verbatim", monospace: true }, save: "nonEmpty", icon: "shield" },
+      },
+    ] as never);
+    expect(elasticsearch.dialog?.labels).toEqual([
+      { field: "apiKeyId", text: "API Key ID" },
+      { field: "apiKeySecret", text: "API Key Secret" },
+    ]);
+    expect(elasticsearch.dialog?.placeholders).toEqual([
+      { field: "apiKeyId", text: "EWkMhKACjF5eHMlg6Car" },
+      { field: "apiKeySecret", text: "***" },
+    ]);
+    expect(elasticsearch.dialog?.hints).toEqual([
+      {
+        field: "apiKeySecret",
+        text: 'Kibana shows this pair under the key\'s "Beats" or "Logstash" format. Preferred over username/password when both are set; leave either half empty to fall back to them.',
+      },
+    ]);
+    expect(elasticsearch.agentCredential).toEqual({ supersededBy: ["apiKeyId", "apiKeySecret"] });
+    // A field declared secret is stored secret with no grant of its class, so the row states none and reads as none.
+    expect(engine("elasticsearch").grants?.grants).not.toHaveProperty("connectionFieldClasses");
+    expect(composeEngineGrant(engine("elasticsearch").grants as EngineGrant).grants.connectionFieldClasses).toEqual([]);
+    const opensearch = engine("opensearch").connection;
+    expect(opensearch.declaredFields).toBeUndefined();
+    expect(opensearch.refused?.map(({ field }) => field)).toEqual(["apiKeyId", "apiKeySecret"]);
+  });
+
   test.each(legacyRows.map((row) => [row.engine]))(
     "each engine's grants equal its legacy register row but the reasons that named Studio's files or the parked documents: %s",
     (id) => {

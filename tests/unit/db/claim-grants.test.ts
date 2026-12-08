@@ -225,6 +225,14 @@ function serverLevelDifferingFromRow() {
   );
 }
 
+/** A request declaring Elasticsearch's API key pair, each half a secret its dialog draws, as its package does. */
+const KEY_PAIR_DECLARED: ConnectionFieldRequest = {
+  declaredFields: [
+    { name: "apiKeyId", class: "secret", dialog: {} },
+    { name: "apiKeySecret", class: "secret", dialog: {} },
+  ],
+};
+
 /**
  * The grants of one engine `engine` requesting `requested` against the register row `row`, its legacy row by default
  * and none for an id with none, with `sqlTextOf(engine)` as its SQL text request,
@@ -937,14 +945,15 @@ describe("Studio's grant of each connection claim", () => {
 
   test("a seed agent credential request equal to the record's row is granted as that row, and any other, or one with no record, is read as null", () => {
     // No legacy row names a superseding field since Elasticsearch moved into its provider package, so the row that
-    // names the API key pair is PostgreSQL's, crafted to.
+    // names the API key pair is LibreDB's, crafted to, beside a request that declares the pair for itself as
+    // Elasticsearch's package does (#3309).
     const keyPair = { form: "pair" as const, supersededBy: ["apiKeyId", "apiKeySecret"] as const };
     const keyed = rowWith("libredb", { agentCredential: keyPair });
     const of = (
       engine: string,
       agentCredential: ConnectionClaims["agentCredential"],
       row: RegisterRow | null = shippedRow(engine),
-    ) => grantOf(engine, request({}, {}, { agentCredential }), row).agentCredential;
+    ) => grantOf(engine, request({}, {}, { agentCredential }), row, KEY_PAIR_DECLARED).agentCredential;
     const pair = { form: "pair" as const, supersededBy: [] };
 
     expect(of("libredb", keyPair, keyed)).toEqual(keyPair);
@@ -1303,14 +1312,22 @@ describe("the register rows the grant reader reads", () => {
     return { ...LIBREDB_ROW.grants, agentCredential: { form: "pair", supersededBy: fields } };
   }
 
-  test("a row's agent credential is refused by name where it names a superseding field a connection form does not draw as text", () => {
+  test("a row's agent credential is refused by name where it names a superseding field a connection form does not draw as text and the engine does not declare", () => {
+    const refusal = (field: string) =>
+      `the grant register's row for libredb names "${field}" among the fields superseding its agent credential, which is neither a text field a connection form draws nor a field the engine declares for itself`;
     expect(() => grantOf("libredb", request(), rowWith("libredb", supersededBy("notAField")))).toThrow(
-      'the grant register\'s row for libredb names "notAField" among the fields superseding its agent credential, which is not a text field a connection form draws',
+      refusal("notAField"),
     );
     // A connection field the dialog's own layout draws, never a text field the renderer saves.
-    expect(() => grantOf("libredb", request(), rowWith("libredb", supersededBy("host")))).toThrow(
-      'the grant register\'s row for libredb names "host" among the fields superseding its agent credential, which is not a text field a connection form draws',
+    expect(() => grantOf("libredb", request(), rowWith("libredb", supersededBy("host")))).toThrow(refusal("host"));
+    // A field another engine declares for itself (#3309) is no field of this one.
+    expect(() => grantOf("libredb", request(), rowWith("libredb", supersededBy("apiKeyId")))).toThrow(
+      refusal("apiKeyId"),
     );
+    // A field the engine declares for itself supersedes, as Elasticsearch's API key pair does.
+    expect(
+      grantOf("libredb", request(), rowWith("libredb", supersededBy("password", "apiKeyId")), KEY_PAIR_DECLARED),
+    ).toBeDefined();
   });
 });
 

@@ -1559,11 +1559,18 @@
       "additionalProperties": false
     },
     "refusedField": {
-      "description": "A field the engine refuses by name, and the sentence core refuses a connection that sets it with, which names the field and never its value.",
+      "description": "A field the engine refuses by name, and the sentence core refuses a connection that sets it with, which names the field and never its value. The field is one of the contract's closed vocabulary, or a name of the declared field form, such as a field another engine declares for itself, that is no member core reads itself.",
       "type": "object",
       "properties": {
         "field": {
-          "$ref": "#/$defs/fieldName"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/fieldName"
+            },
+            {
+              "$ref": "#/$defs/declaredFieldName"
+            }
+          ]
         },
         "refusal": {
           "type": "string",
@@ -1605,14 +1612,6 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/fieldPlaceholder"
-          },
-          "minItems": 1
-        },
-        "placement": {
-          "description": "Where each placeable field the engine takes is drawn; every one of them has an entry, and the list is left out where the engine takes none.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/fieldPlacementEntry"
           },
           "minItems": 1
         },
@@ -1691,41 +1690,12 @@
       "required": ["field", "text"],
       "additionalProperties": false
     },
-    "fieldPlacementEntry": {
-      "description": "Where the dialog draws one placeable field.",
-      "type": "object",
-      "properties": {
-        "field": {
-          "$ref": "#/$defs/placeableFieldName"
-        },
-        "where": {
-          "$ref": "#/$defs/fieldPlacement"
-        }
-      },
-      "required": ["field", "where"],
-      "additionalProperties": false
-    },
-    "placeableFieldName": {
-      "description": "The fields the dialog draws either in the open or behind Advanced, by the engine's placement.",
-      "type": "string",
-      "enum": ["authSource", "localDataCenter", "serviceName", "instanceName"]
-    },
-    "fieldPlacement": {
-      "description": "open: drawn with the other fields. advanced: drawn behind Advanced.",
-      "type": "string",
-      "enum": ["open", "advanced"]
-    },
-    "selectFieldName": {
-      "description": "The fields the dialog draws as a select, whose choices each engine that takes one declares.",
-      "type": "string",
-      "enum": ["authMethod"]
-    },
     "fieldOptions": {
-      "description": "The choices of one select field, in the order the dialog lists them.",
+      "description": "The choices of one select field, a field the engine declares for itself and draws as a select, in the order the dialog lists them.",
       "type": "object",
       "properties": {
         "field": {
-          "$ref": "#/$defs/dialogSelectFieldName"
+          "$ref": "#/$defs/declaredFieldName"
         },
         "choices": {
           "type": "array",
@@ -2194,10 +2164,17 @@
       "type": "object",
       "properties": {
         "supersededBy": {
-          "description": "Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused.",
+          "description": "Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused: each a field of the contract's closed vocabulary or one the engine declares for itself.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/fieldName"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/fieldName"
+              },
+              {
+                "$ref": "#/$defs/declaredFieldName"
+              }
+            ]
           },
           "uniqueItems": true
         }
@@ -2215,24 +2192,13 @@
         "allowInsecureAuth",
         "user",
         "password",
-        "authMethod",
         "privateKey",
         "privateKeyPassphrase",
         "database",
         "warehouse",
-        "location",
-        "region",
-        "namespaces",
         "apiPath",
-        "tlsServerName",
         "schema",
-        "role",
-        "authSource",
-        "apiKeyId",
-        "apiKeySecret",
-        "localDataCenter",
-        "serviceName",
-        "instanceName"
+        "role"
       ]
     },
     "declaredFieldName": {
@@ -2241,7 +2207,7 @@
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
     "declaredConnectionField": {
-      "description": "One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: true where a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields; left out where it is not. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it.",
+      "description": "One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: true where a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields; left out where it is not. cosmetic: true where another value of the field changes only how the connection is presented, never which server it reaches, as whom or which catalog it reads, so an editable copy of a seed differing in this field alone still resolves to the seed's connection and keys the same browser resolution key; left out where it is not. A cosmetic field is declared public, and neither the fingerprint nor the agent identity frames it. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it.",
       "type": "object",
       "properties": {
         "name": {
@@ -2255,6 +2221,9 @@
           "type": "boolean"
         },
         "resolvable": {
+          "const": true
+        },
+        "cosmetic": {
           "const": true
         },
         "fingerprint": {
@@ -2278,7 +2247,7 @@
       "additionalProperties": false
     },
     "declaredFieldDialog": {
-      "description": "How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing.",
+      "description": "How the connection dialog draws and saves a field an engine declares for itself. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. advanced: true where the dialog draws the field behind its Advanced accordion, as the smaller box with no icon, so a field drawn there is a text box and names no icon; left out where it is drawn in the open with the other fields. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing.",
       "type": "object",
       "properties": {
         "control": {
@@ -2300,6 +2269,9 @@
         },
         "icon": {
           "enum": ["key", "shield", "server", "globe", "database"]
+        },
+        "advanced": {
+          "const": true
         }
       },
       "required": ["control", "save"],
@@ -2320,7 +2292,7 @@
       "additionalProperties": false
     },
     "declaredTextControl": {
-      "description": "A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: true where a touch keyboard offers digits; left out where it offers the engine's whole keyboard.",
+      "description": "A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: true where it is drawn in a fixed-width font; left out where it is drawn in the dialog's own font. numeric: true where a touch keyboard offers digits; left out where it offers the engine's whole keyboard.",
       "type": "object",
       "properties": {
         "kind": {
@@ -2331,13 +2303,13 @@
           "enum": ["free", "unfilled", "unchecked", "verbatim"]
         },
         "monospace": {
-          "type": "boolean"
+          "const": true
         },
         "numeric": {
           "const": true
         }
       },
-      "required": ["kind", "typing", "monospace"],
+      "required": ["kind", "typing"],
       "additionalProperties": false
     },
     "declaredTextareaControl": {
@@ -2361,17 +2333,6 @@
       "anyOf": [
         {
           "$ref": "#/$defs/fieldName"
-        },
-        {
-          "$ref": "#/$defs/declaredFieldName"
-        }
-      ]
-    },
-    "dialogSelectFieldName": {
-      "description": "A field whose choices a connection dialog entry lists: a select field of the contract's closed vocabulary, or a field the engine declares for itself and draws as a select.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/selectFieldName"
         },
         {
           "$ref": "#/$defs/declaredFieldName"
@@ -2412,7 +2373,7 @@
     "secretFieldName": {
       "description": "The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key.",
       "type": "string",
-      "enum": ["connectionString", "password", "privateKey", "privateKeyPassphrase", "apiKeyId", "apiKeySecret"]
+      "enum": ["connectionString", "password", "privateKey", "privateKeyPassphrase"]
     },
     "identityFieldName": {
       "description": "The identity class: another value names another principal or server, so a change of it is a new connection.",
@@ -2423,25 +2384,16 @@
         "allowInsecureAuth",
         "user",
         "database",
-        "apiPath",
-        "tlsServerName",
-        "authSource",
-        "serviceName",
-        "instanceName"
+        "apiPath"
       ]
     },
     "publicFieldName": {
       "description": "The public class: a value that grants nothing.",
       "type": "string",
       "enum": [
-        "authMethod",
         "warehouse",
-        "location",
-        "region",
-        "namespaces",
         "schema",
-        "role",
-        "localDataCenter"
+        "role"
       ]
     },
     "facets": {

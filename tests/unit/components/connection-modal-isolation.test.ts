@@ -114,7 +114,7 @@ describe("the connection dialog's isolation from engines", () => {
     // above in silence.
     // The second type id sits in a template literal of the scanned text.
     expect(literals('const a = "postgres"; const b = `postgres`;', isTypeId)).toEqual(["1: postgres", "1: postgres"]);
-    expect(literals('const c = "namespaces";', isBodyField)).toEqual(["1: namespaces"]);
+    expect(literals('const c = "apiPath";', isBodyField)).toEqual(["1: apiPath"]);
     expect([...identifiers("const registerMap = setRegisterMap; const o = { region: a.namespaces };")]).toEqual([
       "registerMap",
       "setRegisterMap",

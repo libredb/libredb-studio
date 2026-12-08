@@ -231,13 +231,13 @@ describe("class and frames of a declared field", () => {
     // Framed by name, so one value in either field answers two digests.
     expect(await connectionFingerprint(withFields({ brokerLane: "5672" }), fields)).not.toBe(one);
     // Tagged frames: a value whose text is another field's frame is still another server.
-    expect(await connectionFingerprint(withFields({ brokerPort: "tlsServerName=a" }), fields)).not.toBe(
-      await connectionFingerprint(withFields({ tlsServerName: "a" }), fields),
+    expect(await connectionFingerprint(withFields({ brokerPort: "apiPath=a" }), fields)).not.toBe(
+      await connectionFingerprint(withFields({ apiPath: "a" }), fields),
     );
     // In declaration order, after core's tagged parts, each tagged `name=value` and length-framed, as the base framed
     // its AMQP port: the digest a reader computes by that rule.
-    const connection = withFields({ apiPath: "/k8s", tlsServerName: "tls", brokerPort: "5672", brokerLane: "b" });
-    const parts = [ENGINE, "mq.example", "15672", "", "", "", "", "", "", "", "apiPath=/k8s", "tlsServerName=tls"];
+    const connection = withFields({ apiPath: "/k8s", brokerPort: "5672", brokerLane: "b" });
+    const parts = [ENGINE, "mq.example", "15672", "", "", "", "", "", "", "", "apiPath=/k8s"];
     const framed = [...parts, "brokerPort=5672", "brokerLane=b"].map((value) => `${value.length}:${value}`).join("");
     expect(await connectionFingerprint(connection, fields)).toBe(createHash("sha256").update(framed).digest("hex"));
   });
@@ -273,8 +273,9 @@ describe("class and frames of a declared field", () => {
     expect(connectionIdentity(withFields({ brokerPort: "5672" }), fields)).not.toBe(
       connectionIdentity(withFields({ brokerPort: "5671" }), fields),
     );
-    // The part sits where the base framed its AMQP port: after the tunnel, before the role, the sign-in method and
-    // the location, each tagged.
+    // The part sits where the base framed its AMQP port: after the tunnel, before the role, each tagged. No core field
+    // is framed after the role since the sign-in method and the location moved into their engines' declarations
+    // (#3309), so a name this engine does not declare frames nothing.
     const connection = withFields({ brokerPort: "5672", role: "r", authMethod: "m", location: "l" });
     const expected = createHash("sha256")
       .update(
@@ -286,8 +287,6 @@ describe("class and frames of a declared field", () => {
           ...Array.from({ length: 13 }, () => ""),
           "brokerPort=5672",
           "role=r",
-          "authMethod=m",
-          "location=l",
         ]),
       )
       .digest("hex");
@@ -347,6 +346,7 @@ describe("a field declared with no dialog", () => {
     class: fieldClass,
     cacheKey: roles.cacheKey ?? false,
     resolvable: roles.resolvable ?? false,
+    cosmetic: false,
     fingerprint: roles.fingerprint ?? false,
     agentIdentity: roles.agentIdentity ?? false,
     dialog,
@@ -355,7 +355,12 @@ describe("a field declared with no dialog", () => {
   test("a field declared with no dialog is operator-only, in declaration order, whatever its class and its other roles", () => {
     const declared = [
       declaredField("acmeKeyPath", "identity", null, { cacheKey: true }),
-      declaredField("acmeLane", "public", { ...PLANTED_TEXT_DIALOG, icon: null }, { fingerprint: true }),
+      declaredField(
+        "acmeLane",
+        "public",
+        { ...PLANTED_TEXT_DIALOG, icon: null, advanced: false },
+        { fingerprint: true },
+      ),
       declaredField("acmeToken", "secret", null, { cacheKey: true, resolvable: true }),
       declaredField("acmePolicy", "public", null, { agentIdentity: true }),
     ];

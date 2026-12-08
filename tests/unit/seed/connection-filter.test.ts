@@ -84,7 +84,7 @@ function withCommittedPackage<T>(directory: string, read: () => T): T {
 
 /**
  * `read` answered while a catalog serving the Apache Cassandra provider package's committed manifest is installed,
- * which is forgotten after: the engine whose connections carry core's local data centre field.
+ * which is forgotten after: the engine whose connections carry the local data centre field its package declares.
  */
 function withCassandraPackage<T>(read: () => T): T {
   installServerCatalog(servingCommittedPackages("provider-cassandra"));
@@ -210,12 +210,21 @@ describe("filterByRoles: engine-specific fields", () => {
     // exactly what a hand-written mapping loses silently. The engine is its provider package's.
     const [managed] = withCassandraPackage(() =>
       filterByRoles(
-        [{ ...baseConn, type: "cassandra", port: 9042, database: "probe", localDataCenter: "datacenter1" }],
+        // The data centre is a field Cassandra's package declares for itself (#3309), which the seed type names none of.
+        [
+          {
+            ...baseConn,
+            type: "cassandra",
+            port: 9042,
+            database: "probe",
+            localDataCenter: "datacenter1",
+          } as unknown as SeedConnection,
+        ],
         ["user"],
       ),
     );
 
-    expect(managed.localDataCenter).toBe("datacenter1");
+    expect((managed as unknown as Readonly<Record<string, unknown>>).localDataCenter).toBe("datacenter1");
   });
 
   // Held on a planted package engine that takes the API key pair (`withApiKeyPair`), the field set Elasticsearch's
@@ -239,8 +248,9 @@ describe("filterByRoles: engine-specific fields", () => {
       ),
     );
 
-    expect(managed.apiKeyId).toBe(apiKeyId);
-    expect(managed.apiKeySecret).toBe(apiKeySecret);
+    const carried = managed as unknown as Readonly<Record<string, unknown>>;
+    expect(carried.apiKeyId).toBe(apiKeyId);
+    expect(carried.apiKeySecret).toBe(apiKeySecret);
   });
 
   it("never projects an API key pair onto an engine that does not take it", async () => {
@@ -258,7 +268,7 @@ describe("filterByRoles: engine-specific fields", () => {
             type: "libredb",
             apiKeyId: `key-id-${randomUUID()}`,
             apiKeySecret: randomUUID(),
-          },
+          } as unknown as SeedConnection,
         ],
         ["user"],
       ),
@@ -389,13 +399,13 @@ describe("filterByRoles: engine-specific fields", () => {
   it("a seed's region is copied onto the managed connection", () => {
     const s3 = { ...baseConn, type: "s3" } as SeedConnection;
     const result = withCommittedPackage("provider-s3", () =>
-      filterByRoles([{ ...s3, region: "eu-central-1" }], ["user"]),
+      filterByRoles([{ ...s3, region: "eu-central-1" } as SeedConnection], ["user"]),
     );
     const [none] = withCommittedPackage("provider-s3", () => filterByRoles([s3], ["user"]));
 
     expect(result).toHaveLength(1);
-    expect(result[0].region).toBe("eu-central-1");
-    expect(none.region).toBeUndefined();
+    expect((result[0] as unknown as Record<string, unknown>).region).toBe("eu-central-1");
+    expect((none as unknown as Record<string, unknown>).region).toBeUndefined();
   });
 
   it("a package engine's listed seed carries its connection string exactly where its record accepts one and opens a local file", async () => {

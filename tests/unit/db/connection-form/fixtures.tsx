@@ -11,6 +11,7 @@ import { ConnectionModal } from "@/components/ConnectionModal";
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { servedEngine } from "@/lib/catalog/client-catalog";
+import { engineConnectionForm } from "@/lib/db-ui-config";
 import type { DatabaseConnection } from "@/lib/types";
 
 const text = (element: Element): string => (element.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -76,13 +77,10 @@ async function buildLines(type: string, catalog: ClientCatalog): Promise<string[
     { catalog },
   );
   act(() => result.current.setType(type));
+  // The field the planted engine declares for itself behind Advanced (`withDialogFacts`), typed where its form declares it.
+  const declaresRealm = engineConnectionForm(catalog, type).declaredFields?.serviceName !== undefined;
   act(() => {
-    result.current.setServiceName("svc");
-    result.current.setInstanceName("inst");
-    result.current.setLocalDataCenter("dc1");
-    result.current.setAuthSource("admin");
-    result.current.setApiKeyId("kid");
-    result.current.setApiKeySecret("ksec");
+    if (declaresRealm) result.current.setFieldValue("serviceName", "svc");
   });
   await act(async () => {
     await result.current.handleTestConnection();

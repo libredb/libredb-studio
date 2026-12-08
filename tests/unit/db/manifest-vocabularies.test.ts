@@ -1,6 +1,6 @@
 /**
  * The SDK manifest schema's vocabularies held to Studio's own tables and types: each field name, field class, panel,
- * agent reading, placeable and select field, generic fence tag and generated union the schema states is the one Studio
+ * agent reading, select field, generic fence tag and generated union the schema states is the one Studio
  * reads, so a package's manifest names nothing Studio does not hold.
  */
 import { describe, expect, test } from "bun:test";
@@ -16,7 +16,6 @@ import type {
   CredentialWarning as ManifestCredentialWarning,
   DdlTypeSpellings,
   FieldName,
-  FieldPlacement as ManifestFieldPlacement,
   FormatterLanguage,
   HashRule,
   HostUriScheme as ManifestHostUriScheme,
@@ -28,13 +27,11 @@ import type {
   MetadataOnlyKind,
   MigrationDdl,
   NonFiniteLiterals,
-  PlaceableFieldName,
   PlanEstimateSessionMode,
   ProcedureBodies,
   ScriptFacts,
   ScriptUnit,
   SeedAgentCredentialForm,
-  SelectFieldName,
   SqlDialect,
   StatementRedaction,
   TypeFamilies,
@@ -56,9 +53,6 @@ import type { HostUriScheme } from "@/lib/connection-host-uri";
 import {
   CONNECTION_FIELD_DESCRIPTORS,
   type ConnectionField,
-  type FieldPlacement,
-  PLACEABLE_FIELDS,
-  type PlaceableField,
   type SeedAgentCredential,
 } from "@/lib/db/connection-fields";
 import type { CredentialWarning } from "@/lib/db/credential-warnings";
@@ -129,13 +123,19 @@ describe("the vocabularies", () => {
     expect(enumOf("agentReading")).toEqual([...CURATED_OPERATION_KINDS]);
   });
 
-  test("the placeable fields are PLACEABLE_FIELDS and the select fields are those the descriptors draw as a select", () => {
+  test("the schema names no placeable and no select field: an engine declares a field it draws behind Advanced or as a select for itself", () => {
     const selects = Object.entries(CONNECTION_FIELD_DESCRIPTORS)
       .filter(([, descriptor]) => descriptor.slot === "body" && descriptor.control.kind === "select")
       .map(([field]) => field);
 
-    expect(sorted(enumOf("placeableFieldName"))).toEqual(sorted(PLACEABLE_FIELDS));
-    expect(sorted(enumOf("selectFieldName"))).toEqual(sorted(selects));
+    // A field behind Advanced is one an engine declares there for itself (`dialog.advanced`, #3309): no core field is
+    // placed.
+    expect(Object.hasOwn(SCHEMA.$defs, "placeableFieldName")).toBe(false);
+    // A select is a field an engine declares for itself with a select control (#3309): the sign-in method, the last
+    // core select, is Snowflake's own.
+    expect(selects).toEqual([]);
+    expect(Object.hasOwn(SCHEMA.$defs, "selectFieldName")).toBe(false);
+    expect(Object.hasOwn(SCHEMA.$defs, "dialogSelectFieldName")).toBe(false);
   });
 
   test("the generated unions are Studio's own types", () => {
@@ -143,12 +143,9 @@ describe("the vocabularies", () => {
       Equal<ManifestMaintenanceOperation, MaintenanceOperation>,
       Equal<FieldName, ConnectionField>,
       Equal<SeedAgentCredentialForm, SeedAgentCredential["form"]>,
-      Equal<ManifestFieldPlacement, FieldPlacement>,
       Equal<ManifestHostUriScheme, HostUriScheme>,
       Equal<ManifestCredentialWarning["kind"], CredentialWarning["kind"]>,
       Equal<JwtAccessClaim, Extract<CredentialWarning, { kind: "jwt" }>["access"][number]>,
-      Equal<PlaceableFieldName, PlaceableField>,
-      Equal<SelectFieldName, "authMethod">,
       Equal<HashRule, HashGrammar>,
       Equal<BracketRule, BracketGrammar>,
       Equal<BlockCommentRule, BlockCommentGrammar>,
@@ -206,12 +203,9 @@ describe("the vocabularies", () => {
       true,
       true,
       true,
-      true,
-      true,
-      true,
     ];
 
-    expect<readonly boolean[]>(parity).toEqual(Array.from({ length: 34 }, () => true));
+    expect<readonly boolean[]>(parity).toEqual(Array.from({ length: 31 }, () => true));
     // The SDK names a statement language by its form, not Studio's list: every language of Studio's agent is a name
     // of that form, so a declaration may request each.
     const form = new RegExp(SCHEMA.$defs.statementLanguage?.pattern ?? "^$");
