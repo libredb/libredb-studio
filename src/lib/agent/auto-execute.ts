@@ -120,8 +120,8 @@ export type AgentAutoExecuteDecision =
  * the sentence above is about a reading rather than about a dialect.
  *
  * Only an uncosted reading sets the flag (today one embedded engine's); a costed one does not (today
- * one relational engine's), and that asymmetry is argued in that engine's explain strategy
- * under `src/lib/explain/` rather than assumed. The short of it: a costed
+ * one relational engine's), and that asymmetry is argued in that engine's plan summary
+ * in its provider package rather than assumed. The short of it: a costed
  * reading reports a numeric cost for the whole plan that condition 2 already weighs, and
  * its engine preempts a statement that overruns, so a node this server did not recognise
  * is bounded by something other than the reading. Under an uncosted reading the access

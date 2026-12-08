@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { agentPlanReading, summarisePlan } from "@/lib/agent/plan-summary";
-import { getExplainStrategy } from "@/lib/explain";
+import { EXPLAIN_FORMATS } from "@/lib/explain";
 import { recordExplainSupport } from "@/lib/db/client-capabilities";
-import { plantedPlanFormat, withCatalog, withPlan, withPlanByRequest } from "../../../helpers/package-catalog";
+import {
+  plantedPlanFormat,
+  withCatalog,
+  withExplainFormat,
+  withPlan,
+  withPlanByRequest,
+} from "../../../helpers/package-catalog";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
@@ -22,26 +28,6 @@ import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
  *    as a measurement.
  */
 
-const pgPlan = (node: Record<string, unknown>) => [{ "QUERY PLAN": [{ Plan: node }] }];
-
-/**
- * An engine id no catalog serves. A format the registry holds is read by its strategy's reading and never by the
- * engine's record, so the cases of a held format resolve their reading under it.
- */
-const UNSERVED_ENGINE = "an-engine-no-catalog-serves";
-
-/** The summary of `rows` by the reading a run on `format` weighs (`agentPlanReading`). */
-function summarised(format: string | undefined, rows: readonly Record<string, unknown>[]) {
-  return summarisePlan(agentPlanReading(UNSERVED_ENGINE, format), rows);
-}
-
-/** The reading the strategy Studio holds for `format` carries. */
-function heldReading(format: string) {
-  const reading = getExplainStrategy(format)?.agentReading;
-  if (reading === undefined) throw new Error(`Studio holds no reading for ${format}`);
-  return reading;
-}
-
 describe("the reading a run weighs", () => {
   const answer = { access: "index", estimatedRows: 7 } as const;
 
@@ -54,16 +40,23 @@ describe("the reading a run weighs", () => {
     expect(planted.calls).toEqual([]);
   });
 
-  test("a format the registry holds is read by its strategy's reading", async () => {
-    const planted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
-    await withCatalog(planted.catalog, () => {
-      expect(agentPlanReading(planted.id, "postgres-json")).toBe(heldReading("postgres-json"));
-      // A held format whose strategy carries no reading is unverified, whatever the engine's overlay states.
-      expect(agentPlanReading(planted.id, "mysql-json")).toBe("unverified");
+  test("a format the registry holds is read by the engine's overlay reading, as any declared format is", async () => {
+    // The registry holds a format's statement and drawing until its package serves them, never the agent's reading:
+    // that is the engine's overlay's alone.
+    const [held] = EXPLAIN_FORMATS;
+    if (held === undefined) throw new Error("the registry holds no format");
+    const planted = plantedSqlOverlay({
+      planReading: { summarise: () => answer, costed: true },
+      edit: withExplainFormat(held),
     });
-    // The engine's record is not read for a held format.
-    expect(agentPlanReading(UNSERVED_ENGINE, "postgres-json")).toBe(heldReading("postgres-json"));
-    expect(planted.calls).toEqual([]);
+    expect(recordExplainSupport(planted.record).explainFormat).toBe(held);
+    await withCatalog(planted.catalog, () => {
+      const reading = agentPlanReading(planted.id, held);
+      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
+      expect(reading.costed).toBe(true);
+      expect(summarisePlan(reading, [{ step: 1 }])).toEqual(answer);
+    });
+    expect(planted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
   });
 
   test("a connection that states the engine's declared format is read by the overlay's reading", async () => {
@@ -77,7 +70,11 @@ describe("the reading a run weighs", () => {
       expect(summarisePlan(reading, [{ step: 1 }])).toEqual(answer);
     });
     expect(planted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
+  });
 
+  test("an engine whose overlay declares no reading is unverified on its declared format", async () => {
+    // Reading a plan by another engine's rule would be a claim about a plan nobody has looked at.
+    const format = plantedPlanFormat();
     const unread = plantedSqlOverlay({ edit: withPlan(format) });
     expect(recordExplainSupport(unread.record).explainFormat).toBe(format);
     await withCatalog(unread.catalog, () => {
@@ -120,92 +117,5 @@ describe("the reading a run weighs", () => {
       expect(agentPlanReading(planted.id, plantedPlanFormat())).toBe("unverified");
     });
     expect(planted.calls).toEqual([]);
-  });
-});
-
-describe("PostgreSQL estimating plans", () => {
-  test("a sequential scan is read as a full scan, with the engine's own estimates", () => {
-    const summary = summarised(
-      "postgres-json",
-      pgPlan({ "Node Type": "Seq Scan", "Total Cost": 210.5, "Plan Rows": 1000 }),
-    );
-
-    expect(summary).toEqual({ access: "full-scan", estimatedRows: 1000, estimatedCost: 210.5 });
-  });
-
-  test("an index scan is read as an index access", () => {
-    const summary = summarised(
-      "postgres-json",
-      pgPlan({ "Node Type": "Index Scan", "Total Cost": 8.3, "Plan Rows": 3 }),
-    );
-
-    expect(summary.access).toBe("index");
-    expect(summary.estimatedRows).toBe(3);
-  });
-
-  test("an index-only scan and a bitmap index scan are index access too", () => {
-    for (const nodeType of ["Index Only Scan", "Bitmap Index Scan"]) {
-      expect(summarised("postgres-json", pgPlan({ "Node Type": nodeType })).access, nodeType).toBe("index");
-    }
-  });
-
-  test("a plan that scans one relation and indexes another is mixed", () => {
-    const summary = summarised(
-      "postgres-json",
-      pgPlan({
-        "Node Type": "Hash Join",
-        "Total Cost": 300,
-        "Plan Rows": 50,
-        Plans: [{ "Node Type": "Seq Scan" }, { "Node Type": "Index Scan" }],
-      }),
-    );
-
-    expect(summary.access).toBe("mixed");
-    // The ROOT's estimates, which are the whole plan's, not a child's.
-    expect(summary.estimatedCost).toBe(300);
-  });
-
-  test("a plan whose nodes say nothing about access is unknown, not guessed", () => {
-    expect(summarised("postgres-json", pgPlan({ "Node Type": "Result" })).access).toBe("unknown");
-  });
-
-  test("a shape that is not a plan at all yields an unknown summary rather than throwing", () => {
-    // The extractor is an unchecked cast upstream, so this layer has to survive
-    // anything the engine or a driver produced.
-    for (const rows of [[], [{ "QUERY PLAN": [] }], [{ "QUERY PLAN": "not a plan" }], [{ other: 1 }]]) {
-      expect(summarised("postgres-json", rows).access).toBe("unknown");
-    }
-  });
-
-  test("a missing estimate is absent, never zero", () => {
-    const summary = summarised("postgres-json", pgPlan({ "Node Type": "Seq Scan" }));
-
-    expect(summary.estimatedRows).toBeUndefined();
-    expect(summary.estimatedCost).toBeUndefined();
-  });
-
-  test("PostgreSQL sets no uninterpreted step signal: its cost is weighed and its engine preempts", () => {
-    // Deliberate, and argued in `auto-execute.ts` rather than assumed here. A PG plan
-    // is full of nodes this reading does not tally, `Sort`, `Hash Join`, `Aggregate`,
-    // none of which is a relation access, and flagging them would close the gate on
-    // every plan the engine can produce while removing no hazard the numeric `Total
-    // Cost` ceiling and the engine's own statement timeout do not already bound.
-    const summary = summarised(
-      "postgres-json",
-      pgPlan({ "Node Type": "Sort", "Total Cost": 12, Plans: [{ "Node Type": "Index Scan" }] }),
-    );
-
-    expect(summary.access).toBe("index");
-    expect(summary.uninterpretedStep).toBeUndefined();
-  });
-});
-
-describe("an engine with no verified reading", () => {
-  test("is unknown rather than read by a rule nobody checked against it", () => {
-    // Phase 1 is PostgreSQL and SQLite, whose reading its package now serves. A third
-    // engine's plan grammar has not been verified, and reading it with either of these
-    // rules would be a claim about a plan nobody has looked at.
-    expect(summarised("mysql-json", [{ anything: 1 }])).toEqual({ access: "unknown" });
-    expect(summarised(undefined, [{ anything: 1 }])).toEqual({ access: "unknown" });
   });
 });

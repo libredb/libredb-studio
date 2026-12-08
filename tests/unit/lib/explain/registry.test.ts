@@ -13,9 +13,6 @@ const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
  * itself is exhaustive.
  */
 const EVERY_FORMAT: Record<ExplainFormat, true> = {
-  "postgres-json": true,
-  "postgres-text": true,
-  "postgres-text-analyze": true,
   "mysql-json": true,
   "mysql-text": true,
   "couchbase-json": true,
@@ -124,20 +121,8 @@ describe("a strategy builds a plan only for a read, or plans the caller's statem
 });
 
 describe("getExplainStrategy", () => {
-  test("resolves postgres-json", () => {
-    expect(getExplainStrategy("postgres-json")?.format).toBe("postgres-json");
-  });
-
   test("resolves mysql-json", () => {
     expect(getExplainStrategy("mysql-json")?.format).toBe("mysql-json");
-  });
-
-  test("resolves postgres-text", () => {
-    expect(getExplainStrategy("postgres-text")?.format).toBe("postgres-text");
-  });
-
-  test("resolves postgres-text-analyze", () => {
-    expect(getExplainStrategy("postgres-text-analyze")?.format).toBe("postgres-text-analyze");
   });
 
   test("resolves mysql-text", () => {

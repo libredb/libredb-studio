@@ -42,7 +42,6 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { withEngineRecord } from "../../helpers/package-catalog";
-import { getExplainStrategy } from "@/lib/explain";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -1257,10 +1256,10 @@ describe("POST /api/db/query — the editor path stays outside the agent policy 
 // SingleStore, while plain `EXPLAIN SELECT 1` is accepted on all of them. So the
 // statement is built here, where the CONNECTED provider is, and the client sends
 // the original statement plus the mode it wants.
-// A plan statement is sent as the strategy builds it, unpaged: the bound the legacy double's `prepareQuery` appended to it
-// before LibreDB's move into its provider package (#3182) was the legacy bridge's (backlog PP398). Whether the engine
-// offers a plan, and in which format, is its record's (`recordExplainSupport`), which the refusal case changes on
-// PostgreSQL's record (`withoutExplain`).
+// A plan statement is sent as the engine's plan function builds it, unpaged: the bound the legacy double's
+// `prepareQuery` appended to it before LibreDB's move into its provider package (#3182) was the legacy bridge's
+// (backlog PP398). Whether the engine offers a plan, and in which format, is its record's (`recordExplainSupport`),
+// which the refusal case changes on PostgreSQL's record (`withoutExplain`).
 describe("POST /api/db/query with an explain request", () => {
   const explainCapableProvider = () => createMockProvider();
 
@@ -1326,33 +1325,26 @@ describe("POST /api/db/query with an explain request", () => {
   });
 
   test("the renderer is handed the rows the response serialises", async () => {
-    // A member JSON leaves out and a date JSON writes as text: the renderer reads what the response carries.
+    // A member JSON leaves out and a date JSON writes as text: the renderer reads what the response carries, so the
+    // plan's raw value is the serialised cell.
     const planCell = [{ Plan: { "Node Type": "Result", gone: undefined }, at: new Date(0) }];
     const provider = createMockProvider({
       queryResult: { rows: [{ "QUERY PLAN": planCell }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 1 },
     });
     mockGetOrCreateEditorSession.mockResolvedValueOnce(await entryOf(provider));
-    const strategy = getExplainStrategy("postgres-json");
-    if (strategy === null) throw new Error("Studio holds no strategy for the engine's format");
-    const extract = spyOn(strategy, "extractPlan");
-    try {
-      const res = await POST(
-        createMockRequest("/api/db/query", {
-          method: "POST",
-          body: { connection: validConnection, sql: "SELECT 1", explain: { mode: "estimate" } },
-        }) as never,
-      );
-      const data = await parseResponseJSON<{ rows: Record<string, unknown>[] }>(res);
+    const res = await POST(
+      createMockRequest("/api/db/query", {
+        method: "POST",
+        body: { connection: validConnection, sql: "SELECT 1", explain: { mode: "estimate" } },
+      }) as never,
+    );
+    const data = await parseResponseJSON<{ rows: Record<string, unknown>[]; plan: { raw: unknown } | null }>(res);
 
-      expect(res.status).toBe(200);
-      expect(data.rows).toStrictEqual([
-        { "QUERY PLAN": [{ Plan: { "Node Type": "Result" }, at: "1970-01-01T00:00:00.000Z" }] },
-      ]);
-      expect(extract).toHaveBeenCalledTimes(1);
-      expect(extract.mock.calls[0]?.[0]).toStrictEqual({ rows: data.rows });
-    } finally {
-      extract.mockRestore();
-    }
+    expect(res.status).toBe(200);
+    expect(data.rows).toStrictEqual([
+      { "QUERY PLAN": [{ Plan: { "Node Type": "Result" }, at: "1970-01-01T00:00:00.000Z" }] },
+    ]);
+    expect(data.plan?.raw).toStrictEqual(data.rows[0]?.["QUERY PLAN"]);
   });
 
   test("an analyze request builds the executing form the Explain button asks for", async () => {
@@ -1506,8 +1498,8 @@ describe("POST /api/db/query with an explain request", () => {
     expect(provider.query).not.toHaveBeenCalled();
   });
 
-  test("binds an explain request's parameters to the statement the strategy built", async () => {
-    // The strategies only PREFIX the statement, so the built statement carries the
+  test("binds an explain request's parameters to the statement the plan function built", async () => {
+    // PostgreSQL's plan function only PREFIXES the statement, so the built statement carries the
     // same placeholders in the same order and the same values bind them. This is the
     // contract PR #304 relied on when the browser still built the EXPLAIN itself:
     // without it, every generated statement that sends its values separately would

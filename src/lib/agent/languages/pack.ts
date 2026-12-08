@@ -551,9 +551,9 @@ export interface SqlServerDialect {
   /** The grounding capture's composed catalog read (`readInventory` in `context-snapshot.ts`). */
   readonly catalogCapture: AgentCatalogCapture | Unsupported;
   /**
-   * The reading of a plan in a format the registry holds no strategy for (`agentPlanReading` in `plan-summary.ts`), read
-   * only on a connection that states the engine's declared explain format; `"unverified"` reads every such plan as
-   * `unknown`, which the auto-execute gate refuses.
+   * The reading of the engine's plan (`agentPlanReading` in `plan-summary.ts`), read only on a connection that states
+   * the engine's declared explain format; `"unverified"` reads every such plan as `unknown`, which the auto-execute gate
+   * refuses.
    */
   readonly planReading: AgentPlanReading | "unverified";
 }

@@ -16,8 +16,7 @@
  *
  * A case's input (its name with its `rows` or `raw`) is the file's own: copied once from the literals each format's
  * unit test under tests/unit/lib/explain/ fed `extractPlan` or the reader that drew a stored value, `toRenderModel` then
- * and `toPlan` now (a value JSON cannot carry, such as `undefined`, is not a case), plus four PostgreSQL plans the costed
- * view reads. Everything else is an answer, and
+ * and `toPlan` now (a value JSON cannot carry, such as `undefined`, is not a case). Everything else is an answer, and
  * `PLAN_GOLDENS=write` rewrites the answers from the code as it is, keeping every input. Without it the tests compare.
  *
  * The files are written with every character outside printable ASCII as a `\u` escape, so no invisible or
