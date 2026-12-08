@@ -74,7 +74,7 @@ Every `exports` entry is therefore one path string; a conditional-exports object
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
 A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
-The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, `build:lib`).
+The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, "The library build (`build:lib`)").
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
 ## The SDK tarball
@@ -82,7 +82,7 @@ The library's build imports each carried artifact's entry by its path in `dist/p
 `bun run sdk:pack -- --out <dir>` builds `@libredb/provider-sdk` into a tarball of ES modules with declarations that a provider developer outside the repository installs with npm.
 The repository's `packages/provider-sdk/package.json` keeps its entry points on the source; the packed `package.json` points them at `dist/`, written at pack time.
 The build runs in a temporary directory and writes nothing into the repository.
-`docs/TOOLCHAIN.md`, "The SDK tarball (`sdk:pack`)", records why and what the pack test checks.
+`docs/TOOLCHAIN.md`, "The SDK tarball", records why and what the pack test checks.
 
 ## Planes
 
