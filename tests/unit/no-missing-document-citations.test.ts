@@ -58,10 +58,7 @@ const NOT_A_CLAUSE: ReadonlyArray<{ readonly path: string; readonly id: string; 
 
 /** Path prefixes not yet swept, each removed by the pull request that sweeps it. */
 const UNSWEPT: Readonly<Record<string, string>> = {
-  "src/": "Studio's source is swept in its own pull request, one commit per area of src/lib",
   "tests/": "Studio's tests are swept last, in the pull request that empties this list",
-  "scripts/core-engine-prose.lists.json":
-    "its baseline quotes lines of src/ word for word, so bun run prose:baseline restates it when src/ is swept",
   "CLAUDE.md": "the maintainers restate CLAUDE.md's list of parked documents by hand when the sweep of tests/ lands",
 };
 
