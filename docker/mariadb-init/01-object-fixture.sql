@@ -148,8 +148,7 @@ CREATE EVENT orders_nightly
   ON SCHEDULE EVERY 1 DAY
   DO DELETE FROM order_archive WHERE archived < (CURRENT_DATE() - INTERVAL 1 YEAR);
 
--- An EXECUTE-only caller, for the source-read refusal recorded in docs/providers/mysql.md
--- (#789), and it sits HERE, above `SET sql_mode = 'ORACLE'`, so it is parsed under the
+-- An EXECUTE-only caller, for the source-read refusal (#789), and it sits HERE, above `SET sql_mode = 'ORACLE'`, so it is parsed under the
 -- default mode with the rest of the file.
 --
 -- MEASURED on MariaDB 12.3.2: this user sees all five `information_schema.ROUTINES` rows

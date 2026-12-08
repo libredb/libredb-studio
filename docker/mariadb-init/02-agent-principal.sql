@@ -11,8 +11,7 @@
 -- MariaDB half was measured (13.0.2, 2026-10-09).
 --
 -- The password is the login's own name, the convention every other credential in this
--- repository's fixtures follows. Use a real secret for a real deployment;
--- `docs/providers/mysql.md` is where an operator meets that instruction.
+-- repository's fixtures follows. Use a real secret for a real deployment.
 --
 -- ============================================================================
 -- Why this principal is the boundary, and how MariaDB differs
@@ -32,7 +31,7 @@
 -- its own on this engine rather than decoration: it is what refuses the locking read,
 -- with 1792.
 --
--- The MariaDB-only deadline escape is recorded in `docs/providers/mysql.md`: a
+-- The MariaDB-only deadline escape: a
 -- single-statement `SET STATEMENT max_statement_time = N FOR SELECT …` overrides the
 -- session's deadline, measured, which is why the profile's KILL timer is owned by the
 -- provider rather than the session variable.

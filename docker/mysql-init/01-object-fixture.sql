@@ -133,8 +133,7 @@ CREATE EVENT orders_nightly
   ON SCHEDULE EVERY 1 DAY
   DO DELETE FROM order_archive WHERE archived < (CURRENT_DATE() - INTERVAL 1 YEAR);
 
--- An EXECUTE-only caller, for the source-read refusal recorded in docs/providers/mysql.md
--- (#789). This is the caller the Source tab has to say something true about: MEASURED on
+-- An EXECUTE-only caller, for the source-read refusal (#789). This is the caller the Source tab has to say something true about: MEASURED on
 -- MySQL 26.7.0, `SHOW CREATE PROCEDURE app.order_archive` answers a ROW whose
 -- `Create Procedure` column is NULL rather than raising, and the same is true of
 -- `SHOW CREATE FUNCTION`. MySQL utters no sentence for it, so the provider supplies its own.

@@ -2,8 +2,7 @@
 /**
  * The image's `libredb-studio` command (docs/DISTRIBUTION.md, "Docker"): it serves one subcommand,
  * `libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]`, which writes
- * the lock of a providers directory, with an operator's grants when given (docs/providers/CONTRACT.md,
- * C-91 and M-84).
+ * the lock of a providers directory, with an operator's grants when given (docs/PROVIDER_HOST.md, "The lock").
  *
  * It imports the lock command's module beside it, /usr/local/lib/libredb-studio/providers-lock.mjs,
  * which the builder stage builds from scripts/providers-lock.ts (scripts/build-lock-module.mjs), and
