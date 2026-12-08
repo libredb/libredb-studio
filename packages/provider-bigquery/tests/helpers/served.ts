@@ -44,6 +44,7 @@ import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import { serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { BigQueryFailure } from "../../src/errors";
+import { BIGQUERY_FUNCTIONS } from "../../src/functions";
 import { passThroughEgress } from "./egress";
 
 /** A browser-sent editor connection: neither managed nor a literal seed-file row. */
@@ -101,9 +102,9 @@ function openContext(opening: Opening = {}, egress: SocketEgress | null = egress
   };
 }
 
-/** The served record over `impl`: what Studio's host calls. */
+/** The served record over `impl`, with the package's function table: what Studio's host calls. */
 export function served(impl: ProviderImpl<unknown>): ProviderImpl<unknown> {
-  return serve(defineProvider(manifest, impl)) as ProviderImpl<unknown>;
+  return serve(defineProvider(manifest, impl, BIGQUERY_FUNCTIONS)) as ProviderImpl<unknown>;
 }
 
 /** The kind and the message of a refusal, as the host reads them: the own record alone. */

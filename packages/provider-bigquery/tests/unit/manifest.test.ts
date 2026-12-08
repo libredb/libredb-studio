@@ -25,6 +25,8 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { renderPlan } from "../../src/plan";
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -183,6 +185,29 @@ describe("the manifest", () => {
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview", "performance", "slowQueries", "activeSessions", "tables", "storage"]);
     expect(engine?.facets).not.toHaveProperty("maintenance");
+  });
+
+  test("the manifest names the plan renderer, and the record's table serves it", () => {
+    // No plan reading is stated, so an agent run reads BigQuery's plan as unverified; no statement function is named,
+    // since BigQuery has no EXPLAIN statement.
+    expect(engine?.editor.explainFormat).toBe("bigquery-dryrun");
+    expect(engine?.editor.plan?.render).toBe("renderPlan");
+    expect(engine?.agent?.overlay?.dialect?.planReading).toBeUndefined();
+    expect(record.functions?.bigquery?.renderPlan).toBe(renderPlan);
+  });
+
+  test("the plan is asked by request, beside every run and while a person types, and the execute honours plan", () => {
+    // A plan with no statement function is asked by request: Studio sends the editor's statement with the execute
+    // request field plan, which the package sends as a dry-run job (src/provider.ts). A dry run is free, so the plan is
+    // asked beside every run and while the statement is typed, for the editor's live estimate.
+    expect(engine?.editor.plan).toEqual({ render: "renderPlan", background: true, liveEstimate: true });
+    expect(engine?.editor.plan).not.toHaveProperty("statement");
+    expect(manifest.calls.console.execute.honours).toContain("plan");
+  });
+
+  test("the execute honours no bound params, so none rides a plan request", () => {
+    expect(manifest.calls.console.execute.honours).toEqual(["plan"]);
+    expect(manifest.calls.console.execute.honours).not.toContain("params");
   });
 
   test("the environment it reads is the six variables of the credential chain and the emulator, each with its purpose", () => {

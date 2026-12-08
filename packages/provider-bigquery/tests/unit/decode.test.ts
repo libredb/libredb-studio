@@ -2,8 +2,8 @@
  * BigQuery's cell decoding: INT64 kept as text, FLOAT, BOOL and TIMESTAMP converted, repeated and nested records.
  *
  * The decodeCell titles of Studio's legacy tests (tests/unit/db/bigquery/decode.test.ts at 99045ca7a). The file's
- * dry-run explain titles test Studio's explain strategy, which stays Studio's, and its jobLocation titles move with the
- * provider record that holds jobLocation.
+ * dry-run explain titles tested Studio's explain strategy, whose drawing is now the package's plan renderer, held by
+ * ./plan.test.ts, and its jobLocation titles move with the provider record that holds jobLocation.
  */
 import { describe, expect, test } from "bun:test";
 import { decodeCell } from "../../src/transport";
