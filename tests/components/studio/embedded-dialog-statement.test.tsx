@@ -1,7 +1,9 @@
 /**
  * The published embedded workspace's dialogs that run a statement for the user: the Import dialog's statement reaches
  * the host's `onQueryExecute`, and a run the host fails keeps the dialog open with the host's own words and the mapping
- * the user made, as the standalone shell's import does.
+ * the user made, as the standalone shell's import does. The Import and Test Data dialogs' statements run only on the
+ * connection each dialog was opened on: where the host's list closed it meanwhile and the shell fell back to another
+ * one, nothing runs and the reason is said, in the Import dialog and on the tab the Test Data dialog closes onto.
  *
  * The engine is planted (tests/helpers/planted-sql-engine.ts with its SQL writing rows), no engine id of Studio's, and
  * the host's failure sentence is generated at run time. The query editor and the panel library are replaced as
@@ -15,6 +17,7 @@ import "../../helpers/mock-navigation";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
 import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../../helpers/planted-sql-engine";
@@ -43,6 +46,7 @@ mock.module("@/workspace/library-package-engines", () => ({
   LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine]),
 }));
 const { StudioWorkspace } = await import("@/exports/workspace");
+const { DIALOG_ELSEWHERE_SENTENCE } = await import("@/workspace/hooks/use-query-adapter");
 import type { WorkspaceConnection, WorkspaceObjectReader } from "@/exports/workspace";
 import type { WorkspaceQueryResult } from "@/workspace/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -57,6 +61,8 @@ const CAPABILITIES = {
 } as unknown as typeof PLANTED.capabilities;
 
 const FIRST: WorkspaceConnection = { id: "p1", name: "DB One", type: PLANTED.engine.id, capabilities: CAPABILITIES };
+/** A second connection of the same type, the one the shell falls back to when the host's list drops `FIRST`. */
+const SECOND: WorkspaceConnection = { id: "p2", name: "DB Two", type: PLANTED.engine.id, capabilities: CAPABILITIES };
 
 /** The one table every connection answers, at the same path. */
 const USERS = {
@@ -124,6 +130,24 @@ async function importToReview() {
   return { dialog, chosen };
 }
 
+/** Opens the Tables folder of the tree and the users row's Generate Test Data, and waits for its Execute. */
+async function testDataFromTheTree() {
+  await userEvent.click(await screen.findByRole("treeitem", { name: /Tables/ }));
+  fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /users/ }));
+  fireEvent.click(within(screen.getByRole("menu")).getByText("Generate Test Data"));
+  return screen.findByText("Execute");
+}
+
+/** A host that records every run and answers each with an empty result. */
+function answeringHost() {
+  const calls: [string, string][] = [];
+  const run = async (id: string, sql: string): Promise<WorkspaceQueryResult> => {
+    calls.push([id, sql]);
+    return { rows: [], fields: [], rowCount: 0, executionTime: 1 };
+  };
+  return { calls, run };
+}
+
 afterEach(() => cleanup());
 
 describe("a statement an embedded dialog runs for the user", () => {
@@ -150,5 +174,70 @@ describe("a statement an embedded dialog runs for the user", () => {
     // Back on the mapping, the table the user chose is still chosen.
     fireEvent.click(within(dialog).getByText("Back"));
     expect((within(dialog).getByLabelText("Select Table") as HTMLSelectElement).value).toBe(chosen);
+  });
+
+  test("an import left open while the host drops its connection runs nothing on the connection the shell falls back to, and says why in the dialog", async () => {
+    const { calls, run } = answeringHost();
+    const schemaReads: string[] = [];
+    const { rerender } = render(workspace([FIRST, SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
+    const { dialog } = await importToReview();
+    rerender(workspace([SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id, SECOND.id]));
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText("Execute Import"));
+    });
+
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(DIALOG_ELSEWHERE_SENTENCE);
+    expect(calls).toEqual([]);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+  });
+
+  test("a test data statement left open while the host drops its connection runs nothing on the connection the shell falls back to, and says why on the tab", async () => {
+    const { calls, run } = answeringHost();
+    const schemaReads: string[] = [];
+    const { rerender } = render(workspace([FIRST, SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
+    await testDataFromTheTree();
+    rerender(workspace([SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id, SECOND.id]));
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Execute"));
+    });
+
+    await screen.findByText(DIALOG_ELSEWHERE_SENTENCE);
+    expect(calls).toEqual([]);
+  });
+
+  test("an import runs on the connection its dialog was opened on and closes", async () => {
+    const { calls, run } = answeringHost();
+    const schemaReads: string[] = [];
+    render(workspace([FIRST, SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
+    const { dialog } = await importToReview();
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByText("Execute Import"));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    expect(calls).toEqual([[FIRST.id, expect.stringContaining("INSERT INTO")]]);
+  });
+
+  test("a test data statement runs on the connection its dialog was opened on", async () => {
+    const { calls, run } = answeringHost();
+    const schemaReads: string[] = [];
+    render(workspace([FIRST, SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
+    await testDataFromTheTree();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Execute"));
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    expect(calls).toEqual([[FIRST.id, expect.stringContaining("INSERT INTO")]]);
   });
 });

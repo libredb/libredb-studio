@@ -20,6 +20,7 @@ import { confirmationCatalog, DROP_CONFIRMATION } from "../helpers/planted-confi
 
 import {
   CONFIRMED_ELSEWHERE_SENTENCE,
+  DIALOG_ELSEWHERE_SENTENCE,
   NO_CONNECTION_SENTENCE,
   useQueryAdapter,
 } from "@/workspace/hooks/use-query-adapter";
@@ -2454,5 +2455,78 @@ describe("what a run answers its caller", () => {
     expect(olderAnswer).toBe(false);
     expect(olderFailure).not.toHaveBeenCalled();
     expect(params.tabs[0].resultQuery).toBe("SELECT 2");
+  });
+});
+
+describe("a dialog's statement and the connection its dialog was opened on", () => {
+  // The host owns the list, so it can close or replace the open connection while the Import or Test Data dialog is
+  // open; the statement the dialog wrote then runs only on the connection the dialog was opened on (U212).
+
+  /** The adapter over `initial`, rerendered with another open connection by the returned `rerender`. */
+  function openedWith(initial: DatabaseConnection | null) {
+    const params = makeHookParams({ activeConnection: initial });
+    const hook = renderHook(({ activeConnection }) => useQueryAdapter({ ...params, activeConnection } as never), {
+      initialProps: { activeConnection: initial },
+    });
+    return { ...hook, params };
+  }
+
+  /** Runs `statement` as the dialog opened on `openedOn` hands it over; the answer is awaited plainly. */
+  async function runFromDialog(
+    result: { current: ReturnType<typeof useQueryAdapter> },
+    statement: string,
+    openedOn: string | undefined,
+  ) {
+    const onFailure = mock<(message: string) => void>(() => {});
+    let answered: boolean | undefined;
+    await act(async () => {
+      answered = await result.current.executeDialogStatement(statement, openedOn, onFailure);
+    });
+    return { answered, onFailure };
+  }
+
+  test("runs on the connection its dialog was opened on", async () => {
+    const { result, params } = openedWith(makeConnection({ id: "p1" }));
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", "p1");
+
+    expect(answered).toBe(true);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(params.onQueryExecute.mock.calls).toEqual([["p1", "INSERT INTO users VALUES (1)"]] as never);
+  });
+
+  test("runs nothing once another connection is the open one, and says why on the tab and to its caller", async () => {
+    const { result, params, rerender } = openedWith(makeConnection({ id: "p1" }));
+    rerender({ activeConnection: makeConnection({ id: "p2", name: "DB Two" }) });
+
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", "p1");
+
+    expect(answered).toBe(false);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(onFailure.mock.calls).toEqual([[DIALOG_ELSEWHERE_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(DIALOG_ELSEWHERE_SENTENCE);
+  });
+
+  test("is refused as any run is while no connection is open", async () => {
+    const { result, params, rerender } = openedWith(makeConnection({ id: "p1" }));
+    rerender({ activeConnection: null });
+
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", "p1");
+
+    expect(answered).toBe(false);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(onFailure.mock.calls).toEqual([[NO_CONNECTION_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(NO_CONNECTION_SENTENCE);
+  });
+
+  test("a dialog opened with no connection open runs nothing on a connection opened since", async () => {
+    const { result, params, rerender } = openedWith(null);
+    rerender({ activeConnection: makeConnection({ id: "p1" }) });
+
+    const { answered, onFailure } = await runFromDialog(result, "INSERT INTO users VALUES (1)", undefined);
+
+    expect(answered).toBe(false);
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+    expect(onFailure.mock.calls).toEqual([[DIALOG_ELSEWHERE_SENTENCE]]);
+    expect(params.tabs[0].runError).toBe(DIALOG_ELSEWHERE_SENTENCE);
   });
 });

@@ -411,7 +411,12 @@ function StudioWorkspaceView({
   /** The open connection's type, which the toolbar's Save hands the dialog; undefined while none is open. */
   const activeType = conn.activeConnection?.type;
   const [savedKey, setSavedKey] = useState(0);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  /**
+   * What the Import dialog was opened on: the id of the connection open then, undefined where none was; null while it is
+   * closed. Its statement runs only on that connection (`executeDialogStatement`), since the host's list can close or
+   * replace the open connection while the dialog is open and the shell then falls back to another one.
+   */
+  const [importOpenedOn, setImportOpenedOn] = useState<{ connectionId: string | undefined } | null>(null);
   // ADDRESSES, not labels, for the reason `src/components/Studio.tsx` gives at the same
   // three lines: a label is not unique within a connection (#789, Task 35).
   /**
@@ -451,7 +456,14 @@ function StudioWorkspaceView({
   useImperativeHandle(ref, () => ({ catalogChanged }), [catalogChanged]);
   const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
-  const [testDataPath, setTestDataPath] = useState<readonly string[] | null>(null);
+  /**
+   * What the Test Data dialog was opened on: the object's path and the id of the connection open then, undefined where
+   * none was; null while it is closed. Its statement runs only on that connection, for the reason `importOpenedOn` gives.
+   */
+  const [testDataDraft, setTestDataDraft] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
 
   // === Save query handler ===
   const handleSaveQuery = useStableCallback(async (name: string, description: string, tags: string[]) => {
@@ -478,30 +490,44 @@ function StudioWorkspaceView({
 
   // === Modal handlers (handed to `StudioModals`) ===
   const closeSaveQuery = useCallback(() => setSaveQueryDraft(null), []);
-  const closeImport = useCallback(() => setIsImportModalOpen(false), []);
+  const closeImport = useCallback(() => setImportOpenedOn(null), []);
   const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
   // Bound to the connection the statement was confirmed for: the adapter runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeProfiler = useCallback(() => setProfilerPath(null), []);
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
-  const closeTestData = useCallback(() => setTestDataPath(null), []);
-  const runModalStatement = useCallback((sql: string) => queryExec.executeQuery(sql), [queryExec.executeQuery]);
+  const closeTestData = useCallback(() => setTestDataDraft(null), []);
   /**
    * The import dialog's run. While no connection is open, the host's list having closed the one the dialog was opened
    * on, the import is refused through the dialog's failure channel, so the dialog stays open and says why rather than
-   * closing as if the rows landed. Otherwise the adapter runs it and answers its outcome: a run the host failed or the
-   * adapter refused hands the dialog its sentence through `onFailure`, so the dialog stays open with the host's own
-   * words and the mapping, and any other run closes it.
+   * closing as if the rows landed. Otherwise the adapter runs it only on the connection the dialog was opened on and
+   * answers its outcome: a run the host failed or the adapter refused, another connection being the open one included,
+   * hands the dialog its sentence through `onFailure`, so the dialog stays open with the words and the mapping, and any
+   * other run closes it.
    */
   const runImport = useCallback(
     async (sql: string, onFailure: (message: string) => void) => {
+      // The dialog is drawn only while it holds what it was opened on, so this is a caller that bypassed it.
+      if (importOpenedOn === null) throw new Error("The Import dialog ran a statement without being opened.");
       if (conn.activeConnection === null) {
         onFailure(IMPORT_WITHOUT_CONNECTION_SENTENCE);
         return false;
       }
-      return queryExec.executeQuery(sql, undefined, false, undefined, onFailure);
+      return queryExec.executeDialogStatement(sql, importOpenedOn.connectionId, onFailure);
     },
-    [conn.activeConnection, queryExec.executeQuery],
+    [importOpenedOn, conn.activeConnection, queryExec.executeDialogStatement],
+  );
+  /**
+   * The Test Data dialog's run, only on the connection the dialog was opened on. The dialog closes on Execute by its
+   * own contract, so a statement the adapter refuses says why on the tab it closes onto.
+   */
+  const runTestData = useCallback(
+    (sql: string) => {
+      // The dialog is drawn only while it holds what it was opened on, so this is a caller that bypassed it.
+      if (testDataDraft === null) throw new Error("The Test Data dialog ran a statement without being opened.");
+      return queryExec.executeDialogStatement(sql, testDataDraft.connectionId);
+    },
+    [testDataDraft, queryExec.executeDialogStatement],
   );
   // The embedded shell never talks to the AI safety route; it answers its own analysis.
   const analyzeSafety = useCallback(
@@ -797,9 +823,9 @@ function StudioWorkspaceView({
    * onto a tab whose pane shows a read-only definition, and `use-tab-manager` persists it.
    *
    * `DataImportModal` and `TestDataGenerator` are deliberately NOT gated, on the same reasoning
-   * the standalone shell states: they call `executeQuery(sql)` with THEIR OWN statement aimed at
-   * an object the reader picked, an override never writes the tab's `query`, and the result
-   * lands in the panel below the definition.
+   * the standalone shell states: they run THEIR OWN statement aimed at an object the reader
+   * picked, through the adapter's `executeDialogStatement`, which never writes the tab's `query`,
+   * and the result lands in the panel below the definition.
    */
   const runsTheActiveTab = sourceTab === undefined;
 
@@ -1038,7 +1064,9 @@ function StudioWorkspaceView({
     },
     onProfileObject: features.codeGenerator ? (object) => setProfilerPath(object.path) : undefined,
     onGenerateCode: features.codeGenerator ? (object) => setCodeGenPath(object.path) : undefined,
-    onGenerateTestData: features.testDataGenerator ? (object) => setTestDataPath(object.path) : undefined,
+    onGenerateTestData: features.testDataGenerator
+      ? (object) => setTestDataDraft({ path: object.path, connectionId: conn.activeConnection?.id })
+      : undefined,
     /*
      * Passed ONLY where the host declared a source read (#789 Phase 2). An absent handler is an
      * item the tree does not draw, which is the rule the two handlers above this file already
@@ -1278,7 +1306,11 @@ function StudioWorkspaceView({
                               onRollbackTransaction={undefined}
                               onTogglePlayground={undefined}
                               onToggleEditing={undefined}
-                              onImport={features.dataImport ? () => setIsImportModalOpen(true) : undefined}
+                              onImport={
+                                features.dataImport
+                                  ? () => setImportOpenedOn({ connectionId: conn.activeConnection?.id })
+                                  : undefined
+                              }
                             />
 
                             <div className="flex-1 relative min-h-0">
@@ -1439,7 +1471,7 @@ function StudioWorkspaceView({
         onSaveQuery={handleSaveQuery}
         defaultQuery={saveQueryDraft?.query ?? ""}
         showImport={features.dataImport}
-        importModalOpen={isImportModalOpen}
+        importModalOpen={importOpenedOn !== null}
         onCloseImport={closeImport}
         onImport={runImport}
         safetyCheckQuery={queryExec.safetyCheckQuery}
@@ -1457,9 +1489,9 @@ function StudioWorkspaceView({
         codeGenPath={codeGenPath}
         onCloseCodeGen={closeCodeGen}
         showTestDataGenerator={features.testDataGenerator}
-        testDataPath={testDataPath}
+        testDataPath={testDataDraft?.path ?? null}
         onCloseTestData={closeTestData}
-        onExecuteTestData={runModalStatement}
+        onExecuteTestData={runTestData}
         unlimitedWarningOpen={queryExec.unlimitedWarningOpen}
         onUnlimitedWarningChange={queryExec.setUnlimitedWarningOpen}
         onLoadAll={queryExec.handleUnlimitedQuery}

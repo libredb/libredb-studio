@@ -73,6 +73,7 @@ const mockHandleGenerateSelect = mock(() => {});
 const mockHandleGenerateCount = mock(() => {});
 // Query adapter
 const mockExecuteQuery = mock(() => {});
+const mockExecuteDialogStatement = mock(() => Promise.resolve(true));
 const mockForceExecuteQuery = mock(() => {});
 const mockProceedSafetyCheck = mock(() => {});
 const mockCancelQuery = mock(() => {});
@@ -158,6 +159,7 @@ mock.module("@/workspace/hooks/use-query-adapter", () => ({
     capturedQueryAdapterArgs = args;
     return {
       executeQuery: mockExecuteQuery,
+      executeDialogStatement: mockExecuteDialogStatement,
       forceExecuteQuery: mockForceExecuteQuery,
       proceedSafetyCheck: mockProceedSafetyCheck,
       cancelQuery: mockCancelQuery,
@@ -483,6 +485,7 @@ describe("StudioWorkspace", () => {
     mockHandleGenerateSelect.mockClear();
     mockHandleGenerateCount.mockClear();
     mockExecuteQuery.mockClear();
+    mockExecuteDialogStatement.mockClear();
     mockForceExecuteQuery.mockClear();
     mockProceedSafetyCheck.mockClear();
     mockClearSchema.mockClear();
@@ -1324,9 +1327,38 @@ describe("StudioWorkspace", () => {
     await act(async () => {
       await (capturedDataImportModalProps.onImport as (sql: string) => Promise<unknown>)("INSERT INTO t VALUES (1)");
     });
-    expect(mockExecuteQuery).toHaveBeenCalledWith("INSERT INTO t VALUES (1)", undefined, false, undefined, undefined);
+    expect(mockExecuteDialogStatement).toHaveBeenCalledWith("INSERT INTO t VALUES (1)", dbConn.id, undefined);
     act(() => (capturedDataImportModalProps.onClose as () => void)());
     expect(queryByTestId("dataimportmodal")).toBeNull();
+  });
+
+  test("each dialog's statement is handed to the adapter with the connection the dialog was opened on", async () => {
+    const { rerender } = renderWorkspace();
+    act(() => (capturedQueryToolbarProps.onImport as () => void)());
+    act(() => sidebarActions().onGenerateTestData?.(usersObject));
+    // The host's list makes another connection the open one while both dialogs are open.
+    connAdapterOverride = { activeConnection: { ...dbConn, id: "c2", name: "OtherPG" } };
+    rerender(
+      <StudioWorkspace
+        connections={workspaceConnections}
+        onQueryExecute={mockOnQueryExecute}
+        onSchemaFetch={mockOnSchemaFetch}
+        onObjectsFetch={mockOnObjectsFetch}
+        onSaveQuery={mockOnSaveQuery}
+      />,
+    );
+
+    await act(async () => {
+      await (capturedDataImportModalProps.onImport as (sql: string) => Promise<unknown>)("INSERT INTO t VALUES (1)");
+      await (capturedTestDataGeneratorProps.onExecuteQuery as (sql: string) => Promise<unknown>)(
+        "INSERT INTO t VALUES (2)",
+      );
+    });
+
+    expect(mockExecuteDialogStatement.mock.calls).toEqual([
+      ["INSERT INTO t VALUES (1)", dbConn.id, undefined],
+      ["INSERT INTO t VALUES (2)", dbConn.id],
+    ] as never);
   });
 
   test("the import modal's run is refused through its failure channel while no connection is open", async () => {
@@ -1352,6 +1384,7 @@ describe("StudioWorkspace", () => {
     expect(outcome).toBe(false);
     expect(failures).toEqual([IMPORT_WITHOUT_CONNECTION_SENTENCE]);
     expect(mockExecuteQuery).not.toHaveBeenCalled();
+    expect(mockExecuteDialogStatement).not.toHaveBeenCalled();
     expect(queryByTestId("dataimportmodal")).not.toBeNull();
   });
 
