@@ -123,7 +123,7 @@ grep -c 'features.operators.openshift.io/' operator/bundle/manifests/libredb-stu
 grep -A1 'supported: true' operator/bundle/manifests/libredb-studio-operator.clusterserviceversion.yaml   # OwnNamespace only
 ```
 
-The install mode is OwnNamespace and no other (`docs/DISTRIBUTION.md`, "OpenShift operator"), so a CSV that offers AllNamespaces again is a regression, not a refresh.
+The install mode is OwnNamespace and no other (`docs/DISTRIBUTION.md`, "OpenShift operator (OperatorHub)"), so a CSV that offers AllNamespaces again is a regression, not a refresh.
 
 ## Phase 2 - Verify main before tagging
 
