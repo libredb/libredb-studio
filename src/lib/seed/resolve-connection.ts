@@ -340,7 +340,7 @@ async function resolveSeedConnection(
 /**
  * The connection a request names, resolved under `session`: an inline record of the caller's own, or the operator's
  * `seed:` entry, after the access decision and with its Vault references read, with the server catalog's record of its
- * engine. It is the one resolve of every request that names a connection (docs/providers/CONTRACT.md, clause C-107).
+ * engine. It is the one resolve of every request that names a connection.
  * What it returns carries the type of an engine the server catalog serves,
  * since the inline and the seed resolve both read the type through `servedEngineRecord` (src/lib/db/server-catalog.ts)
  * and refuse every other value (FND-1), so a caller reads what the record offers, never who serves it, without a check
