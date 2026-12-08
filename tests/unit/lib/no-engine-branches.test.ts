@@ -311,7 +311,7 @@ function unionMembers(path: string, alias: string): string[] {
 
 // An engine fact the scan cannot see, because its value is not a type id, held to the module that owns it.
 describe("engine facts spelled by a value other than a type id", () => {
-  test("the Studio shell names no explain format: a strategy declares its live estimate", () => {
+  test("the Studio shell names no explain format: an engine declares its live estimate", () => {
     const formats = unionMembers("src/lib/db/types.ts", "ExplainFormat");
     expect(formats.length).toBeGreaterThan(0);
     const code = codeOf("src/components/Studio.tsx");

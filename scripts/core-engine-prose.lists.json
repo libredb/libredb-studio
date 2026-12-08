@@ -111,13 +111,7 @@
       "reason": "the chart's keywords and its artifacthub.io/changes release notes: listing copy and history (Q6)"
     }
   ],
-  "debt": [
-    {
-      "paths": "^src/lib/explain/",
-      "issue": "#3255",
-      "reason": "the explain modules, named after their engines, move to their packages behind a declared render function"
-    }
-  ],
+  "debt": [],
   "otherSenses": [
     {
       "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/)|scripts/build-(standalone-payload|desktop-appimage)\\.sh$|Dockerfile[^/]*$|bin/)",

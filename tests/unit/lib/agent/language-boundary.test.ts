@@ -369,12 +369,16 @@ type Planted = Readonly<Record<string, string>>;
 const read = (file: string): string => readFileSync(join(ROOT, file), "utf8");
 const textOf = (file: string, planted: Planted): string => planted[file] ?? read(file);
 
-/** The `ExplainFormat` ids, read off the union in `src/lib/db/types.ts`, so a format added there is held the day it lands (R8d). */
+/**
+ * The `ExplainFormat` ids, read off the type in `src/lib/db/types.ts`, a union of string literals or a lone one, so a
+ * format added there is held the day it lands (R8d).
+ */
 const EXPLAIN_FORMATS: ReadonlySet<string> = (() => {
   const formats = new Set<string>();
   const visit = (node: ts.Node): void => {
-    if (ts.isTypeAliasDeclaration(node) && node.name.text === "ExplainFormat" && ts.isUnionTypeNode(node.type)) {
-      for (const member of node.type.types) {
+    if (ts.isTypeAliasDeclaration(node) && node.name.text === "ExplainFormat") {
+      const members = ts.isUnionTypeNode(node.type) ? node.type.types : [node.type];
+      for (const member of members) {
         if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) formats.add(member.literal.text);
       }
     }

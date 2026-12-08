@@ -13,23 +13,8 @@ const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
  * itself is exhaustive.
  */
 const EVERY_FORMAT: Record<ExplainFormat, true> = {
-  "bigquery-dryrun": true,
   "plan-rows": true,
 };
-
-/**
- * The editor asks for a live estimate while the person types only where the strategy's plan request is a free dry
- * run: BigQuery's validates and prices the statement without running or billing it. Every other format's plan is
- * asked for on demand, so the shared editor names no format of its own.
- */
-describe("the live estimate", () => {
-  test("is declared by exactly the formats whose plan request is a free dry run", () => {
-    const live = (Object.keys(EVERY_FORMAT) as ExplainFormat[]).filter(
-      (format) => getExplainStrategy(format)?.liveEstimate === true,
-    );
-    expect(live).toEqual(["bigquery-dryrun"]);
-  });
-});
 
 /**
  * The estimate is what the editor asks for in the background beside every run of a
