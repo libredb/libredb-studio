@@ -49,7 +49,7 @@
  *    register row reviews a grammar of its engine, the confirmation gate asks about every statement of its engine, and
  *    the default advisory mode runs a request that sends no confirmation field and marks its answer unconfirmed. The
  *    statement acceptance.json lists as refused, which the fixture refuses in its own words, is answered with Studio's
- *    sentence naming its code and holds none of the package's words (clause C-112).
+ *    sentence naming its code and holds none of the package's words.
  * 6. Start the server again on a data directory of its own, sign in, save the connection, and send the two statements
  *    of acceptance.json's `textBound`: first one a byte over the text bound the fixture's own statement language
  *    states (`confirmation.maxTextBytes` of the engine's `statementLanguageData`), then one at the bound. No register
@@ -1214,8 +1214,8 @@ function textsOf(value: unknown): string[] {
 }
 
 /**
- * The problems with the answer to the refused statement, which the fixture's provider refuses in its own words (clause
- * C-112): an error status, the code acceptance.json names exactly, Studio's sentence naming it exactly, and none of the
+ * The problems with the answer to the refused statement, which the fixture's provider refuses in its own words: an
+ * error status, the code acceptance.json names exactly, Studio's sentence naming it exactly, and none of the
  * package's words anywhere in the body, each key and value read word by word.
  */
 export function refusedProblems(answer: Answer, refused: Refusal): string[] {
