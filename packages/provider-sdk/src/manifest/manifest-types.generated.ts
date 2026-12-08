@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "f9eb1cd99904ca345e82badf81c4418fb5f190e7bdaf717eaef27e88af2bdd43";
+export const MANIFEST_SCHEMA_SHA256 = "7b486520b1b6981e0c292665a73a762a6c072779450d4bcab9859db7b9a6f959";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -824,11 +824,11 @@ export interface DeclaredConnectionField {
   readonly dialog: DeclaredFieldDialog | null;
 }
 
-/** How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label, or null for none. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
+/** How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
 export interface DeclaredFieldDialog {
   readonly control: DeclaredSelectControl | DeclaredTextControl | DeclaredTextareaControl;
   readonly save: "always" | "nonEmpty" | "typed" | "trimmed";
-  readonly icon: "key" | "shield" | "server" | "globe" | "database" | null;
+  readonly icon?: "key" | "shield" | "server" | "globe" | "database";
 }
 
 /** A select of the choices the engine declares for the field in connection.dialog.options; offerNone: whether an empty None choice that stores nothing comes first. A select that offers no None starts at the field's absent value where the engine declares one, else at its first choice. */
@@ -2078,8 +2078,14 @@ export interface ScriptFacts {
   readonly terminatedStatements: readonly SqlKeyword[];
 }
 
-/** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. */
-export type ProcedureBodies = "none" | "trigger-body" | "pl-sql";
+/** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. A record: the statements its openers name, each body read as procedureBodyOpeners says. */
+export type ProcedureBodies = "none" | "trigger-body" | "pl-sql" | ProcedureBodyOpeners;
+
+/** The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose BEGIN and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
+export interface ProcedureBodyOpeners {
+  readonly openers: readonly KeywordSequence[];
+  readonly declarationsAfter?: SqlKeyword;
+}
 
 /** What one request to the engine carries. statement: one statement. batch: everything between two separator lines, sent whole. */
 export type ScriptUnit = "statement" | "batch";
@@ -2220,8 +2226,8 @@ export interface UpdateTargetWords {
   readonly selectListHeads?: readonly SelectListHead[];
 }
 
-/** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. */
-export type SelectListHead = "top";
+/** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. first-skip: FIRST then SKIP, each optional and in that order, each followed by an unsigned integer, a ? or one parenthesised run, right after SELECT and before any ALL or DISTINCT; a FIRST or SKIP after ALL or DISTINCT is not the clause, and a FIRST or SKIP followed by anything else is read as an item of the list, so an engine that does not reserve the words may state it. */
+export type SelectListHead = "top" | "first-skip";
 
 /** How completion quotes and reads qualified names, stated as data: a provider package's engine names no function here. formatSegment is its quoting as data (completionQuoting) or null; readQuotedQualifier, which an engine with no such reading leaves out, is the reading as data (quotedQualifierReading). */
 export interface CompletionReaders {

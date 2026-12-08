@@ -263,7 +263,6 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
             dialog: {
               control: { kind: "text", typing: "verbatim", monospace: false },
               save: "typed",
-              icon: null,
             },
           }
         : {

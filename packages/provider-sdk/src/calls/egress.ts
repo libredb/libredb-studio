@@ -6,6 +6,10 @@
  * the host's, and a refusal it raises is core's own, which the package passes on unchanged. A context that carries no
  * service is one another host or a test built, and a package dials nothing under it.
  *
+ * A package whose driver takes no `lookup` option calls the function `lookup(host)` returns itself, as a socket would,
+ * and hands its driver the checked address it answers in place of the name. It does so only where the driver needs no
+ * name for that address; a driver that checks a TLS certificate against the server name needs it.
+ *
  * An open's `ctx.metadataEgress`, which only an open whose package declares a metadata endpoint may carry, is the same
  * interface over the one metadata server that endpoint names (`OpenContext.metadataEgress`).
  */

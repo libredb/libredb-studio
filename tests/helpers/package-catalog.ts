@@ -691,7 +691,6 @@ export interface PlantedDeclaredField {
 export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
   control: Object.freeze({ kind: "text", typing: "free", monospace: false }),
   save: "typed",
-  icon: null,
 });
 
 /**

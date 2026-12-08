@@ -646,7 +646,12 @@ export interface ExecuteAnswer {
   readonly results: readonly ResultSource[];
   readonly warnings: readonly Warning[];
   readonly executionTimeMs: number;
-  /** Whether the provider rewrote the statement to apply the page. */
+  /**
+   * Whether the session applied the page it was sent: the rows its first result answers start at the page's offset
+   * and hold at most its limit, by whichever means, a statement rewritten to carry the bound or a cursor skipped to the
+   * offset and stopped at the limit. False where the rows start at the first whatever the page, which then runs the
+   * same at every offset. The host offers a next page only where this is true and the session honours `offset`.
+   */
   readonly pageApplied: boolean;
   /** Set when the provider applied a bound of its own. */
   readonly boundApplied?: true;

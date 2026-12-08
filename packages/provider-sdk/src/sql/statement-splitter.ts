@@ -52,13 +52,19 @@
  * `SELECT @x` because each fragment was its own request. `grammar.ts` now carries the
  * `script` facts, and this file reads them in three places:
  *
- * - a procedural BODY (`BodyReader` below) holds every `;` until its `END`;
+ * - a procedural BODY (`BodyReader` below) holds every `;` until its `END`, under one of
+ *   the named rules or the openers a dialect states as data (`ProceduralBodyOpeners`);
  * - a SEPARATOR LINE (`GO`, `/`) ends the statement in progress and is never sent;
  * - `splitExecutionUnits` groups statements into what one request carries, which for
  *   T-SQL is the whole batch between separator lines.
  */
 
-import { DEFAULT_SQL_GRAMMAR, type ProceduralBlockGrammar, type SqlGrammar } from "./grammar";
+import {
+  DEFAULT_SQL_GRAMMAR,
+  type ProceduralBlockGrammar,
+  type ProceduralBodyOpeners,
+  type SqlGrammar,
+} from "./grammar";
 import { readOperativeKeyword } from "./operative-keyword";
 import { IDENTIFIER_PART, readSqlSpan } from "./spans";
 import { readSqlWord, type SqlWord } from "./words";
@@ -174,8 +180,8 @@ const PLSQL_TIMING_POINTS: readonly string[] = Object.freeze(["BEFORE", "AFTER",
 /**
  * What a frame on the body stack is.
  *
- * - `declare` - a declaration section (`DECLARE`, or a routine header's `AS`/`IS`)
- *   whose `BEGIN` has not been seen. That `BEGIN` does not open a second frame: the
+ * - `declare` - a declaration section (`DECLARE`, a routine header's `AS`/`IS`, or the
+ *   word a body form's `declarationsAfter` names) whose `BEGIN` has not been seen. That `BEGIN` does not open a second frame: the
  *   section and its body share ONE `END`, which is the whole reason this is a stack of
  *   frames and not a counter of `BEGIN`s.
  * - `body` - a `BEGIN` block, or a declaration section past its `BEGIN`.
@@ -187,7 +193,9 @@ const PLSQL_TIMING_POINTS: readonly string[] = Object.freeze(["BEFORE", "AFTER",
  *
  * `IF … END IF` and `LOOP … END LOOP` are not frames at all: their closer is `END`
  * followed by the opener's own word, so the reader skips that pair rather than counting
- * the opener, which also covers `WHILE … LOOP` and `FOR … LOOP`.
+ * the opener, which also covers `WHILE … LOOP` and `FOR … LOOP`. A body form
+ * (`ProceduralBodyOpeners`) has no such pair: each `END` closes one frame, and a word
+ * after it starts what follows.
  */
 type Frame = "declare" | "body" | "case" | "section";
 
@@ -195,7 +203,8 @@ type Frame = "declare" | "body" | "case" | "section";
  * Whether the statement being read has a procedural body, and where that body ends.
  *
  * Reads the statement's code words one at a time. Until the leading words decide the
- * statement's kind it only collects them; a statement that is not a body unit is then
+ * statement's kind it only collects them (a body form's statement is a unit where they
+ * open with one of its `openers`); a statement that is not a body unit is then
  * left alone entirely, so every other statement reads exactly as it did before the
  * `script` fact existed. A unit holds every `;` while a frame is open, and the first
  * `;` after its last frame closes ends it as usual.
@@ -272,6 +281,10 @@ class BodyReader {
         this.open("case");
         return word.end;
       case "END": {
+        if (typeof this.rule === "object") {
+          this.frames.pop();
+          return word.end;
+        }
         const next = peek();
         if (next !== null && UNCOUNTED_CLOSERS.includes(next.text)) return next.end;
         this.frames.pop();
@@ -280,6 +293,17 @@ class BodyReader {
     }
 
     if (this.rule === "pl-sql" && this.parens === 0) return this.plsqlWord(word, peek);
+    // A body form's declarations open where nothing was opened yet, and again inside open
+    // declarations, where the word starts a sub-routine's own; inside a body or a CASE it is
+    // part of a statement and opens nothing.
+    if (
+      typeof this.rule === "object" &&
+      this.parens === 0 &&
+      (!this.opened || this.frames.at(-1) === "declare") &&
+      word.text === this.rule.declarationsAfter
+    ) {
+      this.open("declare");
+    }
     return word.end;
   }
 
@@ -312,6 +336,10 @@ class BodyReader {
 
   /** Decide from the leading words whether this statement is a unit with a body. */
   private classify(text: string): void {
+    if (typeof this.rule === "object") {
+      this.classifyByOpeners(text, this.rule);
+      return;
+    }
     const first = this.lead.length === 0;
     if (first && text !== "CREATE") {
       // `BEGIN` opens a transaction in SQLite, so only PL/SQL reads it as a block.
@@ -344,6 +372,20 @@ class BodyReader {
     } else if (text !== "TYPE" && !PLSQL_CREATE_MODIFIERS.includes(text)) {
       this.state = "plain";
     }
+  }
+
+  /**
+   * Under a body form: the statement is a unit once its leading words equal one of the
+   * form's `openers`, plain once they begin none of them, and still undecided otherwise.
+   */
+  private classifyByOpeners(text: string, form: ProceduralBodyOpeners): void {
+    this.lead.push(text);
+    const lead = this.lead;
+    const begun = form.openers.filter(
+      (opener) => opener.length >= lead.length && lead.every((leading, index) => opener[index] === leading),
+    );
+    if (begun.length === 0) this.state = "plain";
+    else if (begun.some((opener) => opener.length === lead.length)) this.state = "unit";
   }
 }
 

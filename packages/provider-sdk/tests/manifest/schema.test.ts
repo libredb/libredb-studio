@@ -802,6 +802,8 @@ describe("the manifest schema", () => {
     expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);
     expect(optional("declaredConnectionField")).toEqual(["resolvable"]);
     expect(optional("declaredTextControl")).toEqual(["numeric"]);
+    // A declared field drawn with no icon beside its label leaves the icon out (#3185).
+    expect(optional("declaredFieldDialog")).toEqual(["icon"]);
     expect(optional("connectionDialog")).toEqual([
       "absentValues",
       "hints",

@@ -75,7 +75,7 @@ export type FieldPlacement = "open" | "advanced";
 
 /**
  * The icon drawn beside a field's label, named rather than imported so this module stays UI-free. A body field whose
- * descriptor names none, a compact box or a declared field whose declaration says null, is drawn with no icon.
+ * descriptor names none, a compact box or a declared field whose declaration states no icon, is drawn with no icon.
  */
 export type ConnectionFieldIcon = "key" | "shield" | "server" | "globe" | "database";
 

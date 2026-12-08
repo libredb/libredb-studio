@@ -2278,7 +2278,7 @@
       "additionalProperties": false
     },
     "declaredFieldDialog": {
-      "description": "How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label, or null for none. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing.",
+      "description": "How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label; left out where none is drawn. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing.",
       "type": "object",
       "properties": {
         "control": {
@@ -2299,10 +2299,10 @@
           "enum": ["always", "nonEmpty", "typed", "trimmed"]
         },
         "icon": {
-          "enum": ["key", "shield", "server", "globe", "database", null]
+          "enum": ["key", "shield", "server", "globe", "database"]
         }
       },
-      "required": ["control", "save", "icon"],
+      "required": ["control", "save"],
       "additionalProperties": false
     },
     "declaredSelectControl": {
@@ -5788,9 +5788,36 @@
       "additionalProperties": false
     },
     "procedureBodies": {
-      "description": "Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit.",
-      "type": "string",
-      "enum": ["none", "trigger-body", "pl-sql"]
+      "description": "Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored PL/SQL unit. A record: the statements its openers name, each body read as procedureBodyOpeners says.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["none", "trigger-body", "pl-sql"]
+        },
+        {
+          "$ref": "#/$defs/procedureBodyOpeners"
+        }
+      ]
+    },
+    "procedureBodyOpeners": {
+      "description": "The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose BEGIN and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line.",
+      "type": "object",
+      "properties": {
+        "openers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keywordSequence"
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "declarationsAfter": {
+          "$ref": "#/$defs/sqlKeyword"
+        }
+      },
+      "required": ["openers"],
+      "additionalProperties": false
     },
     "scriptUnit": {
       "description": "What one request to the engine carries. statement: one statement. batch: everything between two separator lines, sent whole.",
@@ -6169,9 +6196,9 @@
       "additionalProperties": false
     },
     "selectListHead": {
-      "description": "A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form.",
+      "description": "A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. first-skip: FIRST then SKIP, each optional and in that order, each followed by an unsigned integer, a ? or one parenthesised run, right after SELECT and before any ALL or DISTINCT; a FIRST or SKIP after ALL or DISTINCT is not the clause, and a FIRST or SKIP followed by anything else is read as an item of the list, so an engine that does not reserve the words may state it.",
       "type": "string",
-      "enum": ["top"]
+      "enum": ["top", "first-skip"]
     },
     "completionReaders": {
       "description": "How completion quotes and reads qualified names, stated as data: a provider package's engine names no function here. formatSegment is its quoting as data (completionQuoting) or null; readQuotedQualifier, which an engine with no such reading leaves out, is the reading as data (quotedQualifierReading).",
