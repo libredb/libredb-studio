@@ -1,4 +1,4 @@
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from "bun:test";
 import { LLMConfigError } from "@/lib/llm/types";
 
 // ============================================================================
@@ -28,6 +28,8 @@ mock.module("@google/generative-ai", () => ({
     };
   },
 }));
+const mockLogger = { debug: mock(() => {}), info: mock(() => {}), warn: mock(() => {}), error: mock(() => {}) };
+mock.module("@/lib/logger", () => ({ logger: mockLogger }));
 
 // ============================================================================
 // Import module under test (after mocks)
@@ -46,6 +48,10 @@ describe("LLM Factory", () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
+    mockLogger.debug.mockClear();
+    mockLogger.info.mockClear();
+    mockLogger.warn.mockClear();
+    mockLogger.error.mockClear();
     resetDefaultProvider();
   });
 
@@ -65,6 +71,7 @@ describe("LLM Factory", () => {
   // --------------------------------------------------------------------------
 
   describe("createLLMProvider()", () => {
+    test("logs provider creation via logger.debug without console.log", async () => { const consoleSpy = spyOn(console, "log").mockImplementation(() => {}); try { await createLLMProvider({ provider: "gemini", apiKey: "test-gemini-key", model: "gemini-2.0-flash" }); expect(consoleSpy).not.toHaveBeenCalled(); expect(mockLogger.debug).toHaveBeenCalledTimes(1); expect(mockLogger.debug).toHaveBeenCalledWith("Creating LLM provider", { route: "llm/factory", provider: "gemini", model: "gemini-2.0-flash" }); } finally { consoleSpy.mockRestore(); } });
     test("creates GeminiProvider for gemini type", async () => {
       const provider = await createLLMProvider({
         provider: "gemini",
