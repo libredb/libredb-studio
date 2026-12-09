@@ -82,7 +82,7 @@ import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from ".
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
-import { unlistedInventoryReason } from "./inventory-objects";
+import { unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
 import { engineServerDialect } from "./package-dialect";
 import {
   type AgentObjectInventoryRead,
@@ -97,6 +97,7 @@ import type {
   AgentInventoryKind,
   AgentInventoryObject,
   AgentRunEvent,
+  AgentUnreadPart,
 } from "./types";
 import { fenceUntrustedContent, quoteIdentifierForPrompt } from "./untrusted-content";
 import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } from "@/lib/db/errors";
@@ -495,14 +496,14 @@ export function reusableSnapshot(events: readonly AgentRunEvent[], connectionId:
 
 /**
  * A snapshot as a prompt carries it: every provider sentence on it (a kind's refused or sampled count, a parent the
- * walk could not list, a refused index read, a bounded description's reason) passed through core's scrub once more,
+ * walk could not list, a read it could not make, a refused index read, a bounded description's reason) passed through core's scrub once more,
  * because a ledger recorded before the walk scrubbed them holds them raw, and a reused or held snapshot reaches a
  * prompt from that ledger. Packing only: the snapshot itself, which the ledger and the hold keep, is not changed, so
  * its fingerprint stays the identity of the reading it records. A capture taken since already carries scrubbed
  * sentences, which this answers unchanged.
  */
 export function scrubSnapshotSentences(snapshot: AgentContextSnapshot, scrub: ProviderTextScrub): AgentContextSnapshot {
-  const { kinds, truncated, unreadContainers } = snapshot;
+  const { kinds, truncated, unreadContainers, unreadParts } = snapshot;
   return {
     ...snapshot,
     objects: snapshot.objects.map((object) =>
@@ -533,6 +534,9 @@ export function scrubSnapshotSentences(snapshot: AgentContextSnapshot, scrub: Pr
             })),
           },
         }),
+    ...(unreadParts === undefined
+      ? {}
+      : { unreadParts: unreadParts.map((part) => ({ ...part, reason: scrubProviderText(scrub, part.reason) })) }),
   };
 }
 
@@ -1274,6 +1278,11 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its
  *    children were never listed and so are in no count; past the first `UNLISTED_PARENTS_NAMED_MAX` (tools.ts)
  *    such parents the rest are only counted, so however many fail the note leaves the packing room for its rows.
+ *  - **Reads the walk could not make.** A read below the walk's first that its provider package refused or failed
+ *    (`AgentInventory.unreadParts`, #3377) cost the inventory that part alone: a container's listing or count, a kind's
+ *    listing in one container, or a folder's bulk description, whose names are still below. Each is named by the read
+ *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (tools.ts) the rest are only
+ *    counted; and the note closes once on what their absence is not, for the reason a kind that could not be read is.
  *
  * Inside the fence with the inventory rather than in the preface, the same as the omission
  * notice already is: each one is about the lines beside it, and the bound belongs to the
@@ -1318,6 +1327,25 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
                 : `${notNamed.count} more ${notNamed.labelPlural} were not read: listing their ${labelPlural} failed as well, and they are not named here.`,
             ]),
         `This inventory covers only what it read in (${names}), so an object in any other ${label} is not listed below. Do not read its absence as an absence in the database.`,
+      ].join(" "),
+    );
+  }
+  const unreadParts = inventory.unreadParts ?? [];
+  const unreadNotNamed = inventory.unreadPartsNotNamed ?? 0;
+  if (unreadParts.length + unreadNotNamed > 0) {
+    // Each part's name is the database's own and its reason the engine's sentence, quoted so it reads as the engine's
+    // words and not as this server's; the reads past the few named are only counted, so the notes leave room for rows.
+    notes.push(
+      [
+        ...unreadParts.map((part) => unreadPartNote(inventory, part)),
+        ...(unreadNotNamed === 0
+          ? []
+          : [
+              unreadNotNamed === 1
+                ? "1 more read failed and is not named here."
+                : `${unreadNotNamed} more reads failed and are not named here.`,
+            ]),
+        `Nothing ${unreadParts.length + unreadNotNamed === 1 ? "this read" : "these reads"} would have answered is below. Do not read its absence as an absence in the database.`,
       ].join(" "),
     );
   }
@@ -1374,6 +1402,23 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
     );
   }
   return notes;
+}
+
+/** The note of one read the walk could not make (`AgentUnreadPart`), by the read that failed. */
+function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): string {
+  const subject = unreadPartSubject(inventory, part);
+  const said = `${subject.charAt(0).toUpperCase()}${subject.slice(1)}`;
+  const reason = JSON.stringify(part.reason);
+  switch (part.read) {
+    case "containers":
+      return `${said} was not read: listing what it holds failed with ${reason}.`;
+    case "count":
+      return `${said} was not read: counting its objects failed with ${reason}.`;
+    case "list":
+      return `${said} were not read: listing them failed with ${reason}.`;
+    case "describeMany":
+      return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. They are listed below by name only.`;
+  }
 }
 
 /**

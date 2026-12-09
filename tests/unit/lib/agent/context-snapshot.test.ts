@@ -4285,6 +4285,10 @@ describe("scrubSnapshotSentences", () => {
           read: ["public"],
           unlistedParents: [{ path: "archive", label: "Schema", reason: `unlisted ${password}` }],
         },
+        unreadParts: [
+          { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: `refused ${password}` },
+        ],
+        unreadPartsNotNamed: 1,
       },
       scrub,
     );
@@ -4299,6 +4303,10 @@ describe("scrubSnapshotSentences", () => {
     expect(scrubbed.unreadContainers?.unlistedParents).toEqual([
       { path: "archive", label: "Schema", reason: PROVIDER_TEXT_WITHHELD },
     ]);
+    expect(scrubbed.unreadParts).toEqual([
+      { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: PROVIDER_TEXT_WITHHELD },
+    ]);
+    expect(scrubbed.unreadPartsNotNamed).toBe(1);
     expect(JSON.stringify(scrubbed)).not.toContain(password);
   });
 
@@ -4457,6 +4465,160 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
       });
     } finally {
       logged.mockRestore();
+    }
+  });
+});
+
+/**
+ * #3377: a read the grounding walk could not make costs the inventory that part, and the run is told which part, by the
+ * read that failed, inside the fence where the part's name and the engine's sentence belong. What the run is not told
+ * it reads as an absence in the database.
+ */
+describe("the reads a walk could not make, as each packing tells them", () => {
+  const kinds: AgentContextSnapshot["kinds"] = [
+    { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+    { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+  ];
+  const ORDERS = {
+    path: ["shop", "orders"],
+    name: "shop.orders",
+    kind: "table",
+    columns: [],
+    indexes: [],
+    foreignKeys: [],
+  };
+  const snapshot = (inventory: Partial<AgentContextSnapshot>): AgentContextSnapshot => ({
+    connectionId: "conn-1",
+    fingerprint: "ctx_" + "7".repeat(32),
+    capturedAtMs: 1_000,
+    objects: [ORDERS],
+    kinds,
+    ...inventory,
+  });
+  const packings = (held: AgentContextSnapshot, preface?: string): readonly string[] => [
+    packContextForTask(held, "which orders", RELAYED_BY, preface === undefined ? {} : { preface }),
+    packOperationsInventory(held, RELAYED_BY, preface === undefined ? {} : { preface }),
+  ];
+  const CLOSING_ONE =
+    "Nothing this read would have answered is below. Do not read its absence as an absence in the database.";
+  const CLOSING =
+    "Nothing these reads would have answered is below. Do not read its absence as an absence in the database.";
+
+  test("each unread part is told to the run in both packings, by the read that failed", () => {
+    const held = snapshot({
+      unreadParts: [
+        { read: "containers", container: "studio_unloaded", containerLabel: "Catalog", reason: "cannot load" },
+        { read: "count", container: "3", containerLabel: "Database", reason: "count refused" },
+        { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" },
+      ],
+    });
+    const described = snapshot({
+      unreadParts: [
+        { read: "describeMany", container: "shop", containerLabel: "Database", kind: "table", reason: "slow" },
+      ],
+    });
+
+    for (const packed of packings(held)) {
+      expect(packed).toContain(
+        [
+          'The Catalog "studio_unloaded" was not read: listing what it holds failed with "cannot load".',
+          'The Database "3" was not read: counting its objects failed with "count refused".',
+          'The Function Libraries of the Database "0" were not read: listing them failed with "NOPERM".',
+          CLOSING,
+        ].join(" "),
+      );
+      // Inside the fence: the part's name is the database's own.
+      expect(packed.indexOf('"studio_unloaded"')).toBeGreaterThan(packed.indexOf(UNTRUSTED_CONTENT_BEGIN));
+      expect(packed.indexOf('"studio_unloaded"')).toBeLessThan(packed.indexOf(UNTRUSTED_CONTENT_END));
+      expect(packed).toContain("shop.orders");
+    }
+    for (const packed of packings(described)) {
+      expect(packed).toContain(
+        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". They are listed below by name only. ${CLOSING_ONE}`,
+      );
+    }
+    // A part of an engine with no container level is named by its kind alone.
+    for (const packed of packings(snapshot({ unreadParts: [{ read: "list", kind: "function", reason: "NOPERM" }] }))) {
+      expect(packed).toContain(
+        `The Function Libraries were not read: listing them failed with "NOPERM". ${CLOSING_ONE}`,
+      );
+    }
+  });
+
+  test("parts past the named few are counted, and the closing sentence is said once", () => {
+    const part = {
+      read: "list",
+      container: "0",
+      containerLabel: "Database",
+      kind: "function",
+      reason: "NOPERM",
+    } as const;
+    const named = 'The Function Libraries of the Database "0" were not read: listing them failed with "NOPERM".';
+
+    for (const packed of packings(snapshot({ unreadParts: [part], unreadPartsNotNamed: 2 }))) {
+      expect(packed).toContain(`${named} 2 more reads failed and are not named here. ${CLOSING}`);
+      expect(packed.split(CLOSING).length).toBe(2);
+    }
+    for (const packed of packings(snapshot({ unreadParts: [part], unreadPartsNotNamed: 1 }))) {
+      expect(packed).toContain(`${named} 1 more read failed and is not named here. ${CLOSING}`);
+    }
+    // An inventory every read of which answered says none of it.
+    for (const packed of packings(snapshot({}))) {
+      expect(packed).not.toContain("would have answered");
+    }
+  });
+
+  test("an inventory with no object says what was not read before it says the database reported none", () => {
+    const held = snapshot({
+      objects: [],
+      unreadParts: [{ read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" }],
+    });
+
+    for (const packed of packings(held)) {
+      const note = packed.indexOf('The Function Libraries of the Database "0" were not read');
+      expect(note).toBeGreaterThan(-1);
+      expect(note).toBeLessThan(packed.indexOf("This database reported no tables."));
+    }
+  });
+
+  test("the notes of five unlisted parents and three unread parts at their cuts leave both packings inside the bound with a row", () => {
+    // Each reason at the walk's cut, 200 code points and the mark, and a preface as long as a partial Plan run's.
+    const cut = (what: string) => `${what.padEnd(200, "x")}...`;
+    const held = snapshot({
+      kinds: [
+        { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+        {
+          id: "function",
+          role: "routine",
+          label: "Function Library",
+          labelPlural: "Function Libraries",
+          unavailable: cut("refused"),
+        },
+      ],
+      unreadContainers: {
+        count: 0,
+        label: "Namespace",
+        labelPlural: "Namespaces",
+        read: ["shop"],
+        unlistedParents: Array.from({ length: 5 }, (_unused, index) => ({
+          path: `lake_${index}`,
+          label: "Catalog",
+          reason: cut(`could not load lake_${index}`),
+        })),
+        unlistedParentsNotNamed: { count: 35, label: "Catalog", labelPlural: "Catalogs" },
+      },
+      unreadParts: [
+        { read: "containers", container: "warehouse", containerLabel: "Catalog", reason: cut("cannot load") },
+        { read: "list", container: "shop", containerLabel: "Namespace", kind: "function", reason: cut("NOPERM") },
+        { read: "describeMany", container: "shop", containerLabel: "Namespace", kind: "table", reason: cut("slow") },
+      ],
+      unreadPartsNotNamed: 12,
+    });
+
+    for (const packed of packings(held, "p".repeat(1_100))) {
+      expect(packed.length).toBeLessThanOrEqual(AGENT_CONTEXT_PACK_MAX_CHARS);
+      expect(packed).toContain("shop.orders");
+      expect(packed).toContain("12 more reads failed and are not named here.");
     }
   });
 });

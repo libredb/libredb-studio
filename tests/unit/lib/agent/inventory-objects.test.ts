@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addressableObjects, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import { addressableObjects, inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type { AgentInventory, AgentInventoryKind, AgentInventoryObject } from "@/lib/agent/types";
 
 /**
@@ -124,5 +124,96 @@ describe("unlistedInventoryReason", () => {
   test("is nothing where no kind is declared, which is an inventory recorded before kinds existed", () => {
     expect(unlistedInventoryReason({ objects: [] })).toBeUndefined();
     expect(unlistedInventoryReason({ objects: [], kinds: [] })).toBeUndefined();
+  });
+});
+
+/**
+ * #3377: what a reading of the inventory did not read, as a run's prompt counts it and its rail names it. Three records
+ * say it: a kind whose count was refused, a parent a scoped walk could not list, and a read the walk could not make.
+ */
+describe("inventoryGaps", () => {
+  const library = kind("function", "routine", { label: "Function Library", labelPlural: "Function Libraries" });
+  const table = kind("table", "relation", { label: "Table", labelPlural: "Tables" });
+
+  test("names each part in Studio's words from the declared labels, with the reason it carries", () => {
+    const inventory: AgentInventory = {
+      objects: [object("orders", "table")],
+      kinds: [table, library],
+      unreadParts: [
+        { read: "containers", container: "studio_unloaded", containerLabel: "Catalog", reason: "not loaded" },
+        { read: "count", container: "3", containerLabel: "Database", reason: "count refused" },
+        { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" },
+        { read: "describeMany", container: "shop", containerLabel: "Database", kind: "table", reason: "slow" },
+      ],
+    };
+
+    expect(inventoryGaps(inventory)).toStrictEqual({
+      named: [
+        { part: 'the Catalog "studio_unloaded"', reason: "not loaded" },
+        { part: 'the Database "3"', reason: "count refused" },
+        { part: 'the Function Libraries of the Database "0"', reason: "NOPERM" },
+        { part: 'the columns of the Tables of the Database "shop"', reason: "slow" },
+      ],
+      notNamed: 0,
+    });
+  });
+
+  test("a part of an engine with no container level is named by its kind alone, and an undeclared kind by its id", () => {
+    const inventory: AgentInventory = {
+      objects: [object("orders", "table")],
+      kinds: [table],
+      unreadParts: [
+        { read: "list", kind: "dictionary", reason: "code 497" },
+        { read: "describeMany", kind: "table", reason: "slow" },
+      ],
+    };
+
+    expect(inventoryGaps(inventory).named).toStrictEqual([
+      { part: "the dictionary", reason: "code 497" },
+      { part: "the columns of the Tables", reason: "slow" },
+    ]);
+  });
+
+  test("a refused kind comes first, then each unlisted parent, then each unread part, and the counted ones are summed", () => {
+    const inventory: AgentInventory = {
+      objects: [object("orders", "table")],
+      kinds: [table, { ...library, unavailable: "the grant is missing" }],
+      unreadContainers: {
+        count: 0,
+        label: "Namespace",
+        labelPlural: "Namespaces",
+        read: ["spark_catalog.default"],
+        unlistedParents: [{ path: "lakehouse", label: "Catalog", reason: "cannot load" }],
+        unlistedParentsNotNamed: { count: 2, label: "Catalog", labelPlural: "Catalogs" },
+      },
+      unreadParts: [{ read: "count", container: "shop", containerLabel: "Database", reason: "refused" }],
+      unreadPartsNotNamed: 3,
+    };
+
+    expect(inventoryGaps(inventory)).toStrictEqual({
+      named: [
+        { part: "the Function Libraries", reason: "the grant is missing" },
+        { part: 'the Catalog "lakehouse"', reason: "cannot load" },
+        { part: 'the Database "shop"', reason: "refused" },
+      ],
+      notNamed: 5,
+    });
+  });
+
+  test("an inventory that read everything has no gap, and one that needs configuration keeps its own wording", () => {
+    expect(inventoryGaps({ objects: [object("orders", "table")], kinds: [table] })).toStrictEqual({
+      named: [],
+      notNamed: 0,
+    });
+    const reason = "no map is kept";
+    expect(
+      inventoryGaps({
+        objects: [],
+        kinds: [
+          kind("coil", "relation", { unavailable: reason }),
+          kind("register", "relation", { unavailable: reason }),
+        ],
+      }),
+    ).toStrictEqual({ named: [], notNamed: 0 });
   });
 });

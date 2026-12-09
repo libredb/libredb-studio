@@ -26,6 +26,7 @@ import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionPro
 import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -245,7 +246,15 @@ interface BootOptions {
    * bulk column read onto the listing by path.
    */
   readonly describesSchema?: () => Promise<readonly GroundedObject[]>;
+  /**
+   * The kind whose listing the provider refuses, raising what a package raises for a read its server refused
+   * (`providerError("query", ...)`) with `REFUSED_LISTING` as its sentence; every other kind is listed (#3377).
+   */
+  readonly refusesListingOf?: string;
 }
+
+/** The sentence the provider double refuses `BootOptions.refusesListingOf`'s listing with. */
+const REFUSED_LISTING = "the server refused the read: the user may not list function libraries (NOPERM)";
 
 function boot(dataDir: string, options: BootOptions = {}): Boot {
   const answer = options.answer ?? (async () => queryResult());
@@ -265,8 +274,12 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     queryReadOnly,
     listContainers: async () => [],
     countObjects: async () => ({ table: { count: (await describes()).length } }),
-    listObjects: async () =>
-      (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" })),
+    listObjects: async (_container: readonly string[], kind: string) => {
+      if (kind === options.refusesListingOf) throw providerError("query", { message: REFUSED_LISTING });
+      // Every object the fixture describes is a table, so a kind a case declares beside it holds none.
+      if (kind !== "table") return [];
+      return (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" }));
+    },
     describeObject: async (path: readonly string[]) => ({ path, columns: [], indexes: [], foreignKeys: [] }),
     describeObjects: async () => ({
       details: (await describes()).map((object) => ({
@@ -1563,6 +1576,119 @@ describe("planning mode runs no statement of the user's", () => {
         const turn = script.turns[0] as Turn;
         return { rules: rulesOf(turn), transcript: turn.transcript };
       };
+
+      describe("an inventory a part of which could not be read (#3377)", () => {
+        const LIBRARIES = {
+          id: "function",
+          role: "routine",
+          label: "Function Library",
+          labelPlural: "Function Libraries",
+        } as const;
+        /** A json engine with two kinds, the second of which its provider refuses to list (`refusesListingOf`). */
+        const PARTIAL: ProviderCapabilities = {
+          ...OBJECT_CAPABILITIES,
+          queryLanguage: "json",
+          declaresForeignKeys: false,
+          objectKinds: [...(OBJECT_CAPABILITIES.objectKinds ?? []), LIBRARIES],
+        };
+        const PARTIAL_PREFACE = "This inventory is partial: one part of this database could not be read.";
+        const NOTE = `The Function Libraries were not read: listing them failed with ${JSON.stringify(REFUSED_LISTING)}.`;
+
+        /** The first turn's user messages, as the model is handed them, and the run's ledger. */
+        const planOn = async (
+          options: BootOptions,
+          workflowType?: AgentRunWorkflowType,
+        ): Promise<{ readonly said: readonly string[]; readonly events: readonly AgentRunEvent[] }> => {
+          const b = boot(freshDataDir(), { describesSchema: async () => PROVIDER_INVENTORY, ...options });
+          const run = await startRun(b, "planning", workflowType);
+          const script = scriptedModel(answersProse("a plan"), answersProse("a plan"));
+          await runInvestigation(run.runId, {
+            service: b.service,
+            model: await modelOver(script.fetch),
+            resources: { ...b.resources, ...b.walked(PARTIAL) },
+          });
+          const messages = ((script.turns[0] as Turn).body.messages ?? []) as { role?: string; content?: unknown }[];
+          const said = messages
+            .filter((message) => message.role === "user" && typeof message.content === "string")
+            .map((message) => message.content as string);
+          return { said, events: await eventsOf(b.store, run.runId) };
+        };
+
+        /** Whether `needle` is said, in some message, only where no fence is open. */
+        const saidOutsideTheFence = (said: readonly string[], needle: string): boolean =>
+          said.some((message) => {
+            const at = message.indexOf(needle);
+            if (at === -1) return false;
+            const before = message.slice(0, at);
+            return before.split(UNTRUSTED_CONTENT_BEGIN).length === before.split(UNTRUSTED_CONTENT_END).length;
+          });
+        /** Whether every place `needle` is said is inside a fence. */
+        const saidOnlyInsideTheFence = (said: readonly string[], needle: string): boolean =>
+          said.some((message) => message.includes(needle)) &&
+          said.every((message) => {
+            let from = message.indexOf(needle);
+            while (from !== -1) {
+              const before = message.slice(0, from);
+              if (before.split(UNTRUSTED_CONTENT_BEGIN).length === before.split(UNTRUSTED_CONTENT_END).length) {
+                return false;
+              }
+              from = message.indexOf(needle, from + 1);
+            }
+            return true;
+          });
+
+        const expectToldOfTheUnreadPart = (said: readonly string[]): void => {
+          // By count outside the fence, in the server's voice, and the part with the engine's sentence inside it.
+          expect(saidOutsideTheFence(said, PARTIAL_PREFACE)).toBe(true);
+          expect(saidOnlyInsideTheFence(said, NOTE)).toBe(true);
+          expect(saidOnlyInsideTheFence(said, REFUSED_LISTING)).toBe(true);
+          // What was read is still there.
+          expect(said.some((message) => message.includes("orders"))).toBe(true);
+        };
+
+        test("a plan run whose inventory left a part unread is told so outside the fence, by count, and names the part inside it", async () => {
+          const { said, events } = await planOn({ refusesListingOf: "function" });
+
+          expectToldOfTheUnreadPart(said);
+          const capture = events.find((event) => event.kind === "context-captured");
+          expect(capture?.kind === "context-captured" ? capture.snapshot?.unreadParts : undefined).toStrictEqual([
+            { read: "list", kind: "function", reason: REFUSED_LISTING },
+          ]);
+        });
+
+        test("an operations plan run is told the same", async () => {
+          const { said } = await planOn({ refusesListingOf: "function" }, "operations");
+
+          expectToldOfTheUnreadPart(said);
+        });
+
+        test("a plan run grounded on a held inventory with an unread part is told the same, and its ledger's reuse entry records the part", async () => {
+          // The first fills the hold; `beforeEach` cleared it, so nothing else can.
+          await planOn({ refusesListingOf: "function" });
+          const { said, events } = await planOn({});
+
+          expect(said.some((message) => message.includes("by an earlier run on this connection"))).toBe(true);
+          expectToldOfTheUnreadPart(said);
+          const reused = events.find((event) => event.kind === "context-reused");
+          expect(reused?.kind === "context-reused" ? reused.unread : undefined).toStrictEqual({
+            named: [{ part: "the Function Libraries", reason: REFUSED_LISTING }],
+            notNamed: 0,
+          });
+        });
+
+        test("a plan run with a whole inventory is told neither, and a reuse of it records no unread part", async () => {
+          const first = await planOn({});
+          const { said, events } = await planOn({});
+
+          for (const run of [first.said, said]) {
+            expect(run.some((message) => message.includes("This inventory is partial"))).toBe(false);
+            expect(run.some((message) => message.includes("were not read"))).toBe(false);
+          }
+          const reused = events.find((event) => event.kind === "context-reused");
+          expect(reused).toBeDefined();
+          expect(reused !== undefined && "unread" in reused).toBe(false);
+        });
+      });
 
       /*
         The other half of the 2x2. WHO read it and HOW are separate facts, and a run

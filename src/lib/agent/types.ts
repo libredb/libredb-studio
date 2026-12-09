@@ -715,11 +715,6 @@ export interface AgentUnlistedParent {
 }
 
 /**
- * The parents a scoped walk could not list past the ones it names (`AgentUnlistedParent`), counted and not named, so
- * that however many fail their notes leave a packing room for its rows.
- */
-
-/**
  * One read of the grounding walk that its provider package raised a refusal or a failure of the read for, so what it
  * would have answered is not in the inventory, while the walk went on with the rest (`readObjectInventoryForGrounding`
  * in tools.ts). A failure that says the connection or the configuration is gone, and Studio's own refusals, end the
@@ -744,6 +739,28 @@ export interface AgentUnreadPart {
    */
   readonly reason: string;
 }
+
+/**
+ * One part of an inventory its reading did not read, in Studio's words (`inventoryGaps` in inventory-objects.ts): a kind
+ * whose count was refused, a parent a scoped walk could not list, or a read the walk could not make (`AgentUnreadPart`).
+ */
+export interface AgentInventoryGap {
+  /** The part, named from the declared labels with a container's path quoted: `the Function Libraries of the Database "0"`. */
+  readonly part: string;
+  /** The sentence the part was not read with, as the inventory carries it. */
+  readonly reason: string;
+}
+
+/** What an inventory's reading did not read: the parts it names and how many more it only counted. */
+export interface AgentInventoryGaps {
+  readonly named: readonly AgentInventoryGap[];
+  readonly notNamed: number;
+}
+
+/**
+ * The parents a scoped walk could not list past the ones it names (`AgentUnlistedParent`), counted and not named, so
+ * that however many fail their notes leave a packing room for its rows.
+ */
 export interface AgentUnlistedParentsNotNamed {
   readonly count: number;
   /** Their level's own words, singular and plural: "Catalog" and "Catalogs". */
@@ -1297,6 +1314,12 @@ export type AgentRunEvent =
       readonly tableCount: number;
       /** How old the reading was when this run took it, in milliseconds. */
       readonly ageMs: number;
+      /**
+       * What that inventory's reading did not read (#3377), since the entry carries no snapshot: the reused reading's
+       * gaps through core's scrub, so the rail can say which parts the run was not given. Absent where it read every
+       * part.
+       */
+      readonly unread?: AgentInventoryGaps;
       /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.
