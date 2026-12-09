@@ -86,7 +86,11 @@ export interface AgentLanguageServerAdapter {
   readonly fingerprint: (text: string) => string;
   /** The sentence for a read refused past the row budget. */
   readonly rowCapAdvice: (statement: string, allowed: string) => string;
-  /** The admission pre-check: the reader's own refusal, or null when admitted. Null for SQL, whose shape advice stays (D6). */
+  /**
+   * The admission pre-check: the reader's own refusal, or null when admitted. Null for SQL, whose shape advice stays (D6).
+   * A plan draft is read by it too where the engine's statement language row has no editor reader
+   * (`planDraftRequestReader` in ../plan-draft-request-check.ts).
+   */
   readonly admit: ((text: string) => { readonly code: string; readonly message: string } | null) | null;
   /** The sentence a shape denial carries, in this language's words. Absent for SQL, whose sentence stays (D6). */
   readonly shapeAdvice?: string;

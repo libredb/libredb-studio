@@ -57,7 +57,7 @@ import type { AgentPackEvidenceEvent, AgentPackReadingDenyCode } from "./languag
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
 import type { AgentToolName } from "./tools";
 import type { AgentInventoryNoun } from "./inventory-noun";
-import type { PlanStatementIdentifiers } from "./plan-statement";
+import type { PlanDraftRequestCheck, PlanStatementIdentifiers } from "./plan-statement";
 import type { AgentPlanSummary } from "./plan-summary";
 import type { AgentTableProfile } from "./table-profile";
 
@@ -1576,6 +1576,16 @@ export type AgentRunEvent =
       /** The guard's own reason, present exactly when `readOnly` is false AND the guard applied. */
       readonly guardViolation?: AgentStatementViolation;
       readonly identifiers: PlanStatementIdentifiers;
+      /**
+       * What the engine's request check said of a draft the guard cannot read (#3379): which check read it (the
+       * editor's reader or agent mode's request rules, `planDraftRequestReader`), and its verdict, with the check's
+       * own sentence for a refusal, scrubbed of the connection's secrets before it was recorded.
+       *
+       * No verdict is a safety claim: not refused says only that the check refused nothing, never what the draft does.
+       * Absent means no request check read the draft: a SQL draft, an engine that states none, or a ledger recorded
+       * before #3379. No reader may default it to anything else.
+       */
+      readonly requestCheck?: PlanDraftRequestCheck;
     })
   | (AgentRunEventBase & {
       /**

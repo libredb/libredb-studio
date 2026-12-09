@@ -2821,6 +2821,8 @@ describe("planning mode runs no statement of the user's", () => {
         identifiers: { kind: "not-applicable" },
       });
       expect(drafted).not.toHaveProperty("guardViolation");
+      // And no request check: this engine states none, so nothing else read the draft either (#3379).
+      expect(drafted).not.toHaveProperty("requestCheck");
       // Still recorded, and still the run's deliverable: declining to judge a draft is
       // not declining to keep it.
       expect(kindsOf(await planWith(fenced(aggregation, WALKED_ENGINE), { walked: true, language: "json" }))).toContain(

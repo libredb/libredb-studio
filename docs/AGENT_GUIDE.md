@@ -296,11 +296,10 @@ run never runs it. Two things are checked first and both are shown to you:
   which is not the same as one established to write.
 
 Both checks read SQL, and on an engine whose statements are not SQL neither can reach the draft.
-Rather than judge it wrongly they decline, and the card says which one could not look: a correct
-document query used to be marked as one the guard had objected to, and every name in it reported
-as found in your inventory, because a SQL reader finds no table keyword in a pipeline and answers
-"none missing". So on those engines the card tells you that nothing examined this draft and nothing
-checked its names, which is less than you get on a SQL engine, and is what is actually true.
+Rather than judge it wrongly they decline: a SQL reader finds no table keyword in a pipeline and would answer "none missing".
+On such an engine the draft is read instead by the engine's own request check, on Studio's server and with nothing executed: the check the editor runs before it sends a request where the engine has one, and otherwise the check the agent's tools run.
+The card shows its verdict: *refused by the request check*, with the check's sentence quoted, or the neutral *not refused by the request check*, which claims no more than that check proves and does not say the request only reads.
+On an engine with neither check, the card tells you that nothing examined this draft and nothing checked its names, which is less than you get on a SQL engine, and is what is actually true.
 
 **A statement built from your real table names is still not a statement guaranteed to run.** The
 inventory records what exists in the database, not what your role is permitted to read.
@@ -486,8 +485,8 @@ are the run's grounding rather than a verdict on the draft: how many rows the in
 engine's own noun — *5 collections read* — and the first 8 characters of that snapshot's fingerprint,
 the same pair the `Schema captured` entry carries. They come from the capture and so they are there
 whatever the guard could make of the statement. That matters most where the guard could make nothing
-of it: on an engine whose statements are not SQL the only other chip is the amber *not checked*, and
-the inventory the statement was drafted against is then the only grounding claim left on the card.
+of it: on an engine whose statements are not SQL the only other chip is the request check's verdict, or the amber *not checked* where the engine has no request check.
+The inventory the statement was drafted against is then the only grounding claim on the card beside that verdict.
 
 **What a run cost is folded away; its answer is not.** `Run details` is the one fold between the Start
 row and everything that scrolls, and it is shut unless a run is live — its summary still carries the
@@ -522,7 +521,7 @@ they arrive, exactly as before.
 | `Answer composed` | The run named one stored result as its answer and said how to show it — as a table, or as a chart of a named type. A chart's caption is the model's own prose and is shown quoted; the columns never appear in the application's own sentence, because they are engine text |
 | `Report composed` | How many claims, each citing evidence |
 | `Closing statement` | The model's closing prose. It cites nothing and claims nothing — a Plan run's whole output, an Agent run's aside. On a Plan run that drafted a statement, this prose is the text that statement was read out of, so the block holding it is not printed here a second time: the statement is in the answer above, once. Every other word of the prose is there, and **Copy all** carries the whole thing, fence included |
-| `Statement drafted` / `Statement drafted — not classified as a read` / `Statement drafted — not examined by the statement guard` | Plan mode: the one statement the run wrote. **The statement itself, any name it uses that your schema does not have, and Apply to editor are in the answer at the top of the rail** — this entry keeps the headline, the timestamp and one line summarising what the guard made of it, and reprints neither the statement nor the guard's paragraph, so there is exactly one place the statement is offered to your editor and it is the one carrying the guard's marks. The second headline is a statement the guard did not classify as read-only, and its reason travels with it: that can mean the statement writes, and it can equally mean the guard could not settle the text. The third is a draft on an engine whose statements are not SQL, where the guard is not a reader of that language and examined nothing — no reason is shown, because there was no objection to show. Nothing runs under any of the three |
+| `Statement drafted` / `Statement drafted — not classified as a read` / `Statement drafted — not examined by the statement guard` / `Statement drafted, refused by the engine's request check` | Plan mode: the one statement the run wrote. **The statement itself, any name it uses that your schema does not have, and Apply to editor are in the answer at the top of the rail** — this entry keeps the headline, the timestamp and one line summarising what the guard made of it, and reprints neither the statement nor the guard's paragraph, so there is exactly one place the statement is offered to your editor and it is the one carrying the guard's marks. The second headline is a statement the guard did not classify as read-only, and its reason travels with it: that can mean the statement writes, and it can equally mean the guard could not settle the text. The third is a draft on an engine whose statements are not SQL and that has no request check, where the guard is not a reader of that language and examined nothing, so no reason is shown, because there was no objection to show. The fourth is a draft the engine's request check refused, and its sentence is quoted in the answer; a draft that check did not refuse keeps the first headline. Nothing runs under any of them |
 | `No statement drafted` | A Plan run that could not answer from your schema, with what was missing. A legitimate ending, not a failure |
 | `Stop requested` | You pressed Stop; *"the run takes no further database step; work already in hand, such as a report, still finishes"* |
 

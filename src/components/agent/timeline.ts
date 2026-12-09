@@ -15,6 +15,7 @@ import { fillAgentText, readDeclaredCardEvent } from "@/lib/agent/languages/decl
 import type { AgentPackReadingDenyCode, AgentPackShortfall } from "@/lib/agent/languages/pack";
 import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
+import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
   type AgentChartSpec,
@@ -145,7 +146,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
  */
 export type AgentPlanStatementView = Pick<
   PlanStatementEvent,
-  "sql" | "readOnly" | "guardViolation" | "identifiers" | "language"
+  "sql" | "readOnly" | "guardViolation" | "identifiers" | "language" | "requestCheck"
 > & {
   /** Whether the SQL statement guard could read this draft at all. */
   readonly guardApplicable: boolean;
@@ -685,6 +686,9 @@ function readPlanRefusal(prose: string | undefined): string | null {
  * against a statement that was never examined. `guardApplicable` is the server saying
  * which of those two happened, so this says it too. A plain boolean: the caller has
  * already resolved the event's optional field against its documented default.
+ *
+ * Its unexamined sentence is for a draft nothing read: a draft the engine's own request
+ * check read (#3379) is told by `requestCheckSentence` instead and never reaches this.
  */
 function guardSentence(
   readOnly: boolean,
@@ -725,7 +729,8 @@ function guardSentence(
  * that one says nothing was read, and on this path an inventory usually was — what is
  * missing is a reader that can find a collection name in an aggregation pipeline. A
  * reader told "no inventory was read" when one was would go looking for a grounding
- * failure that did not happen.
+ * failure that did not happen. A request-checked draft (#3379) words that branch without
+ * naming SQL (`requestCheckedIdentifierSentence`), and reads the other two from here.
  */
 function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun: AgentInventoryNoun): string {
   if (identifiers.kind === "not-applicable") {
@@ -738,6 +743,67 @@ function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun
   return unknown === 0
     ? `Every ${noun.singular} it names is in the inventory this run read — which records what exists, not what your role is permitted to read.`
     : `${unknown} name(s) it uses are not in the inventory this run read, so it may not run as written.`;
+}
+
+/**
+ * What the engine's request check said of a draft the guard cannot read, in the app's words (#3379): which check
+ * it was, the editor's reader or agent mode's request rules, and its verdict, claiming no more than that check proves.
+ * Not refused is never a promise about what the draft does, and a refusal is a mark, not a block. The refusal's own
+ * sentence is the check's text, so it is quoted by the caller and never spliced in here.
+ */
+function requestCheckSentence(check: PlanDraftRequestCheck): string {
+  const refused = check.verdict === "refused";
+  if (check.rules === "editor") {
+    return refused
+      ? "The check this engine's editor runs before it sends a statement refuses this draft, in the sentence quoted below. It is marked, not blocked: nothing was run."
+      : "The check this engine's editor runs before it sends a statement read this draft and did not refuse it, which is not a promise about what it does.";
+  }
+  return refused
+    ? "This engine's request rules refuse this draft, in the sentence quoted below. It is marked, not blocked: nothing was run."
+    : "This engine's request rules read this draft and did not refuse it, which is not a promise about what it does.";
+}
+
+/**
+ * What the name check found of a request-checked draft: `identifierSentence`'s finding, except where no reader looked
+ * for the names, which is said without naming SQL, since the check that read the draft is the engine's own.
+ */
+function requestCheckedIdentifierSentence(
+  identifiers: PlanStatementEvent["identifiers"],
+  noun: AgentInventoryNoun,
+): string {
+  return identifiers.kind === "not-applicable"
+    ? "The objects this draft names were not looked for in the inventory: the request check reads how a request is written, not whether what it names exists."
+    : identifierSentence(identifiers, noun);
+}
+
+/**
+ * The entry of a draft the engine's request check read (#3379). The headline carries a refusal, as it carries the
+ * guard's objection, because it is what a reader skims; the refusal's sentence is quoted, verbatim content from the
+ * provider package, scrubbed of the connection's secrets before the ledger recorded it. The card is handed the same
+ * view fields as any draft, plus the check.
+ */
+function requestCheckedDraft(
+  event: PlanStatementEvent,
+  check: PlanDraftRequestCheck,
+  noun: AgentInventoryNoun,
+): Omit<AgentTimelineItem, "id" | "atMs"> {
+  return {
+    tone: "progress",
+    headline:
+      check.verdict === "refused" ? "Statement drafted, refused by the engine's request check" : "Statement drafted",
+    detail: `${requestCheckSentence(check)} ${requestCheckedIdentifierSentence(event.identifiers, noun)}`,
+    ...(check.verdict === "refused" ? { quoted: check.sentence } : {}),
+    planStatement: {
+      sql: event.sql,
+      readOnly: event.readOnly,
+      guardApplicable: event.guardApplicable ?? true,
+      ...(event.guardViolation === undefined ? {} : { guardViolation: event.guardViolation }),
+      identifiers: event.identifiers,
+      ...(event.language === undefined ? {} : { language: event.language }),
+      noun,
+      requestCheck: check,
+    },
+  };
 }
 
 /**
@@ -1434,6 +1500,7 @@ function describeEvent(
       // guard did read, so absence means the guard applied — said once here rather than
       // re-derived by the headline, the detail and the card.
       const guardApplicable = event.guardApplicable ?? true;
+      if (event.requestCheck !== undefined) return requestCheckedDraft(event, event.requestCheck, noun);
       return {
         tone: "progress",
         // The mark rides in the HEADLINE, not only in the detail: a statement the

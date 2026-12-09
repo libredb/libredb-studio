@@ -107,6 +107,7 @@ import {
   readPromptedPayload,
 } from "./prompted-tools";
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
+import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
@@ -3785,8 +3786,10 @@ export async function runInvestigation(
       // having drafted for a database it explicitly did not write for. A provider package's
       // engine is named by its own id and declared aliases, read from the served catalog's
       // fence tags, and its unfenced draft reads under the compatibility grammar.
-      const draft = readServedPlanStatement(closing, runEngine(context));
+      const engineRecord = runEngine(context);
+      const draft = readServedPlanStatement(closing, engineRecord);
       if (draft.kind !== "statement") return;
+      const adapter = context.statementLanguage === undefined ? undefined : languageServer(context.statementLanguage);
       await service.recordEvent(runId, {
         kind: "plan-statement-drafted",
         sql: draft.sql,
@@ -3798,20 +3801,25 @@ export async function runInvestigation(
         // tab type the engine's record states, as the web editor's tab renders it, so a package engine whose dialect
         // and console are its own is tinted in its own language, never in its query language's (a console request as
         // JSON).
-        language: servedEditorLanguageOf(runEngine(context)),
+        language: servedEditorLanguageOf(engineRecord),
         // The engine's own query language goes in beside the inventory (#414): both
         // halves of this validation are SQL readers, and on an engine that speaks no SQL
         // both were wrong at once — the guard marking every correct draft as not
         // classified as a read, and the identifier check affirming an inventory it never
         // consulted. It declines to judge instead, and the rail says which check could
-        // not reach this draft rather than what it found.
+        // not reach this draft rather than what it found. Where the guard cannot read it, the
+        // engine's own request check does, where its provider package states one (#3379): the
+        // editor's reader of its statement language row, else its language's agent request rules
+        // (`planDraftRequestReader`). It runs here, on the server, and only its verdict is
+        // recorded, its sentence scrubbed of the connection's secrets. Nothing is executed.
         ...validatePlanStatement(
           draft.sql,
           planningInventory,
           context.capabilities.queryLanguage,
-          context.statementLanguage === undefined
-            ? undefined
-            : languageServer(context.statementLanguage).planDraftIdentifiers,
+          adapter?.planDraftIdentifiers,
+          planDraftRequestReader(engineRecord.statementLanguageRow, adapter?.admit, (sentence) =>
+            scrubProviderText(runTextScrub(context), sentence),
+          ),
         ),
       });
     };

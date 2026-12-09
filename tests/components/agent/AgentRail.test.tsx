@@ -5002,6 +5002,97 @@ describe("AgentRail", () => {
       expect(queryByTestId("agent-plan-statement")).toBeTruthy();
     });
 
+    /*
+      #3379. A draft the engine's request check read is summarised on its transcript entry in the card's own line, and
+      the check's sentence, which the card shows under its guard line, is printed once: the entry's quoted copy is
+      withheld while the card is showing the plan, as its detail already is.
+    */
+    test("a draft a request check refuses is marked on its entry and its sentence is printed once", async () => {
+      const sentence = `Refused by the editor's reader ${randomUUID()}.`;
+      const { findByTestId, getByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "scan orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+            requestCheck: { rules: "editor", verdict: "refused", sentence },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      const card = await findByTestId("agent-plan-statement");
+      expect(card.getAttribute("data-request-check")).toBe("refused");
+      expect(card.className).toContain("border-warning/50");
+      const summary = await findByTestId("agent-plan-statement-summary");
+      expect(
+        (summary.textContent ?? "").startsWith(
+          "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
+        ),
+      ).toBe(true);
+      expect(summary.className).toContain("text-warning-bright");
+      // The sentence is on the card, once, and the transcript's entry does not print it again.
+      expect(getByTestId("agent-answer-request-refusal").textContent).toContain(sentence);
+      const quotedBlocks = Array.from(document.querySelectorAll("pre")).filter((pre) => pre.textContent === sentence);
+      expect(quotedBlocks).toHaveLength(1);
+      expect(getByTestId("agent-answer-request-refusal").contains(quotedBlocks[0] ?? null)).toBe(true);
+      expect((document.body.textContent ?? "").split(sentence).length - 1).toBe(1);
+    });
+
+    test("a draft a request check did not refuse is not drawn as a warning", async () => {
+      const { findByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "get orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+            requestCheck: { rules: "agent", verdict: "accepted" },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      const card = await findByTestId("agent-plan-statement");
+      expect(card.getAttribute("data-request-check")).toBe("accepted");
+      expect(card.className).not.toContain("border-warning/50");
+      expect(card.className).toContain("border-hairline-strong");
+      const summary = await findByTestId("agent-plan-statement-summary");
+      expect(
+        (summary.textContent ?? "").startsWith(
+          "This engine's request rules read this draft and did not refuse it. Nothing was executed.",
+        ),
+      ).toBe(true);
+      expect(summary.className).toContain("text-fg-muted");
+      expect(summary.className).not.toContain("text-warning-bright");
+    });
+
+    test("a draft no request check read carries no request verdict on its entry", async () => {
+      const { findByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "GET /orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      expect((await findByTestId("agent-plan-statement")).hasAttribute("data-request-check")).toBe(false);
+    });
+
     test("a refusal renders as its own card, and the marker never reaches the user", async () => {
       const { findByTestId, queryByTestId } = await planRun([
         OPENED_LINE,

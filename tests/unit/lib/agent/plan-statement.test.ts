@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   isPlanRefusal,
@@ -5,7 +6,7 @@ import {
   type PlanDraftConnection,
   readPlanStatement,
 } from "@/lib/agent/plan-draft";
-import { readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
+import { type PlanDraftRequestCheck, readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
@@ -685,6 +686,91 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
     expect(validatePlanStatement(COMMAND, null, "json").identifiers).toEqual({ kind: "not-applicable" });
     // The control: the same text on a SQL engine is judged.
     expect(validatePlanStatement(COMMAND, INVENTORY, "sql").guardApplicable).toBe(true);
+  });
+});
+
+/*
+  #3379. A draft in a language the guard cannot read is read by its engine's own request check where the engine states
+  one: the reader the run hands in, built by `planDraftRequestReader` from the engine's row and its agent request rules.
+  This module calls it and records its answer, and nothing else: which check reads a draft is that function's decision.
+*/
+describe("a draft the SQL guard cannot read is read by its engine's request check (#3379)", () => {
+  const DRAFT = '{"topic": "orders", "partition": 0}';
+
+  /** A reader answering `check`, recording every text it is handed. */
+  const recordingReader = (check: PlanDraftRequestCheck) => {
+    const texts: string[] = [];
+    const reader = (text: string): PlanDraftRequestCheck => {
+      texts.push(text);
+      return check;
+    };
+    return { reader, texts };
+  };
+
+  test("a draft in a language that is not SQL carries the request reader's verdict, read once from the draft as written", () => {
+    const accepted = recordingReader({ rules: "agent", verdict: "accepted" });
+    expect(validatePlanStatement(DRAFT, INVENTORY, "json", undefined, accepted.reader)).toEqual({
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "not-applicable" },
+      requestCheck: { rules: "agent", verdict: "accepted" },
+    });
+    expect(accepted.texts).toEqual([DRAFT]);
+
+    const refusal: PlanDraftRequestCheck = {
+      rules: "editor",
+      verdict: "refused",
+      sentence: `refused ${randomUUID()}`,
+    };
+    const refused = recordingReader(refusal);
+    expect(validatePlanStatement(DRAFT, null, "json", undefined, refused.reader).requestCheck).toEqual(refusal);
+    expect(refused.texts).toEqual([DRAFT]);
+  });
+
+  test("a language that reads its own drafts' names carries both readings", () => {
+    const unknown = `ghost_${randomUUID()}`;
+    const refusal: PlanDraftRequestCheck = {
+      rules: "agent",
+      verdict: "refused",
+      code: "not-a-get",
+      sentence: `refused ${randomUUID()}`,
+    };
+    const refused = recordingReader(refusal);
+    const validation = validatePlanStatement(
+      DRAFT,
+      INVENTORY,
+      "json",
+      () => ({ kind: "checked", unknownTables: [unknown] }),
+      refused.reader,
+    );
+
+    expect(validation).toEqual({
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "checked", unknownTables: [unknown] },
+      requestCheck: refusal,
+    });
+    expect(refused.texts).toEqual([DRAFT]);
+  });
+
+  test("a SQL draft is never handed to a request reader and its validation is unchanged", () => {
+    const SQL = "SELECT title FROM public.film";
+    const handed = recordingReader({ rules: "editor", verdict: "accepted" });
+    const validation = validatePlanStatement(SQL, INVENTORY, "sql", undefined, handed.reader);
+
+    expect(validation).toEqual(validatePlanStatement(SQL, INVENTORY, "sql"));
+    expect(validation).not.toHaveProperty("requestCheck");
+    expect(handed.texts).toEqual([]);
+  });
+
+  test("with no request reader the validation is what it was", () => {
+    const json = validatePlanStatement(DRAFT, INVENTORY, "json");
+    expect(json).toEqual({ readOnly: false, guardApplicable: false, identifiers: { kind: "not-applicable" } });
+    expect(json).not.toHaveProperty("requestCheck");
+
+    const named = validatePlanStatement(DRAFT, INVENTORY, "json", () => ({ kind: "no-inventory" }));
+    expect(named).toEqual({ readOnly: false, guardApplicable: false, identifiers: { kind: "no-inventory" } });
+    expect(named).not.toHaveProperty("requestCheck");
   });
 });
 
