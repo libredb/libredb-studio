@@ -17,7 +17,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   "do-packer-build.yml": { build: 30 },
   "flatpak-smoke.yml": { appimage: 30, flatpak: 20 },
   "integration-check.yml": { "integration-rules": 10 },
-  "npm-publish.yml": { validate: 25, publish: 15, "dispatch-smoke": 5 },
+  "npm-publish.yml": { validate: 25, publish: 15, "tag-next": 5, "dispatch-smoke": 5 },
   "npx-engine-smoke.yml": { "npx-smoke": 30 },
   "operator-release.yml": { "build-and-push": 30, "submit-catalogs": 30 },
   "package-rehearsal.yml": {
