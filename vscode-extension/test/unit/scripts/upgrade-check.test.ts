@@ -25,6 +25,7 @@ const READY =
 const STARTING =
   "Starting the LibreDB backend (generation 1) from /opt/code/code; ELECTRON_RUN_AS_NODE in the host: unset.";
 const BAD_PORT = "The connection Bad port has a port that is not a whole number from 1 to 65535.";
+const CONNECT_REFUSED = "connect ECONNREFUSED 127.0.0.1:9";
 
 /** A candidate phase's record on which every check passes. */
 function passingRecord() {
@@ -40,8 +41,16 @@ function passingRecord() {
     root: [
       { id: "c/one", connectionId: "one", label: "One", contextValue: "libredb;node=connection" },
       { id: "i/1", connectionId: "bad-port", label: "Bad port", contextValue: "libredb;node=invalid" },
+      { id: "c/moved", connectionId: "moved", label: "Moved", contextValue: "libredb;node=connection" },
     ],
-    opens: [{ connectionId: "one", boxes: 0, children: [{ kind: "container", label: "main" }] }],
+    opens: [
+      { connectionId: "one", boxes: 0, children: [{ kind: "container", label: "main" }] },
+      {
+        connectionId: "moved",
+        boxes: 0,
+        children: [{ kind: "error", label: CONNECT_REFUSED, message: CONNECT_REFUSED }],
+      },
+    ],
     selectRows: { rows: 25, hasMore: true },
     boundDocuments: ["untitled:Untitled-1"],
     commands: ["libredb.addConnection", "libredb.refresh"],
@@ -54,6 +63,7 @@ const expectations = {
   entries: [
     { id: "one", name: "One" },
     { id: "bad-port", name: "Bad port" },
+    { id: "moved", name: "Moved" },
   ],
   invalid: { "bad-port": BAD_PORT },
   rowLimit: 25,
@@ -61,6 +71,8 @@ const expectations = {
   headers: { "search-key": ["ApiKey a2V5"] },
   startBudgetMs: 5000,
   pickerEngines: undefined as readonly string[] | undefined,
+  publishedEngines: ["alpha", "gamma"] as readonly string[],
+  declaredFieldEntries: ["moved"] as readonly string[],
 };
 
 /** The checks that failed, by name. */
@@ -238,19 +250,69 @@ describe("upgrade-check", () => {
       assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the seeded table opens"]);
     });
 
-    it("fail the view state on its refusal line, and the commands on a missing command or binding", () => {
+    it("judge no view state, since neither 0.4.1 phase opens the Results view and so 0.4.1 saves none", () => {
       const record = passingRecord();
       record.log.push({ at: 2700, line: "Ignored the saved view state: v is 3" });
+      const verdicts = candidateVerdicts(record, expectations);
+      assert.deepEqual(failed(verdicts), []);
+      assert.deepEqual(
+        verdicts.filter((verdict) => verdict.check.includes("view state")),
+        [],
+      );
+    });
+
+    it("fail the commands on a missing command or binding", () => {
+      const record = passingRecord();
       record.commands = ["libredb.addConnection"];
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the commands and keys are there"]);
+      const unbound = { ...passingRecord(), boundDocuments: [] };
+      assert.deepEqual(failed(candidateVerdicts(unbound, expectations)), ["the commands and keys are there"]);
+    });
+
+    it("fail the engines 0.4.1 offered when the candidate's pick lacks one, though its ready line agrees", () => {
+      const record = passingRecord();
+      record.walks[0].enginePick = ["alpha", "beta"];
+      record.log[2].line = READY.replace("alpha, beta, gamma", "alpha, beta");
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["every engine 0.4.1 offered is served"]);
+      assert.deepEqual(failed(candidateVerdicts(passingRecord(), { ...expectations, publishedEngines: [] })), [
+        "every engine 0.4.1 offered is served",
+      ]);
+      const again = { ...record, walks: [] };
+      assert.deepEqual(failed(candidateVerdicts(again, { ...expectations, pickerEngines: ["alpha", "beta"] })), [
+        "every engine 0.4.1 offered is served",
+      ]);
+    });
+
+    it("fail an entry of an engine's declared fields when its open stops at the host's refusal of a field", () => {
+      const refusals = [
+        "Remove serviceName from this connection in your user settings: LibreDB keeps secrets in VS Code's secret storage and asks for them when it connects.",
+        "The connection Moved lists serviceName in secretFields, which Engine does not store as a secret: remove the connection and add it again.",
+      ];
+      for (const refusal of refusals) {
+        const record = passingRecord();
+        record.opens[1].children = [{ kind: "error", label: refusal, message: refusal }];
+        assert.deepEqual(failed(candidateVerdicts(record, expectations)), [
+          "the entries of declared fields open past the host's checks",
+        ]);
+      }
+    });
+
+    it("fail an entry of an engine's declared fields that opens to nothing, as an engine the backend no longer lists does", () => {
+      const record = passingRecord();
+      record.opens[1].children = [];
       assert.deepEqual(failed(candidateVerdicts(record, expectations)), [
-        "the view state is kept",
-        "the commands and keys are there",
+        "the entries of declared fields open past the host's checks",
+      ]);
+      const unopened = passingRecord();
+      unopened.opens = [unopened.opens[0]];
+      assert.deepEqual(failed(candidateVerdicts(unopened, expectations)), [
+        "the entries of declared fields open past the host's checks",
       ]);
     });
 
     it("fail the packed VSIX when the ready line and the picker disagree, or the child could not admit its packages", () => {
       const record = passingRecord();
-      record.walks[0].enginePick = ["alpha", "beta"];
+      record.walks[0].enginePick = ["alpha", "gamma"];
       assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the packed VSIX serves its packages"]);
       const refused = passingRecord();
       refused.log.push({ at: 2800, line: "The LibreDB backend could not admit its bundled provider packages:" });
@@ -259,7 +321,7 @@ describe("upgrade-check", () => {
 
     it("compare a second start's ready line with the picker the first start recorded", () => {
       const again = { ...passingRecord(), walks: [] };
-      assert.deepEqual(failed(candidateVerdicts(again, { ...expectations, pickerEngines: ["alpha", "beta"] })), [
+      assert.deepEqual(failed(candidateVerdicts(again, { ...expectations, pickerEngines: ["alpha", "gamma"] })), [
         "the packed VSIX serves its packages",
       ]);
       assert.deepEqual(

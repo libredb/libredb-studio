@@ -130,20 +130,6 @@ export const HAND_WRITTEN_ENTRIES = [
     refusal: "The connection Upgrade bad port has a port that is not a whole number from 1 to 65535.",
   },
   {
-    // 0.4.1 does not offer Oracle in Add Connection, so a person wrote it by hand; serviceName is one of the fields
-    // that left core's table for the engine's own declaration.
-    entry: {
-      id: "upgrade-oracle",
-      name: "Upgrade Oracle",
-      type: "oracle",
-      host: "127.0.0.1",
-      port: 1521,
-      user: "upgrade",
-      serviceName: "FREEPDB1",
-      createdAt: CREATED_AT,
-    },
-  },
-  {
     entry: {
       id: "upgrade-environment",
       name: "Upgrade environment",
@@ -159,3 +145,110 @@ export const HAND_WRITTEN_ENTRIES = [
       "The connection Upgrade environment has an environment that is not production, staging, development, local or other.",
   },
 ];
+
+/**
+ * Written into settings.json by hand beside `HAND_WRITTEN_ENTRIES`: one entry for each engine that declares fields of its
+ * own which core's table held in the published version (`git show vscode-extension-0.4.1:src/lib/db/connection-fields.ts`),
+ * each of those fields filled with a value the engine reads. 0.4.1 saves no connection whose test fails, and does not
+ * offer Oracle at all, so a person wrote these by hand. Each entry aims at the refused port, or at no endpoint, so its
+ * open fails at the engine and not at the host's checks of the entry; none holds a secret.
+ *
+ * @param {SeedRun} run
+ */
+export function declaredFieldEntries(run) {
+  const port = run.refusedPort;
+  const entry = (id, name, type, fields) => ({ id, name, type, ...fields, createdAt: CREATED_AT });
+  return [
+    entry("upgrade-oracle", "Upgrade Oracle", "oracle", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade",
+      serviceName: "FREEPDB1",
+    }),
+    entry("upgrade-mssql-fields", "Upgrade SQL Server fields", "mssql", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade",
+      database: "upgrade",
+      instanceName: "SQLEXPRESS",
+    }),
+    entry("upgrade-cassandra-fields", "Upgrade Cassandra fields", "cassandra", {
+      host: "127.0.0.1",
+      port,
+      database: "upgrade",
+      localDataCenter: "datacenter1",
+    }),
+    entry("upgrade-mongodb-fields", "Upgrade MongoDB fields", "mongodb", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade",
+      database: "upgrade",
+      authSource: "admin",
+    }),
+    entry("upgrade-kafka-fields", "Upgrade Kafka fields", "kafka", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade",
+      saslMechanism: "SCRAM-SHA-256",
+    }),
+    entry("upgrade-oxia-fields", "Upgrade Oxia fields", "oxia", {
+      host: "127.0.0.1",
+      port,
+      database: "default",
+      dataServers: `127.0.0.1:${port}`,
+    }),
+    entry("upgrade-bigquery-fields", "Upgrade BigQuery fields", "bigquery", {
+      database: "upgrade-project",
+      location: "EU",
+    }),
+    entry("upgrade-snowflake-fields", "Upgrade Snowflake fields", "snowflake", {
+      host: "upgrade-account",
+      user: "UPGRADE",
+      authMethod: "keypair",
+      role: "UPGRADE_ROLE",
+    }),
+    entry("upgrade-s3-fields", "Upgrade S3 fields", "s3", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade-key-id",
+      database: "upgrade-bucket",
+      region: "eu-west-1",
+    }),
+    entry("upgrade-kubernetes-fields", "Upgrade Kubernetes fields", "kubernetes", {
+      host: "127.0.0.1",
+      port,
+      database: "default",
+      namespaces: "default, kube-system",
+      tlsServerName: "kubernetes.default.svc",
+    }),
+    entry("upgrade-rabbitmq-fields", "Upgrade RabbitMQ fields", "rabbitmq", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade",
+      amqpPort: "5672",
+    }),
+    entry("upgrade-opcua-fields", "Upgrade OPC UA fields", "opcua", {
+      // The engine's host is its whole endpoint URL.
+      host: `opc.tcp://127.0.0.1:${port}`,
+      securityMode: "SignAndEncrypt",
+      // A SHA-256 thumbprint: 64 hexadecimal characters.
+      serverCertificateThumbprint: "b9432ed131e30092d2a0619284763a403c33fc3929546728864b27b475c9529a",
+      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+      clientCertificatePath: `${run.tablePath}.client-certificate.pem`,
+      clientPrivateKeyPath: `${run.tablePath}.client-private.pem`,
+    }),
+    entry("upgrade-netconf-fields", "Upgrade NETCONF fields", "netconf", {
+      host: "127.0.0.1",
+      port,
+      user: "upgrade",
+      hostKeyFingerprint: `SHA256:${"A".repeat(43)}`,
+    }),
+    entry("upgrade-modbus-fields", "Upgrade Modbus fields", "modbus", {
+      host: "127.0.0.1",
+      port,
+      registerMap: JSON.stringify([
+        { name: "volts", unitId: 1, table: "holding_register", address: 0, type: "uint16" },
+      ]),
+    }),
+  ];
+}

@@ -16,7 +16,8 @@
 //                      directory seed's walk;
 //   candidate-again    a second start: the same checks;
 //   inherited-variable one more start with LIBREDB_BUNDLED_PROVIDERS_DIR in VS Code's environment (`inheritedVariableVerdicts`).
-// The provider state directory of the published version's folder (suspect S1) is recorded, not judged.
+// The provider state directory of the published version's folder (suspect S1) is recorded, not judged; the Results
+// view's saved state is recorded as not exercised, since no published-version phase opens that view.
 // `node scripts/upgrade-check.mjs --published` only compares test/upgrade-from.json with the Marketplace's newest
 // release; `--from-vsix <file>` reads the published VSIX from a file instead of the Marketplace, by the same SHA-256.
 
@@ -38,6 +39,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTests } from "@vscode/test-electron";
 import {
+  declaredFieldEntries,
   HAND_WRITTEN_ENTRIES,
   KEYBINDINGS,
   ROW_LIMIT,
@@ -152,8 +154,11 @@ const STARTING = /^Starting the LibreDB backend /;
 const IGNORED = /^Ignoring the libredb\.connections entry ([^:]+): (.*)$/;
 /** ADMISSION_FAILED_LINE of src/backend/start.ts, which the host logs as a stderr line of the child. */
 const ADMISSION_FAILED = "The LibreDB backend could not admit its bundled provider packages:";
-/** The webview's report of a saved state it cannot read (src/webview/results-store.ts). */
-const VIEW_STATE_IGNORED = "Ignored the saved view state";
+/**
+ * The sentences of the host's refusal of an entry before it opens (`openRefusal` in src/host/connections/profile.ts):
+ * a field the engine stores as a secret written in the setting, and a secretFields path the engine does not store as one.
+ */
+const OPEN_REFUSALS = ["LibreDB keeps secrets in VS Code's secret storage", "does not store as a secret"];
 /** What inheritedBundledDirectoryRefusal in src/host/fork-options.ts says of the variable. */
 const INHERITED_REFUSAL = "LIBREDB_BUNDLED_PROVIDERS_DIR is set in VS Code's environment";
 
@@ -229,7 +234,11 @@ export function controlVerdicts(record, headers) {
  * The candidate's checks over one phase's record, one per stored item. `expectations`:
  * `entries` every seeded entry's id and name, `invalid` the id and refusal of each entry the load ignores, `rowLimit`,
  * `commands` the published manifest's commands, `headers` each listener's headers in the seed phase, `startBudgetMs`,
- * and `pickerEngines`, the engine pick of an earlier start, for a record with no walk of its own.
+ * `pickerEngines`, the engine pick of an earlier start, for a record with no walk of its own, `publishedEngines`, the
+ * engine pick the published version's Add Connection offered, and `declaredFieldEntries`, the ids of the entries that
+ * fill the fields engines declare for themselves.
+ * No check reads the Results view's saved state: neither published-version phase opens that view, so the published
+ * version saves no state for the candidate to read.
  */
 export function candidateVerdicts(record, expectations) {
   const lines = linesOf(record);
@@ -268,8 +277,24 @@ export function candidateVerdicts(record, expectations) {
       JSON.stringify(page),
     ),
   );
-  const refusedState = lines.filter((line) => line.includes(VIEW_STATE_IGNORED));
-  verdicts.push(verdict("the view state is kept", refusedState.length === 0, refusedState.join("; ") || "no refusal"));
+  const notOpened = expectations.declaredFieldEntries.filter((id) => {
+    const children = record.opens.find((open) => open.connectionId === id)?.children ?? [];
+    const refused = children.some((node) =>
+      OPEN_REFUSALS.some((sentence) => `${node.label} ${node.message ?? ""}`.includes(sentence)),
+    );
+    return children.length === 0 || refused;
+  });
+  verdicts.push(
+    verdict(
+      "the entries of declared fields open past the host's checks",
+      notOpened.length === 0,
+      notOpened.length === 0
+        ? `${expectations.declaredFieldEntries.length} entries reached their engine`
+        : notOpened
+            .map((id) => `${id}: ${JSON.stringify(record.opens.find((open) => open.connectionId === id)?.children)}`)
+            .join("; "),
+    ),
+  );
   const absent = expectations.commands.filter((command) => !(record.commands ?? []).includes(command));
   const bound = record.boundDocuments ?? [];
   verdicts.push(
@@ -287,6 +312,14 @@ export function candidateVerdicts(record, expectations) {
       "the packed VSIX serves its packages",
       providers !== undefined && picker !== undefined && same(providers, picker) && failures.length === 0,
       `ready line: ${JSON.stringify(providers)}; picker: ${JSON.stringify(picker)}; admission failures: ${JSON.stringify(failures)}`,
+    ),
+  );
+  const dropped = expectations.publishedEngines.filter((engine) => !(picker ?? []).includes(engine));
+  verdicts.push(
+    verdict(
+      "every engine 0.4.1 offered is served",
+      expectations.publishedEngines.length > 0 && picker !== undefined && dropped.length === 0,
+      `0.4.1 offered ${expectations.publishedEngines.length}; not offered now: ${JSON.stringify(dropped)}; picker: ${JSON.stringify(picker)}`,
     ),
   );
   const ms = startToReadyMs(record.log);
@@ -466,13 +499,15 @@ async function upgrade(fromVsix) {
     const publishedFolder = installedFolder(dirs.extensions, id, upgradeFrom.version);
 
     // 4. What a person writes by hand before the first start, and what the seeds reach.
+    const run = { tablePath: at("seed-table.db"), ports: {}, refusedPort: await freePort() };
+    const declared = declaredFieldEntries(run);
     const userFile = (name) => join(dirs.userData, "User", name);
+    const written = [...HAND_WRITTEN_ENTRIES.map((each) => each.entry), ...declared];
     writeFileSync(
       userFile("settings.json"),
-      `${JSON.stringify({ "libredb.query.rowLimit": ROW_LIMIT, "libredb.connections": HAND_WRITTEN_ENTRIES.map((each) => each.entry) }, null, 2)}\n`,
+      `${JSON.stringify({ "libredb.query.rowLimit": ROW_LIMIT, "libredb.connections": written }, null, 2)}\n`,
     );
     writeFileSync(userFile("keybindings.json"), `${JSON.stringify(KEYBINDINGS, null, 2)}\n`);
-    const run = { tablePath: at("seed-table.db"), ports: {}, refusedPort: await freePort() };
     await writeSeedTable(run.tablePath);
     const listeners = [];
     for (const seed of WALKED_SEEDS.filter((each) => each.listener !== undefined)) {
@@ -544,7 +579,7 @@ async function upgrade(fromVsix) {
 
     // 9 to 11. The candidate's starts.
     const valid = HAND_WRITTEN_ENTRIES.filter((each) => each.refusal === undefined).map((each) => each.entry.id);
-    const opens = [...Object.values(savedIds), ...valid];
+    const opens = [...Object.values(savedIds), ...valid, ...declared.map((entry) => entry.id)];
     const candidatePlan = {
       opens,
       selectRows: { connectionId: tableId, relation: SEED_TABLE.name },
@@ -556,6 +591,7 @@ async function upgrade(fromVsix) {
       entries: [
         ...WALKED_SEEDS.map((each) => ({ id: savedIds[each.key], name: each.name })),
         ...HAND_WRITTEN_ENTRIES.map((each) => ({ id: each.entry.id, name: each.entry.name })),
+        ...declared.map((entry) => ({ id: entry.id, name: entry.name })),
       ],
       invalid: Object.fromEntries(
         HAND_WRITTEN_ENTRIES.filter((each) => each.refusal !== undefined).map((each) => [each.entry.id, each.refusal]),
@@ -565,7 +601,12 @@ async function upgrade(fromVsix) {
       headers: seed.headers,
       startBudgetMs: START_BUDGET_MS,
       pickerEngines: undefined,
+      // The engine pick of the published version's first walk.
+      publishedEngines: seed.walks[0].enginePick,
+      declaredFieldEntries: declared.map((entry) => entry.id),
     };
+    report.recorded.viewState =
+      "not exercised: neither published-version phase opens the Results view, so the published version saves no view state for the candidate to read";
     const first = await phase("candidate", candidateFolder, { ...candidatePlan, walks: [stateWalk] });
     report.recorded.stateDirectory.extensionsDirAtActivation = first.extensionsDirAtActivation;
     report.recorded.stateDirectory.afterCandidateTest = {
