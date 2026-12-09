@@ -1000,12 +1000,13 @@ async function readWatch(
   try {
     message = await stream.read();
   } catch (error) {
-    // The call's own signal ended a stream that had a transport: the caller's cancel, or its window once etcd answered
-    // the create. A window that closed before that answer watched nothing, so it is raised as the read's deadline it
-    // is, and anything else, a stream that never had a transport included, ends the watch as an error naming the
-    // cause, never as a quiet window (spec 5.3, 5.6).
+    // The call's own signal ended the stream: the caller's cancel, before or after etcd answered the create and whether
+    // or not grpc-js had given the stream a transport, or its window once etcd answered the create (an answer only a
+    // stream with a transport reads). A window that closed before that answer watched nothing, so it is raised as the
+    // read's deadline it is, or as the failure to connect when the stream never had a transport, and anything else
+    // ends the watch as an error naming the cause, never as a quiet window (spec 5.3, 5.6).
     const timedOut = (signal.reason as { readonly name?: unknown } | undefined)?.name === "TimeoutError";
-    if (signal.aborted && !(error instanceof EtcdUnsentStatus) && (created || !timedOut)) return "aborted";
+    if (signal.aborted && (created || !timedOut)) return "aborted";
     throw toEtcdError(error, signal);
   }
   if (message === undefined)

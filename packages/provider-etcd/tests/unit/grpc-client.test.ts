@@ -3172,21 +3172,110 @@ describe("over grpc-js: the wire both ways", () => {
           call.on("cancelled", () => {
             cancelled = true;
           });
-          call.on("data", () => call.write({ header: HEADER, created: true }));
+          call.on("data", () => {
+            call.write({ header: HEADER, created: true });
+            call.write({ header: HEADER, events: [{ type: "PUT", kv: kv("/app/a", "1", "41") }] });
+          });
         }) satisfies Bidi,
       },
     });
     const client = await createGrpcEtcdClient(at(port));
     try {
       const window = new AbortController();
-      setTimeout(() => window.abort(), 100);
+      // The abort lands once the event after the created answer arrived, so the stream it cancels has a transport.
       expect(
-        await client.watch({ key: bytes("/app/") }, () => "continue", { signal: window.signal, deadline: FAR }),
+        await client.watch(
+          { key: bytes("/app/") },
+          () => {
+            window.abort();
+            return "continue";
+          },
+          { signal: window.signal, deadline: FAR },
+        ),
       ).toEqual({
         reason: "aborted",
       });
       await eventually(() => cancelled);
       expect(cancelled).toBe(true);
+    } finally {
+      await client.close();
+      server.forceShutdown();
+    }
+  }, 20_000);
+
+  test("a watch the caller aborts before etcd answered its create ends as aborted, and the server sees the stream cancelled", async () => {
+    let cancelled = false;
+    let received!: () => void;
+    const sent = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    const { server, port } = await serve({
+      Watch: {
+        Watch: ((call) => {
+          call.on("cancelled", () => {
+            cancelled = true;
+          });
+          // A member that took the create and never answers it: the abort lands on a stream with a transport and no
+          // created answer.
+          call.on("data", () => received());
+        }) satisfies Bidi,
+      },
+    });
+    const client = await createGrpcEtcdClient(at(port));
+    try {
+      const window = new AbortController();
+      const watching = client.watch({ key: bytes("/app/") }, () => "continue", {
+        signal: window.signal,
+        deadline: FAR,
+      });
+      await sent;
+      window.abort();
+      expect(await watching).toEqual({ reason: "aborted" });
+      await eventually(() => cancelled);
+      expect(cancelled).toBe(true);
+    } finally {
+      await client.close();
+      server.forceShutdown();
+    }
+  }, 20_000);
+
+  test("a watch the caller aborts before grpc-js gave its stream a transport ends as aborted, never as a gRPC cancel, and sends nothing", async () => {
+    const creates: string[] = [];
+    let received!: () => void;
+    const second = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    const { server, port } = await serve({
+      Watch: {
+        Watch: ((call) => {
+          call.on("data", (message: { readonly create_request: { readonly key: Buffer } }) => {
+            creates.push(textOf(message.create_request.key));
+            received();
+          });
+        }) satisfies Bidi,
+      },
+    });
+    const client = await createGrpcEtcdClient(at(port));
+    try {
+      const window = new AbortController();
+      // The stream opens and its create is written before client.watch returns; the abort then lands in the same
+      // turn, before grpc-js has connected the channel, so the request never leaves the client.
+      const watching = client.watch({ key: bytes("/early/") }, () => "continue", {
+        signal: window.signal,
+        deadline: FAR,
+      });
+      window.abort();
+      expect(await watching).toEqual({ reason: "aborted" });
+      // A later watch on the same channel reaches the server, and only its create arrives there.
+      const later = new AbortController();
+      const following = client.watch({ key: bytes("/later/") }, () => "continue", {
+        signal: later.signal,
+        deadline: FAR,
+      });
+      await second;
+      later.abort();
+      expect(await following).toEqual({ reason: "aborted" });
+      expect(creates).toEqual(["/later/"]);
     } finally {
       await client.close();
       server.forceShutdown();
