@@ -3,7 +3,7 @@ import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
-import { unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type { AgentPlanAccess, AgentPlanSummary } from "@/lib/agent/plan-summary";
 import {
   AGENT_PACK_READING_REFUSAL_HEADLINES,
@@ -17,6 +17,7 @@ import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catal
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import type { AgentInventoryGaps } from "@/lib/agent/types";
 import {
   type AgentChartSpec,
   type AgentEvidenceReference,
@@ -285,7 +286,9 @@ export interface AgentTimelineItem {
    * would be reading the app's own copy as a protocol, and the first reworded
    * headline would silently promote a chrome entry to a substantive one. What is
    * chrome is a property of the EVENT KIND, which is a fact this function holds and a
-   * rendered string is not.
+   * rendered string is not, with one fact of the event beside it: a capture that left a
+   * part of the inventory unread is not chrome (#3377), because what the run was not
+   * given is a fact a reader needs before the answer, not scaffolding.
    *
    * It is a presentation hint and not a claim: every one of these entries is still
    * folded in full, still carries its detail and its quoted objective, and a surface
@@ -1278,6 +1281,27 @@ function capturedCount(event: Extract<AgentRunEvent, { kind: "context-captured" 
 }
 
 /**
+ * A capture's or a reuse's entry where its inventory was read in part (#3377): its headline says so, its detail says
+ * which parts the run was not given, the named ones then how many more, and each distinct reason is quoted on a line of
+ * its own as the inventory carries it. `undefined` where every part was read, so that entry folds as it always did.
+ */
+function partialInventory(
+  gaps: AgentInventoryGaps | undefined,
+  headline: string,
+  detail: string,
+): Omit<AgentTimelineItem, "id" | "atMs"> | undefined {
+  if (gaps === undefined || (gaps.named.length === 0 && gaps.notNamed === 0)) return undefined;
+  const parts = [...gaps.named.map((gap) => gap.part), ...(gaps.notNamed > 0 ? [`${gaps.notNamed} more`] : [])];
+  const which = parts.length === 1 ? `it: ${parts[0]}` : `them: ${parts.slice(0, -1).join("; ")}; and ${parts.at(-1)}`;
+  return {
+    tone: "progress",
+    headline: `${headline} in part`,
+    detail: `${detail}. Not given to this run, because the server could not read ${which}.`,
+    ...(gaps.named.length === 0 ? {} : { quoted: [...new Set(gaps.named.map((gap) => gap.reason))].join("\n") }),
+  };
+}
+
+/**
  * How old a reused inventory was, in the coarsest unit that is still true (B56).
  *
  * Coarse on purpose. What a reader has to decide is whether the reading predates a
@@ -1333,18 +1357,26 @@ function describeEvent(
         lines rather than one. That is the fact, not a duplicate.
       */
       return { tone: "neutral", chrome: true, headline: `Driven by ${event.modelId}` };
-    case "context-captured":
-      return {
-        tone: "progress",
-        chrome: true,
-        headline: "Schema captured",
-        // Counted in the engine's own word (#414). The rail said "17 tables" over a
-        // key-value keyspace while the sidebar beside it said Key Patterns and the model
-        // had been told key patterns — the same defect the prompt half of #414 fixed,
-        // in the half a user actually reads.
-        detail: `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`,
-      };
-    case "context-reused":
+    case "context-captured": {
+      // Counted in the engine's own word (#414). The rail said "17 tables" over a
+      // key-value keyspace while the sidebar beside it said Key Patterns and the model
+      // had been told key patterns: the same defect the prompt half of #414 fixed,
+      // in the half a user actually reads.
+      const detail = `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`;
+      const gaps = event.snapshot === undefined ? undefined : inventoryGaps(event.snapshot);
+      return (
+        partialInventory(gaps, "Schema captured", detail) ?? {
+          tone: "progress",
+          chrome: true,
+          headline: "Schema captured",
+          detail,
+        }
+      );
+    }
+    case "context-reused": {
+      const detail = `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`;
+      const partial = partialInventory(event.unread, "Schema reused", detail);
+      if (partial !== undefined) return partial;
       return {
         /*
           The inventory this run did NOT read (B56). `progress` for the same reason a
@@ -1359,8 +1391,9 @@ function describeEvent(
         */
         tone: "progress",
         headline: "Schema reused",
-        detail: `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`,
+        detail,
       };
+    }
     case "context-unavailable":
       /*
         The capture that did not happen (B54). `progress` would claim the run got
