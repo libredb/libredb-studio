@@ -119,6 +119,12 @@ STAGE_PAYLOAD="$TAURI_DIR/payload"
 STAGE_BIN="$TAURI_DIR/bin"
 
 VERSION=$(node -p "require('./package.json').version")
+# The GUI .deb's control Version, which is not always the version above: a
+# release candidate's 2.0.0-rc.1 would sort above 2.0.0 in dpkg, so the package
+# says 2.0.0~rc.1 (issue #3345). scripts/release-track.mjs is the one rule for
+# that form, and it refuses a version the release chain does not publish, so
+# such a version stops the build here rather than after the bundler.
+DEBIAN_VERSION=$(node "$ROOT_DIR/scripts/release-track.mjs" "$VERSION" | sed -n 's/^debian_version=//p')
 
 case "$(uname -m)" in
   x86_64)
@@ -386,6 +392,10 @@ if [ -z "$BUILT_DEB" ]; then
 fi
 
 install -m 0644 "$BUILT_DEB" "$OUT_DIR/$ASSET_DEB"
+# The bundler wrote package.json's version into the control file; set the
+# Debian form before the checksum is taken. The file name keeps package.json's
+# version, as every other release asset does.
+bash "$ROOT_DIR/scripts/lib/set-deb-version.sh" "$OUT_DIR/$ASSET_DEB" "$DEBIAN_VERSION"
 (cd "$OUT_DIR" && sha256sum "$ASSET_DEB" > "${ASSET_DEB}.sha256")
 echo "==> Wrote $OUT_DIR/$ASSET_DEB ($(du -h "$OUT_DIR/$ASSET_DEB" | cut -f1))"
 
@@ -420,6 +430,12 @@ if [ "$RUN_SMOKE" = "true" ]; then
     exit 1
   fi
   echo "==> Smoke: .deb layout is correct and claims no conflicting path"
+  DEB_VERSION=$(dpkg-deb -f "$OUT_DIR/$ASSET_DEB" Version)
+  if [ "$DEB_VERSION" != "$DEBIAN_VERSION" ]; then
+    echo "Smoke test FAILED: the .deb says Version: $DEB_VERSION, expected $DEBIAN_VERSION" >&2
+    exit 1
+  fi
+  echo "==> Smoke: .deb says Version: $DEBIAN_VERSION"
 
   if [ "$DEB_ONLY" = "true" ]; then
     echo "==> Smoke: skipping the server boot (--deb-only)"
