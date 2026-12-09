@@ -1,0 +1,1344 @@
+{
+  "source": {
+    "tag": "vscode-extension-0.4.1",
+    "commit": "0b97ace522b90abea23a2473615664deee6917ef",
+    "command": "git archive vscode-extension-0.4.1 | tar -x -C <dir> && bun --no-install generate.ts <dir> 0b97ace522b90abea23a2473615664deee6917ef vscode-extension/test/fixtures/stored-entries-0.4.1.json",
+    "generator": "0.4.1's AddConnectionFlow over its engineCatalog(ENABLED_PROVIDERS), every box filled, SSL mode require where offered; secrets keyed by 0.4.1's secretKey; sent is 0.4.1's toWireConnection(entry, secrets)"
+  },
+  "entries": [
+    {
+      "type": "postgres",
+      "entry": {
+        "id": "postgres-041",
+        "name": "database of postgres",
+        "type": "postgres",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of postgres",
+        "port": 5432,
+        "user": "user of postgres",
+        "database": "database of postgres",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/postgres-041/password": "stand-in password of postgres"
+      },
+      "sent": {
+        "id": "postgres-041",
+        "name": "database of postgres",
+        "type": "postgres",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of postgres",
+        "port": 5432,
+        "user": "user of postgres",
+        "database": "database of postgres",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of postgres"
+      }
+    },
+    {
+      "type": "mysql",
+      "entry": {
+        "id": "mysql-041",
+        "name": "database of mysql",
+        "type": "mysql",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mysql",
+        "port": 3306,
+        "user": "user of mysql",
+        "database": "database of mysql",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/mysql-041/password": "stand-in password of mysql"
+      },
+      "sent": {
+        "id": "mysql-041",
+        "name": "database of mysql",
+        "type": "mysql",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mysql",
+        "port": 3306,
+        "user": "user of mysql",
+        "database": "database of mysql",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of mysql"
+      }
+    },
+    {
+      "type": "sqlite",
+      "entry": {
+        "id": "sqlite-041",
+        "name": "database of sqlite",
+        "type": "sqlite",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "database": "database of sqlite",
+        "ssl": {
+          "mode": "require"
+        }
+      },
+      "secrets": {},
+      "sent": {
+        "id": "sqlite-041",
+        "name": "database of sqlite",
+        "type": "sqlite",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "database": "database of sqlite",
+        "ssl": {
+          "mode": "require"
+        }
+      }
+    },
+    {
+      "type": "mssql",
+      "entry": {
+        "id": "mssql-041",
+        "name": "database of mssql",
+        "type": "mssql",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mssql",
+        "port": 1433,
+        "user": "user of mssql",
+        "database": "database of mssql",
+        "instanceName": "instanceName of mssql",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/mssql-041/password": "stand-in password of mssql"
+      },
+      "sent": {
+        "id": "mssql-041",
+        "name": "database of mssql",
+        "type": "mssql",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mssql",
+        "port": 1433,
+        "user": "user of mssql",
+        "database": "database of mssql",
+        "instanceName": "instanceName of mssql",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of mssql"
+      }
+    },
+    {
+      "type": "mongodb",
+      "entry": {
+        "id": "mongodb-041",
+        "name": "database of mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mongodb",
+        "port": 27017,
+        "user": "user of mongodb",
+        "database": "database of mongodb",
+        "authSource": "authSource of mongodb",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/mongodb-041/password": "stand-in password of mongodb"
+      },
+      "sent": {
+        "id": "mongodb-041",
+        "name": "database of mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mongodb",
+        "port": 27017,
+        "user": "user of mongodb",
+        "database": "database of mongodb",
+        "authSource": "authSource of mongodb",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of mongodb"
+      }
+    },
+    {
+      "type": "couchbase",
+      "entry": {
+        "id": "couchbase-041",
+        "name": "database of couchbase",
+        "type": "couchbase",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of couchbase",
+        "port": 8091,
+        "user": "user of couchbase",
+        "database": "database of couchbase",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/couchbase-041/password": "stand-in password of couchbase"
+      },
+      "sent": {
+        "id": "couchbase-041",
+        "name": "database of couchbase",
+        "type": "couchbase",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of couchbase",
+        "port": 8091,
+        "user": "user of couchbase",
+        "database": "database of couchbase",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of couchbase"
+      }
+    },
+    {
+      "type": "redis",
+      "entry": {
+        "id": "redis-041",
+        "name": "database of redis",
+        "type": "redis",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of redis",
+        "port": 6379,
+        "user": "user of redis",
+        "database": "database of redis",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/redis-041/password": "stand-in password of redis"
+      },
+      "sent": {
+        "id": "redis-041",
+        "name": "database of redis",
+        "type": "redis",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of redis",
+        "port": 6379,
+        "user": "user of redis",
+        "database": "database of redis",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of redis"
+      }
+    },
+    {
+      "type": "clickhouse",
+      "entry": {
+        "id": "clickhouse-041",
+        "name": "database of clickhouse",
+        "type": "clickhouse",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of clickhouse",
+        "port": 8123,
+        "user": "user of clickhouse",
+        "database": "database of clickhouse",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/clickhouse-041/password": "stand-in password of clickhouse"
+      },
+      "sent": {
+        "id": "clickhouse-041",
+        "name": "database of clickhouse",
+        "type": "clickhouse",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of clickhouse",
+        "port": 8123,
+        "user": "user of clickhouse",
+        "database": "database of clickhouse",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of clickhouse"
+      }
+    },
+    {
+      "type": "druid",
+      "entry": {
+        "id": "druid-041",
+        "name": "host of druid",
+        "type": "druid",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of druid",
+        "port": 8888,
+        "user": "user of druid",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/druid-041/password": "stand-in password of druid"
+      },
+      "sent": {
+        "id": "druid-041",
+        "name": "host of druid",
+        "type": "druid",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of druid",
+        "port": 8888,
+        "user": "user of druid",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of druid"
+      }
+    },
+    {
+      "type": "elasticsearch",
+      "entry": {
+        "id": "elasticsearch-041",
+        "name": "host of elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of elasticsearch",
+        "port": 9200,
+        "user": "user of elasticsearch",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password",
+          "apiKeyId",
+          "apiKeySecret"
+        ]
+      },
+      "secrets": {
+        "connection/elasticsearch-041/password": "stand-in password of elasticsearch",
+        "connection/elasticsearch-041/apiKeyId": "stand-in apiKeyId of elasticsearch",
+        "connection/elasticsearch-041/apiKeySecret": "stand-in apiKeySecret of elasticsearch"
+      },
+      "sent": {
+        "id": "elasticsearch-041",
+        "name": "host of elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of elasticsearch",
+        "port": 9200,
+        "user": "user of elasticsearch",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of elasticsearch",
+        "apiKeyId": "stand-in apiKeyId of elasticsearch",
+        "apiKeySecret": "stand-in apiKeySecret of elasticsearch"
+      }
+    },
+    {
+      "type": "opensearch",
+      "entry": {
+        "id": "opensearch-041",
+        "name": "host of opensearch",
+        "type": "opensearch",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of opensearch",
+        "port": 9200,
+        "user": "user of opensearch",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/opensearch-041/password": "stand-in password of opensearch"
+      },
+      "sent": {
+        "id": "opensearch-041",
+        "name": "host of opensearch",
+        "type": "opensearch",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of opensearch",
+        "port": 9200,
+        "user": "user of opensearch",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of opensearch"
+      }
+    },
+    {
+      "type": "trino",
+      "entry": {
+        "id": "trino-041",
+        "name": "database of trino",
+        "type": "trino",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of trino",
+        "port": 8080,
+        "user": "user of trino",
+        "database": "database of trino",
+        "schema": "schema of trino",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/trino-041/password": "stand-in password of trino"
+      },
+      "sent": {
+        "id": "trino-041",
+        "name": "database of trino",
+        "type": "trino",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of trino",
+        "port": 8080,
+        "user": "user of trino",
+        "database": "database of trino",
+        "schema": "schema of trino",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of trino"
+      }
+    },
+    {
+      "type": "cassandra",
+      "entry": {
+        "id": "cassandra-041",
+        "name": "database of cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of cassandra",
+        "port": 9042,
+        "user": "user of cassandra",
+        "database": "database of cassandra",
+        "localDataCenter": "localDataCenter of cassandra",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/cassandra-041/password": "stand-in password of cassandra"
+      },
+      "sent": {
+        "id": "cassandra-041",
+        "name": "database of cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of cassandra",
+        "port": 9042,
+        "user": "user of cassandra",
+        "database": "database of cassandra",
+        "localDataCenter": "localDataCenter of cassandra",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of cassandra"
+      }
+    },
+    {
+      "type": "libsql",
+      "entry": {
+        "id": "libsql-041",
+        "name": "host of libsql",
+        "type": "libsql",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of libsql",
+        "port": 8080,
+        "user": "user of libsql",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/libsql-041/password": "stand-in password of libsql"
+      },
+      "sent": {
+        "id": "libsql-041",
+        "name": "host of libsql",
+        "type": "libsql",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of libsql",
+        "port": 8080,
+        "user": "user of libsql",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of libsql"
+      }
+    },
+    {
+      "type": "prometheus",
+      "entry": {
+        "id": "prometheus-041",
+        "name": "host of prometheus",
+        "type": "prometheus",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of prometheus",
+        "port": 9090,
+        "user": "user of prometheus",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/prometheus-041/password": "stand-in password of prometheus"
+      },
+      "sent": {
+        "id": "prometheus-041",
+        "name": "host of prometheus",
+        "type": "prometheus",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of prometheus",
+        "port": 9090,
+        "user": "user of prometheus",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of prometheus"
+      }
+    },
+    {
+      "type": "kafka",
+      "entry": {
+        "id": "kafka-041",
+        "name": "host of kafka",
+        "type": "kafka",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of kafka",
+        "port": 9092,
+        "saslMechanism": "saslMechanism of kafka",
+        "user": "user of kafka",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/kafka-041/password": "stand-in password of kafka"
+      },
+      "sent": {
+        "id": "kafka-041",
+        "name": "host of kafka",
+        "type": "kafka",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of kafka",
+        "port": 9092,
+        "saslMechanism": "saslMechanism of kafka",
+        "user": "user of kafka",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of kafka"
+      }
+    },
+    {
+      "type": "etcd",
+      "entry": {
+        "id": "etcd-041",
+        "name": "host of etcd",
+        "type": "etcd",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of etcd",
+        "port": 2379,
+        "user": "user of etcd",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/etcd-041/password": "stand-in password of etcd"
+      },
+      "sent": {
+        "id": "etcd-041",
+        "name": "host of etcd",
+        "type": "etcd",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of etcd",
+        "port": 2379,
+        "user": "user of etcd",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of etcd"
+      }
+    },
+    {
+      "type": "neo4j",
+      "entry": {
+        "id": "neo4j-041",
+        "name": "database of neo4j",
+        "type": "neo4j",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of neo4j",
+        "port": 7687,
+        "user": "user of neo4j",
+        "database": "database of neo4j",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/neo4j-041/password": "stand-in password of neo4j"
+      },
+      "sent": {
+        "id": "neo4j-041",
+        "name": "database of neo4j",
+        "type": "neo4j",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of neo4j",
+        "port": 7687,
+        "user": "user of neo4j",
+        "database": "database of neo4j",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of neo4j"
+      }
+    },
+    {
+      "type": "milvus",
+      "entry": {
+        "id": "milvus-041",
+        "name": "database of milvus",
+        "type": "milvus",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of milvus",
+        "port": 19530,
+        "user": "user of milvus",
+        "database": "database of milvus",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/milvus-041/password": "stand-in password of milvus"
+      },
+      "sent": {
+        "id": "milvus-041",
+        "name": "database of milvus",
+        "type": "milvus",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of milvus",
+        "port": 19530,
+        "user": "user of milvus",
+        "database": "database of milvus",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of milvus"
+      }
+    },
+    {
+      "type": "qdrant",
+      "entry": {
+        "id": "qdrant-041",
+        "name": "host of qdrant",
+        "type": "qdrant",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of qdrant",
+        "port": 6333,
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/qdrant-041/password": "stand-in password of qdrant"
+      },
+      "sent": {
+        "id": "qdrant-041",
+        "name": "host of qdrant",
+        "type": "qdrant",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of qdrant",
+        "port": 6333,
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of qdrant"
+      }
+    },
+    {
+      "type": "influxdb",
+      "entry": {
+        "id": "influxdb-041",
+        "name": "database of influxdb",
+        "type": "influxdb",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of influxdb",
+        "port": 8086,
+        "user": "user of influxdb",
+        "database": "database of influxdb",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/influxdb-041/password": "stand-in password of influxdb"
+      },
+      "sent": {
+        "id": "influxdb-041",
+        "name": "database of influxdb",
+        "type": "influxdb",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of influxdb",
+        "port": 8086,
+        "user": "user of influxdb",
+        "database": "database of influxdb",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of influxdb"
+      }
+    },
+    {
+      "type": "influxdb3",
+      "entry": {
+        "id": "influxdb3-041",
+        "name": "database of influxdb3",
+        "type": "influxdb3",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of influxdb3",
+        "port": 8181,
+        "database": "database of influxdb3",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/influxdb3-041/password": "stand-in password of influxdb3"
+      },
+      "sent": {
+        "id": "influxdb3-041",
+        "name": "database of influxdb3",
+        "type": "influxdb3",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of influxdb3",
+        "port": 8181,
+        "database": "database of influxdb3",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of influxdb3"
+      }
+    },
+    {
+      "type": "oxia",
+      "entry": {
+        "id": "oxia-041",
+        "name": "database of oxia",
+        "type": "oxia",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of oxia",
+        "port": 6648,
+        "database": "database of oxia",
+        "dataServers": "dataServers of oxia",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/oxia-041/password": "stand-in password of oxia"
+      },
+      "sent": {
+        "id": "oxia-041",
+        "name": "database of oxia",
+        "type": "oxia",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of oxia",
+        "port": 6648,
+        "database": "database of oxia",
+        "dataServers": "dataServers of oxia",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of oxia"
+      }
+    },
+    {
+      "type": "databend",
+      "entry": {
+        "id": "databend-041",
+        "name": "database of databend",
+        "type": "databend",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of databend",
+        "port": 8000,
+        "user": "user of databend",
+        "database": "database of databend",
+        "warehouse": "warehouse of databend",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/databend-041/password": "stand-in password of databend"
+      },
+      "sent": {
+        "id": "databend-041",
+        "name": "database of databend",
+        "type": "databend",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of databend",
+        "port": 8000,
+        "user": "user of databend",
+        "database": "database of databend",
+        "warehouse": "warehouse of databend",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of databend"
+      }
+    },
+    {
+      "type": "bigquery",
+      "entry": {
+        "id": "bigquery-041",
+        "name": "database of bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "database": "database of bigquery",
+        "schema": "schema of bigquery",
+        "location": "location of bigquery",
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/bigquery-041/password": "stand-in password of bigquery"
+      },
+      "sent": {
+        "id": "bigquery-041",
+        "name": "database of bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "database": "database of bigquery",
+        "schema": "schema of bigquery",
+        "location": "location of bigquery",
+        "password": "stand-in password of bigquery"
+      }
+    },
+    {
+      "type": "s3",
+      "entry": {
+        "id": "s3-041",
+        "name": "database of s3",
+        "type": "s3",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of s3",
+        "port": 9000,
+        "user": "user of s3",
+        "database": "database of s3",
+        "region": "region of s3",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/s3-041/password": "stand-in password of s3"
+      },
+      "sent": {
+        "id": "s3-041",
+        "name": "database of s3",
+        "type": "s3",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of s3",
+        "port": 9000,
+        "user": "user of s3",
+        "database": "database of s3",
+        "region": "region of s3",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of s3"
+      }
+    },
+    {
+      "type": "kubernetes",
+      "entry": {
+        "id": "kubernetes-041",
+        "name": "database of kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of kubernetes",
+        "port": 6443,
+        "database": "database of kubernetes",
+        "namespaces": "namespaces of kubernetes",
+        "apiPath": "apiPath of kubernetes",
+        "tlsServerName": "tlsServerName of kubernetes",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/kubernetes-041/password": "stand-in password of kubernetes"
+      },
+      "sent": {
+        "id": "kubernetes-041",
+        "name": "database of kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of kubernetes",
+        "port": 6443,
+        "database": "database of kubernetes",
+        "namespaces": "namespaces of kubernetes",
+        "apiPath": "apiPath of kubernetes",
+        "tlsServerName": "tlsServerName of kubernetes",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of kubernetes"
+      }
+    },
+    {
+      "type": "mqtt",
+      "entry": {
+        "id": "mqtt-041",
+        "name": "database of mqtt",
+        "type": "mqtt",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mqtt",
+        "port": 1883,
+        "user": "user of mqtt",
+        "database": "database of mqtt",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/mqtt-041/password": "stand-in password of mqtt"
+      },
+      "sent": {
+        "id": "mqtt-041",
+        "name": "database of mqtt",
+        "type": "mqtt",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mqtt",
+        "port": 1883,
+        "user": "user of mqtt",
+        "database": "database of mqtt",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of mqtt"
+      }
+    },
+    {
+      "type": "firestore",
+      "entry": {
+        "id": "firestore-041",
+        "name": "database of firestore",
+        "type": "firestore",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "database": "database of firestore",
+        "schema": "schema of firestore",
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/firestore-041/password": "stand-in password of firestore"
+      },
+      "sent": {
+        "id": "firestore-041",
+        "name": "database of firestore",
+        "type": "firestore",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "database": "database of firestore",
+        "schema": "schema of firestore",
+        "password": "stand-in password of firestore"
+      }
+    },
+    {
+      "type": "rabbitmq",
+      "entry": {
+        "id": "rabbitmq-041",
+        "name": "host of rabbitmq",
+        "type": "rabbitmq",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of rabbitmq",
+        "port": 15672,
+        "user": "user of rabbitmq",
+        "amqpPort": "amqpPort of rabbitmq",
+        "apiPath": "apiPath of rabbitmq",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/rabbitmq-041/password": "stand-in password of rabbitmq"
+      },
+      "sent": {
+        "id": "rabbitmq-041",
+        "name": "host of rabbitmq",
+        "type": "rabbitmq",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of rabbitmq",
+        "port": 15672,
+        "user": "user of rabbitmq",
+        "amqpPort": "amqpPort of rabbitmq",
+        "apiPath": "apiPath of rabbitmq",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of rabbitmq"
+      }
+    },
+    {
+      "type": "snowflake",
+      "entry": {
+        "id": "snowflake-041",
+        "name": "database of snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of snowflake",
+        "user": "user of snowflake",
+        "authMethod": "authMethod of snowflake",
+        "warehouse": "warehouse of snowflake",
+        "database": "database of snowflake",
+        "schema": "schema of snowflake",
+        "role": "role of snowflake",
+        "secretFields": [
+          "password",
+          "privateKeyPassphrase"
+        ]
+      },
+      "secrets": {
+        "connection/snowflake-041/password": "stand-in password of snowflake",
+        "connection/snowflake-041/privateKeyPassphrase": "stand-in privateKeyPassphrase of snowflake"
+      },
+      "sent": {
+        "id": "snowflake-041",
+        "name": "database of snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of snowflake",
+        "user": "user of snowflake",
+        "authMethod": "authMethod of snowflake",
+        "warehouse": "warehouse of snowflake",
+        "database": "database of snowflake",
+        "schema": "schema of snowflake",
+        "role": "role of snowflake",
+        "password": "stand-in password of snowflake",
+        "privateKeyPassphrase": "stand-in privateKeyPassphrase of snowflake"
+      }
+    },
+    {
+      "type": "opcua",
+      "entry": {
+        "id": "opcua-041",
+        "name": "host of opcua",
+        "type": "opcua",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of opcua",
+        "user": "user of opcua",
+        "securityMode": "securityMode of opcua",
+        "serverCertificateThumbprint": "serverCertificateThumbprint of opcua",
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/opcua-041/password": "stand-in password of opcua"
+      },
+      "sent": {
+        "id": "opcua-041",
+        "name": "host of opcua",
+        "type": "opcua",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of opcua",
+        "user": "user of opcua",
+        "securityMode": "securityMode of opcua",
+        "serverCertificateThumbprint": "serverCertificateThumbprint of opcua",
+        "password": "stand-in password of opcua"
+      }
+    },
+    {
+      "type": "snmp",
+      "entry": {
+        "id": "snmp-041",
+        "name": "host of snmp",
+        "type": "snmp",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of snmp",
+        "port": 161,
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/snmp-041/password": "stand-in password of snmp"
+      },
+      "sent": {
+        "id": "snmp-041",
+        "name": "host of snmp",
+        "type": "snmp",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of snmp",
+        "port": 161,
+        "password": "stand-in password of snmp"
+      }
+    },
+    {
+      "type": "sparkplug",
+      "entry": {
+        "id": "sparkplug-041",
+        "name": "database of sparkplug",
+        "type": "sparkplug",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of sparkplug",
+        "port": 1883,
+        "database": "database of sparkplug",
+        "ssl": {
+          "mode": "require"
+        }
+      },
+      "secrets": {},
+      "sent": {
+        "id": "sparkplug-041",
+        "name": "database of sparkplug",
+        "type": "sparkplug",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of sparkplug",
+        "port": 1883,
+        "database": "database of sparkplug",
+        "ssl": {
+          "mode": "require"
+        }
+      }
+    },
+    {
+      "type": "spark",
+      "entry": {
+        "id": "spark-041",
+        "name": "database of spark",
+        "type": "spark",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of spark",
+        "port": 15002,
+        "database": "database of spark",
+        "schema": "schema of spark",
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/spark-041/password": "stand-in password of spark"
+      },
+      "sent": {
+        "id": "spark-041",
+        "name": "database of spark",
+        "type": "spark",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of spark",
+        "port": 15002,
+        "database": "database of spark",
+        "schema": "schema of spark",
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of spark"
+      }
+    },
+    {
+      "type": "mtconnect",
+      "entry": {
+        "id": "mtconnect-041",
+        "name": "host of mtconnect",
+        "type": "mtconnect",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mtconnect",
+        "port": 5000,
+        "apiPath": "apiPath of mtconnect",
+        "ssl": {
+          "mode": "require"
+        }
+      },
+      "secrets": {},
+      "sent": {
+        "id": "mtconnect-041",
+        "name": "host of mtconnect",
+        "type": "mtconnect",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of mtconnect",
+        "port": 5000,
+        "apiPath": "apiPath of mtconnect",
+        "ssl": {
+          "mode": "require"
+        }
+      }
+    },
+    {
+      "type": "modbus",
+      "entry": {
+        "id": "modbus-041",
+        "name": "host of modbus",
+        "type": "modbus",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of modbus",
+        "port": 502,
+        "ssl": {
+          "mode": "require"
+        }
+      },
+      "secrets": {},
+      "sent": {
+        "id": "modbus-041",
+        "name": "host of modbus",
+        "type": "modbus",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of modbus",
+        "port": 502,
+        "ssl": {
+          "mode": "require"
+        }
+      }
+    },
+    {
+      "type": "netconf",
+      "entry": {
+        "id": "netconf-041",
+        "name": "host of netconf",
+        "type": "netconf",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of netconf",
+        "port": 830,
+        "user": "user of netconf",
+        "hostKeyFingerprint": "hostKeyFingerprint of netconf",
+        "secretFields": [
+          "password",
+          "privateKeyPassphrase"
+        ]
+      },
+      "secrets": {
+        "connection/netconf-041/password": "stand-in password of netconf",
+        "connection/netconf-041/privateKeyPassphrase": "stand-in privateKeyPassphrase of netconf"
+      },
+      "sent": {
+        "id": "netconf-041",
+        "name": "host of netconf",
+        "type": "netconf",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of netconf",
+        "port": 830,
+        "user": "user of netconf",
+        "hostKeyFingerprint": "hostKeyFingerprint of netconf",
+        "password": "stand-in password of netconf",
+        "privateKeyPassphrase": "stand-in privateKeyPassphrase of netconf"
+      }
+    },
+    {
+      "type": "weaviate",
+      "entry": {
+        "id": "weaviate-041",
+        "name": "host of weaviate",
+        "type": "weaviate",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of weaviate",
+        "port": 8080,
+        "ssl": {
+          "mode": "require"
+        },
+        "secretFields": [
+          "password"
+        ]
+      },
+      "secrets": {
+        "connection/weaviate-041/password": "stand-in password of weaviate"
+      },
+      "sent": {
+        "id": "weaviate-041",
+        "name": "host of weaviate",
+        "type": "weaviate",
+        "createdAt": "2026-10-30T12:00:00.000Z",
+        "host": "host of weaviate",
+        "port": 8080,
+        "ssl": {
+          "mode": "require"
+        },
+        "password": "stand-in password of weaviate"
+      }
+    }
+  ]
+}
