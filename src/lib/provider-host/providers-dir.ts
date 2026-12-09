@@ -1,7 +1,7 @@
 /**
  * The providers directories: where an operator puts the provider packages Studio may take in, each as
- * `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`), beside their lock, `providers.lock.json`
- * (docs/providers/CONTRACT.md, clause C-91). `LIBREDB_PROVIDERS_DIR` names the operator's. The lock's file name,
+ * `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`), beside their lock, `providers.lock.json`.
+ * `LIBREDB_PROVIDERS_DIR` names the operator's. The lock's file name,
  * `LOCK_FILE_NAME`, is the lock format's (`./providers-lock-format`).
  *
  * Studio's bundled providers directory has the same layout and holds the packages a distribution ships

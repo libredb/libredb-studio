@@ -14,13 +14,13 @@ const ROUTE = "api/db/pool-stats";
 /**
  * POST /api/db/pool-stats
  * The connection's pool statistics, read through the host core's pool statistics call by `providerMonitoring`
- * (docs/providers/CONTRACT.md, clause C-74) under its own deadline and the request's signal, on the record's editor
- * session, whose pool it reports, for any engine the server serves, its provider package's session (clause C-107),
+ * under its own deadline and the request's signal, on the record's editor
+ * session, whose pool it reports, for any engine the server serves, its provider package's session,
  * where the session offers it; a session that reads no pool statistics answers zeros and a sentence saying so. A
  * catalog reports that catalog session's pool on a connection that serves catalog sessions, and is refused by name
- * before any open on every other (`editorMonitoringTarget`, clause C-111). A
- * package's failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers`
- * (clause C-112), so the route writes no second line for it.
+ * before any open on every other (`editorMonitoringTarget`). A
+ * package's failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers`,
+ * so the route writes no second line for it.
  */
 export async function POST(request: NextRequest) {
   // Moved ahead of request.json(): an unauthenticated caller no longer gets a body parsed on its

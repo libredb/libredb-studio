@@ -1,18 +1,18 @@
 /**
- * The host's tree, source, key scan and edit calls (docs/providers/CONTRACT.md, clauses C-64, C-62, C-27, C-17, C-28,
- * C-115, C-117 and M-89), part of the provider host core.
+ * The host's tree, source, key scan and edit calls,
+ * part of the provider host core.
  *
  * `treeCall` makes one `objects.tree` call on a session and answers a record of how it ended. It is checked before it
  * is made: `checkCallStart` refuses a call whose deadline passed or whose signal aborted, then `checkObjectsFacet` a
  * session that does not offer `objects.tree`, then `checkTreeRequest` a request naming a level or a kind the session's
- * object model does not state (clause M-89). Each refusal is answered as a record, `called` false, and the provider is
+ * object model does not state. Each refusal is answered as a record, `called` false, and the provider is
  * never called. A session that offers the tree states its model, its declaration's; one that states none is the host's
  * defect, named. Then the context and the request are frozen in place, `freezeContext` and `freezeData`, so the caller
  * builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with `checkTreeAnswer`
- * against the form its request's action answers (clause C-62), whichever package's session answered it: one that is not that form is refused as a record, `called` true, each refusal naming the rule
- * `tree-answer-unreadable` and its pointer, never a value. On a session that withholds its inventory (clause C-62, an
+ * against the form its request's action answers, whichever package's session answered it: one that is not that form is refused as a record, `called` true, each refusal naming the rule
+ * `tree-answer-unreadable` and its pointer, never a value. On a session that withholds its inventory (an
  * engine whose object model states an agent walk scope of `none`, opened under a read-only policy), a well-formed answer
  * that lists a container or an object, or counts one, is refused the same way at its first entry, `withheldEntry`.
  * Past the check the answer is the session's own, by
@@ -24,7 +24,7 @@
  * a failure after the stop reaches `ports.late` once and a later answer is dropped, so no promise the host stopped
  * waiting for is left without a handler. A provider's error passes by reference.
  *
- * `sourceCall` makes one `objects.source` call (clauses C-115, C-17, C-111 and M-89) the same way: `checkCallStart`,
+ * `sourceCall` makes one `objects.source` call the same way: `checkCallStart`,
  * then `checkObjectsFacet` a session that does not offer `objects.source`, then `checkSourceRequest` a request naming a
  * kind the session's object model does not state or states without source, an empty path, or a path deeper than the
  * model admits for its kind, each refused as a record before the call. Its answer is read once with
@@ -35,7 +35,7 @@
  * rebuilt without the members it holds with no value, so every reader after the core reads each part in the form the
  * check read it, by its members' values. A stop, a late failure and a provider's error are answered as the tree's.
  *
- * `keyScanCall` makes one `objects.keyScan` call (clause C-117) the same way: `checkCallStart`, then
+ * `keyScanCall` makes one `objects.keyScan` call the same way: `checkCallStart`, then
  * `checkObjectsFacet` a session that does not offer `objects.keyScan`, a calls object that leaves the facet out
  * included, then `checkKeyScanRequest` a request whose cursor, pattern or count the key scan shape of the session's
  * object model does not admit, each refused as a record before the call. A session that offers the facet states a
@@ -111,14 +111,14 @@ export interface ObjectsSession {
   readonly objectModel?: ComposedObjectModel;
   /**
    * Present, and true, exactly where the session was opened under a read-only policy, offers `objects.tree` and its
-   * object model states an agent walk scope of `none` (clause M-94): every answer of its tree lists no container and no
+   * object model states an agent walk scope of `none`: every answer of its tree lists no container and no
    * object and counts none, and `treeCall` refuses one that does.
    */
   readonly withholdsInventory?: true;
   tree?(request: TreeRequest, ctx: CallContext): Promise<TreeAnswer>;
-  /** The engine's source read (clause C-115); present exactly when the session offers `objects.source`. */
+  /** The engine's source read; present exactly when the session offers `objects.source`. */
   source?(request: SourceRequest, ctx: CallContext): Promise<ObjectSourceDocument>;
-  /** The engine's key scan (clause C-117); present exactly when the session offers `objects.keyScan`. */
+  /** The engine's key scan; present exactly when the session offers `objects.keyScan`. */
   keyScan?(request: KeyScanRequest, ctx: CallContext): Promise<KeyScanAnswer>;
   /** The engine's object edit, of its three actions; present exactly when the session offers `objects.edit`. */
   edit?(request: EditRequest, ctx: CallContext): Promise<EditAnswer>;

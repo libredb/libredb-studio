@@ -166,7 +166,7 @@ export interface MaintenanceResult {
  * that id, and no table or global control can.
  *
  * The engine declaration states each spec at `facets.maintenanceSpecs`, one per listed operation, and the census reads
- * it back to this declaration (docs/providers/CONTRACT.md, clause M-64).
+ * it back to this declaration.
  */
 export interface MaintenanceOperationSpec {
   /** This engine's own wording for a control that runs the operation. */
@@ -219,7 +219,6 @@ export interface MaintenanceOperationSpec {
 /**
  * The grammar the Create Table form writes for this engine (`src/components/CreateTableModal.tsx`).
  * Plain data: `/api/db/provider-meta` sends capabilities to the browser as JSON.
- * Each engine's measured reasons live in `docs/providers/<type-id>.md`, section "Create Table form".
  */
 export interface CreateTableSpec {
   /**
@@ -383,7 +382,7 @@ export type MaintenanceDeclaration = Pick<ProviderCapabilities, "maintenanceOper
  * `POST /api/db/provider-meta` reads, and answers the declaration unchanged.
  *
  * A connection's narrowing is the provider's answer for that connection, which no member of the engine declaration
- * states (docs/providers/CONTRACT.md, clause M-66).
+ * states.
  */
 export function narrowMaintenance(
   declared: Required<MaintenanceDeclaration>,
@@ -495,7 +494,7 @@ export type TypedConfirmationAsk =
 
 /**
  * The answers of an engine's dialect row that decide what the row menus and the result export offer: its catalog
- * entry's `client.editor.dialect` (docs/providers/CONTRACT.md, clause M-50), or null where the engine states no
+ * entry's `client.editor.dialect`, or null where the engine states no
  * dialect. A served engine's entry and a server record both carry it, and each reader passes its engine's; no reader
  * looks a dialect up by name. The four offers, the row's request templates, which `offersCountQuery` reads because
  * a template writes no count, and its request functions where it names them, whose count function `offersColumnProfiling`
@@ -584,7 +583,7 @@ export function offersCodeGeneration(
  *
  * An engine with a dialect row is offered it only where its row's `offersCountQuery` (`dialect`, from the engine's
  * catalog entry) says so, and its row states no request templates: a template writes a tree click's request and
- * Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating templates is offered no
+ * Generate Query's, never a count, so a row stating templates is offered no
  * count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses. A row naming request
  * functions offers the count exactly where it names a count function, which admission holds, and that count is written
  * on Studio's server (`requestFunctionNamed`, src/lib/db/query-generators/index.ts).
@@ -1084,11 +1083,10 @@ export interface ProviderCapabilities {
    * client as JSON.
    *
    * One shipped engine's driver writes nothing, and reports no error, for a value bound to a large
-   * object column declared past a length, and a result declares those columns without their length
-   * (K24 in `docs/providers/db2.md`).
+   * object column declared past a length, and a result declares those columns without their length.
    *
    * The engine declaration states it at `safeguards.inlineEditRefusedColumns`, and leaves the
-   * member out where it refuses no column, read back to this declaration by the census (docs/providers/CONTRACT.md, clause M-60).
+   * member out where it refuses no column, read back to this declaration by the census.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`; absent refuses no
    * column.
@@ -1109,8 +1107,8 @@ export interface ProviderCapabilities {
    * IP rule, so an exemption written for one column of one engine crosses into a second rule.
    * Studio reads it from the engine record's `maskingExemptColumns` grant, its grant against the
    * engine's row of the grant register, never from the
-   * provider: its producer of client capabilities answers that grant (`recordCapabilities`,
-   * docs/providers/CONTRACT.md clauses M-54 and M-57), and `tests/unit/db/masking-exemption-guard.test.ts`
+   * provider: its producer of client capabilities answers that grant (`recordCapabilities`),
+   * and `tests/unit/db/masking-exemption-guard.test.ts`
    * holds the review rows equal to this declaration and measures the protected names each row reaches.
    * The embedded workspace and the published grid components take it from their embedder instead,
    * as the record's own docblock says, so the record does not bind them.
@@ -1133,7 +1131,7 @@ export interface ProviderCapabilities {
    * another in the profiler.
    *
    * An engine declaration requests it at `policy.maskingExemptColumns`, and leaves the member out
-   * where it requests no exemption, and what Studio answers is its grant of that request (docs/providers/CONTRACT.md, clauses M-54 and M-59).
+   * where it requests no exemption, and what Studio answers is its grant of that request.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`; absent exempts
    * no column.
@@ -1398,8 +1396,8 @@ export interface ProviderCapabilities {
    * single-writer borrow read the engine record's `grants.singleWriterFile`, Studio's grant of the
    * claim against the engine's row of the grant register, which
    * `tests/unit/db/compatibility.test.ts` holds equal to
-   * this declaration for every shipped type-id (docs/providers/CONTRACT.md, clauses M-54 and
-   * M-57). Absent reads as "this engine serves as many handles as we open", the ordinary case,
+   * this declaration for every shipped type-id.
+   * Absent reads as "this engine serves as many handles as we open", the ordinary case,
    * and the one every client-server engine is in.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
@@ -1430,7 +1428,7 @@ export interface ProviderCapabilities {
    * the fact stops every external implementer compiling.
    *
    * The engine declaration states it at `safeguards.writePaths`, every path open where it is absent, read back to this
-   * declaration by the census (docs/providers/CONTRACT.md, clauses M-60 and M-61).
+   * declaration by the census.
    */
   readonly writeReach?: Readonly<Record<WritePath, WritePathReach>>;
   /**
@@ -1438,11 +1436,10 @@ export interface ProviderCapabilities {
    * user-and-password form. Studio never reads this declaration where it decides: every agent acquisition
    * (`acquireExecutionProfileProvider` in `src/lib/db/factory.ts`) reads the engine record's
    * `grants.agentCredentialForm`, Studio's grant of the claim against the engine's row of the grant register, and
-   * refuses a credential in a shape the form does not take before the provider connects (docs/providers/CONTRACT.md,
-   * clauses M-54 and M-57).
+   * refuses a credential in a shape the form does not take before the provider connects.
    * `tests/unit/db/agent-credential-capability.test.ts` holds that record equal to this declaration for every shipped
    * type-id. An engine declaration requests it at `policy.agentCredentialForm`, each shipped engine's request the
-   * record's row, `pair` for the user-and-password form (clause M-58).
+   * record's row, `pair` for the user-and-password form.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
@@ -1465,7 +1462,7 @@ export interface ProviderCapabilities {
    * The projection helpers are provider-neutral, in `packages/provider-sdk/src/calls/metadata-only.ts`, which derives
    * this declaration from the provider's projections, so the two cannot differ. Separate from `machineRedaction`, which
    * masks names and neither names nor withholds a value. The engine declaration states it at `safeguards.metadataOnly`,
-   * read back to this declaration by the census (docs/providers/CONTRACT.md, clause M-60).
+   * read back to this declaration by the census.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
@@ -1502,8 +1499,7 @@ export interface ProviderCapabilities {
    * makes still runs and still resumes the compute.
    * Read from an unconnected provider, so the declaration answers before any connect. A provider package states it as
    * data instead, its manifest's `connection.billedCompute`, which `recordResumesBilledCompute`
-   * (src/lib/db/client-capabilities.ts) reads for each connection, since the answer is the connection's
-   * (docs/providers/CONTRACT.md, clause M-63).
+   * (src/lib/db/client-capabilities.ts) reads for each connection, since the answer is the connection's.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared,
@@ -2150,7 +2146,7 @@ export interface BeginTransactionResult {
 /**
  * The transaction methods `POST /api/db/transaction` calls on a provider: the five a provider that supports
  * transactions has, beside its `DatabaseProvider` members, found by the route's duck typing rather than declared on
- * `DatabaseProvider`. The provider contract's census places each of them (docs/providers/CONTRACT.md, clause C-7).
+ * `DatabaseProvider`. The provider contract's census places each of them.
  */
 export interface TransactionProvider {
   // `void` from the providers that read no transaction state when they open one.
@@ -2163,8 +2159,7 @@ export interface TransactionProvider {
 
 /**
  * Whether `provider` holds the transaction session `POST /api/db/transaction` drives: the duck typing of begin, commit
- * and rollback the route read before every engine moved into a provider package (docs/providers/CONTRACT.md, clause
- * C-50).
+ * and rollback the route read before every engine moved into a provider package.
  */
 export function isTransactionProvider(provider: unknown): provider is TransactionProvider {
   return (
@@ -2355,9 +2350,7 @@ export interface DatabaseProvider {
    * added the one engine it could, which ends its scope in its provider package since its move too, and wrote
    * the absence down where it could not. An engine with no transaction across statements releases the scope's
    * session in its provider package and answers `"none"`. A caller shape-checks for it; there is no default,
-   * because a default that answered `"none"` would certify an absence nobody read. Every
-   * type-id that does NOT implement it says which absence it is in its own
-   * `docs/providers/<type-id>.md`.
+   * because a default that answered `"none"` would certify an absence nobody read.
    *
    * `scope` IS THE WHOLE CONTRACT, and an earlier form of this surface took no argument.
    * It said the method "does NOT touch the interactive transaction session
@@ -2399,7 +2392,7 @@ export interface DatabaseProvider {
    * the configuration a connection keeps, such as a map of what to read that the user supplies. With none kept,
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
    * "was asked nothing". The tree's top-level `containers` listing answers its reason
-   * as the containers answer's `needsConfiguration` (docs/providers/CONTRACT.md, clauses C-50 and C-61), which the
+   * as the containers answer's `needsConfiguration`, which the
    * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/tools.ts`), marking every kind
    * unavailable with this sentence and saying nothing was listed, instead of "reported no tables". The sentence
    * completes "could be listed:", so it is written in lower case and with no stop.
@@ -2656,7 +2649,7 @@ export interface DatabaseProvider {
 
   /**
    * The provider for one catalog of a server-level connection, owned (and closed) by this one (#1530).
-   * Called only where `catalogChoice` honours the connection (M-57).
+   * Called only where `catalogChoice` honours the connection.
    */
   forCatalog?(catalog: string): Promise<DatabaseProvider>;
 
@@ -3505,8 +3498,7 @@ export interface DatabaseObject {
  * A kind that is not declared draws no folder at all: the engine has no such concept.
  * `{ count: 0 }` is the engine answering none. `{ unavailable }` is a read that was
  * refused, carrying the engine's own sentence. All three collapsed into an empty array
- * before this change, and `docs/providers/postgres.md` section 3.1.2 records what that
- * costs a reader on the monitoring side.
+ * before this change, which cost a reader on the monitoring side the difference between them.
  *
  * The fourth is `{ count, sampledFrom }`: a number that is REAL but BOUNDED, because the
  * provider counted what a capped read saw rather than what the engine holds. It is a
@@ -3565,7 +3557,7 @@ export interface DescribeObjectsOptions extends ObjectReadOptions {
  *
  * The grounding walk reads `countObjects`, `listObjects` and `describeObjects` with no statement budget, so on an
  * engine that bills every read those reads would be the run's only spending that nothing charged. The walk hands each
- * of them the allowance its drive carries, by reference (docs/providers/CONTRACT.md clause C-50), and an engine that
+ * of them the allowance its drive carries, by reference, and an engine that
  * bills charges it before every request the read
  * sends and sends nothing when a read carries none; every other engine ignores it. Absent on every other caller, the
  * editor's routes included.

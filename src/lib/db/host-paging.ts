@@ -1,5 +1,5 @@
 /**
- * The page Studio writes into an engine's statement (docs/providers/CONTRACT.md, clauses S-25 and C-85).
+ * The page Studio writes into an engine's statement.
  *
  * An engine whose declaration states `sqlText.paging` asks Studio to write its bounded pages. The record's member
  * (`EngineRecord.paging`) is composed once, by `composeHostPaging`, from that declaration, the grammar its statements

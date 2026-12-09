@@ -19,14 +19,14 @@
  * leaves out its SQLSTATE and engine code. `readErrorRecord` reads one from the wire and refuses anything
  * else by naming the field, never its value.
  *
- * A provider package raises a kind as data (docs/providers/CONTRACT.md, clause E-9): the `Error` that the SDK's
+ * A provider package raises a kind as data: the `Error` that the SDK's
  * `providerError` returns, carrying a record under `PROVIDER_ERROR_KEY`. `errorKind` reads Studio's classes only, so
  * such a value is `internal` to it; `packageErrorKind` reads the record, and only the one answer of a package's failure
  * (`packageFailureAnswer` in src/lib/api/package-errors.ts) calls it.
  *
  * The record's fields, their vocabularies and patterns are the provider contract's (`@libredb/provider-sdk/errors`,
- * docs/providers/CONTRACT.md, Errors); this module is core's reading of Studio's error classes into a record, with
- * Studio's own code vocabulary.
+ * packages/provider-sdk/CONTRACT.md, "9. Errors"); this module is core's reading of Studio's error classes into a
+ * record, with Studio's own code vocabulary.
  *
  * Free of Node-only globals and of server-only imports, so every bundle that carries `./errors` can carry it.
  */
@@ -278,7 +278,7 @@ function ownData(object: object, key: PropertyKey): { readonly value: unknown } 
 }
 
 /**
- * The kind a provider package's thrown value raises as data (docs/providers/CONTRACT.md, clause E-9): the record the
+ * The kind a provider package's thrown value raises as data: the record the
  * SDK's `providerError` put under `PROVIDER_ERROR_KEY`, read from own data properties only, so no getter of the package
  * runs. The value must be an `Error`, the brand an own data property, and the record a plain object whose own keys,
  * symbols included, are among `kind`, `outcome`, `engineCode`, `sqlState`, `reasonCode` and `fixStatement`, each an

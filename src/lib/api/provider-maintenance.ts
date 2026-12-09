@@ -17,14 +17,14 @@ import type { MaintenanceRunRecord, MaintenanceSession } from "@/lib/provider-ho
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * MAINTENANCE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clause C-70).
+ * MAINTENANCE ON THE PROVIDER HOST CORE.
  *
  * `providerMaintenance` is the caller facade of the two maintenance routes, `POST /api/db/maintenance` and
  * `POST /api/db/maintenance/preview`. Each run and preview is one host core maintenance call on the session of the
  * target the route hands it (`MaintenanceTarget` in src/lib/api/session-target.ts), a provider package's, under the
  * target's environment, counted on the target's entry
  * while it runs (`markedCall`), with the session's maintenance the target reads when the call is made: the maintenance
- * its open narrowed (clause C-68). The core is the one the process's composition root
+ * its open narrowed. The core is the one the process's composition root
  * installed, read before anything else, so a call made before the install fails by name and reaches no provider. It
  * builds a fresh request for each call, `target` and `container` present only when given and a copy of the path, so
  * the core freezes nothing a caller holds.
@@ -36,7 +36,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  *
  * Answers. A run answers how it ended, since the route writes its audit row and its query event by that and only the
  * facade knows whether the provider was called: answered with the provider's own result by reference, which the host
- * core read with the SDK's `checkMaintenanceRunAnswer` (clause C-112); not-sent, the host refused before the call, with
+ * core read with the SDK's `checkMaintenanceRunAnswer`; not-sent, the host refused before the call, with
  * the accessor's error (`QueryCancelledError` or `StudioTimeoutRefusal`, outcome not-sent, or a defect of Studio's
  * bridge), or raised before it, with its own error (a core the process never installed, or a refusal of the session's
  * maintenance); or stopped, the caller left or the deadline passed while the provider ran, with the accessor's error,
@@ -44,7 +44,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * Studio's bridge, as a provider's error is, and the route audits it as a run that failed. A preview answers the
  * provider's own preview by reference, read with `checkMaintenancePreviewAnswer`, and throws every refusal and stop as
  * the accessor's error, as a tree read does. A run's failure after the call and a preview's every failure pass through
- * the request's `PackageAnswers` (./package-errors, clause C-112), the record of the engine's failures the route handed
+ * the request's `PackageAnswers` (./package-errors), the record of the engine's failures the route handed
  * it, which answers each as `packageFailureAnswer` does: Studio's own error passes
  * as the same object, by run and by preview, so each route keeps its own mapping of it, and a provider package's
  * failure is logged once and answered by the record's grant, a run whose answer the core refused as the package's

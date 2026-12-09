@@ -1,12 +1,12 @@
 /**
  * Studio's grant of each policy, MCP, connection, agent mode and SQL text claim an engine declaration requests, its
- * agent overlay's claim that its catalog read is a command among them (docs/providers/CONTRACT.md, clauses M-54, M-82
- * and M-83): the one module that reads a request and Studio's review of each claim for each engine, and the module
+ * agent overlay's claim that its catalog read is a command among them:
+ * the one module that reads a request and Studio's review of each claim for each engine, and the module
  * every gate reads in their place.
  *
- * A claim is a request, never a fact Studio believes as declared (clause M-52). So each claim is granted as the more
- * restrictive of the engine's request and the row of Studio's record, and at the claim's restrictive value (clause
- * M-53) where the record holds no row, one rule per claim shape. A policy or MCP claim a declaration leaves out is
+ * A claim is a request, never a fact Studio believes as declared. So each claim is granted as the more
+ * restrictive of the engine's request and the row of Studio's record, and at the claim's restrictive value
+ * where the record holds no row, one rule per claim shape. A policy or MCP claim a declaration leaves out is
  * requested at its absent reading, composed by the claim projection (`projectClaimRequests` in
  * ./engine-catalog/projection): its restrictive value, false for `singleWriterFile`, and null for the denied file
  * access refusal and the masking exemption, so this module never reads a claim left out:
@@ -17,7 +17,7 @@
  * - `exposable` and `statementRead`, restrictive when false: true only where the request and the row both are. An
  *   engine read as requiring an agent credential whose granted seed agent credential is null, or whose granted agent
  *   credential form is `none`, which refuses every agent acquisition, is closed to MCP whatever its exposure request
- *   and row (clause M-55).
+ *   and row.
  * - `deniedFileAccessRefusal`, restrictive as a refusal: a request that refuses keeps its own sentence, a request of
  *   null, which a declaration that leaves the refusal out requests, takes the row's refusal, and takes
  *   `UNGRANTED_DENIED_FILE_ACCESS_SENTENCE`, core's own, where no row exists.
@@ -111,13 +111,13 @@
  *
  * Studio's review of each policy, MCP and connection claim, of the agent mode claims `agent.statementLanguage` and
  * `facets.agentReadings`, of the agent overlay's claim and of the SQL text claims for an engine is the engine's row of
- * the grant register, `@libredb/grant-register` (clause M-54): one call, `grantEngineClaims`, grants every claim of
+ * the grant register, `@libredb/grant-register`: one call, `grantEngineClaims`, grants every claim of
  * one engine against its row, or at each claim's restrictive value where no row exists. An engine's SQL text request
  * and language data request are its admitted declaration's, with the digests of its grammar and of its statement
  * language data computed on the server by the server catalog's composer, so no module the browser loads hashes either,
  * its SQL text request being the restrictive one, with no digest, where it states no SQL text. A row's review
- * notes say why it holds its value. The rows are hand-reviewed data, never a projection of the declarations (clauses
- * M-52, M-53 and M-83). A register its schema or its code rules refuse fails this module's load, in the browser as on
+ * notes say why it holds its value. The rows are hand-reviewed data, never a projection of the declarations.
+ * A register its schema or its code rules refuse fails this module's load, in the browser as on
  * the server. Studio's review of whether an engine's connections serve one session and whether agent mode executes
  * statements on it, two host facts no declaration requests, is the same row's `servesOneSession` and
  * `agentExecution`, which each engine's grants carry; no claim is granted from them. tests/unit/db/claim-record-readers.test.ts holds
@@ -127,7 +127,7 @@
  * named `catalogReadCommandShaped`.
  *
  * A built provider's own declaration of its write reach, its file-access posture, a single-writer file, its agent
- * credential form, its masking exemption or its catalog sessions reaches no gate (clause M-57): each gate reads the
+ * credential form, its masking exemption or its catalog sessions reaches no gate: each gate reads the
  * grant of the connection's engine record, `EngineRecord["grants"]` in ./server-catalog, which this module's
  * `grantEngineClaims` answers.
  *

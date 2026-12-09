@@ -165,8 +165,8 @@ export async function editorCancelTargets(
 }
 
 /**
- * The tree target of `connection`'s metadata session of `engine`, for any record the server serves
- * (docs/providers/CONTRACT.md, clause C-66): the entry `getOrCreateMetadataSession` answers (src/lib/db/factory.ts), opened under the
+ * The tree target of `connection`'s metadata session of `engine`, for any record the server serves:
+ * the entry `getOrCreateMetadataSession` answers (src/lib/db/factory.ts), opened under the
  * session's editor posture, with the session's owner (`entryTreeTarget` in ./session-target): a provider package's
  * session with its declared environment, the connection's own statement timeout and each read counted on the entry. The six tree
  * routes read the object tree on it (`handleObjectRequest` in ./object-route), so a tree read never waits for the
@@ -190,8 +190,8 @@ export async function metadataTreeTarget(
 }
 
 /**
- * The read-only statement session of `connection`'s engine `engine`, a provider package's (docs/providers/CONTRACT.md,
- * clauses C-78 and C-109): the entry `getOrCreateReadOnlyStatementSession` answers (src/lib/db/factory.ts), opened
+ * The read-only statement session of `connection`'s engine `engine`, a provider package's:
+ * the entry `getOrCreateReadOnlyStatementSession` answers (src/lib/db/factory.ts), opened
  * through the package under the read-only statement policy and the session's editor posture, with the session's
  * owner, refused by name before any open for every engine the factory opens none
  * for. It answers the read-only execute's target of that session (`entryReadOnlyTarget` in ./session-target), with
@@ -227,14 +227,14 @@ export async function readOnlyStatementSession(
 }
 
 /**
- * The read-only metadata session of `connection`'s engine `engine`, a provider package's (docs/providers/CONTRACT.md,
- * clauses C-66 and C-109): the entry `getOrCreateReadOnlyMetadataSession` answers (src/lib/db/factory.ts), opened
+ * The read-only metadata session of `connection`'s engine `engine`, a provider package's:
+ * the entry `getOrCreateReadOnlyMetadataSession` answers (src/lib/db/factory.ts), opened
  * through the package under the read-only policy that does not send the model's statements and the session's editor
  * posture, with the session's owner, as the seed's agent credential where the
  * connection states one, refused by name before any open where the factory opens none. It answers the tree target
  * (`entryTreeTarget` in ./session-target), the monitoring target (`entryMonitoringTarget`) and the composed statements
  * target (`entryComposedStatementsTarget`, under core's scrub of every secret of the connection) of that one entry, so
- * agent mode's grounding walk, its curated readings and its composed statistics statements (clause M-69), and MCP's
+ * agent mode's grounding walk, its curated readings and its composed statistics statements, and MCP's
  * `inspect_schema` (`metadataTarget` in src/lib/mcp/context.ts), read a package engine on one session opened once,
  * never on the editor's, on a connection of either session capacity class. `wait` is a caller's own wait for the open,
  * handed to the factory as it is.
@@ -279,7 +279,7 @@ function fieldNotOffered(engine: EngineRecord, field: EditorField): FacetNotOffe
 
 /**
  * The not-sent refusal of an editor statement on an engine whose record does not offer one, facet `console`, operation
- * `editorStatement`: its package's execute serves only the read-only statement session (clause C-118). Only a provider
+ * `editorStatement`: its package's execute serves only the read-only statement session. Only a provider
  * package's record withholds the offer, so the refusal names no provider type.
  */
 function editorStatementNotOffered(): FacetNotOfferedError {
@@ -295,21 +295,21 @@ function editorStatementNotOffered(): FacetNotOfferedError {
 
 /**
  * Refuses an editor statement on an engine whose record does not offer one (`offers.editorStatements`), its package's
- * execute serving only the read-only statement session (clause C-118), first, before any field is read; then the first
+ * execute serving only the read-only statement session, first, before any field is read; then the first
  * request field of an editor statement that `engine`'s record does not offer, by name; each before the confirmation
  * gate and any open. The fields are a plan (`explain`), whose statement the engine's declared plan builds or asks by
- * request in the format the record's console target supports, the one a package's record offers (docs/providers/CONTRACT.md, clause M-48); a key-space
+ * request in the format the record's console target supports, the one a package's record offers; a key-space
  * `database`, which a package engine's record offers where its walk names a numbered database and its grant opens no
  * local file (`EngineOffers.database`); a server-level `catalog`, which only a connection that serves catalog sessions
  * takes, refused on every other by `assertCatalogServed`'s `DatabaseConfigError` (src/lib/db/catalog-scope.ts); and an
  * unbounded page (`options.unlimited`), which Studio writes where the record
- * states `paging` (docs/providers/CONTRACT.md, clause S-25), since a session that writes its own page is sent a
- * bounded one (clause C-16). Each refusal is `FacetNotOfferedError` of facet `console`, its operation `editorStatement` or the field's name,
+ * states `paging`, since a session that writes its own page is sent a
+ * bounded one. Each refusal is `FacetNotOfferedError` of facet `console`, its operation `editorStatement` or the field's name,
  * outcome not-sent. The query, multi-query and transaction routes read it after every malformed field's 400: the
  * caller reads `explain` and `database`, and a `catalog` is read here first, so a malformed one answers its 400 before
  * any field is refused. Every editor execute path reads it, the query, multi-query, transaction and profile routes and
- * the VS Code backend's query run, so each refuses an engine whose record offers no editor statement alike (clause
- * C-107); the profile route reads it after the record's column profile offer, asking no plan, database or unbounded
+ * the VS Code backend's query run, so each refuses an engine whose record offers no editor statement alike;
+ * the profile route reads it after the record's column profile offer, asking no plan, database or unbounded
  * page.
  *
  * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record offers editor statements, and,
@@ -338,8 +338,8 @@ export function assertEditorFieldsOffered(
 }
 
 /**
- * The monitoring target of `connection`'s metadata session of `engine`, for any record the server serves
- * (docs/providers/CONTRACT.md, clause C-66): the entry `getOrCreateMetadataSession` answers (src/lib/db/factory.ts),
+ * The monitoring target of `connection`'s metadata session of `engine`, for any record the server serves:
+ * the entry `getOrCreateMetadataSession` answers (src/lib/db/factory.ts),
  * opened under the session's editor posture, with the session's owner (`entryMonitoringTarget` in ./session-target): a
  * provider package's session with its declared environment, the connection's own statement
  * timeout and each read counted on the entry. The monitoring and health routes read on it, so neither waits for the
@@ -407,7 +407,7 @@ export async function editorMaintenanceOpening(
 }
 
 /**
- * The maintenance opening of `connection`'s metadata session of `engine` (docs/providers/CONTRACT.md, clause C-66), for
+ * The maintenance opening of `connection`'s metadata session of `engine`, for
  * any record the server serves: the entry `getOrCreateMetadataSession` answers, opened under the session's editor
  * posture, with the session's owner (`maintenanceOpening`). A kill runs on it,
  * so a kill never waits for a connection the editor's statements hold, except on a connection that serves one session.

@@ -1,6 +1,6 @@
 /**
- * The host's monitoring calls and its health call (docs/providers/CONTRACT.md, clauses C-73, C-72, C-17, C-27 and
- * C-28), part of the provider host core.
+ * The host's monitoring calls and its health call,
+ * part of the provider host core.
  *
  * `panelCall` makes one `monitoring.panel` call on a session and `poolStatsCall` one `monitoring.poolStats` call, and
  * each answers a record of how it ended. Each is checked before it is made: `checkCallStart` refuses a call whose
@@ -11,17 +11,17 @@
  * both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with the SDK's check of
- * its call (clause C-112), whichever package's session answered it: `checkPanelAnswer` against the
+ * its call, whichever package's session answered it: `checkPanelAnswer` against the
  * form of the panel its request names, `checkPoolStatsAnswer` and `checkHealthAnswer`. One outside the SDK's types is
  * refused as a record, `called` true, each refusal naming its call's rule and its pointer, never a value. Past the
  * check the answer is the session's own, by reference, typed as the check answers it, and the caller reads the member
- * its request names (clause C-74) and checks nothing of its own; it is read by reference under operator trust, as the
+ * its request names and checks nothing of its own; it is read by reference under operator trust, as the
  * tree call reads its answer. A wait the signal ends answers a stop, the signal's reason by reference, and `settled`, which resolves once the call
  * the host stopped waiting for has settled either way; a failure after the stop reaches `ports.late` once and a later
  * answer is dropped, so no promise the host stopped waiting for is left without a handler. A provider's error passes
  * by reference.
  *
- * `healthCall` makes one `health` call on a session, the mandatory call every session answers (clause C-72), so it is
+ * `healthCall` makes one `health` call on a session, the mandatory call every session answers, so it is
  * checked only by `checkCallStart`: it reads no facet and has no request. Its context is frozen, it is waited for as
  * the monitoring calls are, and it answers the session's health, read with `checkHealthAnswer`, by reference, a refusal
  * of it, a stop with its reason and `settled`, or a provider's error by reference, a later failure reaching
@@ -76,7 +76,7 @@ export interface MonitoringSession {
 
 /**
  * One session as the host core calls its health: its health function with the handle already bound. Required, since
- * every session answers `health` (clause C-72).
+ * every session answers `health`.
  */
 export interface HealthSession {
   health(ctx: CallContext): Promise<HealthInfo>;

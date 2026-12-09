@@ -10,7 +10,7 @@ import type { ObjectsSession, SourceRecord } from "@/lib/provider-host/core/obje
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * THE OBJECT SOURCE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-115, C-111 and M-89).
+ * THE OBJECT SOURCE ON THE PROVIDER HOST CORE.
  *
  * `objectSource` is the caller facade of the object source read: the source route (`POST /api/db/objects/source`)
  * reads one object's source document through it. Each read is one host core source call on the session of the target

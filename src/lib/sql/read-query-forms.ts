@@ -13,8 +13,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * without `ANALYZE`), and how the engine's own SQL pages a result. The fence is one rule for every engine, so a
  * refusal that listed its whole set would offer `TABLE` on an engine that has no such statement; the refusal reads the
  * engine's forms instead (`src/lib/mcp/tools/read-query-limits.ts`). Every engine's record carries its forms
- * (`EngineRecord.readQueryForms`), composed from its package's declaration (`composeReadQueryForms`,
- * docs/providers/CONTRACT.md, clause S-27).
+ * (`EngineRecord.readQueryForms`), composed from its package's declaration (`composeReadQueryForms`).
  *
  * Each engine's forms were measured from 2026-10-27 to 2026-11-02 by running each form, most of them through the agent
  * read-only path, and they differ widely: one engine refuses `TABLE`, another runs all four, another has no `EXPLAIN`,

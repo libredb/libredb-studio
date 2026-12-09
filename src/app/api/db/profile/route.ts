@@ -33,7 +33,7 @@ import { renderValue } from "@/lib/export/csv";
 import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run";
 
 /*
- * THE DATA PROFILE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clause C-86).
+ * THE DATA PROFILE ON THE PROVIDER HOST CORE.
  *
  * Every engine is served through one open, one gate and one set of reads. The route opens the editor's console target
  * of the connection's record (`editorTarget` in src/lib/api/editor-provider.ts), within the connect budget the record
@@ -53,8 +53,8 @@ import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run"
  * and takes the total from the second.
  *
  * The connection resolves for any engine the server serves (`resolveServedConnection`). An engine whose record offers
- * no column profile is refused by name before the open, outcome not-sent, 400 `FACET_NOT_OFFERED`
- * (docs/providers/CONTRACT.md, clause C-107), and so is a catalog on a connection that serves no catalog session
+ * no column profile is refused by name before the open, outcome not-sent, 400 `FACET_NOT_OFFERED`,
+ * and so is a catalog on a connection that serves no catalog session
  * (`assertEditorFieldsOffered`); on one that does, the profile reads in that catalog's session (`editorTarget`). Every failure of the open and of each read is the request's one answer of the engine's
  * failures (`packageAnswers` in src/lib/api/package-errors.ts): Studio's own as themselves, a
  * provider package's in the words its register row grants, logged once, so a kind that ends the profile answers its own

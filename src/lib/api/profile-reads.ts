@@ -8,10 +8,10 @@ import { hostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 
 /*
- * THE DATA PROFILE'S READS ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clause C-86).
+ * THE DATA PROFILE'S READS ON THE PROVIDER HOST CORE.
  *
  * `openProfileReads` is the caller facade of `POST /api/db/profile` (src/app/api/db/profile/route.ts): every read the
- * route sends is one host core execute (clause C-48) on the editor's console target the route opened, so the route
+ * route sends is one host core execute on the editor's console target the route opened, so the route
  * calls no provider statement member and forks on no form. A read the route composes, the row count, a column's
  * measures and its null count, runs as the target's composed read
  * (`ConsoleTarget.composedRead`), so it reaches the engine exactly as written, with every row as its page: a provider
@@ -22,15 +22,15 @@ import type { QueryResult } from "@/lib/types";
  * paging and the page otherwise, one row past it either way; at most the page's rows are answered.
  *
  * The process's host core is read and the views built when the reads are opened, synchronously, so a profile run before
- * the install throws `HostCoreBootOrderError` before any read and outside every measure's refusal (clause C-52). Each
+ * the install throws `HostCoreBootOrderError` before any read and outside every measure's refusal. Each
  * read builds its request and its context fresh when it starts: its own deadline, the target's statement timeout plus
  * the host's slack from that read's start read off `now` (`executeDeadlineFor`), a signal that aborts at it or when the
  * request leaves, and the target's environment and socket egress service. Each read is counted on the target's entry
  * while it runs (`markedCall`), until the call a stop answered has settled.
- * The host pumps the first result within its 32 MiB page (clause C-53): a row larger than one page is refused
+ * The host pumps the first result within its 32 MiB page: a row larger than one page is refused
  * `StudioByteBudgetRefusal` with the page's sentence, a provider package's page the host cut by bytes is refused in the
  * profile's sentence, never answered short, and an answer over 1 MiB waits for the core's large-page slot within the
- * read's deadline. A page record is released in a `finally` (clause C-51).
+ * read's deadline. A page record is released in a `finally`.
  *
  * A read that answers no page answers the accessor's class (src/lib/provider-host/access.ts): `QueryCancelledError`
  * when the request left, `StudioTimeoutRefusal` with the editor statement's sentence when its deadline ended it, each

@@ -13,8 +13,8 @@
  * is keyed by an engine. On the server the caller hands the connection's engine record (`servedEngineRecord`), a provider
  * package's engine record; the browser reads the engine's entry in its engine catalog (`servedEngine` in
  * src/lib/catalog/client-catalog.ts), which carries the grants the posture reads. The statement language an engine
- * speaks is Studio's grant of the claim its declaration requests, `grants.statementLanguage`
- * (docs/providers/CONTRACT.md, clause M-83), read through `grantedAgentStatementLanguage` of `languages/client.ts`;
+ * speaks is Studio's grant of the claim its declaration requests, `grants.statementLanguage`,
+ * read through `grantedAgentStatementLanguage` of `languages/client.ts`;
  * Studio's review of it is the `statementLanguage` member of the engine's row in the grant register.
  *
  * Every reader here that resolves a language is handed the registry of client facets it reads

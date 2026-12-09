@@ -1,5 +1,5 @@
 /**
- * Every engine's migration DDL row (docs/providers/CONTRACT.md, clause M-80), composed from the migration DDL its
+ * Every engine's migration DDL row, composed from the migration DDL its
  * catalog entry states and Studio's shared migration DDL functions, `MIGRATION_DDL_FUNCTIONS`, which bind each function
  * name a declaration gives to the function Studio's own source holds for that slot, for every engine alike.
  *
@@ -8,7 +8,7 @@
  *
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
  * composes the entry's declared migration DDL once per entry under the engine's id: an entry names only Studio's shared
- * functions or states declined changes (docs/providers/CONTRACT.md, clause S-19), or at `columnDef` and `modifyColumn`
+ * functions or states declined changes, or at `columnDef` and `modifyColumn`
  * the data Studio writes the statement from (./column-statements). A package's engine may also name a function of its
  * own at the column and drop slots of the SDK's `PACKAGE_MIGRATION_DDL_SLOTS`; such an engine's migration is written by
  * Studio's server, which composes its row handed the package's functions (`PackageMigrationDdlFunctions`,
@@ -98,8 +98,8 @@ function frozenSlots<T extends object>(table: T): T {
  * binds with no engine, at its own slot alone, so a drop writer is never run as a create writer.
  * tests/unit/db/migration-ddl/compose.test.ts holds the table to the SDK's vocabulary.
  *
- * A migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound here
- * (clause S-19): a package's engine names shared functions, states a declined change, or at `columnDef` and
+ * A migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound
+ * here: a package's engine names shared functions, states a declined change, or at `columnDef` and
  * `modifyColumn` the data a column statement is written from, and a name this table does not hold is refused when the
  * row is composed. A package's own function at a slot of `PACKAGE_MIGRATION_DDL_SLOTS` is bound only on Studio's
  * server, handed to `composeMigrationDdl` (src/lib/provider-host/server-sql-writing.ts).
@@ -136,7 +136,7 @@ function filled<S extends MigrationDeclineSlot>(
 }
 
 /**
- * The writer of a declined change at each slot that takes one (docs/providers/CONTRACT.md, clause S-19): its line in
+ * The writer of a declined change at each slot that takes one: its line in
  * the statement's place, after the statement at a CREATE TABLE key, as the one line of a column change, and each fill
  * replaced by the value `MIGRATION_DECLINE_FILLS` names for the slot. A slot the SDK adds does not compile until it has
  * a writer here.
@@ -288,7 +288,7 @@ const COMPOSED_MIGRATION_DDL = new WeakMap<object, Map<string, MigrationDdlSpec>
  * `engine`'s migration DDL row: null where its catalog entry states none, and otherwise its row composed by
  * `composeMigrationDdl` from its entry under its id and Studio's shared migration DDL functions, once per entry. A
  * package's entry names Studio's shared functions, states
- * declined changes (docs/providers/CONTRACT.md, clause S-19) or states the data its column statements are written from,
+ * declined changes or states the data its column statements are written from,
  * so it composes with no package code, but where it names a function of its own (`migrationWrittenOnServer`), whose
  * migration Studio's server writes and which this refuses by name, as any name it holds no function for.
  *

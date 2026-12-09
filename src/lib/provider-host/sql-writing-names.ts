@@ -1,5 +1,5 @@
 /**
- * The SQL writing names a package's engine may state (docs/providers/CONTRACT.md, clause S-16): at each function slot
+ * The SQL writing names a package's engine may state: at each function slot
  * of `sqlWriting`, only a name of Studio's shared SQL writing functions at that slot, the SDK's
  * `SHARED_SQL_WRITING_FUNCTIONS`, or null; but at the slots of the SDK's `PACKAGE_SQL_WRITING_SLOTS`, where any name that
  * is no shared one is the package's own function, which the function table's slots read (`readFunctionSlots`), the

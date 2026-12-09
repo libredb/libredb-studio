@@ -1,47 +1,46 @@
 /**
- * The open of a session on an admitted provider package (docs/providers/CONTRACT.md, clauses C-109 and C-111), part of
+ * The open of a session on an admitted provider package, part of
  * the provider host core.
  *
  * `openContractSession` calls a package's `open` with the context core built and answers a record of how it ended, in
  * this order:
  * 1. `checkCallStart` refuses an open whose deadline passed or whose signal aborted, `called` false, and the package is
- *    never called (clause C-27).
- * 2. The context is frozen in place (`freezeContext`, clause C-11), so the caller builds it fresh for each open.
+ *    never called.
+ * 2. The context is frozen in place (`freezeContext`), so the caller builds it fresh for each open.
  * 3. The open is waited for with `awaitWithin` until the context's signal. A wait the signal ends answers a stop with the
  *    signal's reason by reference and `settled`. An open that answers after the stop is never admitted: its handle, when
- *    it has one, is closed once under a cleanup context of its own (clause C-47), and a failure of that close, or of
+ *    it has one, is closed once under a cleanup context of its own, and a failure of that close, or of
  *    the open itself after the stop, reaches the caller's `late` port.
  * 4. The answer is read by own data property, never through a getter: an answer that is no plain record, or holds no own
- *    data `handle`, throws a `TypeError` naming the package's defect, and the call fails alone (clause C-31). An answer
+ *    data `handle`, throws a `TypeError` naming the package's defect, and the call fails alone. An answer
  *    with a handle whose `serverVersion` or `engineUser` is present and no text throws the same way, once its handle is
  *    closed.
  * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`), the engine's maintenance
  *    (`sessionMaintenance`) and the engine's explain formats (`sessionExplainFormat`): a refusal closes the handle under a cleanup context and answers `called` true with the
- *    refusals (clause C-10), before its cautions are read, so a refused refinement is the first refusal, as `serve`
+ *    refusals, before its cautions are read, so a refused refinement is the first refusal, as `serve`
  *    answers it.
  * 6. The cautions it answered, where it answered any, are read by own data property, an own `undefined` read as
  *    absent and an accessor refused at `/cautions`, and checked against the cautions the engine's declaration states
- *    (`checkOpenCautions`, clause C-120). The record carries the check, named cautions or refusals: a refused list
+ *    (`checkOpenCautions`). The record carries the check, named cautions or refusals: a refused list
  *    never refuses the open, since only Test Connection reads it and answers it with Studio's caution that a check did
  *    not finish.
  * 7. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
- *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source`,
+ *    `readOnly` and `sendsStatements`. A session that offers `objects.tree`, `objects.source`,
  *    `objects.keyScan` or `objects.edit` states the object model the engine's admitted declaration states, by
- *    reference, which the host core holds every tree, source, key scan and edit call to (clauses M-89, C-115 and
- *    C-117); one that offers none of them states none, since nothing reads it. A session opened under a `readOnly`
+ *    reference, which the host core holds every tree, source, key scan and edit call to;
+ *    one that offers none of them states none, since nothing reads it. A session opened under a `readOnly`
  *    policy that offers `objects.tree`, on an engine whose object model states an agent walk scope of `none`, withholds
- *    its inventory (`withholdsInventory`), and the host core refuses a tree answer of it that lists or counts an entry
- *    (clause C-62). A read-only
- *    statement session states the metadata-only operations the declaration states, by reference, which the host core
- *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
+ *    its inventory (`withholdsInventory`), and the host core refuses a tree answer of it that lists or counts an entry.
+ *    A read-only statement session states the metadata-only operations the declaration states, by reference, which
+ *    the host core holds every read-only execute answer to; any other session, and one whose declaration states none,
  *    states none. A session whose refinement states that its statements run on the host's own thread
  *    (`runsStatements`) states `runsStatementsOnHostThread`, and no other session does. A session whose refinement states
  *    an explain format (`explain`) states it as `explainFormat`, read against the formats its engine declares
  *    (`sessionExplainFormat`, refused at step 5 as `refinement-widens` for one it does not), null where it withdraws
  *    Explain, and no other session states one.
  *
- * `teardownContractSession` tears a session down under the teardown's deadlines (clause C-45): its close under a cleanup
+ * `teardownContractSession` tears a session down under the teardown's deadlines: its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
  * session holds no transaction the host reads. The provider factory (src/lib/db/factory.ts) tears its cached sessions
  * down with it, and Test Connection its one session.
@@ -148,7 +147,7 @@ export interface DeclaredSession {
   readonly objectModel?: ComposedObjectModel;
   /** The engine's metadata-only operations (`safeguards.metadataOnly`), absent where its declaration states null. */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
-  /** The engine's declared cautions (`cautions`, clause M-93), absent where its declaration states none. */
+  /** The engine's declared cautions (`cautions`), absent where its declaration states none. */
   readonly cautions?: readonly Caution[];
   /**
    * The curated readings the engine's register row grants it (`statementLanguageData.agent.readings`, composed in
@@ -171,7 +170,7 @@ export interface OpenedRecord {
   readonly engineUser?: string;
   /**
    * The cautions the open answered, checked against the engine's declared ones (`checkOpenCautions`): named, or the
-   * refusals; absent where the open answered none. Only Test Connection reads them (clause C-120).
+   * refusals; absent where the open answered none. Only Test Connection reads them.
    */
   readonly cautions?: OpenCautionsCheck;
 }
@@ -359,7 +358,7 @@ function bindSession(
 const CLOSE_CUT = `The provider package's close of a session Studio did not admit did not answer within ${CLEANUP_DEADLINE_MS} ms.`;
 
 /**
- * Closes `handle`, which Studio does not admit, once, under a cleanup context of its own (clause C-47) with the open's
+ * Closes `handle`, which Studio does not admit, once, under a cleanup context of its own with the open's
  * environment, socket egress service and Studio version, waited for at most that context's deadline; answers once it settled or was cut, and never rejects. A close that fails reaches
  * `late` with its error by reference, and one the deadline cut with Studio's sentence.
  */

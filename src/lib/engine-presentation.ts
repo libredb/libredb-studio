@@ -4,7 +4,7 @@
  * then draw the engine `engineOf` answers through `enginePresentation`.
  *
  * The label is always the engine declaration's display name (`client.displayName`). A served engine draws the icon and
- * colour its declaration's presentation states (docs/providers/CONTRACT.md, clauses M-92 and C-119), each part on its
+ * colour its declaration's presentation states, each part on its
  * own: the declared shapes drawn by Studio (`declaredIconComponent` in src/components/icons/declared-icon.tsx) and the
  * declared identity colour's class (`IDENTITY_COLOR_CLASSES`), else the one neutral icon and colour below.
  * `presentationOf` holds the rule for a surface that draws an engine from its parts, the login showcase.

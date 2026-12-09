@@ -25,7 +25,7 @@ export class DatabaseError extends Error {
   declare sqlstate?: string;
 
   /**
-   * The engine's own code a provider package's raised kind carried (docs/providers/CONTRACT.md, clause E-9), set only by
+   * The engine's own code a provider package's raised kind carried, set only by
    * `packageFailureAnswer` (src/lib/api/package-errors.ts) where the engine's register row grants the package's words
    * and the code holds no form of the connection's credential. An own field only when set, as `sqlstate` is. The error
    * record carries it (`errorRecord` in ./operations/provider-text); no route body does.
@@ -126,7 +126,7 @@ export class UnknownProviderError extends DatabaseConfigError {
 
 /**
  * A connection whose `type` is an engine only a provider package serves, and every package naming it in the providers
- * lock was refused when the server started (docs/providers/CONTRACT.md, clause C-107). Raised before any provider is
+ * lock was refused when the server started. Raised before any provider is
  * built, any SSH tunnel opened or any per-engine table read, and answered 503 `PROVIDER_UNAVAILABLE` with its sentence,
  * which names the refusal codes and never the package: the server's log names the package. A `DatabaseConfigError`, as
  * `UnknownProviderError` is, so every classification of a configuration error still holds; its `provider` is undefined
@@ -149,7 +149,7 @@ export class ProviderUnavailableError extends DatabaseConfigError {
 /**
  * A member of the published library's session-backed provider that the package's declaration does not back,
  * `getLabels` of an engine that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
- * an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no request answers it.
+ * an engine or refuses it by its record's offer, so no request answers it.
  * Answered 501 `PACKAGE_ENGINE_UNSUPPORTED` with its sentence. A `DatabaseError` and not a `DatabaseConfigError`: no
  * setting of the connection is wrong, as `FacetNotOfferedError` reasons.
  */
@@ -168,14 +168,14 @@ export class PackageEngineUnsupportedError extends DatabaseError {
 /**
  * A facet a request can name a member of: a maintenance operation of an engine's record (its `maintenance` list), or a
  * call group of the provider contract a provider package's session does not offer (`console`, `objects`, `monitoring`), whose member
- * is the call or the request field (docs/providers/CONTRACT.md, clause C-51).
+ * is the call or the request field.
  */
 export type DeclaredFacet = "maintenance" | "console" | "objects" | "monitoring";
 
 /**
  * A request names a member of a facet the connection's engine does not offer: before any session opens, an operation its
  * record's maintenance list does not list, or, after the open, one the session's server does not accept; or,
- * before a call is made, a call or a request field a provider package's session does not offer (clause C-51).
+ * before a call is made, a call or a request field a provider package's session does not offer.
  * Answered 400 `FACET_NOT_OFFERED` with its sentence, which names the member. A `DatabaseError` and not a
  * `DatabaseConfigError`: no setting of the connection is wrong, so a configuration error's remedy does not apply.
  * `provider` is the engine's id where the caller holds one, and undefined where it does not.
@@ -222,7 +222,7 @@ export class ConnectionError extends DatabaseError {
  * `TRANSACTION_LOST`, which the editor reads as the end of its transaction.
  *
  * `beforeSend: true` is the provider saying it found the session ended before it sent anything of the call, so the
- * error answers `outcome` `not-sent` (docs/providers/CONTRACT.md, E-5). Without it the outcome stays `unknown`, since
+ * error answers `outcome` `not-sent`. Without it the outcome stays `unknown`, since
  * a provider may raise this class for a session that ended while the call ran.
  */
 export class TransactionLostError extends ConnectionError {
@@ -327,7 +327,7 @@ export class OffsetUnsupportedError extends QueryError {
  * Studio's refusal of a non-zero offset it will not send: one a provider package's session does not honour, raised by
  * the accessor; and one asked of a statement the
  * host's page writer did not bound (`unwrittenOffsetRefusal` in ./host-paging), raised before the statement is sent. So
- * the first rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
+ * the first rows are never answered as the page the offset names. An
  * `OffsetUnsupportedError`, so a reader of an offset refusal sees it whoever raised it; its own class, so its error
  * record answers kind `studio-offset-refusal`, outcome `not-sent`, and MCP says it in Studio's words where it answers a
  * provider's behind a notice naming the provider. Its message is Studio's sentence and names no statement text. Its
@@ -345,7 +345,7 @@ export class StudioOffsetRefusal extends OffsetUnsupportedError {
 
 /**
  * Studio's refusal, before any call, of a tree request naming a container level or an object kind the connection's
- * object model does not state (docs/providers/CONTRACT.md, clause M-89). The host core answers such a request as a
+ * object model does not state. The host core answers such a request as a
  * refused record, and only the accessor (src/lib/provider-host/access.ts) constructs this class from it, so its error
  * record answers kind `studio-object-model-refusal`, outcome `not-sent`, and the agent and MCP say it in Studio's voice
  * rather than as the provider's. A `QueryError`, so the route answers 400 `QUERY_ERROR` as it answers a provider's

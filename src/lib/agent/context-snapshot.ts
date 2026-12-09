@@ -581,7 +581,7 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
  */
 async function readInventory(context: AgentToolContext): Promise<AgentContextCapture> {
   // The engine states that every open whose policy is read-only answers no container and no object (its object
-  // model's agent walk scope, docs/providers/CONTRACT.md clause C-121), so neither path is read: nothing is acquired,
+  // model's agent walk scope), so neither path is read: nothing is acquired,
   // sent, charged or audited, and the run is told so in Studio's words, which its language's ungrounded text follows.
   if (context.capabilities.agentWalkScope?.mode === "none") {
     return unavailable("CATALOG_READ_REFUSED", withheldInventorySentence(context.connection.type));

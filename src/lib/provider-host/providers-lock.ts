@@ -1,6 +1,6 @@
 /**
- * The lock reader: the one module that decides which packages of the providers directory pass their lock
- * (docs/providers/CONTRACT.md, clauses C-43 and C-91 to C-96). Only modules under `src/lib/provider-host/` import it,
+ * The lock reader: the one module that decides which packages of the providers directory pass their lock.
+ * Only modules under `src/lib/provider-host/` import it,
  * and the packed lock check (`scripts/check-lib-lock.ts`), which reads back in CI the lock the packed npm package's
  * command wrote (`tests/unit/lib/provider-host/providers-lock.test.ts` holds that); the lock command
  * (`scripts/providers-lock.ts`) writes a lock with the same artifact functions and never reads one through this module.
@@ -24,7 +24,7 @@
  *
  * `readBundledProvidersLock(directory)` reads the lock of Studio's bundled providers directory the same way, and also
  * refuses the whole lock as `bundled-lock-grant` by the JSON Pointer of the first entry's `grants`, in the lock's own
- * order, before any package is read: a bundled package's grants are its manifest's (clause M-84).
+ * order, before any package is read: a bundled package's grants are its manifest's.
  *
  * The answer is frozen and built from checked values; the order of the lock's entries changes nothing in it. The digest
  * is computed at every read, and nothing is kept between reads. Nothing here imports or runs a package's code.
@@ -83,7 +83,7 @@ export interface RefusedPackage {
   readonly version: string;
   /**
    * The engine ids its lock entry names, sorted, which the operator wrote and the lock's format checked: the engines
-   * the server answers as unavailable, naming this refusal's code (docs/providers/CONTRACT.md, clause C-107).
+   * the server answers as unavailable, naming this refusal's code.
    */
   readonly engines: readonly string[];
   readonly refusal: PackageRefusal;
@@ -200,7 +200,7 @@ export function readProvidersLock(directory: string, bundled: readonly BundledPa
  * The lock of Studio's bundled providers directory `directory` and each package it names, or the refusal of the whole
  * lock: `readProvidersLock(directory, [])`, which also refuses the whole lock as `bundled-lock-grant` at the first
  * entry, in the lock's own order, that holds `grants`, before any package is read, since a bundled package's grants are
- * its manifest's (clause M-84).
+ * its manifest's.
  */
 export function readBundledProvidersLock(directory: string): ProvidersLockRead {
   return readLock(directory, [], true);

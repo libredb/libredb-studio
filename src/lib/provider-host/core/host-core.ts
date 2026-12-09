@@ -1,5 +1,5 @@
 /**
- * The host core instance (docs/providers/CONTRACT.md, clauses C-52 and C-53), part of the provider host core.
+ * The host core instance, part of the provider host core.
  *
  * `createHostCore` answers what a composition root installs once per process (src/lib/provider-host/instance.ts): the
  * core's console calls, its tree, source, key scan and edit calls, its maintenance calls, its monitoring calls, its

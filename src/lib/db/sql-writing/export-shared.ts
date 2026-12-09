@@ -167,7 +167,7 @@ export function parseTypeCall(declared: string, open = "(", close = ")"): Parsed
 
 /**
  * `declared` with the engine's numeric wrapper taken off for as long as the wrapper matches and its capture is a
- * strictly shorter type (docs/providers/CONTRACT.md, clause S-15).
+ * strictly shorter type.
  *
  * A declaration may state any one-group pattern as its wrapper, so matching alone cannot end the loop: a capture as long
  * as the type (`^(.*)$`) would match its own capture forever, and an absent capture is no type at all. Either ends the

@@ -10,7 +10,7 @@ import type { KeyScanRecord, ObjectsSession } from "@/lib/provider-host/core/obj
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * THE KEY SCAN ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-117, C-111 and C-112).
+ * THE KEY SCAN ON THE PROVIDER HOST CORE.
  *
  * `keyScanPage` is the caller facade of a provider package's key scan: the key scan route (`POST /api/db/keys/scan`)
  * reads one page of a package engine's walk through it, on the source target of the record's editor session

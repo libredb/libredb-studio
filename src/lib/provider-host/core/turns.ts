@@ -1,5 +1,5 @@
 /**
- * A turn of the event loop before every pull (docs/providers/CONTRACT.md, clause C-49), part of the provider host core.
+ * A turn of the event loop before every pull, part of the provider host core.
  *
  * A source over rows already in memory answers each pull from the microtask queue, so a page pumped from it never
  * yields: the server's other requests, its timers and its I/O wait until the whole page is measured. `withTurns` wraps a

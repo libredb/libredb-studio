@@ -26,7 +26,7 @@ import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
 import type { QueryResult } from "@/lib/types";
 
 /*
- * THE EDITOR'S SCRIPT ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-83, C-84, C-53 and C-60).
+ * THE EDITOR'S SCRIPT ON THE PROVIDER HOST CORE.
  *
  * `openEditorScript` is the caller facade of a script of `POST /api/db/multi-query`: every unit of the script runs
  * through one host core console execute, one unit at a time, each on the unit form its console target states
@@ -43,7 +43,7 @@ import type { QueryResult } from "@/lib/types";
  * signal aborts first, and the target's declared environment.
  *
  * The host pumps each unit's first result within its 32 MiB page, waiting for the core's large-page slot when the page
- * needs more than one batch (clause C-53): the page is the host's measure and wait, never a cut. The unit's answer is
+ * needs more than one batch: the page is the host's measure and wait, never a cut. The unit's answer is
  * built by the caller's builder from the unit's result, every row, and the page
  * record is released once, in a `finally`, after the builder ran or threw. So a row larger than one page is the unit's
  * `StudioByteBudgetRefusal`, outcome unknown, and nothing is cut, as is a provider package's page the host cut by
@@ -64,12 +64,12 @@ import type { QueryResult } from "@/lib/types";
  *
  * The scope is the facade's: minted when the script opens, only where the target's session offers
  * `console.endScope`, sent with every unit, and ended once after the last unit the script ran, through
- * `endEditorScope` on the target under a cleanup context of its own (clause C-60): at once when that unit answered or
+ * `endEditorScope` on the target under a cleanup context of its own: at once when that unit answered or
  * failed, and, when Studio stopped waiting for it, once its call settled, in the background, its failure or stop logged
  * by kind and code (`lateScopeEnd`), the script answered with no `openTransaction`. A script none of whose units
  * reached its provider ends none.
  *
- * THE EDITOR'S SCRIPT INSIDE A TRANSACTION (clause C-84). `openTransactionScript` is the caller facade of a script of
+ * THE EDITOR'S SCRIPT INSIDE A TRANSACTION. `openTransactionScript` is the caller facade of a script of
  * `POST /api/db/transaction`: every unit runs through one host core console execute sent with `transaction`, one unit at
  * a time, each on the unit form its console target states (`ConsoleTarget.transactionScriptUnit` in ./session-target):
  * the provider package's session itself, whose unit's rows exist only in its page, so a page the host cut by bytes is
@@ -87,7 +87,7 @@ import type { QueryResult } from "@/lib/types";
  * `unanswered`, its state unknown, for a stop, in the editor's views, and for a refusal after the call, such as a row
  * larger than one page, each with `settled` for when the call itself has settled. Nothing is cancelled, so a stopped
  * unit goes on in the database, and its later failure is logged under the script's route by kind and code. The facade
- * reads no session state: the route reads the state after the script, C-58.
+ * reads no session state: the route reads the state after the script.
  */
 
 /** A script of execution units, split under its engine's grammar, and the request it runs for. */

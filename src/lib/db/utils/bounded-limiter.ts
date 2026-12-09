@@ -216,7 +216,7 @@ const CANCELLED_SENTENCE = "The query was cancelled.";
  *
  * A run's signal aborts at its deadline or at its cancel, whichever comes first. `POST /api/db/query` and
  * `POST /api/db/multi-query` cancel the run they bound when their request is aborted, through the host core's stopped
- * execute (docs/providers/CONTRACT.md, clause C-48); a run begun by any other caller and abandoned ends at its
+ * execute; a run begun by any other caller and abandoned ends at its
  * deadline.
  */
 export function createRunRegistry(): RunRegistry {

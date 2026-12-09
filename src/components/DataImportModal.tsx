@@ -239,7 +239,6 @@ export function offersNewTableImport(capabilities: ProviderCapabilities | undefi
  *
  * It names Studio's import as what has no target, not the engine as taking no data: it used to read "This connection
  * takes no imported data", which on one shipped engine contradicted an INSERT the same person had just run in the editor (D4).
- * `docs/providers/databend.md` section 9 quotes it.
  */
 export const IMPORT_NO_TARGET =
   "Studio's import has no target on this connection: it offers no existing table here to write into and cannot create one.";

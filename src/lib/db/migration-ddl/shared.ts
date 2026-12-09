@@ -17,7 +17,7 @@ export function commentName(name: string): string {
 const DECLINE_FILL = /\{([a-z][a-z0-9]*)\}/g;
 
 /**
- * A declined change's line (docs/providers/CONTRACT.md, clause S-19) with each fill replaced by its value in `values`,
+ * A declined change's line with each fill replaced by its value in `values`,
  * written through `commentName`, in one pass: a value holding a fill's own text, a `$&` or a brace is written as it is,
  * never read again as a fill or a replacement pattern.
  *

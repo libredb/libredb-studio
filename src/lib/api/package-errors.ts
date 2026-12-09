@@ -1,5 +1,5 @@
 /**
- * A provider package's own errors and warnings as Studio answers them (docs/providers/CONTRACT.md, clause C-112).
+ * A provider package's own errors and warnings as Studio answers them.
  *
  * One function, `packageFailureAnswer`, answers every failure of a provider package's call on every route, whatever its
  * record grants. A package's error is any value one of its calls rejects with that is not Studio's own `DatabaseError`:
@@ -7,13 +7,13 @@
  * errors a package is handed are a refusal of core's socket egress service and a refusal of the run's read allowance,
  * which the package may change in place, so each is answered from the host's record of what core raised
  * (`studioFailureAnswer`), never from the object as it stands.
- * A package raises a kind as data instead, the value the SDK's `providerError` returns
- * (docs/providers/CONTRACT.md, clause E-9), which `packageErrorKind` (src/lib/db/error-record.ts) reads and which is
+ * A package raises a kind as data instead, the value the SDK's `providerError` returns,
+ * which `packageErrorKind` (src/lib/db/error-record.ts) reads and which is
  * answered as a fresh error of the Studio class of that kind (`raisedKindAnswer`); any other value is of kind internal.
  * It is logged once under the route, its words through core's scrub of the connection, on both grants. An open that
  * fails sent no statement, so it is answered marked not-sent, as the error of the kind it raised or else as a
- * `ConnectionError`: in Studio's sentence naming its code where no register row grants the engine its own words
- * (docs/providers/CONTRACT.md, clause M-84), in the error's own words through core's scrub where one does, its record's
+ * `ConnectionError`: in Studio's sentence naming its code where no register row grants the engine its own words,
+ * in the error's own words through core's scrub where one does, its record's
  * `grants.ownWords` `"scrubbed"`, and in the package-defect words below for a refusal of what the package's open
  * answered. An execute that fails may have run, so it is answered in Studio's sentence where no row grants the words,
  * and through core's scrub where one does, as the error of the kind it raised or else as raised; a tree read, a source
@@ -219,7 +219,7 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
 /**
  * How the Studio class of each kind a provider package may raise (`PROVIDER_ERROR_KINDS`) is built from a message, on
  * the package's behalf, the one place core constructs a provider's class for a package: the SDK gives a package none of
- * Studio's classes, which are outside its closure, so it raises the kind as data (docs/providers/CONTRACT.md, clause E-9)
+ * Studio's classes, which are outside its closure, so it raises the kind as data
  * and this answers it as the class of Studio's errors that kind names. A switch over every kind, so a kind added to
  * `PROVIDER_ERROR_KINDS` fails typecheck here. `notSent` is the record's claim, which only `transaction-lost` reads, as
  * `beforeSend`: `refused-before-send` is not-sent by its class, and the SDK and `packageErrorKind` refuse the claim on
@@ -287,7 +287,7 @@ function kindErrorBuilder(
  * refusal states, which Test Connection draws to copy, left out where it holds a form of the credential
  * (`scrubProviderText`). Where not, its message is Studio's sentence naming the class's own code, and no code or
  * statement the package chose is carried. An open's answer is marked not-sent, as the host marks every failure of a
- * connect (clause E-5).
+ * connect.
  */
 function raisedKindAnswer(
   call: PackageCall,
@@ -482,7 +482,7 @@ export function packageFailureAnswer(
  * The answer of a provider package's failure of a statement it was sent on a read-only statement session of `engine`:
  * `packageFailureAnswer`'s answer of an execute, logged once there. A value raising a kind as data keeps the class of
  * that kind that answer built. Any other is a statement failure, a `QueryError`, so the agent's repair loop and
- * MCP's statement answers read one class, in the words the record grants (clause C-112): Studio's sentence naming its
+ * MCP's statement answers read one class, in the words the record grants: Studio's sentence naming its
  * code, the package-defect words, or the error's own message through core's scrub, and Studio's sentence naming its
  * code for a value that is no `Error` and has no words; its outcome is unknown, since the statement may have run.
  * Studio's own failure is answered as `packageFailureAnswer` answers it.

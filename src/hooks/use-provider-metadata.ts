@@ -15,8 +15,8 @@ export interface ProviderMetadata {
    * Optional because two producers do not supply it. `/api/db/provider-meta`
    * answers a provider package's
    * engine with its capabilities and object model, and labels only where its
-   * presentation declares them (docs/providers/CONTRACT.md, clauses C-107 and
-   * C-119). The embedded shell has no such
+   * presentation declares them.
+   * The embedded shell has no such
    * route: the host declares each connection's metadata, and
    * `WorkspaceConnection.labels` is optional there so a host that only knows the
    * capabilities need not restate fifteen strings (#427). Every consumer already

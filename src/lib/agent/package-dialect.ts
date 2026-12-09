@@ -1,6 +1,6 @@
 /**
- * A provider package engine's server dialect, composed from its record (docs/providers/CONTRACT.md, clauses M-32, M-67
- * and M-68): the members of the server facet of its SQL dialect that its admitted declaration states at
+ * A provider package engine's server dialect, composed from its record:
+ * the members of the server facet of its SQL dialect that its admitted declaration states at
  * `agent.overlay.dialect`, each a composition Studio reads.
  *
  * Server tier, read through `engineServerDialect` below, which every core reader of an engine's dialect calls,
@@ -9,7 +9,7 @@
  * one; any other engine has none and none of its functions is ever called. Each function member calls the package's function through Studio's one entry
  * (`callPackageFunction` in src/lib/provider-host/package-functions.ts), by the slot it fills, never by a name, and
  * answers what that entry answers: a composer is handed the selector and the literal writer the engine's SQL writing names
- * (`EngineRecord.sqlWriting`, `escapeLiteral`), by reference, which a dialect is stated only beside (clause M-68); the
+ * (`EngineRecord.sqlWriting`, `escapeLiteral`), by reference, which a dialect is stated only beside; the
  * schema fold, the retry's match and rewrite, the row mapper, the two shape tests and the statistics builder their own
  * arguments, the retry's match the refused read's message and its rewrite the refused statement, the row mapper's
  * answer Studio's frozen copy of the catalog rows; the capture builder the rows of

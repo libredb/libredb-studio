@@ -139,7 +139,7 @@ export interface ObjectTreeHandle {
   refresh(): void;
 }
 
-/** What the deferred panel says under a connection held for billed compute; `docs/providers/databend.md` 4.4 quotes it. */
+/** What the deferred panel says under a connection held for billed compute. */
 export const BILLED_COMPUTE_HOLD =
   "Studio opened this connection without reading it, because any request to it can resume compute that is billed while it runs. The editor is ready to use.";
 

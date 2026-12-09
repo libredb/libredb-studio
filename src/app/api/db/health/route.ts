@@ -25,13 +25,13 @@ export function GET() {
 /**
  * POST /api/db/health
  * Detailed health check for a specific database connection. The health is read through the monitoring facade and the
- * host core's health call (docs/providers/CONTRACT.md, clause C-75), under its own deadline, the statement timeout
- * plus 10 s, and the request's signal, on the record's metadata session (clause C-66), never behind the editor's
- * statements, for any engine the server serves, on its provider package's session (clause C-107). A catalog is read
+ * host core's health call, under its own deadline, the statement timeout
+ * plus 10 s, and the request's signal, on the record's metadata session, never behind the editor's
+ * statements, for any engine the server serves, on its provider package's session. A catalog is read
  * in that catalog's session on a connection that serves catalog sessions, and is refused by name before any open on
- * every other (`metadataMonitoringTarget`, clause C-111). A package's
- * failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers` (clause
- * C-112), so the route writes no second line for it.
+ * every other (`metadataMonitoringTarget`). A package's
+ * failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers`,
+ * so the route writes no second line for it.
  */
 export async function POST(req: NextRequest) {
   // Moved ahead of req.json(): an unauthenticated caller no longer gets a body parsed on its
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     answers = packageAnswers(engine, scrub, ROUTE);
     const opening = answers;
 
-    // The health read runs on the record's metadata session (docs/providers/CONTRACT.md, clause C-66), so the
+    // The health read runs on the record's metadata session, so the
     // connection pulse never waits for a connection the editor's statements hold. A failure of the open is the
     // package's open's.
     const target = await metadataMonitoringTarget(guard.session, connection, engine, requestCatalog(body)).catch(

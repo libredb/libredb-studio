@@ -11,8 +11,7 @@
  * from the statement language data a package's declaration states, none where the statements are SQL), its statement
  * grammar (`EngineRecord.statementGrammar`, none where the declaration states no SQL text), the claims that loosen the
  * gate the record grants (`EngineRecord.grants`) and how it reads the explain claim (`EngineRecord.explainReading`),
- * every statement asked where no register row reviewed that grammar, as none can where the record holds none
- * (docs/providers/CONTRACT.md, clauses S-3, S-8 and C-38).
+ * every statement asked where no register row reviewed that grammar, as none can where the record holds none.
  *
  * A row read on the server only (`refusesOnServer`, a row whose reader is its package's own) refuses first, in every
  * mode: once the field's shape is read, a statement its reader refuses is answered 400 with the reader's sentence and

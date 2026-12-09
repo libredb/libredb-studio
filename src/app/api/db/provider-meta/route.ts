@@ -24,8 +24,8 @@ export const dynamic = "force-dynamic";
  * that model and its session's declared calls and maintenance: its cancel, transaction and object tree offers and its
  * maintenance controls as the session states them, Format withheld from an SQL engine whose SQL text the browser is
  * not served, and every other member its record does not state at the value its absence reads as, with the
- * labels its presentation declares and none where it declares none (docs/providers/CONTRACT.md, clauses C-107 and
- * C-119): a `labels` member only where the record's presentation states labels. Where the record's billed compute names
+ * labels its presentation declares and none where it declares none:
+ * a `labels` member only where the record's presentation states labels. Where the record's billed compute names
  * the connection (`recordResumesBilledCompute`), the capabilities state `resumesBilledCompute: true`, read from the
  * connection's own fields and host, so the browser sends it no background check. Where the connection serves catalog
  * sessions (`servesCatalogSessions`: its record grants the server level, and it leaves the level's field empty and

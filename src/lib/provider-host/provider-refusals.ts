@@ -1,6 +1,6 @@
 /**
  * The refusals of a provider package read from the providers directory, admitted and composed into the server's engine
- * catalog (docs/providers/CONTRACT.md, clauses C-91 to C-106): one closed list of codes, each with its closed list of rules, and the records and one-line
+ * catalog: one closed list of codes, each with its closed list of rules, and the records and one-line
  * sentences that carry them.
  *
  * A package's refusal names the package by the name and version its lock entry gives, which the lock's format has
