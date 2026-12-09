@@ -214,16 +214,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(result.current.testResult?.message).toContain("the earlier server's caution");
   });
 
-  test.each([
-    // Warehouse and Schema are no legacy engine's fields since Snowflake's move into its provider package (PP392).
-  ] as const)("%s takes %p", (type, fields, read, value) => {
-    const { result } = renderForm();
-    act(() => result.current.setType(type));
-    act(() => result.current.applyImported(entry({ fields })));
-    expect(result.current[read]).toBe(value);
-    expect(result.current.testResult?.tone).toBe("success");
-  });
-
   test("an engine that declares a field of its own behind Advanced takes it", () => {
     const { result } = renderForm(null, serviceCatalog());
     act(() => result.current.setType(SERVICE_ENGINE));

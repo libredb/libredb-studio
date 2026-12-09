@@ -354,7 +354,7 @@ export async function createSSHTunnel(
           connectionId,
         });
       }
-      cleanup();
+      void cleanup();
     };
 
     // ssh2 (1.17.0) dials the bastion with Nagle left on, so under Node every small request
@@ -411,7 +411,7 @@ export async function createSSHTunnel(
 
       // Attach error handler before listen to catch bind/listen errors
       localServer.on("error", (err) => {
-        cleanup();
+        void cleanup();
         reject(new Error(`SSH tunnel local server error: ${err.message}`));
       });
 

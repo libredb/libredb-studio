@@ -251,7 +251,7 @@ export function DataProfiler({
       setProfile(data);
 
       // Trigger AI summary
-      fetchAiSummary(data);
+      void fetchAiSummary(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
@@ -261,7 +261,7 @@ export function DataProfiler({
 
   useEffect(() => {
     if (isOpen && tablePath.length > 0 && connection) {
-      fetchProfile();
+      void fetchProfile();
     }
     return () => {
       setProfile(null);
