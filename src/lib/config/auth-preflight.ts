@@ -4,8 +4,8 @@
  * A `JWT_SECRET` shorter than the minimum used to slip through every startup
  * path: zero-config bootstrap only fills a MISSING secret, nothing validated an
  * explicitly-set one, and `GET /api/db/health` answers "healthy" unconditionally.
- * The deployment looked fine from the outside while every login returned 503 —
- * how the Cosmos servapp shipped broken for three weeks (Cosmos generates
+ * The deployment looked fine from the outside while every login returned 503,
+ * which is how the Cosmos servapp shipped broken for three weeks (Cosmos generates
  * 24-character passwords; the template passed one straight to `JWT_SECRET`).
  *
  * Why a hard exit rather than a health-check signal: `/api/db/health` is wired
@@ -14,7 +14,7 @@
  * pod forever without ever fixing it, and would hide the login screen's
  * actionable 503 behind CrashLoopBackOff. Refusing to boot costs nothing either:
  * with a too-short secret the server can sign no session at all, so no working
- * deployment can regress — there is simply nothing to lose by stopping loudly.
+ * deployment can regress: there is simply nothing to lose by stopping loudly.
  *
  * The same reasoning covers `STORAGE_ENCRYPTION_KEY` (backlog K3): too short, it
  * throws only at the first storage write - after login, after the migration
@@ -26,7 +26,7 @@
  * variable is inert and refusing to boot over it would be plainly wrong.
  *
  * Runs only on standalone boot (called from instrumentation.ts `register()`),
- * so embedding @libredb/studio in libredb-platform is unaffected.
+ * so a host that embeds the @libredb/studio library is unaffected.
  */
 
 import {
@@ -296,7 +296,7 @@ export function verifyAuthEnvAtBoot(): boolean {
     return verifyStorageEncryptionKeyAtBoot() && verifyStorageSchemaAtBoot();
   }
 
-  // The secret value never reaches the logs — only its length.
+  // The secret value never reaches the logs, only its length.
   console.error(
     [
       "",

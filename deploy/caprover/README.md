@@ -7,7 +7,7 @@ This folder is the **source of truth** for deploying LibreDB Studio on
 
 | File | Purpose |
 |------|---------|
-| `libredb-studio.yml` | CapRover `captainVersion: 4` template (Docker-Compose + `caproverOneClickApp` block). |
+| `libredb-studio.yml` | CapRover `captainVersion: 5` template (Docker-Compose + `caproverOneClickApp` block). |
 | `libredb-studio.png` | 256×256 app logo used by the CapRover one-click UI. |
 | `libredb-studio-autoconnect.yml` | The auto-connect variant: the same Studio app plus a `-discovery` app that reads the Docker socket so Studio connects itself to the databases on the server. |
 | `libredb-studio-autoconnect.png` | The same logo, under the file name upstream requires for the second app. |
@@ -65,8 +65,9 @@ For the same reason the template has CapRover create the Studio app first, so an
 What it adds to the plain template:
 
 - **The `-discovery` companion.**
-  It runs the same image with `command: ['node', '/usr/local/lib/libredb-studio/discover.mjs']`.
-  A one-click `command` replaces the image entrypoint, so the exporter runs as root, which the Docker socket needs.
+  It runs the same image with `entrypoint: ['node', '/usr/local/lib/libredb-studio/discover.mjs']`.
+  That entrypoint replaces the image's, so the exporter runs as root, which the Docker socket needs.
+  CapRover before 1.17.0 reads a `command` instead, so the template's `caproverLegacyStartup` entry has the catalog's build turn this entrypoint into the command.
   Every 10 seconds it lists the services on `captain-overlay-network` and writes their names, hosts, images and the values of the database environment keys the bundled provider packages declare for container discovery (each engine's `discovery.envKeys`) to `/app/discovery/services.json`, mode 0600, owned by uid 1001.
   It has no port and is not exposed as a web app.
 - **The Docker socket.**
