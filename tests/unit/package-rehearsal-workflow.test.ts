@@ -477,7 +477,10 @@ describe("the package rehearsal", () => {
       const result = check(tag);
       expect(result.exitCode).toBe(1);
       // The value is printed shell-quoted (%q), so a second line or a workflow command stays on the one error line.
-      const quoted = Bun.spawnSync(["bash", "-c", 'printf %q "$1"', "quote", tag]).stdout.toString();
+      // It is quoted from the environment, as the step reads it: on Windows an argument is cut at its first line break.
+      const quoted = Bun.spawnSync(["bash", "-c", 'printf %q "$TAG"'], {
+        env: { PATH: process.env.PATH, TAG: tag },
+      }).stdout.toString();
       expect(result.stdout).toContain(`::error::image_tag ${quoted} is not an image tag`);
     });
   });
