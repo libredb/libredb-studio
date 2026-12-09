@@ -63,7 +63,7 @@ function vectorLabel({ target, typeText }: DeclaredVector): string {
  */
 function queryText(target: VectorTarget): string {
   const probe = probeVector(target) as ProbeVector;
-  const row = (values: readonly number[]) => `[${values.map(toJsonText).join(", ")}]`;
+  const row = (values: readonly number[]) => `[${values.map((value) => toJsonText(value)).join(", ")}]`;
   if (probe.kind === "dense") return row(probe.values);
   if (probe.kind === "multi") return `[${probe.rows.map(row).join(", ")}]`;
   const indices = probe.vector.indices.map((index) => toJsonText(taggedNumber(String(index))));

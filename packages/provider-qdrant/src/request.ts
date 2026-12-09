@@ -624,7 +624,7 @@ function readMatch(walk: Walk, value: TaggedJson, where: string): void {
   if (form === undefined || !Object.hasOwn(MATCH_FORMS, keys[0])) {
     refuse(
       "filter-condition",
-      `${where} takes exactly one of ${Object.keys(MATCH_FORMS).join(", ")}; found ${keys.length === 0 ? "no key" : keys.map(shownText).join(", ")}.`,
+      `${where} takes exactly one of ${Object.keys(MATCH_FORMS).join(", ")}; found ${keys.length === 0 ? "no key" : keys.map((key) => shownText(key)).join(", ")}.`,
       keys[0] ?? "match",
     );
   }
