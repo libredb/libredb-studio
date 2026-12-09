@@ -11,10 +11,13 @@
  * address before any lookup (measured on Node 24.22.1 and Bun 1.4.4 by the egress service's own change; the check is
  * the runtime's JavaScript, the same on every platform), which is why the literal case expects the service asked and
  * its lookup not called.
+ *
+ * No case asks this machine's resolver: a name no resolver knows is answered by a lookup that fails at once with the
+ * resolver's own not-found error, so the case cannot wait on a resolver that is slow to say so, which is a different
+ * outcome, held by its own case.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { lookup as dnsLookup } from "node:dns";
 import { createServer, type LookupFunction, type Server, type Socket } from "node:net";
 import { readOnce, type SessionOptions } from "../../src/session";
 
@@ -59,6 +62,27 @@ function loopbackLookup(called: string[]): LookupFunction {
     else callback(null, "127.0.0.1", 4);
   };
 }
+
+/**
+ * A lookup that fails at once as `dns.lookup` fails for a name no resolver knows: `getaddrinfo ENOTFOUND <name>`, with
+ * the `code`, `syscall` and `hostname` Node sets on it (its `errno` is the platform's number, which nothing here reads).
+ * `syscall: "getaddrinfo"` is what the session reads to tell the resolver's own error from a refusal of the service.
+ */
+function notFoundLookup(): LookupFunction {
+  return (hostname, _options, callback) =>
+    callback(
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+        code: "ENOTFOUND",
+        syscall: "getaddrinfo",
+        hostname,
+      }),
+      "",
+      0,
+    );
+}
+
+/** A lookup that never answers, as a resolver that does not answer within the read's window. */
+const silentLookup: LookupFunction = () => {};
 
 /** One read of `host`:`port`, its window two seconds, so a listener that never answers cannot hold a case longer. */
 function read(
@@ -136,16 +160,38 @@ describe("the dial's egress service", () => {
 
   test("a name the resolver does not know is a dial that failed, over TCP and TLS", async () => {
     // Studio's checked lookup hands a resolver error to the socket as the resolver gave it, so the service here answers
-    // the runtime's own lookup, and the name is under .invalid, which RFC 6761 reserves so that no resolver answers it.
+    // a lookup that fails as the resolver fails for a name under .invalid, which RFC 6761 reserves so that no resolver
+    // answers it.
     for (const tls of [false, true]) {
-      const egress = service(() => dnsLookup as LookupFunction);
+      const egress = service(() => notFoundLookup());
       const outcome = await read("no-such-broker.invalid", 1883, tls, egress.lookup);
-      expect({ tls, endReason: outcome.endReason, handshook: outcome.handshook }).toEqual({
+      expect({
+        tls,
+        endReason: outcome.endReason,
+        handshook: outcome.handshook,
+        transportErrorCode: outcome.transportErrorCode,
+      }).toEqual({
         tls,
         endReason: "dial-failed",
         handshook: false,
+        transportErrorCode: "ENOTFOUND",
       });
     }
+  });
+
+  test("a name whose lookup never answers ends on the read's time budget, not as a dial that failed, over TCP and TLS", async () => {
+    // Both reads at once, so the case waits one two-second window and not two.
+    const outcomes = await Promise.all(
+      [false, true].map(async (tls) => {
+        const egress = service(() => silentLookup);
+        const outcome = await read("silent-broker.invalid", 1883, tls, egress.lookup);
+        return { tls, endReason: outcome.endReason, handshook: outcome.handshook };
+      }),
+    );
+    expect(outcomes).toEqual([
+      { tls: false, endReason: "time-budget", handshook: false },
+      { tls: true, endReason: "time-budget", handshook: false },
+    ]);
   });
 
   test("a dial handed no egress service is refused by the package's own sentence before any socket", async () => {
