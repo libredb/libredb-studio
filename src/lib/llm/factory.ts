@@ -4,6 +4,7 @@
  * Uses dynamic imports to reduce memory footprint - providers are loaded on demand
  */
 
+import { logger } from "@/lib/logger";
 import { type LLMConfig, type LLMProvider, LLMConfigError } from "./types";
 import { resolveConfig, getSafeConfigForLogging } from "./utils/config";
 
@@ -36,7 +37,7 @@ export async function createLLMProvider(config?: Partial<LLMConfig>): Promise<LL
 
   // Log configuration (safely)
   const safeConfig = getSafeConfigForLogging(resolvedConfig);
-  console.log(`[LLM] Creating provider:`, safeConfig);
+  logger.info("[LLM] Creating provider", { ...safeConfig });
 
   try {
     switch (resolvedConfig.provider) {

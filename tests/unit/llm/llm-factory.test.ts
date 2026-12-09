@@ -1,4 +1,4 @@
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
 import { LLMConfigError } from "@/lib/llm/types";
 
 // ============================================================================
@@ -33,6 +33,7 @@ mock.module("@google/generative-ai", () => ({
 // Import module under test (after mocks)
 // ============================================================================
 
+const { logger } = await import("@/lib/logger");
 const { createLLMProvider, getDefaultProvider, resetDefaultProvider } = await import("@/lib/llm/factory");
 
 // ============================================================================
@@ -131,6 +132,43 @@ describe("LLM Factory", () => {
 
       await expect(promise).rejects.toThrow(LLMConfigError);
       await expect(promise).rejects.toThrow("Failed to load gemini provider: SDK exploded");
+    });
+
+    test("logs provider creation as a single line via structured logger with masked apiKey", async () => {
+      const savedLogLevel = process.env.LOG_LEVEL;
+      delete process.env.LOG_LEVEL;
+      const consoleLog = spyOn(console, "log").mockImplementation(() => {});
+      const consoleInfo = spyOn(console, "info").mockImplementation(() => {});
+      const loggerInfo = spyOn(logger, "info");
+
+      try {
+        await createLLMProvider({
+          provider: "gemini",
+          apiKey: "sk-raw-secret-token",
+          model: "gemini-2.0-flash",
+        });
+
+        expect(consoleLog).not.toHaveBeenCalled();
+        expect(loggerInfo).toHaveBeenCalledTimes(1);
+        expect(consoleInfo).toHaveBeenCalledTimes(1);
+
+        const line = consoleInfo.mock.calls[0]?.[0] as string;
+        expect(line).toContain("[INFO ]");
+        expect(line).not.toContain("\n");
+        expect(line).toContain("provider=gemini");
+        expect(line).toContain("model=gemini-2.0-flash");
+        expect(line).toContain("apiKey=***");
+        expect(line).not.toContain("sk-raw-secret-token");
+      } finally {
+        consoleLog.mockRestore();
+        consoleInfo.mockRestore();
+        loggerInfo.mockRestore();
+        if (savedLogLevel !== undefined) {
+          process.env.LOG_LEVEL = savedLogLevel;
+        } else {
+          delete process.env.LOG_LEVEL;
+        }
+      }
     });
   });
 

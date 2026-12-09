@@ -2,6 +2,7 @@
  * The SEED_CONFIG_PATH source: one seed file, read on every load. The operator loader's cache is the only cache
  * (Spec A, section 5.2 step 6), so this source keeps none of its own.
  */
+import { createHash } from "crypto";
 import { readFile } from "fs/promises";
 import { logger } from "@/lib/logger";
 import { entriesFromConfig, parseSeedConfigText, seedConfigFormatOf, unavailableFromConfig } from "./config-text";
@@ -17,15 +18,29 @@ const ROUTE = "seed/sources/file";
  */
 const missingPathsLogged = new Set<string>();
 
+interface LoadedSeedSummary {
+  path: string;
+  contentHash: string;
+  connectionCount: number;
+  unavailableCount: number;
+}
+
+/**
+ * Last loaded file summary emitted to INFO logs. Repeated loads on the same unchanged file skip the INFO line so
+ * periodic refreshes do not flood logs.
+ */
+let lastLoaded: LoadedSeedSummary | null = null;
+
 /** `SEED_CONFIG_PATH` when non-empty (explicit), else the default path (not explicit). */
 export function seedConfigPath(): { path: string; explicit: boolean } {
   const configured = process.env.SEED_CONFIG_PATH;
   return configured ? { path: configured, explicit: true } : { path: DEFAULT_SEED_CONFIG_PATH, explicit: false };
 }
 
-/** Clears the once-per-path "not found" log set. */
+/** Clears the once-per-path "not found" log set and the last-loaded INFO log tracking state. */
 export function resetFileSourceState(): void {
   missingPathsLogged.clear();
+  lastLoaded = null;
 }
 
 async function loadFile(context: OperatorLoadContext): Promise<OperatorSourceResult> {
@@ -44,17 +59,31 @@ async function loadFile(context: OperatorLoadContext): Promise<OperatorSourceRes
       missingPathsLogged.add(path);
       logger.warn("Seed config file not found, seed connections disabled", { route: ROUTE, path });
     }
+    if (lastLoaded?.path === path) {
+      lastLoaded = null;
+    }
     // An explicit path the operator named is shown as not found; the absent default file is a zero-config install.
     return { entries: [], unavailable: [], skips: [], notes: [], status: { state: explicit ? "missing" : "empty" } };
   }
   missingPathsLogged.delete(path);
 
   const config = parseSeedConfigText(raw, path, seedConfigFormatOf(path), context.literalValues);
-  logger.info("Seed config loaded", {
-    route: ROUTE,
-    connectionCount: config.connections.length,
-    unavailableCount: config.unavailable.length,
-  });
+  const contentHash = createHash("sha256").update(raw).digest("hex");
+  const connectionCount = config.connections.length;
+  const unavailableCount = config.unavailable.length;
+  if (
+    lastLoaded?.path !== path ||
+    lastLoaded.contentHash !== contentHash ||
+    lastLoaded.connectionCount !== connectionCount ||
+    lastLoaded.unavailableCount !== unavailableCount
+  ) {
+    lastLoaded = { path, contentHash, connectionCount, unavailableCount };
+    logger.info("Seed config loaded", {
+      route: ROUTE,
+      connectionCount,
+      unavailableCount,
+    });
+  }
   const entries = entriesFromConfig(config, path, context.literalValues);
   return { entries, unavailable: unavailableFromConfig(config, path), skips: [], notes: [], status: { state: "ok" } };
 }
