@@ -16,7 +16,7 @@ const ROUTE = "seed/sources/file";
  * warning is logged once per path, and again only after the file has appeared and gone.
  */
 const missingPathsLogged = new Set<string>();
-
+const lastLoadedState = new Map<string, string>();
 /** `SEED_CONFIG_PATH` when non-empty (explicit), else the default path (not explicit). */
 export function seedConfigPath(): { path: string; explicit: boolean } {
   const configured = process.env.SEED_CONFIG_PATH;
@@ -26,6 +26,7 @@ export function seedConfigPath(): { path: string; explicit: boolean } {
 /** Clears the once-per-path "not found" log set. */
 export function resetFileSourceState(): void {
   missingPathsLogged.clear();
+  lastLoadedState.clear();
 }
 
 async function loadFile(context: OperatorLoadContext): Promise<OperatorSourceResult> {
@@ -45,16 +46,20 @@ async function loadFile(context: OperatorLoadContext): Promise<OperatorSourceRes
       logger.warn("Seed config file not found, seed connections disabled", { route: ROUTE, path });
     }
     // An explicit path the operator named is shown as not found; the absent default file is a zero-config install.
+    lastLoadedState.delete(path);
     return { entries: [], unavailable: [], skips: [], notes: [], status: { state: explicit ? "missing" : "empty" } };
   }
   missingPathsLogged.delete(path);
 
   const config = parseSeedConfigText(raw, path, seedConfigFormatOf(path), context.literalValues);
-  logger.info("Seed config loaded", {
-    route: ROUTE,
-    connectionCount: config.connections.length,
-    unavailableCount: config.unavailable.length,
-  });
+const logMeta = { route: ROUTE, connectionCount: config.connections.length, unavailableCount: config.unavailable.length };
+  const stateKey = `${logMeta.connectionCount}:${logMeta.unavailableCount}:${raw}`;
+  if (lastLoadedState.get(path) !== stateKey) {
+    lastLoadedState.set(path, stateKey);
+    logger.info("Seed config loaded", logMeta);
+    } else {
+    logger.debug("Seed config loaded", logMeta);
+  }
   const entries = entriesFromConfig(config, path, context.literalValues);
   return { entries, unavailable: unavailableFromConfig(config, path), skips: [], notes: [], status: { state: "ok" } };
 }
