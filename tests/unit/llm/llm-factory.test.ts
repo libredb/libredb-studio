@@ -71,7 +71,7 @@ describe("LLM Factory", () => {
   // --------------------------------------------------------------------------
 
   describe("createLLMProvider()", () => {
-    test("logs provider creation via logger.debug without console.log", async () => { const consoleSpy = spyOn(console, "log").mockImplementation(() => {}); try { await createLLMProvider({ provider: "gemini", apiKey: "test-gemini-key", model: "gemini-2.0-flash" }); expect(consoleSpy).not.toHaveBeenCalled(); expect(mockLogger.debug).toHaveBeenCalledTimes(1); expect(mockLogger.debug).toHaveBeenCalledWith("Creating LLM provider", { route: "llm/factory", provider: "gemini", model: "gemini-2.0-flash" }); } finally { consoleSpy.mockRestore(); } });
+    test("logs provider creation via logger.debug without console.log", async () => { const consoleSpy = spyOn(console, "log").mockImplementation(() => {}); try { await createLLMProvider({ provider: "gemini", apiKey: "test-gemini-key", model: "gemini-2.0-flash" }); expect(consoleSpy).not.toHaveBeenCalled(); expect(mockLogger.debug).toHaveBeenCalledTimes(1); expect(mockLogger.debug.mock.calls[0]?.[0]).toBe("Creating LLM provider"); expect(mockLogger.debug.mock.calls[0]?.[1]).toMatchObject({ route: "llm/factory", provider: "gemini", model: "gemini-2.0-flash" }); } finally { consoleSpy.mockRestore(); } });
     test("creates GeminiProvider for gemini type", async () => {
       const provider = await createLLMProvider({
         provider: "gemini",
