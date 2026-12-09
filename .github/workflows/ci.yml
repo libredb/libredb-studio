@@ -1802,12 +1802,14 @@ jobs:
           # ghcr.io/libredb/libredb-studio:<appVersion>, and a version-bump commit
           # precedes that image by the whole release chain - so an ungated install
           # fails on every bump with ImagePullBackOff for an image that does not
-          # exist yet. Nothing is lost by skipping: helm-release's lint-test runs
-          # the same default-values install once the image is published.
+          # exist yet. Nothing is lost by skipping: for a release, helm-release's
+          # lint-test runs the same default-values install once the image is
+          # published; a release candidate publishes no chart, so its install
+          # runs here on the first main run after its image exists.
           app_version=$(grep '^appVersion:' charts/libredb-studio/Chart.yaml | awk '{print $2}' | tr -d '"')
           if ! docker manifest inspect "ghcr.io/libredb/libredb-studio:${app_version}" >/dev/null 2>&1; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::ghcr.io/libredb/libredb-studio:${app_version} is not on GHCR yet - skipping the default-values install. helm-release runs it after the image is published."
+            echo "::notice::ghcr.io/libredb/libredb-studio:${app_version} is not on GHCR yet - skipping the default-values install. helm-release runs it after a release image is published, and the first main run after the image exists runs it here for a release candidate."
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
