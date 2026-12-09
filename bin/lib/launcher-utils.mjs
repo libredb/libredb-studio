@@ -7,7 +7,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import * as path from "node:path";
 
 export const DEFAULT_PORT = "3000";
@@ -418,18 +418,66 @@ export function resolveCacheDir(version, homeDir) {
  * It is not `cwd`-relative, which is what the workflow SDK defaults to
  * (".workflow-data"): the payload is spawned with `cwd` set to the extracted
  * payload directory, so the first `npx` run would create a ledger inside a cache
- * that `preservePayloadData` does not carry across a re-extraction, and a run
- * started from another folder would silently look somewhere else for its history.
+ * that a re-extraction replaces, and a run started from another folder would
+ * silently look somewhere else for its history.
  *
  * It is not versioned either, unlike `resolveCacheDir`: run history belongs to
  * the user, not to the release they happened to start it with, and
  * `@workflow/world-local` migrates its own data directory across its versions.
  *
+ * Resolved, not joined, as `resolveDataDir` is: os.homedir() returns a relative
+ * HOME as given on POSIX, and the server would resolve a relative ledger
+ * directory inside the payload it runs from.
+ *
  * @param {string} homeDir
  * @returns {string}
  */
 export function resolveLedgerDir(homeDir) {
-  return path.join(homeDir, ".libredb-studio", "workflow-data");
+  return path.resolve(homeDir, ".libredb-studio", "workflow-data");
+}
+
+/** The variable that names the server's storage file, whose directory is its data directory (src/lib/data-dir.ts). */
+export const STORAGE_PATH_VARIABLE = "STORAGE_SQLITE_PATH";
+
+/**
+ * The storage file's name in the data directory the launcher hands the server: the base name of the server's own
+ * default, `DEFAULT_STORAGE_SQLITE_PATH` in src/lib/data-dir.ts, which tests/unit/launcher-utils.test.ts holds equal
+ * to this one, since the launcher ships without src.
+ */
+export const STORAGE_FILE_NAME = "libredb-storage.db";
+
+/**
+ * Per-user data directory: <home>/.libredb-studio/data
+ *
+ * The directory of the storage file the launcher hands the server when the operator set none, so the server keeps
+ * its generated credentials (auth-bootstrap.json), its SQLite store, the built-in samples and the state directories
+ * engines declare there, in every storage mode. It is not versioned, unlike `resolveCacheDir`: the data belong to the
+ * user, not to the release that wrote them, so a later version starts on them, and deleting a version's cache
+ * deletes no data. `data` names no cache directory, since `assertReleaseVersion` accepts only names that start with a
+ * digit. Resolved, not joined: os.homedir() returns a relative HOME as given on POSIX, and the server runs with its
+ * working directory in the payload.
+ *
+ * @param {string} homeDir
+ * @returns {string}
+ */
+export function resolveDataDir(homeDir) {
+  return path.resolve(homeDir, ".libredb-studio", "data");
+}
+
+/**
+ * The storage path the launcher hands the server: the storage file in `resolveDataDir`, when the operator set no
+ * STORAGE_SQLITE_PATH or an empty one, the server's own reading of unset (src/lib/data-dir.ts); otherwise nothing, so
+ * the operator's value reaches the server as `resolvePathVariables` left it. Every other launcher follows the same
+ * rule with its own channel's directory: the deb and rpm wrapper, the Homebrew formula, the Windows launcher and the
+ * snap. Pure.
+ *
+ * @param {string} homeDir
+ * @param {string | undefined} current the operator's STORAGE_SQLITE_PATH, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function storagePathEnv(homeDir, current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { [STORAGE_PATH_VARIABLE]: path.join(resolveDataDir(homeDir), STORAGE_FILE_NAME) };
 }
 
 /**
@@ -464,27 +512,6 @@ export function sha256File(filePath) {
     stream.on("data", (chunk) => hash.update(chunk));
     stream.on("end", () => resolve(hash.digest("hex")));
   });
-}
-
-/**
- * Move a previous payload's data/ directory (generated auth-bootstrap.json,
- * SQLite storage state) over a freshly extracted staging directory's own
- * data/ dir before it replaces the payload directory. Every release tarball
- * ships an empty data/ (scripts/build-standalone-payload.sh), so a re-extract
- * (--verify-cache, --archive) would otherwise silently wipe generated
- * credentials and server-side SQLite storage on every run (issue #132). A
- * no-op when there is nothing to preserve: first extraction (no payloadDir
- * yet) or a payloadDir with no data/ dir.
- *
- * @param {string} payloadDir the previous payload root (may not exist)
- * @param {string} stagingDir the freshly extracted staging directory
- */
-export function preservePayloadData(payloadDir, stagingDir) {
-  const existingData = path.join(payloadDir, "data");
-  if (!existsSync(existingData)) return;
-  const stagingData = path.join(stagingDir, "data");
-  rmSync(stagingData, { recursive: true, force: true });
-  renameSync(existingData, stagingData);
 }
 
 /**
@@ -672,7 +699,7 @@ export function assessProvenance({ spawnError, exitCode, stderr, version, artifa
       `Provenance REJECTED for ${artifactName}: ${reason}.\n` +
       "Refusing to start - the archive matches its published checksum but its origin cannot be " +
       "established, which is what a replaced release asset looks like.\n" +
-      "  - delete the cache and retry: rm -rf ~/.libredb-studio && npx @libredb/studio@latest\n" +
+      `  - delete this version's cache and retry: rm -rf ~/.libredb-studio/${version} && npx @libredb/studio@latest\n` +
       "  - if it persists, please report it: https://github.com/libredb/libredb-studio/issues\n" +
       "  - to start anyway (accepting the risk): LIBREDB_STUDIO_SKIP_PROVENANCE=1",
   });

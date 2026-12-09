@@ -171,6 +171,12 @@ if [ -z "$PASSWORD" ]; then
   cat "$LOG" >&2
   exit 1
 fi
+# The launcher hands a server that has no STORAGE_SQLITE_PATH the per-user data
+# directory, outside every version's cache (storagePathEnv in
+# bin/lib/launcher-utils.mjs), so the first-run banner names the credentials
+# file there.
+check "the launcher keeps the data outside the version's cache" "$(cat "$LOG")" \
+  "Stored in $WORK/.libredb-studio/data/auth-bootstrap.json"
 LOGIN_BODY=$(login "$BASE" "$PASSWORD" "$WORK/cookies.txt")
 check "zero-config login succeeds" "$LOGIN_BODY" '"success":true'
 
@@ -255,11 +261,10 @@ start_server "$LOG2" "$STORAGE_PORT" env "STORAGE_PROVIDER=sqlite" "STORAGE_SQLI
 STORAGE_SERVER_PID=$!
 wait_health "$STORAGE_BASE" "$LOG2"
 
-# --archive re-extracts the payload per boot, wiping payload data, so this
-# boot generated FRESH credentials (issue #132 tracks that wipe). If #132
-# changes --archive to preserve payload data, reuse $PASSWORD here instead -
-# the banner parse below would come up empty and abort with a confusing
-# "no zero-config password banner".
+# STORAGE_SQLITE_PATH=$WORK/storage.db makes $WORK this server's data
+# directory, which holds no credentials file yet, so this boot generates
+# FRESH credentials and prints its own banner. Without that variable it would
+# share the first server's data directory and print no banner.
 PASSWORD2=$(sed -n 's/^ Password: //p' "$LOG2" | head -1)
 login "$STORAGE_BASE" "$PASSWORD2" "$WORK/cookies2.txt" >/dev/null
 STORAGE_BODY=$(curl -s -b "$WORK/cookies2.txt" -X PUT "$STORAGE_BASE/api/storage/connections" \

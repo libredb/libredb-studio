@@ -7,7 +7,10 @@
  * platform's standalone server tarball from GitHub Releases (built by
  * .github/workflows/release-artifacts.yml), verifies it against the
  * SHA256SUMS release asset, caches it under ~/.libredb-studio/<version>/,
- * and spawns `node server.js` from the unpacked payload. Missing secrets
+ * and spawns `node server.js` from the unpacked payload. The server keeps
+ * its data (generated credentials, storage, samples) in
+ * ~/.libredb-studio/data, outside every version's cache, unless
+ * STORAGE_SQLITE_PATH says otherwise (storagePathEnv). Missing secrets
  * are handled by the server's zero-config bootstrap (issue #109), which
  * generates and prints admin credentials on first run.
  *
@@ -68,7 +71,6 @@ import {
   mcpUrlFor,
   parseLauncherArgs,
   parseSha256Sums,
-  preservePayloadData,
   PROVENANCE_REPO,
   PROVENANCE_SIGNER_WORKFLOW,
   releaseDownloadUrl,
@@ -77,6 +79,8 @@ import {
   resolveLedgerDir,
   resolvePathVariables,
   sha256File,
+  STORAGE_PATH_VARIABLE,
+  storagePathEnv,
 } from "./lib/launcher-utils.mjs";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -131,6 +135,11 @@ STORAGE_SQLITE_PATH, ...). A relative path in a path variable such as
 SEED_CONFIG_PATH resolves against the directory the command is run from.
 When JWT_SECRET or ADMIN_PASSWORD are not set, the server generates them on
 first run and prints the admin credentials once.
+
+The server keeps its data (the generated credentials, the storage database
+and the sample databases) in ~/.libredb-studio/data unless STORAGE_SQLITE_PATH
+names another storage file, outside every version's cache, so an upgrade
+starts on the same data.
 
 The AI agent appears once LLM_API_KEY (and the other LLM_* settings) are set;
 its run history is kept in ~/.libredb-studio/workflow-data unless
@@ -238,9 +247,9 @@ async function download(url, destination) {
  * the System32 bsdtar on win32 (which also reads the flat win32 .zip -
  * see extractionCommand in lib/launcher-utils.mjs, issue #114). Tarballs
  * are packed under a top-level libredb-studio-<version>/ root (issue #133),
- * which extractArchive strips. A previous payload's data/ dir (generated
- * credentials, SQLite storage) is preserved across the swap - see
- * preservePayloadData (issue #132).
+ * which extractArchive strips. Nothing in the payload is kept across the
+ * swap: the server keeps its data outside every version's cache (see
+ * storagePathEnv in lib/launcher-utils.mjs).
  *
  * @param {string} archivePath
  * @param {string} payloadDir
@@ -253,7 +262,6 @@ function extract(archivePath, payloadDir) {
   const { status, error } = extractArchive(archivePath, staging);
   if (error) fail(`Could not run tar: ${error.message}`);
   if (status !== 0) fail(`tar exited with code ${status} while unpacking ${archivePath}`);
-  preservePayloadData(payloadDir, staging);
   fs.rmSync(payloadDir, { recursive: true, force: true });
   fs.renameSync(staging, payloadDir);
 }
@@ -377,6 +385,12 @@ function startServer(payloadDir, port, host) {
   // per-user directory keeps one history across folders and upgrades; an operator
   // who sets the variable keeps whatever they set.
   if (!env.WORKFLOW_LOCAL_DATA_DIR) env.WORKFLOW_LOCAL_DATA_DIR = resolveLedgerDir(os.homedir());
+  // The server's data directory is the directory of its storage file, and its own default, ./data, would resolve
+  // inside this version's payload, which the next version does not read. So an operator who set no
+  // STORAGE_SQLITE_PATH, or an empty one, gets the storage file in the per-user data directory (storagePathEnv),
+  // the rule every other launcher follows with its own channel's directory; presence is read from process.env, which
+  // ignores letter case on Windows, and an operator's value is passed on as resolvePathVariables left it.
+  Object.assign(env, storagePathEnv(os.homedir(), process.env[STORAGE_PATH_VARIABLE]));
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));
