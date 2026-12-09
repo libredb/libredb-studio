@@ -669,9 +669,11 @@ describe("foldLedgerEntries", () => {
       const item = requestChecked(requestCheck);
 
       expect(item?.headline).toBe("Statement drafted, refused by the engine's request check");
-      expect(item?.detail?.startsWith(
-        "The check this engine's editor runs before it sends a statement refuses this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
-      )).toBe(true);
+      expect(
+        item?.detail?.startsWith(
+          "The check this engine's editor runs before it sends a statement refuses this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
+        ),
+      ).toBe(true);
       // The check's words are content, quoted, never spliced into the app's sentence.
       expect(item?.quoted).toBe(sentence);
       expect(item?.detail).not.toContain(sentence);
@@ -683,25 +685,31 @@ describe("foldLedgerEntries", () => {
       const item = requestChecked({ rules: "agent", verdict: "refused", code: "bad-sequence", sentence });
 
       expect(item?.headline).toBe("Statement drafted, refused by the engine's request check");
-      expect(item?.detail?.startsWith(
-        "This engine's request rules refuse this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
-      )).toBe(true);
+      expect(
+        item?.detail?.startsWith(
+          "This engine's request rules refuse this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
+        ),
+      ).toBe(true);
       expect(item?.quoted).toBe(sentence);
     });
 
     test("a draft a request check did not refuse reads as drafted, with what that does not promise", () => {
       const editor = requestChecked({ rules: "editor", verdict: "accepted" });
       expect(editor?.headline).toBe("Statement drafted");
-      expect(editor?.detail?.startsWith(
-        "The check this engine's editor runs before it sends a statement read this draft and did not refuse it, which is not a promise about what it does.",
-      )).toBe(true);
+      expect(
+        editor?.detail?.startsWith(
+          "The check this engine's editor runs before it sends a statement read this draft and did not refuse it, which is not a promise about what it does.",
+        ),
+      ).toBe(true);
       expect(editor?.quoted).toBeUndefined();
 
       const agent = requestChecked({ rules: "agent", verdict: "accepted" });
       expect(agent?.headline).toBe("Statement drafted");
-      expect(agent?.detail?.startsWith(
-        "This engine's request rules read this draft and did not refuse it, which is not a promise about what it does.",
-      )).toBe(true);
+      expect(
+        agent?.detail?.startsWith(
+          "This engine's request rules read this draft and did not refuse it, which is not a promise about what it does.",
+        ),
+      ).toBe(true);
       expect(agent?.quoted).toBeUndefined();
       expect(agent?.planStatement?.requestCheck).toEqual({ rules: "agent", verdict: "accepted" });
     });
@@ -709,18 +717,25 @@ describe("foldLedgerEntries", () => {
     test("a request-checked draft whose names nothing read says so without naming SQL", () => {
       const item = requestChecked({ rules: "agent", verdict: "accepted" });
 
-      expect(item?.detail?.endsWith(
-        "The objects this draft names were not looked for in the inventory: the request check reads how a request is written, not whether what it names exists.",
-      )).toBe(true);
+      expect(
+        item?.detail?.endsWith(
+          "The objects this draft names were not looked for in the inventory: the request check reads how a request is written, not whether what it names exists.",
+        ),
+      ).toBe(true);
       expect(item?.detail).not.toContain("reads SQL");
     });
 
     test("a request-checked draft keeps the name check's finding", () => {
-      const item = requestChecked({ rules: "agent", verdict: "accepted" }, { kind: "checked", unknownTables: ["ghost"] });
-
-      expect(item?.detail?.endsWith("1 name(s) it uses are not in the inventory this run read, so it may not run as written.")).toBe(
-        true,
+      const item = requestChecked(
+        { rules: "agent", verdict: "accepted" },
+        { kind: "checked", unknownTables: ["ghost"] },
       );
+
+      expect(
+        item?.detail?.endsWith(
+          "1 name(s) it uses are not in the inventory this run read, so it may not run as written.",
+        ),
+      ).toBe(true);
       expect(item?.detail).not.toContain("ghost");
     });
 

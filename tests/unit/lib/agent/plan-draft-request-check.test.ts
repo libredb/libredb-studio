@@ -119,9 +119,12 @@ describe("which request check reads a plan draft", () => {
       verdict: "refused",
       sentence: scrubbed,
     });
-    expect(
-      planDraftRequestReader(NO_READER_ROW, () => ({ code: "c", message: sentence }), scrub)?.("a"),
-    ).toEqual({ rules: "agent", verdict: "refused", code: "c", sentence: scrubbed });
+    expect(planDraftRequestReader(NO_READER_ROW, () => ({ code: "c", message: sentence }), scrub)?.("a")).toEqual({
+      rules: "agent",
+      verdict: "refused",
+      code: "c",
+      sentence: scrubbed,
+    });
     expect(handed).toEqual([sentence, sentence]);
 
     // An accepted verdict has no sentence, so nothing is handed to the scrub.

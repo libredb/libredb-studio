@@ -789,7 +789,8 @@ function requestCheckedDraft(
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
   return {
     tone: "progress",
-    headline: check.verdict === "refused" ? "Statement drafted, refused by the engine's request check" : "Statement drafted",
+    headline:
+      check.verdict === "refused" ? "Statement drafted, refused by the engine's request check" : "Statement drafted",
     detail: `${requestCheckSentence(check)} ${requestCheckedIdentifierSentence(event.identifiers, noun)}`,
     ...(check.verdict === "refused" ? { quoted: check.sentence } : {}),
     planStatement: {

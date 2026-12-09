@@ -587,7 +587,10 @@ function PlanStatementCard({ draft }: { readonly draft: AgentPlanStatementView }
       */}
       <p
         data-testid="agent-plan-statement-summary"
-        className={cn("text-[0.625rem]", guardReadingMarked(guardReading(draft)) ? "text-warning-bright" : "text-fg-muted")}
+        className={cn(
+          "text-[0.625rem]",
+          guardReadingMarked(guardReading(draft)) ? "text-warning-bright" : "text-fg-muted",
+        )}
       >
         {guardSummaryLine(draft)} The statement, what the name check found and what applying it would and would not
         establish are in the answer at the top of this rail.

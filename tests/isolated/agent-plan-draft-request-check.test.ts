@@ -18,11 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ConfirmationReading, TreeRequest } from "@libredb/provider-sdk/calls";
-import type {
-  AgentRequestTextForm,
-  ObjectModel,
-  StatementLanguageData,
-} from "@libredb/provider-sdk/manifest";
+import type { AgentRequestTextForm, ObjectModel, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
@@ -424,7 +420,10 @@ describe("a plan draft on a provider package's engine is read by its request che
   test("a SQL engine's draft is recorded exactly as before", async () => {
     hooksFor(SQL);
     const events = await planRun(connectionOf(SQL), drafting(SQL_ALIAS, "SELECT * FROM main.orders"));
-    const { atMs: _atMs, ...drafted } = draftedOf(events) as Extract<AgentRunEvent, { kind: "plan-statement-drafted" }> & {
+    const { atMs: _atMs, ...drafted } = draftedOf(events) as Extract<
+      AgentRunEvent,
+      { kind: "plan-statement-drafted" }
+    > & {
       atMs?: number;
     };
 

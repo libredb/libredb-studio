@@ -389,15 +389,8 @@ function GuardLine({ draft }: { readonly draft: AgentPlanStatementView }) {
   const marked = guardReadingMarked(reading);
 
   return (
-    <p
-      className={cn(
-        "mt-1 flex items-start gap-1 text-[0.625rem]",
-        marked ? "text-warning-bright" : "text-fg-muted",
-      )}
-    >
-      {marked && (
-        <TriangleAlert strokeWidth={1.5} className="mt-px w-3 h-3 shrink-0" aria-hidden="true" />
-      )}
+    <p className={cn("mt-1 flex items-start gap-1 text-[0.625rem]", marked ? "text-warning-bright" : "text-fg-muted")}>
+      {marked && <TriangleAlert strokeWidth={1.5} className="mt-px w-3 h-3 shrink-0" aria-hidden="true" />}
       {/* The testid is on the SENTENCE and not on the paragraph: the popover's own text
           is a node inside it, and a reader asserting this line must not be handed the
           line plus everything folded behind it. */}

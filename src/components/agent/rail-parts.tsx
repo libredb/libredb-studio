@@ -118,7 +118,8 @@ const REQUEST_CHECK_LINES: Readonly<
   editor: Object.freeze({
     accepted:
       "The check this engine's editor runs before it sends a statement read this draft and did not refuse it. Nothing was executed.",
-    refused: "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
+    refused:
+      "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
   }),
   agent: Object.freeze({
     accepted: "This engine's request rules read this draft and did not refuse it. Nothing was executed.",
@@ -184,7 +185,8 @@ export const guardObjectionLine = (violation: string | undefined): string =>
  * read (#3379) is said in that check's line instead (`REQUEST_CHECK_LINES`).
  */
 export const guardSummaryLine = (draft: AgentPlanStatementView): string => {
-  if (draft.requestCheck !== undefined) return REQUEST_CHECK_LINES[draft.requestCheck.rules][draft.requestCheck.verdict];
+  if (draft.requestCheck !== undefined)
+    return REQUEST_CHECK_LINES[draft.requestCheck.rules][draft.requestCheck.verdict];
   const reading = guardReading(draft);
   if (reading === "objected") return guardObjectionLine(draft.guardViolation);
   if (reading === "unexamined") return GUARD_LINES.unexamined;
@@ -362,7 +364,8 @@ export function applyStatementName(draft: AgentPlanStatementView | null): string
   // though something had looked and been unconvinced.
   // A draft the engine's own request check read (#3379) carries that check's mark in
   // place of the guard's: the guard read nothing, and the check that did is named.
-  if (draft.requestCheck !== undefined) marks.push(REQUEST_CHECK_MARKS[draft.requestCheck.rules][draft.requestCheck.verdict]);
+  if (draft.requestCheck !== undefined)
+    marks.push(REQUEST_CHECK_MARKS[draft.requestCheck.rules][draft.requestCheck.verdict]);
   else if (!draft.guardApplicable)
     marks.push(
       "The statement guard reads SQL and this engine's statements are not SQL, so nothing examined this draft.",
