@@ -1,7 +1,8 @@
 # The VS Code extension's gates (docs/TOOLCHAIN.md, "VS Code extension").
 # A reusable workflow: ci.yml calls it on every push to main and on a dispatch,
-# and vscode-extension-release.yml calls the same file on a vscode-extension-*
-# tag, so the gates a release passes cannot drift from main's.
+# macos-daily.yml once a day for the macOS smoke, and
+# vscode-extension-release.yml on a vscode-extension-* tag, so the gates a
+# release passes cannot drift from main's.
 #
 # vscode-extension/ is its own npm package beside the Bun root. Its bundles and
 # tests resolve React, the drivers and the provider layer from the root's
@@ -13,6 +14,15 @@ name: VS Code Extension
 
 on:
   workflow_call:
+    inputs:
+      smoke-os:
+        # ci.yml passes Windows only, since a hosted macOS runner can stay
+        # unacquired for over an hour; macos-daily.yml passes macOS, and the
+        # release passes nothing, so a published extension is still smoked on
+        # both (#3368).
+        description: The runner labels of the smoke subset, as a JSON array.
+        type: string
+        default: '["macos-latest", "windows-latest"]'
 
 permissions:
   contents: read
@@ -110,8 +120,9 @@ jobs:
           if-no-files-found: error
 
   # Hosted macOS and Windows runners cannot start the Linux database containers,
-  # so these two run the e2e leg's smoke subset only: activation, the child forked
-  # from VS Code's own binary, and its shutdown. Neither needs Xvfb.
+  # so the runners smoke-os names run the e2e leg's smoke subset only:
+  # activation, the child forked from VS Code's own binary, and its shutdown.
+  # Neither needs Xvfb.
   vscode-extension-smoke:
     name: VS Code Extension Smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -119,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.smoke-os) }}
     defaults:
       run:
         working-directory: vscode-extension

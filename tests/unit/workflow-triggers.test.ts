@@ -241,8 +241,11 @@ describe("the main-only cross-platform legs", () => {
   test("the main-only cross-platform legs carry their measured budgets", () => {
     // 600 s a file: twice the slowest file measured on windows-latest. 60 s a test: the
     // measured Windows value, given on macOS too. 45 minutes a job: the slowest leg
-    // measured, plus one file allowed its whole budget.
-    const job = ci.jobs["test-cross-platform"] as Job & { "timeout-minutes"?: number };
+    // measured, plus one file allowed its whole budget. The steps live in the reusable
+    // workflow ci.yml and macos-daily.yml both call.
+    const job = workflow("cross-platform-tests.yml").jobs["test-cross-platform"] as Job & {
+      "timeout-minutes"?: number;
+    };
     const suite = job.steps?.find((step) => step.name === "Run the test suite");
     expect(suite?.run).toBe("bun run test --file-timeout=600 --test-timeout=60");
     expect(job["timeout-minutes"]).toBe(45);
