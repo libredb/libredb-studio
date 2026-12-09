@@ -455,15 +455,8 @@ export class NetconfSession {
       const turn: Turn = {
         start: () => {
           leave();
-          let sent: Promise<string>;
-          try {
-            sent = this.send(request, time);
-          } catch (refused) {
-            // A body the framing refuses throws before anything is sent; the next turn is taken all the same.
-            reject(refused);
-            return;
-          }
-          sent.then(resolve, reject);
+          // A body the framing refuses answers rejected before anything is sent; the next turn is taken all the same.
+          this.send(request, time).then(resolve, reject);
         },
         fail: (error) => {
           leave();
@@ -502,7 +495,12 @@ export class NetconfSession {
     }
     const messageId = this.nextId++;
     // Framed before the request counts as in flight, so a body framing refuses leaves no state set.
-    const framed = frame(buildRpc(request, messageId), this.framing);
+    let framed: string;
+    try {
+      framed = frame(buildRpc(request, messageId), this.framing);
+    } catch (refused) {
+      return Promise.reject(refused);
+    }
     return new Promise<string>((resolve, reject) => {
       let disarm = (): void => {};
       let onAbort = (): void => {};
