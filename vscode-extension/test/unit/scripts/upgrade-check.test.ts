@@ -162,10 +162,17 @@ describe("upgrade-check", () => {
     });
 
     it("loads a stub that activates at the extension host's start and runs its main, under an id of its own", () => {
-      const manifest = stubManifest();
+      const manifest = stubManifest("^1.123.0");
       assert.deepEqual(manifest.activationEvents, ["*"]);
       assert.equal(manifest.main, "./extension.js");
       assert.notEqual(`${manifest.publisher}.${manifest.name}`, "libredb.libredb-studio");
+    });
+
+    it("declares the VS Code range it is given, since VS Code refuses to load a stub whose engines.vscode is *", () => {
+      assert.deepEqual(stubManifest("^1.123.0").engines, { vscode: "^1.123.0" });
+      for (const range of ["*", "", " ", undefined]) {
+        assert.throws(() => stubManifest(range), /engines\.vscode/);
+      }
     });
   });
 

@@ -161,13 +161,18 @@ export function phaseArgs(dirs, stub, logs) {
 /**
  * The stub's manifest. It activates on "*", at the extension host's start, rather than on onStartupFinished, which
  * fires only after the workbench has restored its views: a restored LibreDB view would activate LibreDB first.
+ * It declares the extension's own `engines.vscode` range: VS Code refuses to load a development extension whose range
+ * is `*` ("Version specified in `engines.vscode` (*) is not specific enough"), so that stub never activated.
  */
-export function stubManifest() {
+export function stubManifest(vscodeRange) {
+  if (typeof vscodeRange !== "string" || vscodeRange.trim() === "" || vscodeRange.trim() === "*") {
+    throw new Error(`the stub needs a specific engines.vscode range, not ${JSON.stringify(vscodeRange)}`);
+  }
   return {
     name: "upgrade-driver-stub",
     publisher: "libredb-upgrade",
     version: "0.0.0",
-    engines: { vscode: "*" },
+    engines: { vscode: vscodeRange },
     activationEvents: ["*"],
     main: "./extension.js",
   };
@@ -669,7 +674,10 @@ async function upgrade(fromVsix) {
       listeners.push({ name: seed.listener, port: run.ports[seed.listener] });
     }
     // The development extension that runs the driver and quits VS Code (test/upgrade/stub.ts).
-    writeFileSync(at("stub", "package.json"), `${JSON.stringify(stubManifest(), null, 2)}\n`);
+    writeFileSync(
+      at("stub", "package.json"),
+      `${JSON.stringify(stubManifest(readJson(join(ROOT, "package.json")).engines.vscode), null, 2)}\n`,
+    );
     copyFileSync(STUB_BUNDLE, at("stub", "extension.js"));
 
     const phase = async (name, folder, plan, env = {}) => {
