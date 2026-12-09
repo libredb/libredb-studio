@@ -323,7 +323,7 @@ export function mapOIDCClaimRoles(
     }
   }
 
-  const deduped = Array.from(new Set(matching)).sort();
+  const deduped = Array.from(new Set(matching)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (deduped.length > OIDC_MAX_CLAIM_ROLES) {
     overflow = true;
   }

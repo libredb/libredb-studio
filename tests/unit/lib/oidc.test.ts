@@ -296,6 +296,11 @@ describe("mapOIDCClaimRoles", () => {
     expect(result.roles).toEqual(["team-alpha", "team-beta", "team-zeta"]);
   });
 
+  test("sorts claim roles by UTF-16 code unit, so a capital and an underscore come before lower case", () => {
+    const result = mapOIDCClaimRoles(["team-b", "team-_ops", "team-a", "team-B"], "team-");
+    expect(result.roles).toEqual(["team-B", "team-_ops", "team-a", "team-b"]);
+  });
+
   test("accepts up to 20 claim roles without overflow", () => {
     const values = Array.from({ length: 20 }, (_, i) => `team-${String(i).padStart(2, "0")}`);
     const result = mapOIDCClaimRoles(values, "team-");
