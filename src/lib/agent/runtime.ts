@@ -33,7 +33,13 @@ import { type ExecutionArtifact, ExecutionArtifactStore } from "@/lib/db/operati
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { connectionTextScrub, type ProviderTextScrub, withholdProviderError } from "@/lib/db/operations/provider-text";
+import {
+  connectionTextScrub,
+  isStudioRefusal,
+  type ProviderTextScrub,
+  scrubProviderText,
+  withholdProviderError,
+} from "@/lib/db/operations/provider-text";
 import { LLMAuthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
 import {
   type ExecutionProfileDenyCode,
@@ -232,7 +238,8 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
 
   // From here a session may be opened, so a failure leaves the drive beside core's scrub of the run's connection, for
   // the callers' log lines and error responses, which do not hold the connection. The ledger still records the
-  // failure from the original error, by its class and code. The scrub covers every secret of the connection ("any"):
+  // failure from the original error, by its class and code, and a provider package's own profile refusal sentence
+  // through this scrub (`packageRefusalSentence`). The scrub covers every secret of the connection ("any"):
   // a provider package's read-only sessions open as the agent's credential where the seed states one.
   const scrub = connectionTextScrub(connection, undefined, "any");
   try {
@@ -315,9 +322,19 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     });
     return { kind: "finished", result };
   } catch (error) {
-    await recordUnlessDrivenElsewhere(service, runId, error);
+    await recordUnlessDrivenElsewhere(service, runId, error, { engine, scrub });
     return { kind: "failed", error, scrub };
   }
+}
+
+/**
+ * What a drive's failure record may read a provider package's own words through: the run's engine record, whose
+ * `grants.ownWords` says whether they reach the client, and core's scrub of the run's connection. Only a failure after
+ * the connection resolved has one; a failure before it records no words.
+ */
+interface DriveFailureWords {
+  readonly engine: EngineRecord;
+  readonly scrub: ProviderTextScrub;
 }
 
 /**
@@ -326,9 +343,14 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
  * drive is still carrying, so the refusal is left to the caller (the drive route answers 409) and nothing is written
  * to the ledger.
  */
-async function recordUnlessDrivenElsewhere(service: AgentRunService, runId: string, error: unknown): Promise<void> {
+async function recordUnlessDrivenElsewhere(
+  service: AgentRunService,
+  runId: string,
+  error: unknown,
+  words?: DriveFailureWords,
+): Promise<void> {
   if (!(error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN")) {
-    await recordDriveFailure(service, runId, error);
+    await recordDriveFailure(service, runId, error, words);
   }
 }
 
@@ -342,19 +364,52 @@ async function recordUnlessDrivenElsewhere(service: AgentRunService, runId: stri
  * `queued` with an empty timeline whose reason existed only in the server log —
  * and with no drive producer yet (backlog B9), nothing would return to it.
  *
+ * Beside the reason it records the provider package's own sentence for a profile refusal the package raised, where
+ * `words` lets it read one (`packageRefusalSentence`): that sentence states the repair the reason's label can only
+ * name the category of.
+ *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
  * what the caller asked about; an execution still in flight is waited for first. Losing the
  * original error to a bookkeeping error would trade a diagnosable failure for a
  * confusing one.
  */
-async function recordDriveFailure(service: AgentRunService, runId: string, error: unknown): Promise<void> {
+async function recordDriveFailure(
+  service: AgentRunService,
+  runId: string,
+  error: unknown,
+  words?: DriveFailureWords,
+): Promise<void> {
   const reason = classifyDriveFailure(error);
+  const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
   try {
-    await service.finish(runId, "failed", { reason });
+    await service.finish(runId, "failed", { reason, ...(sentence === undefined ? {} : { packageSentence: sentence }) });
   } catch (recordingError) {
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
+}
+
+/**
+ * The provider package's own sentence for the execution profile refusal that failed the drive, as the run's ending
+ * records it beside the reason; undefined for every other failure.
+ *
+ * Only a refusal the package raised: a plain `ExecutionProfileError`, which core builds only from a package's
+ * `execution-profile` kind (`raisedKindAnswer` in src/lib/api/package-errors.ts), never Studio's own
+ * `StudioProfileRefusal`, whose sentence is Studio's and is shown as the reason's label. Only where the engine's record
+ * grants the package's own words (`grants.ownWords` `"scrubbed"`): under `"code-only"` the error's message is Studio's
+ * sentence naming the code, which is not the package's to be recorded as its words. An empty or blank message is no
+ * sentence.
+ *
+ * The message is scrubbed again here, with the scrub of every secret of the run's connection, although the error a
+ * package's open answered already passed the same scrub where the agent's tools answered it: the ledger write is the
+ * crossing to the browser, so it does not rest on a pass another module made, and the scrub is idempotent. A sentence
+ * holding a form of a secret is recorded as `PROVIDER_TEXT_WITHHELD`.
+ */
+function packageRefusalSentence(error: unknown, words: DriveFailureWords): string | undefined {
+  if (!(error instanceof ExecutionProfileError) || isStudioRefusal(error)) return undefined;
+  if (words.engine.grants.ownWords !== "scrubbed") return undefined;
+  if (error.message.trim() === "") return undefined;
+  return scrubProviderText(words.scrub, error.message);
 }
 
 /**
@@ -392,8 +447,9 @@ const PROFILE_REFUSAL_REASON: Readonly<Record<ExecutionProfileDenyCode, AgentRun
  *
  * Never from its message: that text comes from a model provider, a driver or a
  * connection resolver, and none of them promise to keep a key, a host name or an
- * internal path out of it. The message goes to the log; only the label crosses to
- * the browser.
+ * internal path out of it. The message goes to the log, and the label is what the browser reads the failure by. The
+ * one message that also crosses is a provider package's own profile refusal sentence, recorded beside the label under
+ * the engine's grant and through core's scrub (`packageRefusalSentence`), never read to choose it.
  */
 function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   // `instanceof` rather than the marker checks `mapAgentModelError` needs: both of

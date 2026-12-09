@@ -463,6 +463,28 @@ describe("AgentRunService — finishing a run", () => {
     expect(finished.reason).toBe("connection-unresolvable");
   });
 
+  test("finish records the package's sentence beside the reason, and an ending without one writes no such member", async () => {
+    const h = harness();
+    const spoke = await h.service.start(START_INPUT);
+    const silent = await h.service.start(START_INPUT);
+    const sentence = `The profile needs another edition ${crypto.randomUUID()}.`;
+
+    await h.service.finish(spoke.runId, "failed", { reason: "profile-target-unsupported", packageSentence: sentence });
+    await h.service.finish(silent.runId, "failed", { reason: "profile-target-unsupported" });
+
+    const spokeEnding = (await h.service.status(spoke.runId))?.record.events.at(-1);
+    if (spokeEnding?.kind !== "run-finished") throw new Error("expected an ending");
+    expect(spokeEnding).toMatchObject({
+      status: "failed",
+      reason: "profile-target-unsupported",
+      packageSentence: sentence,
+    });
+    const silentEnding = (await h.service.status(silent.runId))?.record.events.at(-1);
+    if (silentEnding?.kind !== "run-finished") throw new Error("expected an ending");
+    expect(silentEnding.reason).toBe("profile-target-unsupported");
+    expect("packageSentence" in silentEnding).toBe(false);
+  });
+
   test("the log says a run ended before it began, rather than that it failed to answer", async () => {
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {

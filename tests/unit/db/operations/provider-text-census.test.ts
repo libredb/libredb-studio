@@ -478,6 +478,9 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
   [agent("runtime.ts"), "driveAgentRun", "withholdProviderError"],
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
+  // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own
+  // words (`packageRefusalSentence`), through core's scrub of the run's connection.
+  [agent("runtime.ts"), "packageRefusalSentence", "scrubProviderText"],
   [api("drive", "route.ts"), "driveFailure", "withholdProviderError"],
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],

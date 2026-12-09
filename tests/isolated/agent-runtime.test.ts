@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
+import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -26,10 +27,11 @@ import {
   type ExecutionProfileDenyCode,
   ExecutionProfileError,
   ProviderTextWithheldError,
+  StudioProfileRefusal,
   UnknownProviderError,
 } from "@/lib/db/errors";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import { withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
@@ -737,6 +739,125 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
 
     expect(error).toBeInstanceOf(AgentRunServiceError);
     expect((error as AgentRunServiceError).reasonCode).toBe("RUN_NOT_FOUND");
+  });
+});
+
+describe("driveAgentRun, a provider package's profile refusal", () => {
+  const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
+  const credentialed = { ...CONNECTION, password } as DatabaseConnection;
+
+  async function finishedOf(runId: string): Promise<Record<string, unknown>> {
+    const report = await (await getAgentRunService()).status(runId);
+    const finished = report?.record.events.find((event) => event.kind === "run-finished");
+    if (finished === undefined) throw new Error(`run ${runId} did not finish`);
+    return finished as unknown as Record<string, unknown>;
+  }
+
+  async function eventsOf(runId: string): Promise<string> {
+    return JSON.stringify((await (await getAgentRunService()).status(runId))?.record.events);
+  }
+
+  /** Drives `runId` on the credentialed connection, its loop failing with `failure`; answers the drive's rejection. */
+  async function failedDrive(runId: string, failure: unknown): Promise<unknown> {
+    await openRun(runId);
+    mockResolveConnection.mockImplementation(async () => credentialed);
+    try {
+      mockRunInvestigation.mockImplementationOnce(async () => {
+        throw failure;
+      });
+      return await driveAgentRun(runId).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    } finally {
+      mockResolveConnection.mockImplementation(async () => CONNECTION);
+    }
+  }
+
+  test("the engine of this file grants its package's own words, so the cases below are not vacuous", () => {
+    expect(servedEngineRecord(CONNECTION.type).grants.ownWords).toBe("scrubbed");
+  });
+
+  /**
+   * The reason each code a provider package's refusal is answered under is recorded as: every code of the SDK's set,
+   * and the code core answers a refusal that states none with (`raisedKindAnswer` in src/lib/api/package-errors.ts).
+   */
+  const PACKAGE_REASON: Readonly<Record<ProviderProfileDenyCode | "PROFILE_UNSUPPORTED_BY_PROVIDER", string>> = {
+    PROFILE_UNSUPPORTED_TARGET: "profile-target-unsupported",
+    PROFILE_PRIVILEGES_TOO_BROAD: "agent-principal-refused",
+    PROFILE_PRIVILEGES_TOO_NARROW: "agent-principal-underprivileged",
+    PROFILE_SERVER_UNENFORCED: "server-authorization-off",
+    PROFILE_UNSUPPORTED_BY_PROVIDER: "engine-unsupported",
+  };
+
+  test.each([...PROVIDER_PROFILE_DENY_CODES, "PROFILE_UNSUPPORTED_BY_PROVIDER" as const])(
+    "a profile refusal a provider package raised records its sentence beside the reason: %s",
+    async (reasonCode) => {
+      const runId = `arun_spoke_${reasonCode.toLowerCase()}`;
+      const sentence = `The read-only profile needs another server setting ${crypto.randomUUID()}.`;
+
+      await failedDrive(runId, new ExecutionProfileError(sentence, reasonCode));
+
+      expect(await finishedOf(runId)).toMatchObject({
+        status: "failed",
+        reason: PACKAGE_REASON[reasonCode],
+        packageSentence: sentence,
+      });
+    },
+  );
+
+  test.each(secretForms([password]))(
+    "a sentence holding the connection's credential in any form is recorded withheld, and no event holds the form: %s",
+    async (form) => {
+      const runId = `arun_spoke_secret_${form.length}_${Math.floor(Math.random() * 1e9)}`;
+
+      await failedDrive(runId, new ExecutionProfileError(`refused as ${form}`, "PROFILE_PRIVILEGES_TOO_BROAD"));
+
+      expect(await finishedOf(runId)).toMatchObject({
+        reason: "agent-principal-refused",
+        packageSentence: PROVIDER_TEXT_WITHHELD,
+      });
+      const events = await eventsOf(runId);
+      for (const each of secretForms([password])) expect(events).not.toContain(each);
+    },
+  );
+
+  // Controls: green before the change and after it.
+  test("Studio's own profile refusal, a refusal before the connection resolved and any other failure record no sentence", async () => {
+    const words = `refused ${crypto.randomUUID()}`;
+    await failedDrive("arun_studio_refusal", new StudioProfileRefusal(words, "PROFILE_UNSUPPORTED_BY_PROVIDER"));
+    await failedDrive("arun_other_failure", new ConnectionError(words, "postgres"));
+    await openRun("arun_before_resolve");
+    mockResolveConnection.mockImplementationOnce(async () => {
+      throw new ExecutionProfileError(words, "AGENT_CREDENTIAL_UNRESOLVABLE");
+    });
+    await driveAgentRun("arun_before_resolve").then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+
+    const endings = await Promise.all(
+      ["arun_studio_refusal", "arun_other_failure", "arun_before_resolve"].map(async (runId) => ({
+        runId,
+        finished: await finishedOf(runId),
+        events: await eventsOf(runId),
+      })),
+    );
+    for (const { runId, finished, events } of endings) {
+      expect(finished.status, runId).toBe("failed");
+      expect("packageSentence" in finished, runId).toBe(false);
+      expect(events, runId).not.toContain(words);
+    }
+  });
+
+  test.each([
+    ["arun_spoke_empty", ""],
+    ["arun_spoke_blank", "  \n "],
+  ])("a profile refusal whose message is empty records no sentence: %s", async (runId, message) => {
+    await failedDrive(runId, new ExecutionProfileError(message, "PROFILE_UNSUPPORTED_TARGET"));
+    const finished = await finishedOf(runId);
+    expect(finished.reason).toBe("profile-target-unsupported");
+    expect("packageSentence" in finished).toBe(false);
   });
 });
 
