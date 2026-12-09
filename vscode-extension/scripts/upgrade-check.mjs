@@ -13,7 +13,14 @@
 // in its mainImpl.js), secret storage with them, so no phase would see what an earlier one stored. The stub runs
 // test/upgrade/driver.ts from a copy in the installed extension's folder and, once the driver has written its record,
 // quits VS Code, whose shutdown writes the profile's storage; the leg waits for the exit under PHASE_TIMEOUT_MS
-// (`phaseOutcome`). The phases:
+// (`phaseOutcome`). Before the quit the stub reverts and closes every editor, and the profile's settings ask nothing
+// before the window closes (`profileSettings`), so no modal holds the quit.
+// A start without --extensionTestsPath copies none of the extension host's output to stdout, so each phase leaves three
+// things in report/ that say where it stood: report/<phase>.trail.log, one timestamped line per step that the stub and
+// the driver append synchronously (test/upgrade/trail.ts), so a stopped VS Code keeps every line written before the
+// stop; report/<phase>-logs/, VS Code's own logs at trace level (--logsPath, `phaseArgs`); and, when a phase times out,
+// the trail's last line in its failure sentence and report/<phase>-timeout.png, taken with ImageMagick's
+// `import -window root` just before the stop, or the reason there is none (`screenshotNote`). The phases:
 //   seed               the published version: Add Connection for each walked seed of test/upgrade/seeds.mjs, and the
 //                      state directory seed's walk, whose test writes a provider's state directory;
 //   control            the published version again: its own connections open with no box and the same headers, else
@@ -113,12 +120,33 @@ export function profileArgs(dirs) {
 }
 
 /**
- * The arguments of a phase's start: the profile, the stub as the development extension, and the flags runTests of
- * @vscode/test-electron passes, but no --extensionTestsPath, under which VS Code keeps all storage in memory.
+ * The settings.json the profile starts with: what a person writes by hand (the row limit and `connections`), and two
+ * settings that keep a modal from holding the stub's quit. window.confirmBeforeClose "never" asks nothing before the
+ * window closes; files.hotExit "off" keeps no backup of an unsaved editor, which the next start would restore. The
+ * stub reverts and closes every editor before the quit, so hot exit has nothing to keep; were one left, a restored
+ * query editor would activate LibreDB before the next phase's driver wraps its API, and with hot exit off it surfaces
+ * as a save prompt in the trail and the screenshot instead.
  */
-export function phaseArgs(dirs, stub) {
+export function profileSettings(connections) {
+  return {
+    "libredb.query.rowLimit": ROW_LIMIT,
+    "libredb.connections": connections,
+    "window.confirmBeforeClose": "never",
+    "files.hotExit": "off",
+  };
+}
+
+/**
+ * The arguments of a phase's start: the profile, VS Code's own logs at trace level in `logs` (the main process, the
+ * renderer and the extension host each write theirs there, since a start without --extensionTestsPath copies none of
+ * them to stdout), the stub as the development extension, and the flags runTests of @vscode/test-electron passes, but
+ * no --extensionTestsPath, under which VS Code keeps all storage in memory.
+ */
+export function phaseArgs(dirs, stub, logs) {
   return [
     ...profileArgs(dirs),
+    `--logsPath=${logs}`,
+    "--log=trace",
     "--no-sandbox",
     "--disable-gpu-sandbox",
     "--disable-updates",
@@ -148,15 +176,42 @@ export function stubManifest() {
 /** How long one phase may run, from the start of VS Code to its exit, before the leg stops it. */
 export const PHASE_TIMEOUT_MS = 300_000;
 
+/** The last line of a trail's text: undefined when there is no trail, empty when it holds no line. */
+export function lastTrailLine(text) {
+  if (text === undefined) return undefined;
+  return text.split("\n").findLast((line) => line.trim() !== "") ?? "";
+}
+
+/** What the trail says at a timeout: its last line, or that it is empty or was never written. */
+function trailClause({ trailFile, lastLine }) {
+  if (lastLine === undefined) return `it wrote no trail at ${trailFile}, so the stub never activated`;
+  if (lastLine === "") return `its trail ${trailFile} is empty`;
+  return `its trail's last line: "${lastLine}" (${trailFile})`;
+}
+
 /**
- * A phase's record, when VS Code quit cleanly and the driver recorded no error; otherwise throws a sentence naming the
- * phase. `exit` is the process's `code` and `signal`, and `timedOut` when the leg stopped it; `record` is the parsed
+ * What ImageMagick's `import -window root <png>` did at a timeout, from spawnSync's result: where the screen is, or why
+ * there is no screenshot.
+ */
+export function screenshotNote(result, png) {
+  if (result.error?.code === "ENOENT") return "no screenshot: ImageMagick's import is not on PATH";
+  if (result.error !== undefined) return `no screenshot: import failed: ${result.error.message}`;
+  if (result.status !== 0) {
+    return `no screenshot: import exited with ${result.status}: ${String(result.stderr).split("\n")[0]}`;
+  }
+  return `the screen at the timeout: ${png}`;
+}
+
+/**
+ * A phase's record, when VS Code quit cleanly and neither the driver nor the stub recorded a failure; otherwise throws a
+ * sentence naming the phase. `exit` is the process's `code` and `signal`, `timedOut` when the leg stopped it, and then
+ * `atTimeout`, the trail's file and last line and the screenshot's note taken before the stop; `record` is the parsed
  * result file, or undefined when there is none.
  */
 export function phaseOutcome(name, file, exit, record) {
   if (exit.timedOut) {
     throw new UpgradeFailure(
-      `The ${name} phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; ${record === undefined ? `it wrote no record at ${file}` : `its record: ${file}`}.`,
+      `The ${name} phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; ${trailClause(exit.atTimeout)}; ${exit.atTimeout.screenshot}; ${record === undefined ? `it wrote no record at ${file}` : `its record: ${file}`}.`,
     );
   }
   if (record === undefined) {
@@ -166,6 +221,11 @@ export function phaseOutcome(name, file, exit, record) {
   }
   if (record.error !== undefined) {
     throw new UpgradeFailure(`The ${name} phase's driver failed: ${record.error.split("\n")[0]}; its record: ${file}.`);
+  }
+  if ((record.beforeQuitFailures ?? []).length > 0) {
+    throw new UpgradeFailure(
+      `The ${name} phase's stub could not prepare the quit: ${record.beforeQuitFailures.join("; ")}; its record: ${file}.`,
+    );
   }
   if (exit.code !== 0) {
     throw new UpgradeFailure(
@@ -496,15 +556,17 @@ function listing(dir) {
 
 /**
  * Starts the VS Code executable itself, not its CLI script, which returns once the window is up, and answers its exit
- * when it quits, or `timedOut` after it was stopped. It starts in a process group of its own, so a stop ends VS Code's
- * own children too (the leg's job runs on Linux).
+ * when it quits, or `timedOut` after it was stopped, with `atTimeout`, what `onTimeout` answered just before the stop.
+ * It starts in a process group of its own, so a stop ends VS Code's own children too (the leg's job runs on Linux).
  */
-function startVSCode(executable, args, env) {
+function startVSCode(executable, args, env, onTimeout) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { env: { ...process.env, ...env }, stdio: "inherit", detached: true });
     let timedOut = false;
+    let atTimeout;
     const timer = setTimeout(() => {
       timedOut = true;
+      atTimeout = onTimeout();
       process.kill(-child.pid, "SIGKILL");
     }, PHASE_TIMEOUT_MS);
     child.once("error", (error) => {
@@ -513,7 +575,7 @@ function startVSCode(executable, args, env) {
     });
     child.once("exit", (code, signal) => {
       clearTimeout(timer);
-      resolve({ code, signal, timedOut });
+      resolve(timedOut ? { code, signal, timedOut, atTimeout } : { code, signal, timedOut });
     });
   });
 }
@@ -598,10 +660,7 @@ async function upgrade(fromVsix) {
     const declared = declaredFieldEntries(run);
     const userFile = (name) => join(dirs.userData, "User", name);
     const written = [...HAND_WRITTEN_ENTRIES.map((each) => each.entry), ...declared];
-    writeFileSync(
-      userFile("settings.json"),
-      `${JSON.stringify({ "libredb.query.rowLimit": ROW_LIMIT, "libredb.connections": written }, null, 2)}\n`,
-    );
+    writeFileSync(userFile("settings.json"), `${JSON.stringify(profileSettings(written), null, 2)}\n`);
     writeFileSync(userFile("keybindings.json"), `${JSON.stringify(KEYBINDINGS, null, 2)}\n`);
     await writeSeedTable(run.tablePath);
     const listeners = [];
@@ -615,6 +674,7 @@ async function upgrade(fromVsix) {
 
     const phase = async (name, folder, plan, env = {}) => {
       const resultFile = at("report", `${name}.json`);
+      const trailFile = at("report", `${name}.trail.log`);
       const planFile = at(`plan-${name}.json`);
       const driver = join(folder, DRIVER_COPY);
       writeFileSync(
@@ -624,9 +684,24 @@ async function upgrade(fromVsix) {
       copyFileSync(DRIVER_BUNDLE, driver);
       console.log(`The ${name} phase starts VS Code ${versions.stable} with ${relative(dirs.extensions, folder)}.`);
       const started = Date.now();
+      // Read just before the stop: the trail as the stub and the driver left it, and the screen, when import is there.
+      const onTimeout = () => {
+        const png = at("report", `${name}-timeout.png`);
+        const shot = spawnSync("import", ["-window", "root", png], { encoding: "utf8", timeout: 30_000 });
+        return {
+          trailFile,
+          lastLine: lastTrailLine(existsSync(trailFile) ? readFileSync(trailFile, "utf8") : undefined),
+          screenshot: screenshotNote(shot, png),
+        };
+      };
       let exit;
       try {
-        exit = await startVSCode(executable, phaseArgs(dirs, at("stub")), { LIBREDB_UPGRADE_PLAN: planFile, ...env });
+        exit = await startVSCode(
+          executable,
+          phaseArgs(dirs, at("stub"), at("report", `${name}-logs`)),
+          { LIBREDB_UPGRADE_PLAN: planFile, LIBREDB_UPGRADE_TRAIL: trailFile, ...env },
+          onTimeout,
+        );
       } finally {
         rmSync(driver, { force: true });
       }

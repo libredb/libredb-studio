@@ -8,6 +8,7 @@ import {
   controlVerdicts,
   ignoredEntries,
   inheritedVariableVerdicts,
+  lastTrailLine,
   marketplaceVsixUrl,
   newestRelease,
   nextReleaseVersion,
@@ -15,8 +16,10 @@ import {
   phaseArgs,
   phaseOutcome,
   profileArgs,
+  profileSettings,
   readyProviders,
   refuseUnlessPublished,
+  screenshotNote,
   startToReadyMs,
   stubManifest,
   unchangedFilesVerdict,
@@ -125,19 +128,37 @@ describe("upgrade-check", () => {
         "--password-store=basic",
       ]);
     });
+
+    it("writes the person's settings, never asks before closing the window, and keeps no hot exit backup", () => {
+      const connections = [{ id: "one", name: "One" }];
+      assert.deepEqual(profileSettings(connections), {
+        "libredb.query.rowLimit": 25,
+        "libredb.connections": connections,
+        "window.confirmBeforeClose": "never",
+        "files.hotExit": "off",
+      });
+    });
   });
 
   describe("a phase's start", () => {
     const dirs = { userData: "/s/user-data", extensions: "/s/extensions" };
 
     it("carries no --extensionTestsPath, since VS Code keeps all storage in memory for a start that does", () => {
-      const args = phaseArgs(dirs, "/s/stub");
+      const args = phaseArgs(dirs, "/s/stub", "/s/report/seed-logs");
       assert.deepEqual(
         args.filter((arg) => arg.startsWith("--extensionTestsPath")),
         [],
       );
       assert.ok(args.includes("--extensionDevelopmentPath=/s/stub"));
       for (const arg of profileArgs(dirs)) assert.ok(args.includes(arg), `${arg} is missing`);
+    });
+
+    it("writes VS Code's own logs at trace level under the report directory, which the workflow uploads", () => {
+      const args = phaseArgs(dirs, "/s/stub", "/s/report/seed-logs");
+      assert.deepEqual(
+        args.filter((arg) => arg.startsWith("--log")),
+        ["--logsPath=/s/report/seed-logs", "--log=trace"],
+      );
     });
 
     it("loads a stub that activates at the extension host's start and runs its main, under an id of its own", () => {
@@ -156,13 +177,56 @@ describe("upgrade-check", () => {
       assert.equal(phaseOutcome("seed", file, { code: 0, signal: null, timedOut: false }, record), record);
     });
 
-    it("names the phase and the timeout when VS Code did not quit in time", () => {
-      assert.throws(() => phaseOutcome("seed", file, { code: null, signal: "SIGKILL", timedOut: true }, record), {
-        message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its record: ${file}.`,
+    const trailFile = "/s/report/seed.trail.log";
+    const timedOut = (lastLine: string | undefined, screenshot = "the screen at the timeout: /s/report/seed-timeout.png") => ({
+      code: null,
+      signal: "SIGKILL",
+      timedOut: true,
+      atTimeout: { trailFile, lastLine, screenshot },
+    });
+
+    it("names the phase, the timeout, the trail's last line and the screen when VS Code did not quit in time", () => {
+      const line = "2026-12-09T10:09:01.000Z stub workbench.action.quit: issued";
+      assert.throws(() => phaseOutcome("seed", file, timedOut(line), record), {
+        message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its trail's last line: "${line}" (${trailFile}); the screen at the timeout: /s/report/seed-timeout.png; its record: ${file}.`,
       });
-      assert.throws(() => phaseOutcome("control", file, { code: null, signal: "SIGKILL", timedOut: true }, undefined), {
-        message: `The control phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; it wrote no record at ${file}.`,
+      assert.throws(() => phaseOutcome("control", file, timedOut(line), undefined), {
+        message: `The control phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its trail's last line: "${line}" (${trailFile}); the screen at the timeout: /s/report/seed-timeout.png; it wrote no record at ${file}.`,
       });
+    });
+
+    it("says so when the trail is empty or missing at the timeout, since then the stub never wrote a step", () => {
+      assert.throws(() => phaseOutcome("seed", file, timedOut(""), undefined), {
+        message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its trail ${trailFile} is empty; the screen at the timeout: /s/report/seed-timeout.png; it wrote no record at ${file}.`,
+      });
+      assert.throws(() => phaseOutcome("seed", file, timedOut(undefined), undefined), {
+        message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; it wrote no trail at ${trailFile}, so the stub never activated; the screen at the timeout: /s/report/seed-timeout.png; it wrote no record at ${file}.`,
+      });
+    });
+
+    it("reads the trail's last written line, empty for a trail with none, and undefined for no trail", () => {
+      assert.equal(lastTrailLine("t1 stub activated\nt2 driver walk mysql starts\n"), "t2 driver walk mysql starts");
+      assert.equal(lastTrailLine("\n"), "");
+      assert.equal(lastTrailLine(""), "");
+      assert.equal(lastTrailLine(undefined), undefined);
+    });
+
+    it("names why no screenshot was taken at the timeout, and where one was", () => {
+      const png = "/s/report/seed-timeout.png";
+      const missing = Object.assign(new Error("spawnSync import ENOENT"), { code: "ENOENT" });
+      assert.equal(
+        screenshotNote({ error: missing, status: null, stderr: "" }, png),
+        "no screenshot: ImageMagick's import is not on PATH",
+      );
+      assert.equal(
+        screenshotNote({ error: new Error("spawnSync import ETIMEDOUT"), status: null, stderr: "" }, png),
+        "no screenshot: import failed: spawnSync import ETIMEDOUT",
+      );
+      assert.equal(
+        screenshotNote({ status: 1, stderr: "import: unable to open X server `'.\nmore" }, png),
+        "no screenshot: import exited with 1: import: unable to open X server `'.",
+      );
+      assert.equal(screenshotNote({ status: 0, stderr: "" }, png), `the screen at the timeout: ${png}`);
     });
 
     it("names the phase when it wrote no record, so the driver never ran", () => {
@@ -182,6 +246,21 @@ describe("upgrade-check", () => {
           ),
         {
           message: `The control phase's driver failed: Error: Waited 60000 ms for the tree's children; its record: ${file}.`,
+        },
+      );
+    });
+
+    it("names the phase and the steps the stub could not take before the quit", () => {
+      assert.throws(
+        () =>
+          phaseOutcome(
+            "candidate",
+            file,
+            { code: 0, signal: null, timedOut: false },
+            { ...record, beforeQuitFailures: ["1 editor still open after workbench.action.revertAndCloseActiveEditor"] },
+          ),
+        {
+          message: `The candidate phase's stub could not prepare the quit: 1 editor still open after workbench.action.revertAndCloseActiveEditor; its record: ${file}.`,
         },
       );
     });

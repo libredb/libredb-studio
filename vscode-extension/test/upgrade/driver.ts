@@ -6,7 +6,8 @@
 // activated first; then it plays the person the phase's plan names (Add Connection walks, opens, Select Rows, a bound
 // editor, a Refresh) and writes what it saw to the plan's result file.
 // It judges nothing: the leg's checks read the record. A step it cannot play throws with what was on screen, and the
-// record so far is still written.
+// record so far is still written. Each step it names in the record is a line of the phase's trail (test/upgrade/trail.ts)
+// as it starts, and so is each input a walk meets, so a phase the leg stops at its timeout says where it stood.
 // Every engine fact comes from the plan the leg writes from test/upgrade/seeds.mjs; the walks drive Add Connection by
 // the item ids its flow answers (the engine's type, `details`, `field:<name>`, `ssl`, `test`), the same in the
 // published version and in this one.
@@ -21,6 +22,7 @@ import { COMMANDS, CONTEXT_KEYS, RESULTS_VIEW } from "../../src/host/names";
 import { hostCapture, installHostCapture } from "../e2e/host-capture";
 import { connectionsTree, installTreeCapture } from "../e2e/tree-capture";
 import { ScriptedInputBox, ScriptedQuickInputs, ScriptedQuickPick } from "../fakes/quick-input";
+import { firstLine, trail } from "./trail";
 
 /** The environment variable that names the phase's plan file. */
 const PLAN_VARIABLE = "LIBREDB_UPGRADE_PLAN";
@@ -108,6 +110,8 @@ interface DriverRecord {
   readonly secretBoxes: { readonly title: string | undefined; readonly prompt: string | undefined }[];
   error?: string;
 }
+
+const step = (line: string): void => trail("driver", line);
 
 /** Every Authorization header a listener saw, "none" for a request without one. */
 type Headers = Map<string, string[]>;
@@ -232,6 +236,7 @@ class Driver {
   async run(): Promise<void> {
     try {
       for (const { name, port } of this.plan.listeners) {
+        step(`listener ${name} starts on port ${port}`);
         this.servers.push(await startListener(name, port, this.headers));
       }
       const extension = vscode.extensions.getExtension(this.plan.extensionId);
@@ -241,22 +246,29 @@ class Driver {
           `${this.plan.extensionId} had activated before the driver wrapped its API, so the capture saw none of its start.`,
         );
       }
+      step(`activates ${this.plan.extensionId}`);
       await extension.activate();
       this.record.extension = { version: extension.packageJSON.version, path: extension.extensionPath };
+      step(`activated ${this.record.extension.version} from ${this.record.extension.path}`);
       this.record.extensionsDirAtActivation = readdirSync(dirname(extension.extensionPath)).sort();
       for (const walk of this.plan.walks) this.record.walks.push(await this.walk(walk));
+      step("lists the Connections root");
       this.record.root = await this.describe(await this.children(undefined));
       for (const id of this.plan.opens) this.record.opens.push(await this.open(id));
       if (this.plan.selectRows !== undefined) this.record.selectRows = await this.selectRows(this.plan.selectRows);
       if (this.plan.bindEditor !== undefined) this.record.boundDocuments = await this.bind(this.plan.bindEditor);
       if (this.plan.refreshThenOpen !== undefined) {
+        step("Refresh");
         await within(vscode.commands.executeCommand(COMMANDS.refresh), "Refresh");
         this.record.opens.push(await this.open(this.plan.refreshThenOpen));
       }
+      step("reads the commands");
       const commands = await vscode.commands.getCommands(true);
       this.record.commands = commands.filter((command) => command.startsWith("libredb.")).sort();
+      step("counts the backend children");
       this.record.backendChildren = await backendChildren();
     } catch (error) {
+      step(`failed: ${firstLine(error)}`);
       this.record.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
       throw error;
     } finally {
@@ -264,6 +276,7 @@ class Driver {
       this.stampLog();
       for (const [name, seen] of this.headers) this.record.headers[name] = seen;
       writeFileSync(this.plan.resultFile, `${JSON.stringify(this.record, null, 2)}\n`);
+      step(`record written: ${this.plan.resultFile}`);
       for (const server of this.servers) server.close();
     }
   }
@@ -274,6 +287,7 @@ class Driver {
    * failure returns to Review, which Escape closes.
    */
   private async walk(walk: Walk): Promise<WalkRecord> {
+    step(`walk ${walk.type} (${walk.name}) starts Add Connection`);
     const record: WalkRecord = { type: walk.type, name: walk.name, enginePick: [], dialogs: [] };
     this.dialogs = record.dialogs;
     const pending = [...walk.fields];
@@ -300,6 +314,7 @@ class Driver {
         if (this.screen.shown.length <= index) break;
         const next = this.screen.shown[index];
         index += 1;
+        step(`walk ${walk.type}: ${next instanceof ScriptedInputBox ? "box" : next instanceof ScriptedQuickPick ? "pick" : "input"} "${next.title}" shown`);
         if (next instanceof ScriptedQuickPick) {
           const pick = next;
           // The test's pick is shown busy and disabled until the test answers; it takes no answer.
@@ -354,6 +369,7 @@ class Driver {
           throw new Error(`The ${walk.type} walk met an input that is neither a pick nor a box.`);
         }
       }
+      step(`walk ${walk.type}: waits for Add Connection to end`);
       const saved = await within(command, `Add Connection of ${walk.type} to end`);
       if (saved !== undefined) record.savedId = saved;
       if (walk.expect === "saved" && saved === undefined) {
@@ -374,6 +390,7 @@ class Driver {
     if (item === undefined) {
       throw new Error(`The pick "${pick.title}" has no item ${id}; it lists ${JSON.stringify(pick.items.map(idOf))}.`);
     }
+    step(`pick "${pick.title}": chooses ${id}`);
     pick.activeItems = [item];
     pick.selectedItems = [item];
     pick.accepted();
@@ -415,6 +432,7 @@ class Driver {
 
   /** Expands the connection's node, which opens it, and counts every box shown meanwhile. */
   private async open(connectionId: string): Promise<OpenRecord> {
+    step(`opens ${connectionId}`);
     const node = await this.rootNode(connectionId);
     const boxes = this.record.secretBoxes.length;
     const inputs = this.screen.shown.length;
@@ -446,14 +464,17 @@ class Driver {
 
   /** Select Rows on the relation, with the Results view resolved first; answers the first page the host posted. */
   private async selectRows(target: { connectionId: string; relation: string }): Promise<DriverRecord["selectRows"]> {
+    step(`Select Rows: finds ${target.relation} under ${target.connectionId}`);
     const node = await this.relationNode(target.connectionId, target.relation);
     const results = hostCapture().results();
+    step("Select Rows: focuses the Results view");
     await within(vscode.commands.executeCommand(`${RESULTS_VIEW}.focus`), "the Results view to focus");
     await until(
       () => results.received.some((message) => (message as { type?: unknown }).type === "ready"),
       () => "the Results view's ready",
     );
     const from = results.posted.length;
+    step("Select Rows: runs");
     await within(vscode.commands.executeCommand(COMMANDS.selectRows, node), "Select Rows");
     const pageOf = (message: unknown) =>
       (message as { page?: { rows: unknown[]; pagination: { hasMore: boolean } } }).page;
@@ -467,6 +488,7 @@ class Driver {
 
   /** New Query on the connection, then the bound documents the extension last published. */
   private async bind(target: { connectionId: string }): Promise<readonly string[]> {
+    step(`New Query on ${target.connectionId}`);
     const node = await this.rootNode(target.connectionId);
     await within(vscode.commands.executeCommand(COMMANDS.newQuery, node), "New Query");
     const bound = () => hostCapture().contexts.findLast((context) => context.key === CONTEXT_KEYS.boundDocuments);
@@ -500,5 +522,6 @@ export async function run(): Promise<void> {
   const file = process.env[PLAN_VARIABLE];
   if (file === undefined) throw new Error(`${PLAN_VARIABLE} names no plan file.`);
   const plan = JSON.parse(readFileSync(file, "utf8")) as Plan;
+  step(`runs the ${plan.phase} phase's plan ${file}`);
   await new Driver(plan).run();
 }
