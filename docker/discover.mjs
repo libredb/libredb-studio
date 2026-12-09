@@ -2,10 +2,11 @@
  * CapRover discovery exporter (docs/SEED_CONNECTIONS.md, "Platform discovery (CapRover)").
  *
  * The auto-connect CapRover template runs this file as a second app next to Studio, with the Docker
- * socket mounted and as root: the template's `command` replaces the image ENTRYPOINT, so the gosu drop
- * in docker-entrypoint.sh never happens. Every few seconds it lists the Swarm services on CapRover's
- * overlay network and writes what Studio needs to connect to their databases into one file on a volume
- * the two apps share. Studio's web process reads that file and never touches the socket.
+ * socket mounted and as root: the template's `entrypoint` replaces the image ENTRYPOINT (the catalog's
+ * entry for CapRover versions older than captainVersion 5 carries it as a `command`, which does the same
+ * there), so the gosu drop in docker-entrypoint.sh never happens. Every few seconds it lists the Swarm
+ * services on CapRover's overlay network and writes what Studio needs to connect to their databases into
+ * one file on a volume the two apps share. Studio's web process reads that file and never touches the socket.
  *
  * The socket is root on the host, so this file is kept small and dull on purpose:
  *   - it issues GET requests only, to exactly two Engine API paths pinned to /v1.44, the version
