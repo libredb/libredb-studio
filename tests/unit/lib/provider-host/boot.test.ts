@@ -3,7 +3,8 @@
  * is admitted in package-name order, the order the lock's read answers, one at a time, under the import deadline, the
  * catalog's set rules run over every admitted package, only the packages they keep are registered, and the server's
  * engine catalog is installed; a refused package is logged once by its sentence and its engines answer as unavailable.
- * A lock that cannot be read stops the boot with exit 1 and a named line; an unset directory reads nothing.
+ * A lock that cannot be read stops the boot with exit 1 and a named line, and so does a boot with no providers directory
+ * set, which reads nothing.
  *
  * Every package is written by the test into a scratch directory under the system's temporary directory, each case with
  * package names and engine ids of its own, because the loader's registry has no reset; this file runs in its own
@@ -74,6 +75,13 @@ const ADVICE =
 /** The bundled lock's banner advice line: who writes the bundled providers directory. */
 const BUNDLED_ADVICE =
   " LIBREDB_BUNDLED_PROVIDERS_DIR is set by Studio's launcher to the providers/ directory its payload builder wrote (bun dev and bun start write one in a checkout of Studio); reinstall Studio or rebuild its payload.";
+
+/** The banner of a boot with no providers directory set: what is missing, who sets it, and how to set it by hand. */
+const NO_DIRECTORY_BANNER = [
+  " LibreDB Studio cannot start: no providers directory is set, so it would serve no engine",
+  " LIBREDB_BUNDLED_PROVIDERS_DIR names the providers/ directory beside server.js, and each of Studio's launchers sets it (bun dev and bun start set it in a checkout of Studio).",
+  ' Where server.js is started without a launcher, set it to that directory\'s absolute path, for example from the extracted tarball: LIBREDB_BUNDLED_PROVIDERS_DIR="$PWD/providers" node server.js',
+];
 
 const scratch = scratchDirectory("libredb-boot-");
 let counter = 0;
@@ -334,21 +342,32 @@ describe("boot admission of the bundled and the operator's providers directories
     expect(servedBy(shipped.id)).toBe(shipped.name);
     expect(servedBy(own.id)).toBe("refused");
 
-    // With no bundled directory set, it installs the bundled catalog and reads no lock, the operator's included.
+    // With no bundled directory set, it exits 1 with the banner of a boot with no providers directory and reads no
+    // lock, although the operator's directory is set: that boot never reads it.
     forgetServerCatalog();
     forgetProvidersDirectory();
     delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    const exits: (number | undefined)[] = [];
+    const refusedExit = spyOn(process, "exit").mockImplementation(((code?: number) => {
+      exits.push(code);
+    }) as typeof process.exit);
+    const banner = spyOn(console, "error").mockImplementation(() => {});
     const unread = [spyOn(providersLock, "readProvidersLock"), spyOn(providersLock, "readBundledProvidersLock")];
+    const unreadLogs = spyLogs();
+    let printed = "";
     try {
-      expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(false);
+      printed = banner.mock.calls.flat().join("\n");
       expect(unread.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
     } finally {
+      refusedExit.mockRestore();
+      banner.mockRestore();
       for (const spy of unread) spy.mockRestore();
+      unreadLogs.restore();
     }
-    expect(serverCatalogInstalled()).toBe(true);
-    // The bundled catalog serves no engine since LibreDB, the last legacy engine, moved into its provider package
-    // (#3182): its id is served by the package alone, which no directory here holds.
-    expect(servedBy("libredb")).toBe("refused");
+    expect(exits).toEqual([1]);
+    expect(printed.split("\n")).toEqual(expect.arrayContaining(NO_DIRECTORY_BANNER));
+    expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([false, true]);
   });
 
   test("a bundled providers lock refused as a whole exits 1 with a line naming the bundled lock", async () => {
@@ -973,11 +992,17 @@ describe("boot admission", () => {
         read.mockRestore();
         return providersLock.readProvidersLock(...args);
       });
+      // With neither directory set, the boot is refused with exit 1 after both were read.
+      const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
+      const banner = spyOn(console, "error").mockImplementation(() => {});
       try {
         expect([serverCatalogBooting(), serverCatalogInstalled()]).toEqual([false, false]);
-        expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+        expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(set);
+        expect(exit.mock.calls).toEqual(set ? [] : [[1]]);
       } finally {
         read.mockRestore();
+        exit.mockRestore();
+        banner.mockRestore();
         logs.restore();
       }
       expect(seen).toEqual(
@@ -992,7 +1017,8 @@ describe("boot admission", () => {
               ["directory", true, false],
             ],
       );
-      expect([serverCatalogBooting(), serverCatalogInstalled()]).toEqual([false, true]);
+      // A refused boot installs no catalog and stays begun, as after a lock refused as a whole.
+      expect([serverCatalogBooting(), serverCatalogInstalled()]).toEqual(set ? [false, true] : [true, false]);
     }
   });
 
@@ -1004,7 +1030,14 @@ describe("boot admission", () => {
         const providers = freshProviders();
         writePackages(providers, [{}]);
         process.env.LIBREDB_PROVIDERS_DIR = providers;
-      } else delete process.env.LIBREDB_PROVIDERS_DIR;
+        delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+      } else {
+        // A composition over no package: a bundled directory whose lock lists none.
+        const bundled = freshProviders();
+        writeLock(bundled, []);
+        process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+        delete process.env.LIBREDB_PROVIDERS_DIR;
+      }
       const failure = new Error(`composition failed ${randomUUID()}`);
       const composed = spyOn(compose, "composeServerCatalog").mockImplementation(() => {
         throw failure;
@@ -1030,28 +1063,64 @@ describe("boot admission", () => {
     }
   });
 
-  test("an unset directory admits nothing and boots", async () => {
+  test("a boot with no providers directory set exits 1 with a line naming the bundled variable, and reads nothing", async () => {
     for (const value of [undefined, "", "   "]) {
       forgetProvidersDirectory();
       forgetServerCatalog();
-      if (value === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
-      else process.env.LIBREDB_PROVIDERS_DIR = value;
-      const read = spyOn(providersLock, "readProvidersLock");
-      const compile = spyOn(admission, "hostManifestValidator");
+      for (const name of ["LIBREDB_BUNDLED_PROVIDERS_DIR", "LIBREDB_PROVIDERS_DIR"]) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      const exits: (number | undefined)[] = [];
+      const exit = spyOn(process, "exit").mockImplementation(((code?: number) => {
+        exits.push(code);
+      }) as typeof process.exit);
+      const banner = spyOn(console, "error").mockImplementation(() => {});
+      const unread = [
+        spyOn(providersLock, "readProvidersLock"),
+        spyOn(providersLock, "readBundledProvidersLock"),
+        spyOn(admission, "hostManifestValidator"),
+      ];
       const logs = spyLogs();
+      let answer: boolean;
+      let printed = "";
       try {
-        expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
-        expect([read.mock.calls.length, compile.mock.calls.length]).toEqual([0, 0]);
+        answer = await admitProvidersAtBoot(MODULE_MCP_TOOLS);
+        printed = banner.mock.calls.flat().join("\n");
+        expect([value, unread.map((spy) => spy.mock.calls.length)]).toEqual([value, [0, 0, 0]]);
       } finally {
-        read.mockRestore();
-        compile.mockRestore();
+        exit.mockRestore();
+        banner.mockRestore();
+        for (const spy of unread) spy.mockRestore();
         logs.restore();
       }
-      expect(serverCatalogInstalled()).toBe(true);
-      // Nothing is served then: LibreDB's id was a legacy engine's, served by Studio itself, until its move into its
-      // provider package (#3182).
-      expect(servedBy("libredb")).toBe("refused");
+      expect([value, answer, exits]).toEqual([value, false, [1]]);
+      const lines = printed.split("\n");
+      for (const line of NO_DIRECTORY_BANNER) expect([value, lines]).toEqual([value, expect.arrayContaining([line])]);
+      expect([value, serverCatalogInstalled(), serverCatalogBooting()]).toEqual([value, false, true]);
     }
+  });
+
+  test("a bundled directory whose lock lists no package boots and serves no engine", async () => {
+    const bundled = freshProviders();
+    writeLock(bundled, []);
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    delete process.env.LIBREDB_PROVIDERS_DIR;
+    const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
+    const read = spyOn(providersLock, "readBundledProvidersLock");
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(read.mock.calls.map(([directory]) => directory)).toEqual([bundled]);
+      expect(exit.mock.calls.length).toBe(0);
+    } finally {
+      exit.mockRestore();
+      read.mockRestore();
+      logs.restore();
+    }
+    expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([true, false]);
+    // LibreDB's id was a legacy engine's, served by Studio itself, until its move into its provider package (#3182).
+    expect(servedBy("libredb")).toBe("refused");
   });
 
   test("a package whose entry throws at import is refused with its code, its cause logged on the same line call and out of the sentence", async () => {

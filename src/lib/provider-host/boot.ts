@@ -11,10 +11,12 @@
  * `admitProvidersAtBoot(moduleMcpTools)`:
  * 1. reads nothing when a server catalog is installed already, from another `register()` call or another bundle of the
  *    process, and answers true; otherwise begins the catalog's boot (`beginServerCatalogBoot`), which the install of
- *    step 2 or 4 ends, before it reads the providers directories, so a reader composed once per installed catalog can
+ *    step 4 ends, before it reads the providers directories, so a reader composed once per installed catalog can
  *    tell the pending boot from a process that installs none;
  * 2. with neither Studio's bundled providers directory (`bundledProvidersDirectory`, ./providers-dir) nor the operator's
- *    (`providersDirectory`) set, reads no lock, compiles no validator, installs the bundled catalog and answers true;
+ *    (`providersDirectory`) set, so that the server would serve no engine, reads no lock and compiles no validator,
+ *    prints the boot banner naming the bundled directory's variable, who sets it and how to set it where `server.js` is
+ *    started without a launcher, exits with 1 and answers false, installing no catalog and leaving the boot begun;
  * 3. otherwise runs `bootAdmission` over both under `PROVIDER_IMPORT_DEADLINE_MS` with `moduleMcpTools`; a lock refused
  *    as a whole, a set directory that does not exist among them, prints the boot banner the other boot checks print,
  *    naming the lock and the rule and, for the bundled lock, that it is Studio's own, exits with 1 and answers false,
@@ -356,9 +358,30 @@ function refuseBoot(refusal: LockRefusal, directory: DirectoryKind): false {
 }
 
 /**
+ * Prints the boot banner of a boot with neither providers directory set, which would serve no engine, and stops the
+ * boot with exit 1: the bundled directory's variable, who sets it, and how to set it where `server.js` is started
+ * without a launcher. The variable is named inside the sentences only, since only ./providers-dir reads it.
+ */
+function refuseBootWithoutDirectory(): false {
+  console.error(
+    [
+      "",
+      "============================================================",
+      " LibreDB Studio cannot start: no providers directory is set, so it would serve no engine",
+      " LIBREDB_BUNDLED_PROVIDERS_DIR names the providers/ directory beside server.js, and each of Studio's launchers sets it (bun dev and bun start set it in a checkout of Studio).",
+      ' Where server.js is started without a launcher, set it to that directory\'s absolute path, for example from the extracted tarball: LIBREDB_BUNDLED_PROVIDERS_DIR="$PWD/providers" node server.js',
+      "============================================================",
+      "",
+    ].join("\n"),
+  );
+  process.exit(1);
+  return false;
+}
+
+/**
  * Admits the bundled and the operator's providers directories' packages once per process, the catalog's set rules reading the module languages'
  * MCP statement tools `moduleMcpTools`, and installs the server's engine catalog; answers false after exiting with 1
- * when the lock is refused as a whole. See the module's docblock.
+ * when neither directory is set or a lock is refused as a whole. See the module's docblock.
  */
 export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
   return bootOnce(moduleMcpTools, () => ({ bundled: bundledProvidersDirectory(), operator: providersDirectory() }));
@@ -366,7 +389,8 @@ export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): P
 
 /**
  * The VS Code backend's boot: `admitProvidersAtBoot` over Studio's bundled providers directory alone, so it never reads
- * `LIBREDB_PROVIDERS_DIR` nor an operator's lock. See the module's docblock.
+ * `LIBREDB_PROVIDERS_DIR` nor an operator's lock, and with no bundled directory set it exits with 1 and answers false.
+ * See the module's docblock.
  */
 export async function admitBundledProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
   return bootOnce(moduleMcpTools, () => ({ bundled: bundledProvidersDirectory(), operator: null }));
@@ -386,10 +410,7 @@ async function bootOnce(moduleMcpTools: readonly string[], directoriesOf: () => 
 
 /** Steps 2 to 4 of the module's docblock, run once the catalog's boot has begun. */
 async function admitAndInstall(moduleMcpTools: readonly string[], directories: BootDirectories): Promise<boolean> {
-  if (directories.bundled === null && directories.operator === null) {
-    installServerCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
-    return true;
-  }
+  if (directories.bundled === null && directories.operator === null) return refuseBootWithoutDirectory();
   const answer = await bootAdmission(directories, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, moduleMcpTools);
   if (!answer.read) return refuseBoot(answer.refusal, answer.directory);
   installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, answer.register));
