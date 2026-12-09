@@ -1,0 +1,676 @@
+name: Package Rehearsal
+
+# Runs the package jobs of release-artifacts.yml on any commit, without a tag
+# and without publishing anything.
+#
+# The release refuses every commit but its tag (its guard job), and its snap
+# job publishes to the Snap Store before the release itself is published, so a
+# package job that fails only at the tag costs a patch version. Dispatch this
+# workflow on a release candidate, or on the branch of a change to the
+# packaging, to run those jobs first: the standalone build for both Linux
+# targets, the .deb and .rpm packages with their smoke and channel E2E, the
+# desktop AppImage and .deb built from the payload, the snap with its channel
+# E2E, the whole Windows zip job with its launcher smoke, and the SBOM.
+#
+# Each job is the release job of the same id, with the same steps, runner,
+# matrix and timeout, minus the release's gates, attestations, uploads to the
+# release, registry logins and publishes. The version the release jobs read
+# from the guard job comes from package.json here, through the version job.
+# Artifacts pass between the jobs with upload-artifact at one day of
+# retention. tests/unit/package-rehearsal-workflow.test.ts holds every job to
+# the release job's steps after a named filter, so a step added to the release
+# fails there until this workflow takes it or the filter names it.
+#
+# payload-rehearsal.yml stays the quick, artifact-free check of the payload on
+# all four build targets; this workflow needs no credential and reads no secret.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    # The release's guard job checks the version against the release tag; a
+    # rehearsal runs before there is one, so this reads package.json alone,
+    # which is what every artifact name derives from.
+    name: Read the version from package.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Read the version from package.json
+        id: version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build standalone tarball (${{ matrix.platform }})
+    # The release's two Linux entries only: every package job below reads a
+    # Linux tarball, and payload-rehearsal.yml already builds and smokes the
+    # payload on the two darwin targets, whose tarballs no package job reads.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        # Node runs the standalone server (and the smoke test); pin the major
+        # to match the Dockerfile runner image and package.json engines.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Build payload and run smoke test
+        run: bash scripts/build-standalone-payload.sh dist --smoke
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-${{ matrix.platform }}
+          path: dist/libredb-studio-standalone-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-package:
+    name: Build win32-x64 standalone zip
+    # The release's whole windows-package job: the payload zip, the bundled
+    # Node runtime and the Go launcher assembled into one zip, and the final
+    # zip booted through libredb-studio.exe.
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # Git Bash: keeps the packaging scripts single-source with the POSIX
+        # jobs. Anything needing the System32 bsdtar addresses it absolutely
+        # (Git Bash's own tar is GNU tar, which cannot read zip).
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Setup Go (launcher toolchain)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packaging/windows/launcher/go.mod
+          # The launcher is dependency-free (no go.sum) - module caching
+          # would only emit restore warnings.
+          cache: false
+
+      - name: Vet and test the launcher
+        run: |
+          cd packaging/windows/launcher
+          gofmt -l . | tee /tmp/gofmt.out
+          test ! -s /tmp/gofmt.out
+          go vet ./...
+          go test ./...
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Build the standalone payload zip
+        run: bash scripts/build-standalone-payload.sh dist
+
+      - name: Bundle the Node runtime and launcher, re-pack the zip
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ZIP="dist/libredb-studio-standalone-${VERSION}-win32-x64.zip"
+          STAGING="$RUNNER_TEMP/win-payload"
+          mkdir -p "$STAGING"
+          # Env-var casing differs between shells (SystemRoot vs SYSTEMROOT);
+          # cover both before falling back to the canonical location.
+          "${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}/System32/tar.exe" -xf "$ZIP" -C "$STAGING"
+          bash packaging/windows/fetch-node.sh "$STAGING"
+          (cd packaging/windows/launcher && \
+            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w" -o "$STAGING/libredb-studio.exe" .)
+          bash scripts/lib/pack-standalone-zip.sh "$STAGING" "$ZIP"
+
+      - name: Smoke test the final zip via libredb-studio.exe
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          SMOKE_DIR="$RUNNER_TEMP/win-smoke"
+          mkdir -p "$SMOKE_DIR"
+          "${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}/System32/tar.exe" -xf "dist/libredb-studio-standalone-${VERSION}-win32-x64.zip" -C "$SMOKE_DIR"
+          test -f "$SMOKE_DIR/libredb-studio.exe"
+          test -f "$SMOKE_DIR/node/node.exe"
+          # Issue #114 constraint: the native files must load on Windows with
+          # the BUNDLED runtime, since a Windows prebuild is the real risk.
+          # Studio's own storage driver loads from the payload root. The load
+          # probe reads each provider package's manifest under providers/,
+          # holds the win32-x64 target to the addon and the libraries the
+          # package declares for it, and loads each addon with the bundled
+          # node.exe, so a missing file or a missing system library fails
+          # here by name. A provider package with no native files bundles
+          # its driver into its dist and loads with the package itself.
+          (cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe "$(cygpath -w "$GITHUB_WORKSPACE/scripts/lib/probe-native-addons.mjs")" providers --native-target win32-x64)
+          # Zero-config boot through the launcher: storage defaults under
+          # %LOCALAPPDATA%\LibreDB\Studio, bind defaults to loopback, and
+          # the first run must print generated admin credentials.
+          PORT=3900
+          # exec pins $! to the launcher itself (same pattern as the POSIX
+          # smoke in scripts/build-standalone-payload.sh), not a wrapper
+          # subshell.
+          (cd "$SMOKE_DIR" && PORT="$PORT" exec ./libredb-studio.exe) > /tmp/win-smoke.log 2>&1 &
+          LAUNCHER_PID=$!
+          HEALTHY=false
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then break; fi
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/db/health" || true)
+            if [ "$CODE" = "200" ]; then HEALTHY=true; break; fi
+            sleep 2
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Smoke test FAILED: /api/db/health did not return 200" >&2
+            cat /tmp/win-smoke.log >&2 || true
+            exit 1
+          fi
+          grep -q "first run: generated admin credentials" /tmp/win-smoke.log
+          # Both built-in samples are copied asynchronously into the storage
+          # directory (the launcher's %LOCALAPPDATA% default) - an absent one
+          # means the zip shipped without a sample's provider package under providers/.
+          SAMPLE_SEEDED=false
+          for _ in $(seq 1 30); do
+            if [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample-employees.db" ] && [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample.libredb" ]; then SAMPLE_SEEDED=true; break; fi
+            sleep 1
+          done
+          if [ "$SAMPLE_SEEDED" != "true" ]; then
+            echo "Smoke test FAILED: the embedded samples were not both copied within 30s" >&2
+            cat /tmp/win-smoke.log >&2 || true
+            exit 1
+          fi
+          echo "Smoke: launcher booted, /api/db/health returned 200, first-run banner printed, sample seeded"
+          # Tear the whole tree down (launcher exe + its node.exe child) so
+          # nothing holds files open while the artifact uploads; the doubled
+          # slashes stop Git Bash's path mangling of taskkill's /flags.
+          taskkill //F //T //IM libredb-studio.exe 2>/dev/null || true
+          kill "$LAUNCHER_PID" 2>/dev/null || true
+
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-win32-x64
+          path: dist/libredb-studio-standalone-*-win32-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-packages:
+    name: Build .deb and .rpm (${{ matrix.arch }})
+    # The release's linux-packages job without its attestation and its upload
+    # to the release: the packages are built, smoked through the wrapper and
+    # run through the channel E2E on the amd64 runner.
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64 # nfpm/GOARCH label
+            tarball_arch: x64 # release tarball + nodejs.org label
+            rpm_arch: x86_64
+          - arch: arm64
+            tarball_arch: arm64
+            rpm_arch: aarch64
+    env:
+      NFPM_VERSION: 2.47.0
+      # sha256 of nfpm_2.47.0_Linux_x86_64.tar.gz from the release checksums.txt
+      NFPM_SHA256: 0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download linux tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-linux-${{ matrix.tarball_arch }}
+          path: dist
+
+      - name: Install nfpm (pinned, checksum-verified)
+        run: |
+          curl -fsSL --retry 3 -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "${NFPM_SHA256}  /tmp/nfpm.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/nfpm-dist
+          tar -xzf /tmp/nfpm.tar.gz -C /tmp/nfpm-dist nfpm
+          sudo install -m 0755 /tmp/nfpm-dist/nfpm /usr/local/bin/nfpm
+          nfpm --version
+
+      - name: Unpack payload and bundle Node runtime
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          TARBALL_ARCH: ${{ matrix.tarball_arch }}
+        run: |
+          PAYLOAD_DIR="$RUNNER_TEMP/payload"
+          mkdir -p "$PAYLOAD_DIR"
+          tar -xzf "dist/libredb-studio-standalone-${VERSION}-linux-${TARBALL_ARCH}.tar.gz" -C "$PAYLOAD_DIR" --strip-components=1
+          bash packaging/linux/fetch-node.sh "$PAYLOAD_DIR" "$TARBALL_ARCH"
+          # The amd64 container smoke below cannot run arm64 binaries, so at
+          # minimum assert the bundled node matches the target architecture.
+          NODE_INFO="$(file -b "$PAYLOAD_DIR/node/bin/node")"
+          case "$TARBALL_ARCH" in
+            x64) echo "$NODE_INFO" | grep -q "x86-64" ;;
+            arm64) echo "$NODE_INFO" | grep -q "aarch64" ;;
+          esac || { echo "Bundled node does not match ${TARBALL_ARCH}: $NODE_INFO" >&2; exit 1; }
+          echo "PAYLOAD_DIR=$PAYLOAD_DIR" >> "$GITHUB_ENV"
+
+      - name: Build .deb and .rpm with nfpm
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          RPM_ARCH: ${{ matrix.rpm_arch }}
+        run: |
+          mkdir -p pkgs
+          nfpm package -f packaging/linux/nfpm.yaml -p deb -t "pkgs/libredb-studio_${VERSION}_${ARCH}.deb"
+          nfpm package -f packaging/linux/nfpm.yaml -p rpm -t "pkgs/libredb-studio-${VERSION}.${RPM_ARCH}.rpm"
+          # Per-file checksum sidecars (SHA256SUMS covers only the tarballs
+          # and is written by a different job, so packages ship their own).
+          (cd pkgs && for f in *.deb *.rpm; do sha256sum "$f" > "$f.sha256"; done)
+          ls -l pkgs
+
+      - name: Smoke test the .deb (native arch only)
+        if: matrix.arch == 'amd64'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo dpkg -i "pkgs/libredb-studio_${VERSION}_${ARCH}.deb"
+          # No systemd smoke on shared runners: run the packaged wrapper
+          # directly; zero-config bootstrap generates the missing secrets.
+          # HOSTNAME pins the bind address (an inherited HOSTNAME env var
+          # would make the server bind the machine hostname instead).
+          sudo env STORAGE_SQLITE_PATH=/var/lib/libredb-studio-smoke/storage.db \
+            HOSTNAME=127.0.0.1 \
+            libredb-studio > /tmp/studio-smoke.log 2>&1 &
+          HEALTHY=false
+          for _ in $(seq 1 30); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/db/health || true)
+            if [ "$CODE" = "200" ]; then HEALTHY=true; break; fi
+            sleep 1
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Smoke test FAILED: /api/db/health did not return 200 within 30s" >&2
+            cat /tmp/studio-smoke.log >&2 || true
+            exit 1
+          fi
+          grep -q "first run: generated admin credentials" /tmp/studio-smoke.log
+          echo "Smoke: /api/db/health returned 200 and first-run banner printed"
+
+      # Browser E2E of the embedded samples through the packaged launchers
+      # (scripts/channel-embedded-sample-e2e.sh). Kept IN ADDITION to the
+      # zero-config smoke above: the smoke proves first-run credential
+      # generation, the channel E2E proves a user can log in and query the
+      # samples from the installed package. Native arch only - the amd64
+      # runner cannot exec arm64 binaries.
+      - name: Setup Bun (channel E2E)
+        if: matrix.arch == 'amd64'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies (channel E2E)
+        if: matrix.arch == 'amd64'
+        uses: ./.github/actions/bun-install
+
+      - name: Install Playwright browsers (channel E2E)
+        if: matrix.arch == 'amd64'
+        # chromium only, no --with-deps - see docker-build-push.yml's channel
+        # E2E for the reasoning. These channels install a .deb/.rpm/.snap and
+        # need dpkg/rpm/snapd plus sudo on the host, so Playwright's container
+        # image is not an option here; dropping the apt half is.
+        run: bunx playwright install chromium
+
+      - name: Channel E2E - deb (native arch only)
+        if: matrix.arch == 'amd64'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/channel-embedded-sample-e2e.sh deb "pkgs/libredb-studio_${VERSION}_${ARCH}.deb"
+
+      - name: Channel E2E - rpm (native arch only)
+        if: matrix.arch == 'amd64'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          RPM_ARCH: ${{ matrix.rpm_arch }}
+        run: bash scripts/channel-embedded-sample-e2e.sh rpm "pkgs/libredb-studio-${VERSION}.${RPM_ARCH}.rpm"
+
+  desktop-appimage:
+    name: Build desktop AppImage and .deb (${{ matrix.arch }})
+    # The release's desktop-appimage job without its attestation and its
+    # upload to the release: the AppImage and the GUI .deb are built from the
+    # build job's payload tarball (--payload) and their bundled server smoked.
+    needs: [version, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Pinned to the oldest still-supported LTS, never a floating label: an
+          # AppImage inherits the glibc of its build machine and only degrades
+          # downwards from there. Built on 24.04, the bundled GTK/WebKit stack
+          # requires GLIBC_2.38 and the Tauri binary GLIBC_2.39, so the artifact
+          # cannot load a single shared object on Ubuntu 22.04 (glibc 2.35) -
+          # which is both what enterprise-distribution users still run and what
+          # AppImageHub's review CI executes the submitted AppImage on. Nothing
+          # in the release pipeline can catch that regression, hence the pin and
+          # tests/unit/desktop-appimage-portability.test.ts.
+          - arch: x64
+            runner: ubuntu-22.04
+          # arm64 still builds on 24.04-arm; lowering it (Raspberry Pi OS
+          # bookworm ships glibc 2.36) is tracked in the backlog.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        # The AppImage writes its own bundled providers directory with the
+        # bundled step (scripts/build-desktop-appimage.sh), which packs the
+        # provider packages from this checkout.
+        uses: ./.github/actions/bun-install
+
+      - name: Setup Rust toolchain
+        # The runner images ship rustup; the Tauri 2.11 dependency tree needs
+        # rustc >= 1.88, which a stale image toolchain may predate.
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Install Tauri Linux build dependencies
+        # patchelf is required by linuxdeploy (the AppImage bundler Tauri drives)
+        # and is NOT preinstalled on the runner images. squashfs-tools is what
+        # repacks the image when the bundler leaves a file mode only its builder
+        # can use - see the permission audit in scripts/build-desktop-appimage.sh.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf file squashfs-tools
+
+      - name: Download linux tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-linux-${{ matrix.arch }}
+          path: dist
+
+      - name: Build the AppImage and GUI .deb, and smoke test the bundled server
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        # dist-desktop, never desktop: the latter is the checked-out Tauri source
+        # tree, which the release's upload glob would hand to gh.
+        run: |
+          bash scripts/build-desktop-appimage.sh dist-desktop \
+            --payload "dist/libredb-studio-standalone-${VERSION}-linux-${ARCH}.tar.gz" \
+            --smoke
+
+  snap:
+    name: Build Snap (${{ matrix.arch }})
+    # The release's snap job without its store availability check, its store
+    # publish, its attestation and its upload to the release. The release
+    # builds the snap only when it can publish it; the rehearsal builds it
+    # always, verifies its version and runs the channel E2E on amd64.
+    needs: [version, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64 # snap arch label
+            runner: ubuntu-latest
+            tarball_arch: x64 # release tarball + nodejs.org label
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            tarball_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download linux tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-linux-${{ matrix.tarball_arch }}
+          path: dist
+
+      - name: Unpack payload for the snapcraft part
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          TARBALL_ARCH: ${{ matrix.tarball_arch }}
+        run: |
+          mkdir -p snap-payload
+          tar -xzf "dist/libredb-studio-standalone-${VERSION}-linux-${TARBALL_ARCH}.tar.gz" -C snap-payload --strip-components=1
+
+      - name: Build the snap
+        id: snapcraft
+        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+
+      - name: Verify snap version matches the release
+        # snapcraft.yaml adopts its version from package.json; the built
+        # filename (libredb-studio_<version>_<arch>.snap) must agree with
+        # the version the version job read.
+        env:
+          SNAP_FILE: ${{ steps.snapcraft.outputs.snap }}
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          EXPECTED="libredb-studio_${VERSION}_${ARCH}.snap"
+          if [ "$(basename "$SNAP_FILE")" != "$EXPECTED" ]; then
+            echo "Built snap '$SNAP_FILE' does not match expected '$EXPECTED' - refusing to publish" >&2
+            exit 1
+          fi
+
+      # Browser E2E of the embedded samples from the locally installed snap
+      # (scripts/channel-embedded-sample-e2e.sh), amd64 only as in the release.
+      - name: Setup Bun (channel E2E)
+        if: matrix.arch == 'amd64'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies (channel E2E)
+        if: matrix.arch == 'amd64'
+        uses: ./.github/actions/bun-install
+
+      - name: Install Playwright browsers (channel E2E)
+        if: matrix.arch == 'amd64'
+        # chromium only, no --with-deps - see docker-build-push.yml's channel
+        # E2E for the reasoning. These channels install a .deb/.rpm/.snap and
+        # need dpkg/rpm/snapd plus sudo on the host, so Playwright's container
+        # image is not an option here; dropping the apt half is.
+        run: bunx playwright install chromium
+
+      - name: Channel E2E - snap (gates the store publish)
+        if: matrix.arch == 'amd64'
+        env:
+          SNAP_FILE: ${{ steps.snapcraft.outputs.snap }}
+        run: bash scripts/channel-embedded-sample-e2e.sh snap "$SNAP_FILE"
+
+  sbom:
+    name: Generate the SBOM
+    # The release's sbom job without its Docker Hub login, its attestation and
+    # its upload to the release: the scanner image is pulled anonymously, and
+    # the document is generated, named and verified as the release does.
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Generate the CycloneDX SBOM
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p sbom
+          # Trivy 0.73.0, pinned by digest. CycloneDX rather than SPDX: Trivy
+          # emits it natively for both a filesystem and an image, and it is what
+          # Dependency-Track and most procurement questionnaires consume.
+          #
+          # Not byte-reproducible across runs - the document carries a random
+          # serialNumber and a wall-clock timestamp - so it is generated exactly
+          # once, here, before the release is published. What is stable is the
+          # component set.
+          #
+          # Retried rather than run once: this is the most fragile CI surface
+          # in the repository (a failed release retries with a NEW patch
+          # version, never the same tag), so a transient Docker Hub rate limit
+          # or network blip must not be allowed to stall a release before
+          # publish.
+          #
+          # --user "$(id -u):$(id -g)": aquasec/trivy runs as root by default,
+          # so without this the bind-mounted output file lands on the host
+          # owned by root, mode 644. Reproduced 2026-08-09: the very next step
+          # patches this same file in place with Node's `fs.writeFileSync`,
+          # which for an EXISTING file opens it for write - permission this
+          # runner's own non-root user does not have on a root-owned file, so
+          # that step fails EACCES. This scanner needs no vulnerability-DB
+          # cache (`--scanners license` only), so running as the invoking user
+          # has no cache-ownership fallout to work around, unlike the
+          # `/root/.cache/trivy`-mounted scanners elsewhere in this
+          # repository, which stay root and are not touched by a host step
+          # afterward.
+          #
+          # Two other shapes were considered and rejected. `sudo chown` the
+          # file back after generation is reactive rather than preventing the
+          # wrong owner in the first place, and assumes passwordless sudo,
+          # which a self-hosted runner is not guaranteed to grant. Writing a
+          # sibling file and renaming over the original needs no privilege
+          # either (rename only needs write on the directory), but it moves
+          # the fix into the Node patch step where it looks like an
+          # unrelated stylistic choice - exactly the shape a future editor
+          # "simplifies" back into an in-place write without realising a
+          # permission fix depends on it. Fixing it here, on the line that
+          # creates the wrong owner, is the one shape where the fix and the
+          # defect it prevents stay next to each other.
+          attempt=0
+          until docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/repo" \
+            -w /repo \
+            aquasec/trivy@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c fs \
+              --format cyclonedx \
+              --scanners license \
+              --skip-dirs .next \
+              --skip-dirs dist \
+              --skip-dirs coverage \
+              --skip-dirs sbom \
+              --output "/repo/sbom/libredb-studio-${VERSION}.cdx.json" \
+              .
+          do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::Failed to pull or run aquasec/trivy after 3 attempts." >&2
+              exit 1
+            fi
+            echo "Trivy pull/run failed (attempt $attempt/3) - retrying in 10s..."
+            sleep 10
+          done
+          ls -la sbom
+
+      - name: Name and version the SBOM's root component
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Trivy names the root component after its scan target - "." for a
+          # filesystem scan of the repository root - and leaves its version
+          # empty; neither is a flag `trivy fs` has. Leaving version unset
+          # matters beyond cosmetics: a CycloneDX consumer such as
+          # Dependency-Track keys a project by name+version, so successive
+          # releases' unpatched SBOMs would all collapse into one
+          # unversioned "libredb-studio" project, each overwriting the last.
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            const version = process.argv[2];
+            const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (doc.metadata && doc.metadata.component) {
+              doc.metadata.component.name = "libredb-studio";
+              doc.metadata.component.version = version;
+            }
+            fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+          ' "sbom/libredb-studio-${VERSION}.cdx.json" "$VERSION"
+
+      - name: Verify the SBOM describes something
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A malformed or empty document uploads exactly as happily as a good
+          # one, and immutable releases mean the bad one is permanent. Assert the
+          # three properties that make it useful before it becomes unamendable:
+          # it parses, it is CycloneDX, and it found all three lockfiles.
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (doc.bomFormat !== "CycloneDX") throw new Error("not a CycloneDX document");
+            const components = doc.components || [];
+            if (components.length < 100) throw new Error("only " + components.length + " components");
+            const apps = components.filter((c) => c.type === "application").map((c) => c.name);
+            for (const lock of ["bun.lock", "packaging/windows/launcher/go.mod", "desktop/src-tauri/Cargo.lock"]) {
+              if (!apps.includes(lock)) throw new Error("missing ecosystem: " + lock);
+            }
+            const licensed = components.filter((c) => (c.licenses || []).length > 0).length;
+            if (licensed === 0) throw new Error("no licence data - were dependencies installed?");
+            console.log("SBOM ok: " + components.length + " components, " + licensed + " with licences");
+          ' "sbom/libredb-studio-${VERSION}.cdx.json"
