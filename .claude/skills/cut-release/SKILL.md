@@ -182,6 +182,9 @@ gh release create <version> --draft --target main --title "<version>" --notes-fi
 gh release view <version> --json isDraft,tagName,body --jq '{isDraft, tagName, bodyStart: .body[0:80]}'
 ```
 
+For a release candidate (`x.y.z-rc.N`), add `--prerelease` to the create.
+The draft's checkboxes do not decide the published state: the workflow's publish step sets it for both tracks, a candidate as a prerelease that is never Latest and a release as Latest and not a prerelease.
+
 `gh release create --draft` prints an `untagged-<hash>` URL - that is normal for a draft with no tag
 yet, and the release is still addressable as `<version>`.
 
@@ -237,8 +240,8 @@ skipping, that is an expired credential rather than the designed path.
 
 ```bash
 gh release view <version> --json isDraft,assets --jq '{isDraft, count: (.assets | length)}'
-gh release list --limit 3        # <version> must hold the "Latest" marker, never a chart release
-npm view @libredb/studio version
+gh release list --limit 3        # <version> must hold the "Latest" marker, never a chart release; a candidate is "Pre-release" and Latest stays on the last release
+npm view @libredb/studio dist-tags   # latest is <version>, and next too (tag-next moves it); for a candidate, next is <version> and latest has not moved
 # Three image variants ship per release (#840), and each needs its own check:
 # `latest<suffix>` must resolve to the digest `<version><suffix>` resolves to, or
 # that variant's users sit on an older image while the release reads as complete.
@@ -250,6 +253,9 @@ done
 curl -s https://libredb.org/libredb-studio/index.yaml | grep -c "version: <chart-version>"
 bun run distribution:check      # served-state drift table across channels
 ```
+
+For a release candidate, `latest<suffix>` must NOT resolve to the candidate: the loop above prints DRIFT for all three by design, and each `latest<suffix>` digest must equal the one it had before the tag.
+`distribution:check` measures every row against `package.json`, so while `main` carries a candidate every row of a channel that takes releases only reads DRIFT; compare its `observed` column with a run saved before the tag instead, and no value may have changed.
 
 Reading `distribution:check` after a release - what "clean" looks like:
 
@@ -271,6 +277,7 @@ the thing that catches an image that does not work.
 
 Use `latest`, not `<version>`, and assert it resolves to the version's digest. That is the tag
 almost every user pulls, and pulling it is also the last check that `latest` really moved.
+For a release candidate, `latest` does not move: pull and run `ghcr.io/libredb/libredb-studio:<version>` instead, everywhere below.
 
 ```bash
 docker rmi -f ghcr.io/libredb/libredb-studio:latest 2>/dev/null   # a stale local copy passes every test below
@@ -373,6 +380,7 @@ behaviour rather than on a guess.
 ## Phase 8 - Post-release follow-ups
 
 None of these belong in the bump commit or the chain; each needs the release to exist first.
+A release candidate has none of them: winget, Chocolatey and the AUR skip it, the operator opens no catalog submission, the CapRover fork is not dispatched, and there is no Rancher extension release for it.
 
 | Follow-up | Why it waits |
 |---|---|
@@ -403,10 +411,10 @@ Re-dispatch commands, exactly as the chain issues them:
 
 ```bash
 gh workflow run npm-publish.yml --ref "refs/tags/<version>"                      # NO version input
-gh workflow run docker-build-push.yml --ref "refs/tags/<version>" -f version=<version> -f publish_latest=true
+gh workflow run docker-build-push.yml --ref "refs/tags/<version>" -f version=<version> -f publish_latest=true   # publish_latest=false for a release candidate
 # ...or one variant alone, when the other legs already published (see Recovery):
 gh workflow run docker-build-push.yml --ref "refs/tags/<version>" -f version=<version> -f publish_latest=true -f variant=alpine
-gh workflow run helm-release.yml --ref "refs/tags/<version>"
+gh workflow run helm-release.yml --ref "refs/tags/<version>"                     # never for a release candidate: it publishes no chart, and the run fails
 gh workflow run operator-release.yml --ref "refs/tags/<version>" -f version=<version>
 ```
 
@@ -427,6 +435,7 @@ true on a tag ref.
 | `gh release create --target <short-sha>` | Rejected ("target_commitish is invalid") - use `--target main` |
 | A `release-artifacts` run reporting `failure` | The release may still have published fine; check `Verify assets and publish release` before assuming otherwise |
 | Reusing a failed release's version after Snap published | Snap store revisions are immutable per version; bump the patch instead |
+| A release candidate (`x.y.z-rc.N`) treated as a release | Only this shape, lower case with N from 1, is a candidate; the tag's guard (`scripts/release-track.mjs`) refuses every other suffix before anything is published. A candidate is a GitHub prerelease, npm `next`, the snap's `candidate` channel and the three version image tags; `latest`, the chart, Homebrew, winget, Chocolatey, the AUR and every catalog stay on the last release. Smoke and verify it by its version, never by `latest` |
 | Renaming or removing the `test` script | `npm-publish.yml` validates with `bun run test`, which is `bun tests/run-tests.ts` (one bun process per test file). Losing that script breaks every release and every re-dispatch |
 | Recreating a draft after a failed run | The hand-written notes are gone with it. Keep the notes file in the scratchpad and re-apply with `gh release edit <version> --notes-file <f>` |
 | Calling the release verified because `distribution:check` is clean | Every row there reads a registry or a catalog. They all go green for an image that boots to a stack trace, because nothing in the chain ever runs the artifact it publishes. Phase 7 is what closes that, and it is the only phase whose failure the users would otherwise find first |
