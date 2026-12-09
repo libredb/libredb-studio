@@ -1650,8 +1650,11 @@ A later pre-release takes the next odd minor, 0.3.x, and stays above the release
 1. The version step is a PR to `main` that runs `npm version <version> --no-git-tag-version` in `vscode-extension/`, which writes `package.json` and `package-lock.json` together; `vscode-extension/test/unit/manifest.test.ts` fails when the two drift.
 2. The release notes are that PR's body.
    No `CHANGELOG.md` ships: the repository has no changelog generator, and `vscode-extension/scripts/check-vsix.mjs` refuses a packed changelog.
-3. Once the PR has merged, the owner tags `main`'s merge commit `vscode-extension-<version>` and pushes the tag.
+3. Once the PR has merged, dispatch `vscode-extension-insiders.yml` on `main` and read its `upgrade` job: it installs the new version over the published one `vscode-extension/test/upgrade-from.json` names and reads every stored item back.
+4. When that job passes, the owner tags `main`'s merge commit `vscode-extension-<version>` and pushes the tag.
    The namespace is the extension's own, like the chart's `libredb-studio-<chart version>`, so product tags stay bare semver and `release-artifacts.yml` never sees it.
+5. Once the version is on the Marketplace, a PR moves `vscode-extension/test/upgrade-from.json` to it: its `version` and the SHA-256 of the Marketplace's package.
+   Until then the upgrade job's last step (`node scripts/upgrade-check.mjs --published`) fails, since it compares the file with the Marketplace's newest release.
 
 ### What the release workflow does today
 
