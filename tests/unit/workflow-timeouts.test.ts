@@ -28,6 +28,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
     "linux-packages": 20,
     "desktop-appimage": 30,
     snap: 30,
+    chart: 30,
   },
   "payload-rehearsal.yml": { build: 20, windows: 30 },
   "release-artifacts.yml": {
