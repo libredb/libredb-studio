@@ -7,7 +7,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import * as path from "node:path";
 
 export const DEFAULT_PORT = "3000";
@@ -418,8 +418,8 @@ export function resolveCacheDir(version, homeDir) {
  * It is not `cwd`-relative, which is what the workflow SDK defaults to
  * (".workflow-data"): the payload is spawned with `cwd` set to the extracted
  * payload directory, so the first `npx` run would create a ledger inside a cache
- * that `preservePayloadData` does not carry across a re-extraction, and a run
- * started from another folder would silently look somewhere else for its history.
+ * that a re-extraction replaces, and a run started from another folder would
+ * silently look somewhere else for its history.
  *
  * It is not versioned either, unlike `resolveCacheDir`: run history belongs to
  * the user, not to the release they happened to start it with, and
@@ -508,27 +508,6 @@ export function sha256File(filePath) {
     stream.on("data", (chunk) => hash.update(chunk));
     stream.on("end", () => resolve(hash.digest("hex")));
   });
-}
-
-/**
- * Move a previous payload's data/ directory (generated auth-bootstrap.json,
- * SQLite storage state) over a freshly extracted staging directory's own
- * data/ dir before it replaces the payload directory. Every release tarball
- * ships an empty data/ (scripts/build-standalone-payload.sh), so a re-extract
- * (--verify-cache, --archive) would otherwise silently wipe generated
- * credentials and server-side SQLite storage on every run (issue #132). A
- * no-op when there is nothing to preserve: first extraction (no payloadDir
- * yet) or a payloadDir with no data/ dir.
- *
- * @param {string} payloadDir the previous payload root (may not exist)
- * @param {string} stagingDir the freshly extracted staging directory
- */
-export function preservePayloadData(payloadDir, stagingDir) {
-  const existingData = path.join(payloadDir, "data");
-  if (!existsSync(existingData)) return;
-  const stagingData = path.join(stagingDir, "data");
-  rmSync(stagingData, { recursive: true, force: true });
-  renameSync(existingData, stagingData);
 }
 
 /**

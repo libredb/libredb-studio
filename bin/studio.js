@@ -71,7 +71,6 @@ import {
   mcpUrlFor,
   parseLauncherArgs,
   parseSha256Sums,
-  preservePayloadData,
   PROVENANCE_REPO,
   PROVENANCE_SIGNER_WORKFLOW,
   releaseDownloadUrl,
@@ -248,9 +247,9 @@ async function download(url, destination) {
  * the System32 bsdtar on win32 (which also reads the flat win32 .zip -
  * see extractionCommand in lib/launcher-utils.mjs, issue #114). Tarballs
  * are packed under a top-level libredb-studio-<version>/ root (issue #133),
- * which extractArchive strips. A previous payload's data/ dir (generated
- * credentials, SQLite storage) is preserved across the swap - see
- * preservePayloadData (issue #132).
+ * which extractArchive strips. Nothing in the payload is kept across the
+ * swap: the server keeps its data outside every version's cache (see
+ * storagePathEnv in lib/launcher-utils.mjs).
  *
  * @param {string} archivePath
  * @param {string} payloadDir
@@ -263,7 +262,6 @@ function extract(archivePath, payloadDir) {
   const { status, error } = extractArchive(archivePath, staging);
   if (error) fail(`Could not run tar: ${error.message}`);
   if (status !== 0) fail(`tar exited with code ${status} while unpacking ${archivePath}`);
-  preservePayloadData(payloadDir, staging);
   fs.rmSync(payloadDir, { recursive: true, force: true });
   fs.renameSync(staging, payloadDir);
 }
