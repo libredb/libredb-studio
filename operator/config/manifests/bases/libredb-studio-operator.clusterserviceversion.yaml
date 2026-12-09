@@ -7,13 +7,9 @@ metadata:
     categories: Database, Developer Tools
     console.openshift.io/plugins: '["libredb-studio"]'
     containerImage: ghcr.io/libredb/libredb-studio-operator:0.0.0
-    description: Open-source web-based SQL IDE for forty-two engines - PostgreSQL,
-      MySQL, Oracle, Db2 LUW, SQL Server, SQLite, DuckDB, MongoDB, Redis, Couchbase,
-      Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery,
-      Snowflake, Apache Spark, Apache Cassandra, libSQL, Prometheus, Apache Kafka,
-      MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB, InfluxDB 3,
-      Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect,
-      Modbus, NETCONF, SNMP and Sparkplug B - with AI-powered query assistance.
+    description: Open-source web-based SQL IDE for PostgreSQL, MySQL, SQL Server,
+      Oracle, MongoDB, Redis, ClickHouse and many more engines, with optional AI query
+      explanation.
     features.operators.openshift.io/disconnected: "false"
     features.operators.openshift.io/fips-compliant: "false"
     features.operators.openshift.io/proxy-aware: "false"
@@ -47,12 +43,10 @@ spec:
       version: v1alpha1
   description: |
     LibreDB Studio is an open-source, web-based SQL IDE. Query PostgreSQL,
-    MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase,
-    Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark,
-    Apache Cassandra, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB,
-    InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B from the browser,
-    with AI-powered query assistance (natural-language-to-SQL, explain, fix),
-    an ERD viewer, schema diff and a data profiler. No desktop client required.
+    MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines
+    from the browser, each served by a provider package the image bundles; every
+    engine is listed at https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md.
+    It adds optional AI query explanation, an ERD viewer, schema diff and a data profiler. No desktop client required.
 
     This Helm-based operator installs and manages LibreDB Studio through the
     `LibreDBStudio` custom resource, which exposes the full Helm chart
