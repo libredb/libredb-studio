@@ -9,13 +9,15 @@
  *
  * Gate 4 pin: DuckDB v1.5.5 via @duckdb/node-api. The fixture carries the two shapes that broke the other engines'
  * catalog reads - a COMPOSITE foreign key (B8's cross-product) and a constraint-backed index carrying no DDL text
- * (B25) - so a regression in either shows up as wrong rows rather than as a passing string test. The file lives under a
- * scratch directory built with `path.join`, so the same step is reached on Linux, macOS and Windows.
+ * (B25) - so a regression in either shows up as wrong rows rather than as a passing string test.
+ *
+ * The fixture is an in-memory database, since no case reads a file. One CI run on 2026-12-08 spent past bun's 5 s
+ * hook default in this setup when it built a file database, on an Ubuntu runner, while 12 passing runs read from CI
+ * logs took the whole file in 0.3 to 3.2 s; why that run was slow is not known. The disk writes are the one part of the
+ * setup no case needs: measured on 2026-12-09 over 20 runs each, with another test file running beside them, the
+ * setup's statements took 22 to 28 ms on a file and 5 to 7 ms in memory.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { AgentCatalogKind, AgentCatalogSelector } from "@libredb/provider-sdk/agent";
 import { literalStandard } from "@libredb/provider-sdk/sql";
 import manifest from "../../libredb-provider.json" with { type: "json" };
@@ -39,7 +41,6 @@ function estimate(sql: string): string {
   return `${manifest.engines[0].agent.overlay.dialect.planEstimate.prefix} ${sql.trim()}`;
 }
 
-let workDir: string;
 let connection: { runAndReadAll: (sql: string) => Promise<{ getRowObjectsJson: () => unknown[] }> };
 let closeAll: () => void;
 
@@ -50,9 +51,8 @@ async function rows(sql: string): Promise<Record<string, unknown>[]> {
 }
 
 beforeAll(async () => {
-  workDir = mkdtempSync(join(tmpdir(), "duckdb-catalog-reads-"));
   const { DuckDBInstance } = await NPM_DRIVER();
-  const instance = await DuckDBInstance.create(join(workDir, "fixture.duckdb"));
+  const instance = await DuckDBInstance.create(":memory:");
   const open = await instance.connect();
   connection = open;
   closeAll = () => {
@@ -75,7 +75,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   closeAll?.();
-  rmSync(workDir, { recursive: true, force: true });
 });
 
 describe("the catalog read of columns", () => {
