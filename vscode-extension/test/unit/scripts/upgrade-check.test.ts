@@ -11,10 +11,14 @@ import {
   marketplaceVsixUrl,
   newestRelease,
   nextReleaseVersion,
+  PHASE_TIMEOUT_MS,
+  phaseArgs,
+  phaseOutcome,
   profileArgs,
   readyProviders,
   refuseUnlessPublished,
   startToReadyMs,
+  stubManifest,
   unchangedFilesVerdict,
   upgradeFromRefusal,
 } from "../../../scripts/upgrade-check.mjs";
@@ -120,6 +124,81 @@ describe("upgrade-check", () => {
         "--extensions-dir=/s/extensions",
         "--password-store=basic",
       ]);
+    });
+  });
+
+  describe("a phase's start", () => {
+    const dirs = { userData: "/s/user-data", extensions: "/s/extensions" };
+
+    it("carries no --extensionTestsPath, since VS Code keeps all storage in memory for a start that does", () => {
+      const args = phaseArgs(dirs, "/s/stub");
+      assert.deepEqual(
+        args.filter((arg) => arg.startsWith("--extensionTestsPath")),
+        [],
+      );
+      assert.ok(args.includes("--extensionDevelopmentPath=/s/stub"));
+      for (const arg of profileArgs(dirs)) assert.ok(args.includes(arg), `${arg} is missing`);
+    });
+
+    it("loads a stub that activates at the extension host's start and runs its main, under an id of its own", () => {
+      const manifest = stubManifest();
+      assert.deepEqual(manifest.activationEvents, ["*"]);
+      assert.equal(manifest.main, "./extension.js");
+      assert.notEqual(`${manifest.publisher}.${manifest.name}`, "libredb.libredb-studio");
+    });
+  });
+
+  describe("a phase's end", () => {
+    const file = "/s/report/seed.json";
+    const record = { phase: "seed", walks: [], opens: [] };
+
+    it("answers the record when VS Code quit with code 0 and the driver recorded no error", () => {
+      assert.equal(phaseOutcome("seed", file, { code: 0, signal: null, timedOut: false }, record), record);
+    });
+
+    it("names the phase and the timeout when VS Code did not quit in time", () => {
+      assert.throws(
+        () => phaseOutcome("seed", file, { code: null, signal: "SIGKILL", timedOut: true }, record),
+        {
+          message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its record: ${file}.`,
+        },
+      );
+      assert.throws(
+        () => phaseOutcome("control", file, { code: null, signal: "SIGKILL", timedOut: true }, undefined),
+        {
+          message: `The control phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; it wrote no record at ${file}.`,
+        },
+      );
+    });
+
+    it("names the phase when it wrote no record, so the driver never ran", () => {
+      assert.throws(() => phaseOutcome("candidate", file, { code: 0, signal: null, timedOut: false }, undefined), {
+        message: `The candidate phase ended with exit code 0 and wrote no record at ${file}: the driver did not run.`,
+      });
+    });
+
+    it("names the phase and the driver's error", () => {
+      assert.throws(
+        () =>
+          phaseOutcome(
+            "control",
+            file,
+            { code: 0, signal: null, timedOut: false },
+            { ...record, error: "Error: Waited 60000 ms for the tree's children\n    at until (driver.js:1:1)" },
+          ),
+        {
+          message: `The control phase's driver failed: Error: Waited 60000 ms for the tree's children; its record: ${file}.`,
+        },
+      );
+    });
+
+    it("names the phase and how VS Code exited when it did not quit cleanly, since its storage may be unwritten", () => {
+      assert.throws(() => phaseOutcome("seed", file, { code: 1, signal: null, timedOut: false }, record), {
+        message: `The seed phase's VS Code exited with code 1 instead of quitting cleanly, so the profile's storage may be unwritten; its record: ${file}.`,
+      });
+      assert.throws(() => phaseOutcome("seed", file, { code: null, signal: "SIGSEGV", timedOut: false }, record), {
+        message: `The seed phase's VS Code exited with signal SIGSEGV instead of quitting cleanly, so the profile's storage may be unwritten; its record: ${file}.`,
+      });
     });
   });
 

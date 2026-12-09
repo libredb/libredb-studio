@@ -1,9 +1,10 @@
-// The upgrade leg's driver (scripts/upgrade-check.mjs, "How E1 runs"): VS Code loads it as --extensionTestsPath in each
-// phase, from a copy the leg puts inside the installed extension's own folder, so the extension host hands it the very
-// vscode API object it hands the installed LibreDB extension: the seam the e2e leg uses from the development path
-// (test/e2e/host-capture.ts). Before the extension activates it wraps that object's quick inputs, modal dialogs, the
-// masked secret box, the log channel and the Connections tree; then it plays the person the phase's plan names (Add
-// Connection walks, opens, Select Rows, a bound editor, a Refresh) and writes what it saw to the plan's result file.
+// The upgrade leg's driver (scripts/upgrade-check.mjs, "How E1 runs"): the leg's stub extension (test/upgrade/stub.ts)
+// loads it in each phase from a copy the leg puts inside the installed extension's own folder, so the extension host
+// hands it the very vscode API object it hands the installed LibreDB extension: the seam the e2e leg uses from the
+// development path (test/e2e/host-capture.ts). Before the extension activates it wraps that object's quick inputs,
+// modal dialogs, the masked secret box, the log channel and the Connections tree, and it fails when the extension had
+// activated first; then it plays the person the phase's plan names (Add Connection walks, opens, Select Rows, a bound
+// editor, a Refresh) and writes what it saw to the plan's result file.
 // It judges nothing: the leg's checks read the record. A step it cannot play throws with what was on screen, and the
 // record so far is still written.
 // Every engine fact comes from the plan the leg writes from test/upgrade/seeds.mjs; the walks drive Add Connection by
@@ -180,8 +181,12 @@ class Driver {
   private logSeen = 0;
   private readonly logTimer: NodeJS.Timeout;
 
+  /** Whether the extension was active when the driver was made, before its capture was installed. */
+  private readonly activeAtStart: boolean;
+
   constructor(private readonly plan: Plan) {
     this.record = { phase: plan.phase, log: [], walks: [], opens: [], headers: {}, secretBoxes: [] };
+    this.activeAtStart = vscode.extensions.getExtension(plan.extensionId)?.isActive === true;
     installHostCapture();
     installTreeCapture();
     this.installWindow();
@@ -231,6 +236,11 @@ class Driver {
       }
       const extension = vscode.extensions.getExtension(this.plan.extensionId);
       if (extension === undefined) throw new Error(`${this.plan.extensionId} is not installed in this profile.`);
+      if (this.activeAtStart) {
+        throw new Error(
+          `${this.plan.extensionId} had activated before the driver wrapped its API, so the capture saw none of its start.`,
+        );
+      }
       await extension.activate();
       this.record.extension = { version: extension.packageJSON.version, path: extension.extensionPath };
       this.record.extensionsDirAtActivation = readdirSync(dirname(extension.extensionPath)).sort();
@@ -482,7 +492,10 @@ async function backendChildren(): Promise<number> {
   }
 }
 
-/** The entry VS Code calls for --extensionTestsPath; a throw fails the phase, and VS Code exits non-zero. */
+/**
+ * The entry the stub calls; its synchronous part installs the capture. A throw is written to the record as its error,
+ * which fails the phase.
+ */
 export async function run(): Promise<void> {
   const file = process.env[PLAN_VARIABLE];
   if (file === undefined) throw new Error(`${PLAN_VARIABLE} names no plan file.`);

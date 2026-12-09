@@ -6,8 +6,14 @@
 // Every VS Code start carries --user-data-dir, --extensions-dir and --password-store=basic (`profileArgs`): without the
 // last, a Linux host with no keyring keeps secrets in memory only and the second start would report every secret lost.
 // The run directory is .vscode-test/upgrade/ under the extension's root, emptied first; report/ in it holds each
-// phase's record and report.json, which the workflow uploads. The phases, each one VS Code start with
-// test/upgrade/driver.ts copied into the installed extension's folder and run as --extensionTestsPath:
+// phase's record and report.json, which the workflow uploads.
+// A phase is one start of the VS Code executable with the profile arguments and the stub extension test/upgrade/stub.ts
+// as --extensionDevelopmentPath, and never --extensionTestsPath: VS Code keeps the application, profile and workspace
+// storage in memory for a start that carries it (`useInMemoryStorage:!!this.environmentService.extensionTestsLocationURI`
+// in its mainImpl.js), secret storage with them, so no phase would see what an earlier one stored. The stub runs
+// test/upgrade/driver.ts from a copy in the installed extension's folder and, once the driver has written its record,
+// quits VS Code, whose shutdown writes the profile's storage; the leg waits for the exit under PHASE_TIMEOUT_MS
+// (`phaseOutcome`). The phases:
 //   seed               the published version: Add Connection for each walked seed of test/upgrade/seeds.mjs, and the
 //                      state directory seed's walk, whose test writes a provider's state directory;
 //   control            the published version again: its own connections open with no box and the same headers, else
@@ -21,7 +27,7 @@
 // `node scripts/upgrade-check.mjs --published` only compares test/upgrade-from.json with the Marketplace's newest
 // release; `--from-vsix <file>` reads the published VSIX from a file instead of the Marketplace, by the same SHA-256.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -37,7 +43,7 @@ import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTests } from "@vscode/test-electron";
+import { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath } from "@vscode/test-electron";
 import {
   declaredFieldEntries,
   HAND_WRITTEN_ENTRIES,
@@ -104,6 +110,69 @@ export function candidatePackArgs(version, out) {
 /** The profile arguments of every VS Code start of the leg. */
 export function profileArgs(dirs) {
   return [`--user-data-dir=${dirs.userData}`, `--extensions-dir=${dirs.extensions}`, "--password-store=basic"];
+}
+
+/**
+ * The arguments of a phase's start: the profile, the stub as the development extension, and the flags runTests of
+ * @vscode/test-electron passes, but no --extensionTestsPath, under which VS Code keeps all storage in memory.
+ */
+export function phaseArgs(dirs, stub) {
+  return [
+    ...profileArgs(dirs),
+    "--no-sandbox",
+    "--disable-gpu-sandbox",
+    "--disable-updates",
+    "--skip-welcome",
+    "--skip-release-notes",
+    "--no-cached-data",
+    "--disable-workspace-trust",
+    `--extensionDevelopmentPath=${stub}`,
+  ];
+}
+
+/**
+ * The stub's manifest. It activates on "*", at the extension host's start, rather than on onStartupFinished, which
+ * fires only after the workbench has restored its views: a restored LibreDB view would activate LibreDB first.
+ */
+export function stubManifest() {
+  return {
+    name: "upgrade-driver-stub",
+    publisher: "libredb-upgrade",
+    version: "0.0.0",
+    engines: { vscode: "*" },
+    activationEvents: ["*"],
+    main: "./extension.js",
+  };
+}
+
+/** How long one phase may run, from the start of VS Code to its exit, before the leg stops it. */
+export const PHASE_TIMEOUT_MS = 300_000;
+
+/**
+ * A phase's record, when VS Code quit cleanly and the driver recorded no error; otherwise throws a sentence naming the
+ * phase. `exit` is the process's `code` and `signal`, and `timedOut` when the leg stopped it; `record` is the parsed
+ * result file, or undefined when there is none.
+ */
+export function phaseOutcome(name, file, exit, record) {
+  if (exit.timedOut) {
+    throw new UpgradeFailure(
+      `The ${name} phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; ${record === undefined ? `it wrote no record at ${file}` : `its record: ${file}`}.`,
+    );
+  }
+  if (record === undefined) {
+    throw new UpgradeFailure(
+      `The ${name} phase ended with ${exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`} and wrote no record at ${file}: the driver did not run.`,
+    );
+  }
+  if (record.error !== undefined) {
+    throw new UpgradeFailure(`The ${name} phase's driver failed: ${record.error.split("\n")[0]}; its record: ${file}.`);
+  }
+  if (exit.code !== 0) {
+    throw new UpgradeFailure(
+      `The ${name} phase's VS Code exited with ${exit.signal ? `signal ${exit.signal}` : `code ${exit.code}`} instead of quitting cleanly, so the profile's storage may be unwritten; its record: ${file}.`,
+    );
+  }
+  return record;
 }
 
 /** The Marketplace's package URL of a version of the extension `<publisher>.<name>`. */
@@ -366,6 +435,8 @@ const RUN_DIR = join(ROOT, ".vscode-test", "upgrade");
 /** The driver's bundle, written by `node esbuild.mjs --e2e-tests`, and the name of its copy in an installed folder. */
 const DRIVER_BUNDLE = join(ROOT, "out", "test", "upgrade", "driver.js");
 const DRIVER_COPY = "libredb-upgrade-driver.js";
+/** The stub's bundle, written by the same build. */
+const STUB_BUNDLE = join(ROOT, "out", "test", "upgrade", "stub.js");
 /** The interval from the start line to the ready line the candidate must keep (plan section 3). */
 const START_BUDGET_MS = 5000;
 const MARKETPLACE_QUERY = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery";
@@ -423,6 +494,30 @@ function listing(dir) {
   return files;
 }
 
+/**
+ * Starts the VS Code executable itself, not its CLI script, which returns once the window is up, and answers its exit
+ * when it quits, or `timedOut` after it was stopped. It starts in a process group of its own, so a stop ends VS Code's
+ * own children too (the leg's job runs on Linux).
+ */
+function startVSCode(executable, args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, { env: { ...process.env, ...env }, stdio: "inherit", detached: true });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      process.kill(-child.pid, "SIGKILL");
+    }, PHASE_TIMEOUT_MS);
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, timedOut });
+    });
+  });
+}
+
 /** The one installed folder of the extension at `version` in the extensions directory. */
 function installedFolder(extensions, id, version) {
   const name = `${id.toLowerCase()}-${version}`;
@@ -457,7 +552,7 @@ async function upgrade(fromVsix) {
   for (const dir of ["downloads", "candidate", "report", "stub", join("user-data", "User"), "extensions"]) {
     mkdirSync(at(dir), { recursive: true });
   }
-  const report = { upgradeFrom: upgradeFrom.version, verdicts: [], recorded: {} };
+  const report = { upgradeFrom: upgradeFrom.version, phases: [], verdicts: [], recorded: {} };
   const writeReport = () => writeFileSync(at("report", "report.json"), `${JSON.stringify(report, null, 2)}\n`);
 
   try {
@@ -514,36 +609,29 @@ async function upgrade(fromVsix) {
       run.ports[seed.listener] = await freePort();
       listeners.push({ name: seed.listener, port: run.ports[seed.listener] });
     }
-    // The development path VS Code needs beside --extensionTestsPath: an empty extension of another id.
-    writeFileSync(
-      at("stub", "package.json"),
-      `${JSON.stringify({ name: "upgrade-driver-stub", publisher: "libredb-upgrade", version: "0.0.0", engines: { vscode: "*" } })}\n`,
-    );
+    // The development extension that runs the driver and quits VS Code (test/upgrade/stub.ts).
+    writeFileSync(at("stub", "package.json"), `${JSON.stringify(stubManifest(), null, 2)}\n`);
+    copyFileSync(STUB_BUNDLE, at("stub", "extension.js"));
 
     const phase = async (name, folder, plan, env = {}) => {
       const resultFile = at("report", `${name}.json`);
       const planFile = at(`plan-${name}.json`);
+      const driver = join(folder, DRIVER_COPY);
       writeFileSync(
         planFile,
-        JSON.stringify({ phase: name, resultFile, extensionId: id, listeners, ...plan }, null, 2),
+        JSON.stringify({ phase: name, resultFile, extensionId: id, driver, listeners, ...plan }, null, 2),
       );
-      const driver = join(folder, DRIVER_COPY);
       copyFileSync(DRIVER_BUNDLE, driver);
       console.log(`The ${name} phase starts VS Code ${versions.stable} with ${relative(dirs.extensions, folder)}.`);
+      const started = Date.now();
+      let exit;
       try {
-        await runTests({
-          vscodeExecutablePath: executable,
-          extensionDevelopmentPath: at("stub"),
-          extensionTestsPath: driver,
-          launchArgs: profileArgs(dirs),
-          extensionTestsEnv: { LIBREDB_UPGRADE_PLAN: planFile, ...env },
-        });
-      } catch (error) {
-        throw new UpgradeFailure(`The ${name} phase failed (${error.message}); its record: ${resultFile}.`);
+        exit = await startVSCode(executable, phaseArgs(dirs, at("stub")), { LIBREDB_UPGRADE_PLAN: planFile, ...env });
       } finally {
         rmSync(driver, { force: true });
       }
-      return readJson(resultFile);
+      report.phases.push({ phase: name, ...exit, ms: Date.now() - started });
+      return phaseOutcome(name, resultFile, exit, existsSync(resultFile) ? readJson(resultFile) : undefined);
     };
 
     // 5. Phase A: the published version seeds through its own Add Connection.
