@@ -3,7 +3,9 @@
  * release (x.y.z): the guard asks scripts/release-track.mjs which one a tag is, the draft the
  * workflow creates for a candidate is a prerelease, the publish step sets the prerelease and Latest
  * fields itself for both shapes, and the downstream image dispatch never asks for the `latest` tags
- * for a candidate.
+ * for a candidate. A candidate also skips the stores whose users get every version they publish (the
+ * Homebrew tap, winget and Chocolatey), and the snap goes to the channels the track names, so only a
+ * person who asked for the candidate channel gets a candidate.
  *
  * Why a test for YAML: the GitHub release is immutable once published, and before this a candidate
  * was published as Latest and dispatched the image workflow with publish_latest=true. Each step runs
@@ -24,16 +26,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { parse as parseYaml } from "yaml";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
 
 interface Step {
   name?: string;
   id?: string;
+  if?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
   run?: string;
   env?: Record<string, string>;
 }
 interface Job {
+  if?: string;
   needs?: string | string[];
   outputs?: Record<string, string>;
   steps?: Step[];
@@ -54,6 +61,7 @@ const guardStep = step("guard", "Validate version against package.json");
 const draftStep = step("draft", "Create or reuse the draft release");
 const publishStep = step("publish-release", "Publish the release");
 const dispatchStep = step("dispatch-downstream", "Dispatch npm and Docker publish");
+const tapStep = step("publish", "Check Homebrew tap availability");
 
 const PRERELEASE_INPUT = "${{ needs.guard.outputs.prerelease }}";
 
@@ -85,6 +93,47 @@ describe("the release track in release-artifacts.yml", () => {
         needs: expect.arrayContaining(["guard"]),
       });
     }
+  });
+});
+
+/** Evaluates a job's `if:`, written with or without `${{ }}`, over fake contexts. */
+function evaluateIf(expression: string, context: Record<string, unknown>): unknown {
+  const body = expression.match(/^\$\{\{([\s\S]*)\}\}$/)?.[1] ?? expression;
+  return runInNewContext(body, context, { timeout: 100 });
+}
+
+describe("the stores a release candidate reaches in release-artifacts.yml", () => {
+  test("the snap is published to the channels the guard names, and no step of the snap job names one of its own", () => {
+    const steps = workflow.jobs.snap?.steps ?? [];
+    const publishes = steps.filter((candidate) => candidate.uses?.startsWith("snapcore/action-publish@"));
+    expect(publishes.map((publish) => ({ name: publish.name, release: publish.with?.release }))).toEqual([
+      { name: "Publish to the Snap Store", release: "${{ needs.guard.outputs.snap_channels }}" },
+    ]);
+    for (const other of steps.filter((candidate) => !publishes.includes(candidate))) {
+      expect({ step: other.name, release: other.with?.release }).toEqual({ step: other.name, release: undefined });
+      const releasesBySnapcraft = /snapcraft (release|upload)|--release/.test(other.run ?? "");
+      expect({ step: other.name, releasesBySnapcraft }).toEqual({ step: other.name, releasesBySnapcraft: false });
+    }
+    expect([workflow.jobs.snap?.needs].flat()).toContain("guard");
+  });
+
+  test("Chocolatey and winget run for a release only", () => {
+    const decide = (job: string, prerelease: string) =>
+      evaluateIf(workflow.jobs[job]?.if ?? "true", { needs: { guard: { outputs: { prerelease } } } });
+    for (const job of ["chocolatey", "winget"]) {
+      expect([workflow.jobs[job]?.needs].flat()).toContain("guard");
+      // An output that is neither value is not a release: the job stays skipped, as the publish step refuses it.
+      expect({ job, candidate: decide(job, "true"), release: decide(job, "false"), unknown: decide(job, "") }).toEqual({
+        job,
+        candidate: false,
+        release: true,
+        unknown: false,
+      });
+    }
+  });
+
+  test("the Homebrew tap gate reads the guard's prerelease flag", () => {
+    expect(tapStep.env?.PRERELEASE).toBe(PRERELEASE_INPUT);
   });
 });
 
@@ -267,5 +316,27 @@ exit 0
       expect(run.log).toContain("::error::");
       expect(run.calls.filter((call) => call[1] !== "view")).toEqual([]);
     }
+  });
+
+  test("the Homebrew tap gate skips a candidate with a notice and opens for a release", () => {
+    // A generated value: the gate only tests that the secret is set.
+    const env = { CI_ENABLED: "true", TAP_GITHUB_TOKEN: crypto.randomUUID() };
+
+    const candidate = runStep(tapStep, { ...env, PRERELEASE: "true" });
+    expect(candidate.code).toBe(0);
+    expect(candidate.output).toBe("enabled=false\n");
+    expect(candidate.log).toContain("::notice::");
+    expect(candidate.log).toContain("is a release candidate");
+
+    const release = runStep(tapStep, { ...env, PRERELEASE: "false" });
+    expect(release.code).toBe(0);
+    expect(release.output).toBe("enabled=true\n");
+  });
+
+  test("the Homebrew tap gate refuses a prerelease flag that is neither true nor false and writes no output", () => {
+    const run = runStep(tapStep, { CI_ENABLED: "true", TAP_GITHUB_TOKEN: crypto.randomUUID(), PRERELEASE: "" });
+    expect(run.code).not.toBe(0);
+    expect(run.log).toContain("::error::");
+    expect(run.output).toBe("");
   });
 });
