@@ -935,6 +935,28 @@
         "postgres"
       ],
       "reason": "the URL schemes of Studio's own governance source, not the engine"
+    },
+    {
+      "file": "packaging/aur/PKGBUILD",
+      "line": "pkgdesc='Web-based SQL IDE for PostgreSQL, MySQL, MongoDB, Redis and many more engines (prebuilt standalone server)'",
+      "words": [
+        "mongodb",
+        "mysql",
+        "postgresql",
+        "redis"
+      ],
+      "reason": "the AUR package description: store listing copy that names a few well-known engines and no count"
+    },
+    {
+      "file": "packaging/aur/.SRCINFO",
+      "line": "pkgdesc = Web-based SQL IDE for PostgreSQL, MySQL, MongoDB, Redis and many more engines (prebuilt standalone server)",
+      "words": [
+        "mongodb",
+        "mysql",
+        "postgresql",
+        "redis"
+      ],
+      "reason": "the AUR package description: store listing copy that names a few well-known engines and no count; makepkg --printsrcinfo copies it from the PKGBUILD"
     }
   ],
   "jsonMembers": [
