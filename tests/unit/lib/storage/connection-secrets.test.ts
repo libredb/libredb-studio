@@ -8,6 +8,7 @@ import {
   resealConnections,
   SSH_TUNNEL_FIELDS,
   SSL_FIELDS,
+  type UnservedValueShape,
   withoutSecretFields,
 } from "@/lib/storage/connection-secrets";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -19,6 +20,7 @@ import {
   isVersionTwoEnvelope,
   openSecret,
   resetStorageEncryptionKey,
+  sealSecret,
 } from "@/lib/storage/encryption";
 import { bindingAad, connectionBinding } from "@/lib/storage/envelope-binding";
 import { identityFields, secretFieldValues, storedRecordClasses } from "@/lib/storage/secret-fields";
@@ -774,6 +776,106 @@ describe("the binding", () => {
       { id: "c1", path: "agentPassword", reason: "mixed" },
     ]);
     expect(result.connections[0]).toEqual(stored as unknown as DatabaseConnection);
+  });
+});
+
+// No catalog is installed here, so every type is one the server does not serve.
+describe("resealConnections over a record whose engine is not served", () => {
+  const base = {
+    name: "Planted",
+    type: "acmeunserved",
+    host: "planted.internal",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  test("names each value retiring version 1 would change, by path and shape, and leaves the record as stored", () => {
+    const stored = [
+      {
+        ...base,
+        id: "x2",
+        password: randomUUID(),
+        privateKey: sealVersionOne(randomUUID()),
+        ssl: { mode: "require", clientKey: randomUUID() },
+        sshTunnel: { enabled: true, host: "bastion.internal", password: sealVersionOne(randomUUID()), passphrase: "" },
+        plannedRoute: `route-${randomUUID()}`,
+        tenantToken: sealVersionOne(randomUUID()),
+        plannedPort: 7001,
+      },
+      { id: 7, plannedRoute: `route-${randomUUID()}` },
+    ] as unknown as DatabaseConnection[];
+    const named = (id: unknown, type: unknown, entries: [string, UnservedValueShape][]) =>
+      entries.map(([path, shape]) => ({ id, type, path, shape }));
+    const expected = {
+      connections: stored,
+      resealed: 0,
+      kept: 0,
+      unopened: [],
+      unopenedVersionOne: [],
+      refused: [
+        ...["plannedRoute", "tenantToken", "plannedPort"].map((path) => ({
+          id: "x2",
+          path,
+          reason: "engine-unserved" as const,
+        })),
+        { id: 7, path: "plannedRoute", reason: "engine-unserved" as const },
+      ],
+      unserved: [
+        ...named("x2", "acmeunserved", [
+          ["password", "unsealed"],
+          ["privateKey", "version-1"],
+          ["ssl.clientKey", "unsealed"],
+          ["sshTunnel.password", "version-1"],
+          ["plannedRoute", "unclassified-text"],
+          ["tenantToken", "version-1"],
+        ]),
+        ...named(7, null, [["plannedRoute", "unclassified-text"]]),
+      ],
+    };
+
+    expect(resealConnections(OWNER, stored, storedFieldClasses)).toEqual(expected);
+    // Read by place and shape alone: the same under any key.
+    process.env.JWT_SECRET = randomBytes(32).toString("base64url");
+    resetStorageEncryptionKey();
+    expect(resealConnections(OWNER, stored, storedFieldClasses)).toEqual(expected);
+  });
+
+  test("names nothing retirement does not change", () => {
+    const elsewhere = bindingOf("bob", { id: "y1" } as DatabaseConnection, "password");
+    const stored = {
+      ...base,
+      id: "x1",
+      password: sealSecret(randomUUID(), elsewhere),
+      agentPassword: `v1:${randomUUID()}`,
+      connectionString: "",
+      plannedPort: 7001,
+      plannedFlag: true,
+      plannedList: ["a"],
+      plannedToken: sealSecret(randomUUID(), elsewhere),
+      plannedNote: "",
+      plannedClaim: `v7:${randomUUID()}`,
+    } as unknown as DatabaseConnection;
+
+    const result = resealConnections(OWNER, [stored], storedFieldClasses);
+
+    expect(result.unserved).toEqual([]);
+    expect(result.refused.map(({ path }) => path)).toEqual([
+      "plannedPort",
+      "plannedFlag",
+      "plannedList",
+      "plannedToken",
+      "plannedNote",
+      "plannedClaim",
+    ]);
+    expect(result.connections[0]).toEqual(stored);
+  });
+
+  test("a record of an unserved type that holds only core fields is re-sealed as before", () => {
+    const stored = { ...base, id: "x3", password: sealVersionOne(randomUUID()) } as unknown as DatabaseConnection;
+
+    const result = resealConnections(OWNER, [stored], storedFieldClasses);
+
+    expect(result).toMatchObject({ resealed: 1, refused: [], unserved: [] });
+    expect(result.connections[0].password?.startsWith("v2:")).toBe(true);
   });
 });
 
