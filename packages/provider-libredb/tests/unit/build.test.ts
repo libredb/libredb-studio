@@ -117,6 +117,14 @@ describe("the build", () => {
         }),
       ).toThrow("left-pad");
       expect(() => refuseDependencies({ inputs: { "src/index.ts": {} } })).toThrow(DRIVER_PACKAGE);
+      // Held out of order, the packages outside the driver are named in UTF-16 code unit order: "@" and capitals
+      // before lower case and "\u00e9" after "z", where a locale-aware order would not.
+      const extra = ["zod", "\u00e9lan", "JSONStream", "@scope/kit"].map(
+        (name) => `../../node_modules/${name}/index.js`,
+      );
+      expect(() =>
+        refuseDependencies({ inputs: Object.fromEntries(["src/index.ts", ...extra].map((input) => [input, {}])) }),
+      ).toThrow("The bundle would carry @scope/kit, JSONStream, zod, \u00e9lan, outside the driver");
     },
     BUILD_BOUND_MS,
   );

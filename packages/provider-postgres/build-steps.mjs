@@ -185,7 +185,9 @@ export function refuseDependencies(metafile) {
       .map(packageOf)
       .filter((name) => name !== undefined && name !== "@libredb/provider-sdk"),
   );
-  const extra = [...carried].filter((name) => !DRIVER_PACKAGES.includes(name)).sort();
+  const extra = [...carried]
+    .filter((name) => !DRIVER_PACKAGES.includes(name))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const gone = DRIVER_PACKAGES.filter((name) => !carried.has(name));
   if (extra.length > 0 || gone.length > 0) {
     const parts = [

@@ -11,7 +11,7 @@
  * real build takes seconds, so each test that waits on it carries an explicit bound.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -283,6 +283,35 @@ describe("the build", () => {
         NATIVE,
       ),
     ).toThrow("@duckdb/node-bindings-freebsd-x64 is installed, and the manifest's runtime.native does not declare it");
+  });
+
+  test("the installed bindings packages are read in UTF-16 code unit order of their names, whatever order the bindings package declares them in", () => {
+    // A planted install: the driver, its bindings package declaring four optional dependencies out of order, and each
+    // of them installed. Code unit order puts capitals before "_" and "_" before lower case, where a locale-aware
+    // order would not. The names stay ASCII and differ by more than case, so the planted directories are the same on
+    // the case-insensitive file systems of macOS and Windows.
+    const root = mkdtempSync(path.join(scratch, "install-order-"));
+    const names = [
+      "@duckdb/node-bindings-linux-x64",
+      "@duckdb/node-bindings-darwin-x64",
+      "@duckdb/node-bindings-_musl",
+      "@duckdb/node-bindings-Linux-arm64",
+    ];
+    const plant = (name: string, fields: object) => {
+      const directory = path.join(root, "node_modules", ...name.split("/"));
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(path.join(directory, "package.json"), JSON.stringify({ name, version: "1.0.0", ...fields }));
+    };
+    writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "planted" }));
+    plant("@duckdb/node-api", {});
+    plant("@duckdb/node-bindings", { optionalDependencies: Object.fromEntries(names.map((name) => [name, "1.0.0"])) });
+    for (const name of names) plant(name, { os: ["linux"], cpu: ["x64"] });
+    expect(installedBindingsPackages(root).map((pkg: { name: string }) => pkg.name)).toEqual([
+      "@duckdb/node-bindings-Linux-arm64",
+      "@duckdb/node-bindings-_musl",
+      "@duckdb/node-bindings-darwin-x64",
+      "@duckdb/node-bindings-linux-x64",
+    ]);
   });
 
   test(

@@ -603,6 +603,21 @@ describe("object surface via INFORMATION_SCHEMA", () => {
     fake.datasetsError = new BigQueryApiError(401, null, "expired");
     await expect(provider.listContainers()).rejects.toBeInstanceOf(AuthenticationError);
   });
+
+  test("listContainers orders the datasets by UTF-16 code unit, whatever order the API lists them in", async () => {
+    // Code unit order puts capitals before "_" and "_" before lower case, and compares digits one by one, where a
+    // locale-aware order would not.
+    fake.datasets = ["sales", "a9", "_raw", "a10", "Logs"].map((id) => ({ id, location: "EU" }));
+    const provider = await connected();
+    expect(await provider.listContainers()).toEqual(
+      ["Logs", "_raw", "a10", "a9", "sales"].map((id) => ({
+        path: [id],
+        name: id,
+        level: 0,
+        isSessionDefault: id === "sales",
+      })),
+    );
+  });
 });
 
 describe("object surface via REST fallback", () => {

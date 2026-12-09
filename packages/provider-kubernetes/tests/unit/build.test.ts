@@ -163,6 +163,17 @@ describe("the build's checks", () => {
     );
   });
 
+  test("the packages outside the reviewed set are named in UTF-16 code unit order, whatever order the bundle holds them in", () => {
+    // Held out of order. Code unit order puts "@" and capitals before lower case and "\u00e9" after "z", where a
+    // locale-aware order would not.
+    const extraInputs = ["zod", "\u00e9lan", "JSONStream", "@scope/kit"].map(
+      (name) => `../../node_modules/${name}/index.js`,
+    );
+    expect(() => refuseDependencies(planted({ extraInputs }))).toThrow(
+      "The bundle would carry @scope/kit, JSONStream, zod, \u00e9lan, outside",
+    );
+  });
+
   test("a yaml at another version than 2.9.1 fails the build, naming the version", () => {
     expect(DRIVER_VERSION).toBe("2.9.1");
     expect(() => requireDriverVersion(planted(), PACKAGE)).not.toThrow();
