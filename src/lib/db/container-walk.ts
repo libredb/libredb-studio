@@ -272,9 +272,9 @@ export function scopeGroundingContainers(
  * No scope reads below every parent. A session-default scope reads below a parent marked `isSessionDefault`, since a
  * provider marks every level and the deepest default sits below the parent marked at the level above, which is also
  * the parent whose children `whenNoDefault` reads. It reads below each parent on the path of a container `alsoWalk`
- * names, matched segment by segment. Below any other parent it reads nothing, so the agent's grounding walk can name
- * such a parent as not read when its listing fails, rather than lose the whole capture over containers it would never
- * read. A scope of `none` never reaches the walk, as for `scopeGroundingContainers`.
+ * names, matched segment by segment. Below any other parent it reads nothing, so the agent's grounding walk names such
+ * a parent whose listing fails as a parent it left out, apart from the parts it could not read below a parent it
+ * would have read. A scope of `none` never reaches the walk, as for `scopeGroundingContainers`.
  */
 export function scopeReadsUnder(scope: ProviderCapabilities["agentWalkScope"], parent: Container): boolean {
   if (scope === undefined || parent.isSessionDefault === true) return true;

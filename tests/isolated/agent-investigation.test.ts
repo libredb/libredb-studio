@@ -985,10 +985,10 @@ describe("planning mode runs no statement of the user's", () => {
     the presentation varies.
 
     `holdSnapshotForConnection` shares one reading between runs, and `context-snapshot.ts`
-    states that an inventory is all-or-nothing because "an inventory missing its keys
-    while claiming to be whole is worse than no inventory". So an operations-shaped
-    partial capture would be handed to a LATER run of another workflow as if it were
-    complete. Nothing pinned that until review asked for it: a change that made the
+    states that no inventory claims to be whole when it is not, because "an inventory
+    missing its keys while claiming to be whole is worse than no inventory". So an
+    operations-shaped partial capture would be handed to a LATER run of another workflow
+    as if it were complete. Nothing pinned that until review asked for it: a change that made the
     operations capture operations-shaped — the exact temptation the design bans — would
     have left every other test in this change green.
 

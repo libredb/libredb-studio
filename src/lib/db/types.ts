@@ -3323,7 +3323,7 @@ export interface ObjectKindSpec {
    *
    * Absent reads as false; read through `kindCountIsListing()`. The agent's grounding walk is its
    * reader: for such a kind whose count answered `{ unavailable }` it sends no listing, which would
-   * meet the same refusal and lose the whole capture, and carries the sentence as
+   * meet the same refusal and cost a failed read, and carries the sentence as
    * `AgentInventoryKind.unavailable` instead. An engine declares it on a kind that a user who is
    * not root may not list at all. A kind that declares nothing is walked exactly as
    * before, a refused count and all.

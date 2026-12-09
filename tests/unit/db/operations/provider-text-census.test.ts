@@ -471,7 +471,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("tools.ts"), "runAuditedAgentCall", "scrubProviderText"],
   [agent("tools.ts"), "runAuditedAgentCall", "withScrubbedWarnings"],
   [agent("tools.ts"), "runAuditedAgentCall", "fenceProviderText"],
-  [agent("tools.ts"), "enumerateGroundingContainers", "scrubProviderText"],
+  [agent("tools.ts"), "unreadPartRule", "scrubProviderText"],
   [agent("tools.ts"), "walkObjectInventory", "providerSentence"],
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],

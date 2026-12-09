@@ -42,8 +42,11 @@
  *    through the store, because it never turned its inventory into text: it returns
  *    the tables themselves and puts a projection of them in the artifact so the call
  *    is still citable. See `readObjectInventoryForGrounding`.
- *  - **The inventory is all-or-nothing.** One refused read loses the whole
- *    snapshot, because an inventory missing its keys while claiming to be whole is
+ *  - **No inventory claims to be whole when it is not.** On the provider inventory
+ *    path a read of one part that the package refused or failed costs that part, which
+ *    the snapshot records as not read (`AgentInventory.unreadParts`), and the rest is
+ *    kept; the composed catalog path is all-or-nothing. A reading of nothing loses the
+ *    whole snapshot, because an inventory missing its keys while claiming to be whole is
  *    worse than no inventory: the model would reason about relations that are
  *    simply absent from what it was shown. The run then continues WITHOUT a
  *    snapshot and is told to use `inspect_schema` itself, narrowed.
@@ -687,11 +690,12 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
  * the same schema have to agree whichever route reached them, or `reusableSnapshot`
  * and `holdSnapshotForConnection` would reject a run's own recorded capture.
  *
- * All-or-nothing, exactly as the composed path is. A refused read, a provider that
- * could not be reached, a schema the provider rejected the request for, and a read
- * that overran its time all lose the WHOLE snapshot: a partial inventory presented as
- * complete is the failure this module exists to avoid, and it is no less one for
- * having been read a second way.
+ * A read of one part that the package refused or failed costs that part alone, recorded
+ * on the inventory as not read (`readObjectInventoryForGrounding`), so the snapshot is
+ * partial and says so: a partial inventory presented as complete is the failure this
+ * module exists to avoid. A provider that could not be reached, a reading in which
+ * nothing could be read, and a read that overran its time all lose the WHOLE snapshot,
+ * exactly as the composed path does.
  *
  * A failure raised BEFORE the reading left becomes an unavailable capture, rather than
  * propagating and ending the run — `environmentFailure` is where that is read, and the
@@ -1541,9 +1545,9 @@ export function packContextForTask(
  * The same inventory, packed for an OPERATIONS run: names and indexes, nothing else
  * (#411).
  *
- * The capture is unchanged — it is whole, all-or-nothing, held for the connection and
- * recorded in the ledger exactly as every other workflow's is, because a partial
- * capture shared through `holdSnapshotForConnection` would be handed to a later
+ * The capture is unchanged, with what it could not read recorded on it, held for the connection and
+ * recorded in the ledger exactly as every other workflow's is, because a capture shared through
+ * `holdSnapshotForConnection` and partial in a way it did not record would be handed to a later
  * investigation run as if it were complete. What varies by workflow is the
  * PRESENTATION, and this is the operations one.
  *

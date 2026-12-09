@@ -1,14 +1,16 @@
 /**
  * The agent's grounding walk over a provider's object surface: the kinds whose names it withholds, the containers
- * a scoped walk leaves out or cannot list, and a listing its provider capped, each as the walk records it and as both
- * packers tell a run.
+ * a scoped walk leaves out or cannot list, a read of one part its provider package refuses or fails, and a listing its
+ * provider capped, each as the walk records it and as both packers tell a run.
  *
  * The provider is a stub answering the four object methods, so each rule is pinned apart from any engine. The run's
  * engine is a planted provider package engine whose object model is the stub's (`walkedEngineCatalog`), and its
  * read-only metadata session's tree reads answer what the stub's members answer (`walkedEngineSessions`).
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import type { RegisterGrants } from "@libredb/grant-register";
 import type { CallContext, TreeRequest } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import {
   AGENT_CONTEXT_PACK_MAX_CHARS,
   captureContextSnapshot,
@@ -21,8 +23,9 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentInventory } from "@/lib/agent/types";
-import { QueryError } from "@/lib/db/errors";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
+import { logger } from "@/lib/logger";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -39,6 +42,7 @@ import type {
 import type { QueryResult } from "@/lib/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import {
@@ -101,6 +105,8 @@ interface Stub {
   readonly connection?: Partial<AgentToolContext["connection"]>;
   /** The bulk description of one folder; absent answers no detail. */
   readonly describe?: (container: readonly string[], kind: string) => ObjectDetailBatch;
+  /** The engine's register row beyond the planted one's, such as a grant of no words of its own. */
+  readonly grants?: Partial<RegisterGrants>;
 }
 
 function stub(options: Stub = {}) {
@@ -150,7 +156,7 @@ function stub(options: Stub = {}) {
     ...(options.needs === undefined ? {} : { inventoryNeedsConfiguration }),
   } as unknown as DatabaseProvider;
   // The run's engine: a planted package engine whose model is the stub's, installed for this harness's capture.
-  const catalog = walkedEngineCatalog(capabilities);
+  const catalog = walkedEngineCatalog(capabilities, undefined, options.grants);
   forgetServerCatalog();
   installServerCatalog(catalog);
   const connection = { id: "conn-1", name: "Cluster", createdAt: new Date(0), ...options.connection };
@@ -660,7 +666,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
   };
   /** The provider's sentence for a configured catalog it cannot load. */
   const NOT_LOADED = "[CATALOG_NOT_FOUND] The catalog `studio_unloaded` cannot be loaded.";
-  const notLoaded = () => new QueryError(NOT_LOADED, "spark");
+  const notLoaded = () => providerError("query", { message: NOT_LOADED });
 
   /**
    * A tree shaped like Apache Spark's: the first catalog is the session's and its `default` namespace the session's
@@ -700,7 +706,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
   const scopeNotes = (packed: string): readonly string[] =>
     packed.split("\n").filter((line) => line.includes("This inventory covers only what it read in"));
 
-  /** A capture that ended unavailable, as every failed listing ended one before a scope could leave it out. */
+  /** A capture that ended unavailable: the walk read nothing, or met a failure that is not one part's. */
   async function refusedCapture(options: Stub) {
     const harness = stub(options);
     const capture = await captureContextSnapshot(harness.context);
@@ -774,7 +780,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
       ...walk(
         {
           spark_catalog: ["default"],
-          studio_unloaded: new QueryError(`catalog login failed with ${password}`, "spark"),
+          studio_unloaded: providerError("query", { message: `catalog login failed with ${password}` }),
         },
         scoped,
       ),
@@ -810,12 +816,11 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
       walk(
         {
           spark_catalog: ["default"],
-          lakehouse: new QueryError(
-            `\n  Spark could not load the catalog.\n\tCaused by:   ${"x".repeat(300)}`,
-            "spark",
-          ),
+          lakehouse: providerError("query", {
+            message: `\n  Spark could not load the catalog.\n\tCaused by:   ${"x".repeat(300)}`,
+          }),
           // A character outside the Basic Multilingual Plane is two UTF-16 units: the cut keeps it whole.
-          studio_unloaded: new QueryError(`${"a".repeat(199)}${"\u{1D538}".repeat(3)}`, "spark"),
+          studio_unloaded: providerError("query", { message: `${"a".repeat(199)}${"\u{1D538}".repeat(3)}` }),
         },
         scoped,
       ),
@@ -854,7 +859,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
     ],
   ])("a sentence of %s", async (_case, message, reason) => {
     const { snapshot } = await captured(
-      walk({ spark_catalog: ["default"], lakehouse: new QueryError(message, "spark") }, scoped),
+      walk({ spark_catalog: ["default"], lakehouse: providerError("query", { message }) }, scoped),
     );
 
     expect(snapshot.unreadContainers?.unlistedParents).toStrictEqual([{ path: "lakehouse", label: "Catalog", reason }]);
@@ -866,7 +871,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
     /** The session's catalog and its `default` namespace, then each named catalog failing to load, in this order. */
     const failing = (names: readonly string[]) => ({
       spark_catalog: ["default"],
-      ...Object.fromEntries(names.map((name) => [name, new QueryError(notLoadedSentence(name), "spark")])),
+      ...Object.fromEntries(names.map((name) => [name, providerError("query", { message: notLoadedSentence(name) })])),
     });
     const named = (names: readonly string[]) =>
       names.map((name) => ({ path: name, label: "Catalog", reason: notLoadedSentence(name) }));
@@ -948,7 +953,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
         ...Object.fromEntries(
           Array.from({ length: 40 }, (_unused, index) => [
             `lake_${index}`,
-            new QueryError(`Spark could not load the catalog lake_${index}: ${"x".repeat(300)}`, "spark"),
+            providerError("query", { message: `Spark could not load the catalog lake_${index}: ${"x".repeat(300)}` }),
           ]),
         ),
       };
@@ -1008,7 +1013,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
             ...Object.fromEntries(
               FIVE.map((name) => [
                 name,
-                new QueryError(`Spark could not load the catalog ${name}:${"\u0001".repeat(300)}`, "spark"),
+                providerError("query", { message: `Spark could not load the catalog ${name}:${"\u0001".repeat(300)}` }),
               ]),
             ),
           },
@@ -1031,7 +1036,9 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
       walk(
         {
           spark_catalog: ["default"],
-          lakehouse: new QueryError("\u0000Spark\u0007could not\u001f load\u0085 the catalog \uD800.\u007f", "spark"),
+          lakehouse: providerError("query", {
+            message: "\u0000Spark\u0007could not\u001f load\u0085 the catalog \uD800.\u007f",
+          }),
         },
         scoped,
       ),
@@ -1042,31 +1049,46 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
     ]);
   });
 
-  test("the session's catalog failing to list ends the capture, as before", async () => {
+  test("the session's catalog failing to list, with nothing else in scope, is the whole failure in its own sentence", async () => {
     const { capture, harness } = await refusedCapture(walk({ spark_catalog: notLoaded(), warehouse: ["raw"] }, scoped));
 
     expect(capture.kind === "unavailable" && capture.detail.includes(NOT_LOADED)).toBe(true);
-    expect(harness.listContainers.mock.calls).toStrictEqual([[undefined], [["spark_catalog"]]]);
+    // Every parent is still asked: the walk ends whole only once it has read nothing.
+    expect(harness.listContainers.mock.calls).toStrictEqual([[undefined], [["spark_catalog"]], [["warehouse"]]]);
     expect(harness.countObjects).not.toHaveBeenCalled();
   });
 
-  test("a catalog on the path of a container the scope names failing to list ends the capture, as before", async () => {
-    const { harness } = await refusedCapture(
+  test("a catalog on the path of a container the scope names is named as not read while the session's is read", async () => {
+    const { snapshot, harness } = await captured(
       walk(
         { spark_catalog: ["default"], warehouse: notLoaded() },
         { ...twoLevels, agentWalkScope: { mode: "session-default", alsoWalk: [["warehouse", "raw"]] } },
       ),
     );
 
-    expect(harness.countObjects).not.toHaveBeenCalled();
+    expect(harness.countObjects.mock.calls).toStrictEqual([[["spark_catalog", "default"]]]);
+    expect(snapshot.objects.map((object) => object.path)).toStrictEqual([["spark_catalog", "default", "ORDERS"]]);
+    expect(snapshot.unreadParts).toStrictEqual([
+      { read: "containers", container: "warehouse", containerLabel: "Catalog", reason: NOT_LOADED },
+    ]);
+    expect(snapshot.unreadPartsNotNamed).toBeUndefined();
   });
 
-  test("with no scope, any catalog failing to list ends the capture, as before", async () => {
-    const { harness } = await refusedCapture(
-      walk({ spark_catalog: ["default"], studio_unloaded: notLoaded() }, twoLevels),
+  test("with no scope, a catalog that fails to list is named as not read and the others are listed", async () => {
+    const { snapshot, harness } = await captured(
+      walk({ spark_catalog: ["default"], studio_unloaded: notLoaded(), warehouse: ["raw"] }, twoLevels),
     );
 
-    expect(harness.countObjects).not.toHaveBeenCalled();
+    expect(harness.countObjects.mock.calls).toStrictEqual([[["spark_catalog", "default"]], [["warehouse", "raw"]]]);
+    expect(snapshot.objects.map((object) => object.path)).toStrictEqual([
+      ["spark_catalog", "default", "ORDERS"],
+      ["warehouse", "raw", "ORDERS"],
+    ]);
+    expect(snapshot.unreadParts).toStrictEqual([
+      { read: "containers", container: "studio_unloaded", containerLabel: "Catalog", reason: NOT_LOADED },
+    ]);
+    // A parent the walk would have read is no parent the scope left out.
+    expect(snapshot.unreadContainers).toBeUndefined();
   });
 
   test("a failure that is not the provider's answer ends the capture whatever the scope", async () => {
@@ -1075,6 +1097,273 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
     );
 
     expect(harness.countObjects).not.toHaveBeenCalled();
+  });
+});
+
+describe("a read of one part that its package refuses or fails", () => {
+  const TABLE: ObjectKindSpec = { id: "table", role: "relation", label: "Table", labelPlural: "Tables" };
+  const LIBRARY: ObjectKindSpec = {
+    id: "function",
+    role: "routine",
+    label: "Function Library",
+    labelPlural: "Function Libraries",
+  };
+  const DATABASES: Partial<ProviderCapabilities> = {
+    containerLevels: [{ id: "catalog", label: "Database", labelPlural: "Databases" }],
+  };
+  const ONE_DATABASE: readonly Container[] = [{ path: ["0"], name: "0", level: 0, isSessionDefault: true }];
+  /** The package's sentence for a read the server refused it. */
+  const REFUSED = "The server refused the read: the login does not hold the command it needs.";
+  const refused = (message = REFUSED) => providerError("query", { message });
+  const table = (container: readonly string[], name = "orders"): DatabaseObject => ({
+    path: [...container, name],
+    name,
+    kind: "table",
+  });
+
+  /** The log lines of a package's failed tree read `body` wrote, the logger otherwise silenced. */
+  async function treeReadFailuresLogged<T>(body: () => Promise<T>): Promise<{ result: T; logged: number }> {
+    const errorLog = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const result = await body();
+      const logged = errorLog.mock.calls.filter(([message]) => message === "A provider package's tree read failed");
+      return { result, logged: logged.length };
+    } finally {
+      errorLog.mockRestore();
+    }
+  }
+
+  test("a kind whose listing is refused after its count said so is named as not read, and the other kind is listed", async () => {
+    const { snapshot, harness } = await captured({
+      kinds: [TABLE, LIBRARY],
+      extra: DATABASES,
+      containers: ONE_DATABASE,
+      counts: () => ({ table: { count: 1 }, function: { unavailable: "NOPERM" } }),
+      objects: (container, kind) => {
+        if (kind === "function") throw refused();
+        return [table(container)];
+      },
+    });
+
+    expect(harness.listObjects.mock.calls.map((call) => [call[0], call[1]])).toStrictEqual([
+      [["0"], "table"],
+      [["0"], "function"],
+    ]);
+    expect(snapshot.objects.map((object) => object.path)).toStrictEqual([["0", "orders"]]);
+    expect(snapshot.unreadParts).toStrictEqual([
+      { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: REFUSED },
+    ]);
+    expect(snapshot.unreadPartsNotNamed).toBeUndefined();
+  });
+
+  test("a container whose count is refused is named as not read, and no listing of it is sent", async () => {
+    const { snapshot, harness } = await captured({
+      kinds: [TABLE],
+      counts: (container) => {
+        if (container[0] === "shop") throw refused();
+        return { table: { count: 1 } };
+      },
+      objects: (container) => [table(container)],
+    });
+
+    expect(harness.countObjects.mock.calls.map((call) => call[0])).toStrictEqual([["default"], ["shop"]]);
+    expect(harness.listObjects.mock.calls.map((call) => call[0])).toStrictEqual([["default"]]);
+    expect(snapshot.objects.map((object) => object.path)).toStrictEqual([["default", "orders"]]);
+    expect(snapshot.unreadParts).toStrictEqual([
+      { read: "count", container: "shop", containerLabel: "Namespace", reason: REFUSED },
+    ]);
+  });
+
+  test("a folder whose bulk description is refused keeps its names, with no columns, and is named", async () => {
+    const { snapshot } = await captured({
+      kinds: [TABLE],
+      containers: [{ path: ["default"], name: "default", level: 0, isSessionDefault: true }],
+      counts: () => ({ table: { count: 2 } }),
+      objects: (container) => [table(container, "orders"), table(container, "customers")],
+      describe: () => {
+        throw refused();
+      },
+    });
+
+    expect(snapshot.objects.map((object) => [object.path, object.columns, object.indexes])).toStrictEqual([
+      [["default", "customers"], [], []],
+      [["default", "orders"], [], []],
+    ]);
+    expect(snapshot.unreadParts).toStrictEqual([
+      { read: "describeMany", container: "default", containerLabel: "Namespace", kind: "table", reason: REFUSED },
+    ]);
+  });
+
+  test("every read failing is the failure it was, in the first failure's sentence", async () => {
+    const harness = stub({
+      kinds: [TABLE],
+      counts: (container) => {
+        throw refused(`counting ${container.join(".")} was refused`);
+      },
+    });
+
+    const { result: capture, logged } = await treeReadFailuresLogged(() => captureContextSnapshot(harness.context));
+
+    expect(capture).toStrictEqual({
+      kind: "unavailable",
+      reasonCode: "CATALOG_READ_REFUSED",
+      detail: expect.stringContaining("counting default was refused"),
+      modelText: expect.any(String),
+      charged: { statements: 1, elapsedMs: expect.any(Number) },
+    });
+    expect(capture.kind === "unavailable" && capture.detail.includes("counting shop")).toBe(false);
+    // Each container was still asked, and each failure logged once: none of them twice.
+    expect(harness.countObjects.mock.calls.map((call) => call[0])).toStrictEqual([["default"], ["shop"]]);
+    expect(logged).toBe(2);
+  });
+
+  test("a lost connection in one listing ends the capture", async () => {
+    const harness = stub({
+      kinds: [TABLE],
+      counts: () => ({ table: { count: 1 } }),
+      objects: (container) => {
+        if (container[0] === "shop") throw providerError("connection", { message: "the server closed the socket" });
+        return [table(container)];
+      },
+    });
+
+    const capture = await captureContextSnapshot(harness.context);
+
+    expect(capture).toMatchObject({ kind: "unavailable", reasonCode: "CATALOG_READ_REFUSED" });
+  });
+
+  test("a refusal of the run's read allowance inside a listing ends the capture in Studio's sentence", async () => {
+    // The service the host hands a package over the run's ledger; a package passes its refusal on unchanged.
+    const allowance = packageReadAllowance(new RunReadAllowance(1));
+    const harness = stub({
+      kinds: [TABLE],
+      counts: () => ({ table: { count: 1 } }),
+      objects: (container) => {
+        if (container[0] === "shop") allowance.charge(2);
+        return [table(container)];
+      },
+    });
+
+    const { result: capture, logged } = await treeReadFailuresLogged(() => captureContextSnapshot(harness.context));
+
+    expect(capture).toMatchObject({ kind: "unavailable", reasonCode: "CATALOG_READ_REFUSED" });
+    expect(capture.kind === "unavailable" && capture.detail.includes(READ_ALLOWANCE_PREFIX)).toBe(true);
+    // Studio's own refusal, which the package only passed on: never logged as the package's failure.
+    expect(logged).toBe(0);
+  });
+
+  test("a profile refusal in one listing ends the capture", async () => {
+    const harness = stub({
+      kinds: [TABLE, LIBRARY],
+      extra: DATABASES,
+      containers: ONE_DATABASE,
+      counts: () => ({ table: { count: 1 }, function: { count: 1 } }),
+      objects: (container, kind) => {
+        if (kind === "table") throw providerError("execution-profile", { message: "the login may write" });
+        return [{ path: [...container, "lib"], name: "lib", kind }];
+      },
+    });
+
+    const capture = await captureContextSnapshot(harness.context);
+
+    expect(capture).toMatchObject({ kind: "unavailable", reasonCode: "CATALOG_READ_REFUSED" });
+    expect(harness.listObjects.mock.calls.map((call) => call[1])).toStrictEqual(["table"]);
+  });
+
+  test("a part's reason is Studio's sentence where the engine is granted no words of its own, and the package's words are nowhere", async () => {
+    const words = `the login ${crypto.randomUUID()} does not hold the command`;
+    const { snapshot } = await captured({
+      kinds: [TABLE, LIBRARY],
+      extra: DATABASES,
+      containers: ONE_DATABASE,
+      counts: () => ({ table: { count: 1 }, function: { count: 1 } }),
+      objects: (container, kind) => {
+        if (kind === "function") throw refused(words);
+        return [table(container)];
+      },
+      grants: { ownWords: "code-only" },
+    });
+
+    expect(snapshot.unreadParts).toStrictEqual([
+      {
+        read: "list",
+        container: "0",
+        containerLabel: "Database",
+        kind: "function",
+        reason: expect.stringContaining("The provider package's tree read failed"),
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain(words);
+    for (const packed of packings(snapshot)) expect(packed).not.toContain(words);
+  });
+
+  test("a part's reason that carries the connection's credential is withheld", async () => {
+    const password = crypto.randomUUID();
+    const { snapshot } = await captured({
+      kinds: [TABLE, LIBRARY],
+      extra: DATABASES,
+      containers: ONE_DATABASE,
+      counts: () => ({ table: { count: 1 }, function: { count: 1 } }),
+      objects: (container, kind) => {
+        if (kind === "function") throw refused(`NOPERM for the login ${password}`);
+        return [table(container)];
+      },
+      connection: { password },
+    });
+
+    expect(snapshot.unreadParts?.map((part) => part.reason)).toStrictEqual([PROVIDER_TEXT_WITHHELD]);
+    expect(JSON.stringify(snapshot)).not.toContain(password);
+    for (const packed of packings(snapshot)) expect(packed).not.toContain(password);
+  });
+
+  test("five failed listings: three are named in walk order, two are counted, and each is logged once", async () => {
+    // Walk order is not name order, so a record that sorted by name would name the wrong three.
+    const failing = ["lake_e", "lake_d", "lake_c", "lake_b", "lake_a"];
+    const harness = stub({
+      kinds: [TABLE],
+      extra: DATABASES,
+      containers: [
+        { path: ["0"], name: "0", level: 0, isSessionDefault: true },
+        ...failing.map((name): Container => ({ path: [name], name, level: 0 })),
+      ],
+      counts: () => ({ table: { count: 1 } }),
+      objects: (container) => {
+        if (container[0] !== "0") throw refused(`listing ${container[0]} was refused`);
+        return [table(container)];
+      },
+    });
+
+    const { result: capture, logged } = await treeReadFailuresLogged(() => captureContextSnapshot(harness.context));
+
+    if (capture.kind !== "captured") throw new Error(`expected a capture, got ${capture.kind}`);
+    expect(capture.snapshot.unreadParts).toStrictEqual(
+      failing.slice(0, 3).map((name) => ({
+        read: "list",
+        container: name,
+        containerLabel: "Database",
+        kind: "table",
+        reason: `listing ${name} was refused`,
+      })),
+    );
+    expect(capture.snapshot.unreadPartsNotNamed).toBe(2);
+    expect(logged).toBe(5);
+  });
+
+  test("a part's reason is on one line and cut at 200 code points, the cut marked", async () => {
+    const { snapshot } = await captured({
+      kinds: [TABLE, LIBRARY],
+      extra: DATABASES,
+      containers: ONE_DATABASE,
+      counts: () => ({ table: { count: 1 }, function: { count: 1 } }),
+      objects: (container, kind) => {
+        if (kind === "function") throw refused(`\n  NOPERM:\u0007\tCaused by:   ${"x".repeat(300)}`);
+        return [table(container)];
+      },
+    });
+
+    expect(snapshot.unreadParts?.map((part) => part.reason)).toStrictEqual([
+      `${"NOPERM: Caused by: ".padEnd(200, "x")}...`,
+    ]);
   });
 });
 

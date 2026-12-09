@@ -699,8 +699,8 @@ export interface AgentInventoryObject {
 
 /**
  * A container above the deepest level whose children a scoped walk could not list, where the scope reads nothing
- * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it rather than losing
- * the whole capture.
+ * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it. A parent the walk
+ * would have read below is an `AgentUnreadPart` instead.
  */
 export interface AgentUnlistedParent {
   /** Its path, dotted as `unreadContainers.read` is. */
@@ -718,6 +718,32 @@ export interface AgentUnlistedParent {
  * The parents a scoped walk could not list past the ones it names (`AgentUnlistedParent`), counted and not named, so
  * that however many fail their notes leave a packing room for its rows.
  */
+
+/**
+ * One read of the grounding walk that its provider package raised a refusal or a failure of the read for, so what it
+ * would have answered is not in the inventory, while the walk went on with the rest (`readObjectInventoryForGrounding`
+ * in tools.ts). A failure that says the connection or the configuration is gone, and Studio's own refusals, end the
+ * walk instead.
+ */
+export interface AgentUnreadPart {
+  /** The tree read that failed, by the SDK's name of its action. */
+  readonly read: "containers" | "count" | "list" | "describeMany";
+  /**
+   * The address the read was of, dotted as `unreadContainers.read` is: the parent of `containers`, the container of
+   * the others. Absent for the one container of an engine with no container level.
+   */
+  readonly container?: string;
+  /** That container's level's own word, singular: "Catalog", "Database". Absent with `container`. */
+  readonly containerLabel?: string;
+  /** The declared kind id the read was of: `list` and `describeMany` only. */
+  readonly kind?: string;
+  /**
+   * Studio's answer of the failure: the package's sentence through core's scrub where the engine's record grants it
+   * its own words, and Studio's sentence naming the code where it does not; on one line and cut as
+   * `AgentUnlistedParent.reason` is.
+   */
+  readonly reason: string;
+}
 export interface AgentUnlistedParentsNotNamed {
   readonly count: number;
   /** Their level's own words, singular and plural: "Catalog" and "Catalogs". */
@@ -745,7 +771,7 @@ export interface AgentUnlistedParentsNotNamed {
  *    kind that declares `countIsListing` and whose count was refused, so its listing was never
  *    sent (#1089 4.7). Its presence means none of the kind is among the objects, and that
  *    absence is no absence in the database; it is what lets plan mode ground a key-value engine's user who
- *    is not root, where listing that kind would have lost the whole capture. It is also every
+ *    is not root without a listing that would only meet the same refusal. It is also every
  *    kind's sentence where the provider declared through `inventoryNeedsConfiguration` that
  *    nothing can be listed without configuration the connection lacks (U189), and the packing
  *    then says nothing was listed rather than that the database reported none.
@@ -819,6 +845,14 @@ export interface AgentInventory {
      */
     readonly unlistedParentsNotNamed?: AgentUnlistedParentsNotNamed;
   };
+  /**
+   * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
+   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * database. Absent where every read answered.
+   */
+  readonly unreadParts?: readonly AgentUnreadPart[];
+  /** How many reads past the first `UNREAD_PARTS_NAMED_MAX` failed as well, counted. Absent where it named every one. */
+  readonly unreadPartsNotNamed?: number;
   /**
    * The container the session is IN, where the reading that produced this knew it (#789).
    *

@@ -27,7 +27,8 @@ import {
   RowBudgetRefusal,
   StudioProfileRefusal,
 } from "@/lib/db/errors";
-import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
+import { ERROR_KINDS, type ErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import { type AuditEvent, getServerAuditBuffer } from "@/lib/audit";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -1358,7 +1359,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
  *
  * What is asserted here is what makes it the same kind of reading as the composed one
  * rather than a way around it — the profile it acquires, the identity its inventory
- * produces, and that it loses the WHOLE snapshot on every way it can fail.
+ * produces, and that a reading in which nothing could be read loses the WHOLE snapshot, on every way it can fail.
  */
 describe("captureContextSnapshot — the provider's own inventory", () => {
   /** As a provider answers it: a row estimate and a size, which a snapshot must drop. */
@@ -2037,7 +2038,7 @@ describe("packContextForTask", () => {
 /**
  * The operations packing (#411): names and indexes, and nothing else.
  *
- * The capture is the same whole, all-or-nothing inventory every other workflow gets —
+ * The capture is the same inventory every other workflow gets, with what it could not read recorded on it:
  * what varies is the presentation. An operations objective reads identifiers back out
  * of the engine's own reports (a lock is held on a relation, an index-stats row names
  * an index), so names and index names are what turn an opaque string into a known
@@ -2529,8 +2530,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
   /**
    * A kind whose count and listing are ONE read (#1089 4.7, R13 A5), which a key-value store's leases, users and
    * roles are, and which a user who is not root cannot list at all. Its refused count IS a refused
-   * listing, so the walk sends no listing for it, which would only meet the same refusal and lose the
-   * whole capture, and carries the provider's sentence on the kind instead.
+   * listing, so the walk sends no listing for it, which would only meet the same refusal and cost a
+   * failed read, and carries the provider's sentence on the kind instead.
    */
   test("a kind whose count is its listing and whose count was refused is not listed, and carries the sentence", async () => {
     const refusal = "Listing users needs the root role, which reader does not hold (permission denied)";
@@ -2823,16 +2824,42 @@ describe("captureContextSnapshot — the object surface that says what each entr
     }
   });
 
-  test("a listing the engine rejected loses the whole snapshot rather than half of one", async () => {
-    // All-or-nothing, exactly as the composed path is: a partial inventory presented as
-    // complete is the failure this module exists to avoid.
+  test("a listing the engine rejected, with nothing else read, loses the whole snapshot rather than half of one", async () => {
+    // A failed read costs only its part, and the whole snapshot only where nothing was read: a run handed an inventory
+    // of no part at all is handed no inventory.
     const capture = await captureContextSnapshot(
-      objectHarness({ listThrows: new QueryError("relation does not exist", WALKED_ENGINE) }).context,
+      objectHarness({
+        kinds: OBJECT_KINDS.slice(0, 1),
+        counts: () => ({ table: { count: 1 } }),
+        listThrows: providerError("query", { message: "relation does not exist" }),
+      }).context,
     );
 
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+  });
+
+  test("a listing the engine rejected beside one it answered costs only that kind", async () => {
+    const snapshot = await inventoryOf(
+      objectHarness({
+        objects: (container, kind) => {
+          if (kind === "view") throw providerError("query", { message: "permission denied for view" });
+          return kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [];
+        },
+      }),
+    );
+
+    expect(snapshot.objects.map((object) => [object.name, object.kind])).toEqual([["public.orders", "table"]]);
+    expect(snapshot.unreadParts).toEqual([
+      {
+        read: "list",
+        container: "public",
+        containerLabel: "Schema",
+        kind: "view",
+        reason: "permission denied for view",
+      },
+    ]);
   });
 
   /**
@@ -2924,6 +2951,49 @@ describe("captureContextSnapshot — the object surface that says what each entr
     // the walk reads them itself. A read that charged nothing would be a path around the
     // budget; a read that charged twice would bill the run for a reading nobody took.
     expect(capture.charged?.statements).toBe(1);
+  });
+
+  /** The schema read's audit events on the execution route, the bookkeeping of the audit buffer read from `body` on. */
+  async function auditedSchemaReads(body: () => Promise<unknown>): Promise<readonly AuditEvent[]> {
+    getServerAuditBuffer().clear();
+    await body();
+    return getServerAuditBuffer()
+      .getAll()
+      .filter(
+        (event) =>
+          event.type === "agent_operation" &&
+          event.action === "db.schema.read" &&
+          event.target === "agent/operations/execution",
+      );
+  }
+
+  test("a reading that left a part unread is audited as the one successful schema read it was", async () => {
+    const harness = objectHarness({
+      objects: (container, kind) => {
+        if (kind === "view") throw providerError("query", { message: "permission denied for view" });
+        return kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [];
+      },
+    });
+
+    const audited = await auditedSchemaReads(async () => {
+      expect((await captureContextSnapshot(harness.context)).kind).toBe("captured");
+    });
+
+    expect(audited.map((event) => event.result)).toEqual(["success"]);
+  });
+
+  test("a reading in which nothing could be read is audited as the failure it was", async () => {
+    const harness = objectHarness({
+      kinds: OBJECT_KINDS.slice(0, 1),
+      counts: () => ({ table: { count: 1 } }),
+      listThrows: providerError("query", { message: "relation does not exist" }),
+    });
+
+    const audited = await auditedSchemaReads(async () => {
+      expect((await captureContextSnapshot(harness.context)).kind).toBe("unavailable");
+    });
+
+    expect(audited.map((event) => event.result)).toEqual(["failure"]);
   });
 
   /**
