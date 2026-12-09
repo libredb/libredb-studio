@@ -70,7 +70,9 @@ describe("which request check reads a plan draft", () => {
     const draft = "x".repeat(9);
     const reader = planDraftRequestReader(bounded.row, null, identity);
 
-    expect(reader?.(draft)).toEqual({ rules: "editor", verdict: "refused", sentence: consoleTextOverLimit(draft, 8) });
+    const over = consoleTextOverLimit(draft, 8);
+    if (over === undefined) throw new Error("the draft is within the bound");
+    expect(reader?.(draft)).toEqual({ rules: "editor", verdict: "refused", sentence: over });
     expect(bounded.texts).toEqual([]);
   });
 
