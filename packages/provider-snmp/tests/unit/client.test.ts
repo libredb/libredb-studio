@@ -29,7 +29,7 @@ import {
 import { decodeResponse, encodeRequest } from "../../src/message";
 import { MAX_VARBINDS_PER_REQUEST } from "../../src/statement";
 import { PDU_GET, PDU_SET } from "../../src/valve";
-import { resolverService } from "../helpers/egress";
+import { handingBack, resolverService, standInService } from "../helpers/egress";
 
 const SYS_DESCR = [1, 3, 6, 1, 2, 1, 1, 1, 0];
 const CAPTURED = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/captures/net-snmp-3.29.2.json"), "utf8"));
@@ -82,7 +82,15 @@ describe("a target is resolved and checked before a socket exists", () => {
     expect((await resolveTarget("[::1]", 161, SERVICE)).address).toBe("::1");
   });
   test("a name that does not resolve is refused with its reason, not a hang", async () => {
-    await expect(resolveTarget("no-such-host.invalid", 161, SERVICE)).rejects.toThrow(SnmpUnresolvedError);
+    // The resolver's own not-found error, as `dns.lookup` raises it for a name under .invalid (RFC 6761), handed at once
+    // so the case never waits on this machine's resolver to say so; its `errno` is the platform's number, unread here.
+    const notFound = Object.assign(new Error("getaddrinfo ENOTFOUND no-such-host.invalid"), {
+      code: "ENOTFOUND",
+      syscall: "getaddrinfo",
+      hostname: "no-such-host.invalid",
+    });
+    const service = standInService(() => handingBack(notFound));
+    await expect(resolveTarget("no-such-host.invalid", 161, service.lookup)).rejects.toThrow(SnmpUnresolvedError);
   });
   test("and the same name passes while the flag is off, which is the default", async () => {
     expect((await resolveTarget("localhost", 161, SERVICE)).address).toMatch(/^(127\.|::1)/);
