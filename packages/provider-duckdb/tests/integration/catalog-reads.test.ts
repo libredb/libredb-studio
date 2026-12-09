@@ -15,7 +15,9 @@
  * hook default in this setup when it built a file database, on an Ubuntu runner, while 12 passing runs read from CI
  * logs took the whole file in 0.3 to 3.2 s; why that run was slow is not known. The disk writes are the one part of the
  * setup no case needs: measured on 2026-12-09 over 20 runs each, with another test file running beside them, the
- * setup's statements took 22 to 28 ms on a file and 5 to 7 ms in memory.
+ * setup's statements took 22 to 28 ms on a file and 5 to 7 ms in memory. The rest of the setup, loading the driver's
+ * native addon, cannot be made smaller here, so the hook states 30 s: far above that slow run and the 46 to 61 ms
+ * measured beside another file, and still a failure for a setup that never ends.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AgentCatalogKind, AgentCatalogSelector } from "@libredb/provider-sdk/agent";
@@ -71,7 +73,7 @@ beforeAll(async () => {
   await open.run("CREATE INDEX idx_child_note ON child(note)");
   await open.run("INSERT INTO pair_parent VALUES (1, 2)");
   await open.run("INSERT INTO child VALUES (1, 2, 'n')");
-});
+}, 30_000);
 
 afterAll(() => {
   closeAll?.();
