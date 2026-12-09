@@ -184,10 +184,17 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
+/** The decorator over `inner`, initialized, as the storage factory hands it out: a connection write reads its state. */
+async function initialized(inner: CaptureProvider) {
+  const provider = withCredentialEncryption(inner);
+  await provider.initialize();
+  return provider;
+}
+
 describe("no plaintext credential reaches the server store", () => {
   test("through a single-collection write, the path the sync hook uses on every change", async () => {
     const inner = new CaptureProvider();
-    await withCredentialEncryption(inner).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
+    await (await initialized(inner)).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
 
     for (const canary of CANARIES) {
       expect({ canary, inTheStore: inner.persisted().includes(canary) }).toEqual({ canary, inTheStore: false });
@@ -196,7 +203,7 @@ describe("no plaintext credential reaches the server store", () => {
 
   test("through the migration write, the path that carries a whole localStorage dump at once", async () => {
     const inner = new CaptureProvider();
-    await withCredentialEncryption(inner).mergeData("u@example.org", {
+    await (await initialized(inner)).mergeData("u@example.org", {
       connections: [connectionWithEverySecret()],
       history: [],
     });
@@ -253,7 +260,7 @@ describe("no plaintext credential reaches the server store", () => {
 describe("a key the store cannot be opened with", () => {
   test("returns the connection without its secrets instead of failing the whole read", async () => {
     const inner = new CaptureProvider();
-    await withCredentialEncryption(inner).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
+    await (await initialized(inner)).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
 
     process.env.JWT_SECRET = randomBytes(32).toString("base64url");
     resetStorageEncryptionKey();
