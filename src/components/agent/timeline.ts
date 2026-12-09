@@ -810,7 +810,7 @@ function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun
   }
   const unknown = identifiers.unknownTables.length;
   return unknown === 0
-    ? `Every ${noun.singular} it names is in the inventory this run read — which records what exists, not what your role is permitted to read.`
+    ? `Every ${noun.singular} it names is in the inventory this run read, which records what exists, not what your role is permitted to read.`
     : `${unknown} name(s) it uses are not in the inventory this run read, so it may not run as written.`;
 }
 
@@ -1380,7 +1380,7 @@ function describeEvent(
         detail:
           event.rowBudget === undefined
             ? event.reasonCode
-            : `${event.reasonCode} — ${event.rowBudget.projected} rows read against a bound of ${event.rowBudget.allowed}`,
+            : `${event.reasonCode}: ${event.rowBudget.projected} rows read against a bound of ${event.rowBudget.allowed}`,
       };
     case "statement-drafted":
       return {
@@ -1471,7 +1471,7 @@ function describeEvent(
           event.profile.findings.length === 0
             ? `${event.profile.rowCount} row(s), ${event.profile.columns.length} column(s) at ${event.profile.depth} depth. Nothing stood out.`
             : `${event.profile.rowCount} row(s) at ${event.profile.depth} depth. ${event.profile.findings
-                .map((finding) => `${finding.column}: ${finding.code} — ${finding.detail}`)
+                .map((finding) => `${finding.column}: ${finding.code}, ${finding.detail}`)
                 .join(" ")}`,
       };
     case "answer-composed":
@@ -1602,10 +1602,10 @@ function describeEvent(
         // guard had objected to — the same overstatement the paragraph above refuses,
         // arrived at from the other side.
         headline: !guardApplicable
-          ? "Statement drafted — not examined by the statement guard"
+          ? "Statement drafted, not examined by the statement guard"
           : event.readOnly
             ? "Statement drafted"
-            : "Statement drafted — not classified as a read",
+            : "Statement drafted, not classified as a read",
         // The app's own words about the app's own checks, and only the app's: the
         // guard's reason is this repository's own closed vocabulary, while the table
         // names are model and engine text and are therefore COUNTED rather than

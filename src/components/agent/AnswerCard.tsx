@@ -268,7 +268,7 @@ const EXECUTION_CAVEAT: GuardNote = Object.freeze({
  * continued with what the objection does and does not establish.
  */
 const guardObjectionNote = (violation: string | undefined): string =>
-  `${guardObjectionLine(violation)} It is drafted, not run — nothing has happened to your data — but nothing here establishes that running it would only read.`;
+  `${guardObjectionLine(violation)} It is drafted, not run, and nothing has happened to your data, but nothing here establishes that running it would only read.`;
 
 /** The rail's sentence for the ending a plan run reaches when it drafts nothing. */
 const REFUSAL_NOTE =

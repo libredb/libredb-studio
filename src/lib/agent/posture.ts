@@ -282,7 +282,7 @@ function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
   return {
     qualifier: "one schema read grounds it, nothing else reaches the database",
     title: "Plan mode drafts, and never runs what it drafted",
-    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. ${captureSentence(catalog)}`,
+    body: `Plan mode never executes the statement it wrote, on any engine, production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. ${captureSentence(catalog)}`,
   };
 }
 

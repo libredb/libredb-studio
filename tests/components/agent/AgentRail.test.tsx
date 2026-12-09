@@ -2617,7 +2617,7 @@ describe("AgentRail", () => {
       */
       expect(getByTestId("agent-budget-unknown").textContent).toBe(
         "Every ceiling here is per workflow, and Automatic decides the workflow from your objective when the run " +
-          "opens — so the figures are stated once the run has one, and by the run's own record.",
+          "opens, so the figures are stated once the run has one, and by the run's own record.",
       );
 
       fireEvent.change(getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });

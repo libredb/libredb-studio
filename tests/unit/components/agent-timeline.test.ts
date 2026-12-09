@@ -434,7 +434,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not classified as a read");
+      expect(item?.headline).toBe("Statement drafted, not classified as a read");
       expect(item?.detail).toContain("NON_READ_STATEMENT");
       expect(item?.detail).toContain("marked, not blocked");
     });
@@ -467,7 +467,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not classified as a read");
+      expect(item?.headline).toBe("Statement drafted, not classified as a read");
       expect(`${item?.headline} ${item?.detail}`).not.toContain("change or delete");
       expect(item?.detail).toContain("DIALECT_AMBIGUOUS_TEXT");
     });
@@ -543,7 +543,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not examined by the statement guard");
+      expect(item?.headline).toBe("Statement drafted, not examined by the statement guard");
       expect(item?.detail).toContain("The statement guard reads SQL, and this engine's statements are not SQL");
       expect(item?.detail).toContain("nothing here examined this draft at all");
       // Never the sentence that blames the draft, and never a reason code: there was no
@@ -602,7 +602,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not classified as a read");
+      expect(item?.headline).toBe("Statement drafted, not classified as a read");
       expect(item?.detail).toContain("NON_READ_STATEMENT");
       // And the card is handed the DEFAULT rather than the absence: the fold resolves
       // it once, here, so no consumer can spell the derivation the wrong way round and
@@ -1343,7 +1343,7 @@ describe("foldLedgerEntries", () => {
     ]);
 
     expect(view.items[0].headline).toBe("Schema not captured");
-    expect(view.items[0].detail).toBe("CATALOG_READ_REFUSED — 536 rows read against a bound of 200");
+    expect(view.items[0].detail).toBe("CATALOG_READ_REFUSED: 536 rows read against a bound of 200");
     // Chrome, like the successful capture beside it: it is the run's own scaffolding
     // rather than something the run found.
     expect(view.items[0].chrome).toBe(true);
