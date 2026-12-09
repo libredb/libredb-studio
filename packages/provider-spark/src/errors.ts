@@ -148,7 +148,7 @@ export interface SparkErrorContext {
  */
 const articleOf = (type: string): "a" | "an" => (/^[aeiou]/.test(type) ? "an" : "a");
 
-/** The sentences of the provider's failures and connect warnings; docs/providers/spark.md quotes each word for word. */
+/** The sentences of the provider's failures and connect warnings. */
 export const SPARK_ERROR_SENTENCES = Object.freeze({
   notConnected: (host: string, port: number) =>
     `No Spark Connect server answered at ${host}:${port}. Start it with sbin/start-connect-server.sh, or check Host and Port (15002 by default).`,

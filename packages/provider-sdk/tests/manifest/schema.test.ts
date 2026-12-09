@@ -1,5 +1,5 @@
 /**
- * The manifest schema is closed (docs/providers/CONTRACT.md, clauses M-3 and M-6): every object it defines refuses a
+ * The manifest schema is closed: every object it defines refuses a
  * key it does not name, except `vendor`, which is the package's own, and the envelope, which a host reads before it
  * knows which schema applies. The two fixtures are the smallest manifest a third-party package writes and one shaped
  * like the Kafka provider's.
@@ -395,7 +395,7 @@ describe("the manifest schema", () => {
     ).toEqual([["too-many", `${at}/table/members`, undefined]]);
   });
 
-  test("the engine declaration's optional members are the object model, the agent, the three SQL segments and the members added after M-8's amendment", () => {
+  test("the engine declaration's optional members are the object model, the agent, the three SQL segments and the members added to the schema later", () => {
     const declaration = (SCHEMA as { $defs: { engineDeclaration: { properties: object; required: string[] } } }).$defs
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
@@ -905,7 +905,7 @@ describe("the manifest schema", () => {
     }
   });
 
-  test("the statement language data's optional members are the members a declared language adds after M-8's amendment", () => {
+  test("the statement language data's optional members are the members added to a declared language later", () => {
     const defs = (SCHEMA as { $defs: Record<string, unknown> }).$defs;
     const seen = new Set<string>();
     const optional: string[] = [];

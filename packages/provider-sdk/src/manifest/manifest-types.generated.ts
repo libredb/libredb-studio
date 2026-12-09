@@ -4,9 +4,9 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "9f56a5c37a5baf721f18f43a26bf1fccc3673493f90051862c45e2d00ef231c8";
+export const MANIFEST_SCHEMA_SHA256 = "7edd8d4b0b7b87c88f0f684941b724267b83790062c963d39cc5c00285615087";
 
-/** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
+/** A provider package's manifest under provider contract 0.1 (CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
   /** The identifier of this schema, for an editor that reads it; never fetched. */
   readonly $schema?: "urn:libredb:provider-manifest:0.1";
@@ -102,7 +102,7 @@ export interface EnvDeclaration {
   readonly path?: true;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added to the schema later: objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
@@ -120,7 +120,7 @@ export interface ConsoleCalls {
   readonly transaction: FacetOffer;
 }
 
-/** The object facets: each optional call that reads, or edits, what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. edit: plan an edit of one editable part of one object of a kind whose object model states it accepts source edits, read the text that part holds now, and apply a plan Studio sealed; added after M-8's amendment, so a package that leaves it out offers no object edit. */
+/** The object facets: each optional call that reads, or edits, what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added to the schema later, so a package that leaves it out offers no key scan. edit: plan an edit of one editable part of one object of a kind whose object model states it accepts source edits, read the text that part holds now, and apply a plan Studio sealed; added to the schema later, so a package that leaves it out offers no object edit. */
 export interface ObjectsCalls {
   readonly tree: FacetOffer;
   readonly source: FacetOffer;
@@ -140,17 +140,17 @@ export interface MonitoringCalls {
   readonly poolStats: FacetOffer;
 }
 
-/** The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added after M-8's amendment, so a package that leaves the segment out offers no check. */
+/** The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added to the schema later, so a package that leaves the segment out offers no check. */
 export interface TestConnectionCalls {
   readonly check: FacetOffer;
 }
 
-/** The agent facets, keyed by the path to each function under the implementation's agent. reading: answer one curated reading an engine's statement language states (statementLanguageData.agent.readings), the request naming the reading by its id with the input the model wrote, read on the engine's read-only statement session; offered exactly where an engine of the package states a reading. Added after M-8's amendment, so a package that leaves the segment out offers no agent call. */
+/** The agent facets, keyed by the path to each function under the implementation's agent. reading: answer one curated reading an engine's statement language states (statementLanguageData.agent.readings), the request naming the reading by its id with the input the model wrote, read on the engine's read-only statement session; offered exactly where an engine of the package states a reading. Added to the schema later, so a package that leaves the segment out offers no agent call. */
 export interface AgentCalls {
   readonly reading: FacetOffer;
 }
 
-/** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */
+/** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added to the schema later: absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */
 export interface ExecuteCall {
   /** The optional request fields execute honours; the host sends no other. Left out where execute honours none. */
   readonly honours?: readonly ExecuteRequestField[];
@@ -158,7 +158,7 @@ export interface ExecuteCall {
   readonly sessions?: readonly ExecuteSession[];
 }
 
-/** A statement session execute serves. editor: the editor's statements on the connection's session. readOnly: the read-only statement session agent mode and MCP send read-only executes through (C-78). */
+/** A statement session execute serves. editor: the editor's statements on the connection's session. readOnly: the read-only statement session agent mode and MCP send read-only executes through. */
 export type ExecuteSession = "editor" | "readOnly";
 
 /** An optional field of the console execute request. params: bound parameter values. offset: a page that starts past the first row. readOnly: a read-only execute, its row and byte budget and its mode, sent only to a session opened under the read-only policy to be sent statements. plan: the statement is planned and never run, its answer the rows of the plan the engine reports for it; an execute that honours plan is trusted never to run a statement sent with it, as one that honours readOnly is trusted never to write. */
@@ -167,7 +167,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution, a confirmation or a mask only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list, or as null where the member is one record. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, the SQL text, sqlText, the SQL writing, sqlWriting, and the migration DDL, migrationDdl, by an engine that has none, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution, a confirmation or a mask only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list, or as null where the member is one record. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, the SQL text, sqlText, the SQL writing, sqlWriting, and the migration DDL, migrationDdl, by an engine that has none, and a member added to the schema later, the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -187,7 +187,7 @@ export interface EngineDeclaration {
   readonly objects?: ObjectModel;
   readonly grants?: EngineGrant;
   readonly presentation?: Presentation;
-  /** The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none. */
+  /** The cautions Test Connection may show beside a successful open of the engine, each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none. */
   readonly cautions?: readonly Caution[];
   readonly sample?: EngineSample;
   readonly discovery?: EngineDiscovery;
@@ -313,7 +313,7 @@ export type ResourceNameTemplate = string;
 /** A key of a Secret's data: 1 to 253 letters, digits, dots, underscores or hyphens. */
 export type ResourceSecretKey = string;
 
-/** One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */
+/** One caution an engine declares: id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */
 export interface Caution {
   readonly id: string;
   readonly sentence: CautionSentence;
@@ -330,7 +330,7 @@ export interface CautionValue {
   readonly kind: "count";
 }
 
-/** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form but for the members it may leave out: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
+/** The engine's grant, in the grant register's row form but for the members it may leave out: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
 export interface EngineGrant {
   readonly grants: GrantClaims;
   readonly reasons?: GrantReasons;
@@ -967,7 +967,7 @@ export type CatalogRead = {
   /** The function that folds a selector's schema to the name a policy target declares, named by its slot, declaredSchema; left out where the name is declared as written. */
   readonly declaredSchema?: FunctionName;
   readonly retry?: CatalogRetry;
-  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant (M-84) allows, and read at its restrictive value where no grant exists. Restrictive value: false, read where it is left out, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does: true or left out. */
+  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant allows, and read at its restrictive value where no grant exists. Restrictive value: false, read where it is left out, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does: true or left out. */
   readonly commandShaped?: true;
   /** The function that turns the rows of one kind as the engine answered them into the catalog rows that kind reads as, named by its slot, mapRows; left out where the composed statement answers the catalog rows itself. */
   readonly mapRows?: FunctionName;
@@ -1080,7 +1080,7 @@ export interface StatementConfirmation {
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, left out where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, left out where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added to the schema later, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added to the schema later, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
@@ -2605,7 +2605,7 @@ export type PreviewTimeWindow = {
   readonly examples?: readonly string[];
 } | null;
 
-/** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading: its restrictive value, or, for the denied file access refusal and the masking exemption, no request of its own. */
+/** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows, and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading: its restrictive value, or, for the denied file access refusal and the masking exemption, no request of its own. */
 export interface PolicyClaims {
   readonly writeReach: WriteReachClaim;
   /** Whether the engine's provider opens its handle under a file-access posture, opening with external file access off where the caller's is denied, so a denied handle and a full-reach one never share a cached provider or a borrowed handle. Restrictive value: true, which leaving the member out reads; it is stated only as false, by an engine that asks to be read so. */
@@ -2634,7 +2634,7 @@ export interface MaskingExemption {
 /** What Studio's code can write on the engine. none: no code of the provider can send a write on any write path. guarded: every write path it has is refused by a named gate while read-only mode holds. open: at least one path sends a write no Studio gate refuses. Studio keeps a connection's read-only mode only where the reach is not open, so no manifest states read-only enforcement. Restrictive value: open, under which read-only mode is refused, ordered open, guarded, none from the most restrictive. */
 export type WriteReachClaim = "none" | "guarded" | "open";
 
-/** What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading, its restrictive value. The engines agent and MCP statements run on are Studio's own record, which no manifest states. */
+/** What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows, and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading, its restrictive value. The engines agent and MCP statements run on are Studio's own record, which no manifest states. */
 export interface McpClaims {
   /** Whether a connection of the engine may be exposed to MCP clients at all. Restrictive value: false, which leaving the member out reads; it is stated only as true. */
   readonly exposable?: true;
@@ -2710,7 +2710,7 @@ export interface InlineEditRefusal {
   readonly reason: string;
 }
 
-/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer, maskedNameKinds and keyScan, each left out where the engine has none, and the members added after M-8's amendment (docs/providers/CONTRACT.md): declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer, maskedNameKinds and keyScan, each left out where the engine has none, and the members added to the schema later: declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -2883,7 +2883,7 @@ export interface ImageReference {
 /** The tag of a tagged value, the form a value JSON cannot carry takes when it crosses a JSON boundary: an object whose own keys are exactly $ (the tag) and v (its payload). The value and payload each tag carries are stated by the value codec, @libredb/provider-sdk/values. */
 export type ValueTag = "i64" | "bytes" | "ts" | "nf" | "obj";
 
-/** How Studio draws the engine (docs/providers/CONTRACT.md, clause M-92), each part optional: labels, the words its panels name the engine's objects and actions by; icon, its mark as shapes Studio draws itself; color, its identity colour. An absent part reads as Studio's default labels, neutral icon or neutral colour. */
+/** How Studio draws the engine, each part optional: labels, the words its panels name the engine's objects and actions by; icon, its mark as shapes Studio draws itself; color, its identity colour. An absent part reads as Studio's default labels, neutral icon or neutral colour. */
 export interface Presentation {
   readonly labels?: PresentationLabels;
   readonly icon?: PresentationIcon;
@@ -2934,7 +2934,7 @@ export type LabelDescription = string;
 /** The maintenance operation the vacuum action runs, where it is not vacuum. */
 export type LabelMaintenanceType = "vacuum" | "analyze" | "reindex" | "kill" | "optimize" | "check";
 
-/** The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke, which a filled shape may state it is drawn without (docs/providers/CONTRACT.md, clause C-119). A shape is data, never markup: no other element, attribute or text is read. */
+/** The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke, which a filled shape may state it is drawn without. A shape is data, never markup: no other element, attribute or text is read. */
 export interface PresentationIcon {
   readonly shapes: readonly IconShape[];
 }

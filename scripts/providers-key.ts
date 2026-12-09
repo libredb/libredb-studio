@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Prints the keys a grant register row names a provider package and its engines by (docs/providers/CONTRACT.md,
- * clauses M-84 and C-93): the package's name, version and digest, and each engine's `grammarSha256` and
+ * Prints the keys a grant register row names a provider package and its engines by: the package's name, version and digest, and each engine's `grammarSha256` and
  * `languageSha256`. It is a repository command for whoever writes a grant, so nobody hashes a package, a grammar or
  * statement language data by hand: the two claim digests for a first-party package's manifest `grants`, which no
  * package digest keys, and the package digest too for an operator's grants file, which keys each row by it. It is not
@@ -17,7 +16,7 @@
  * - package.json's `name` and `version` must be strings in the lock's forms, the register schema's too;
  * - the artifact is walked, checked and its imports recorded by the lock command's own sequence over one directory
  *   (`artifactEntry` in scripts/providers-lock.ts), and refused with its sentences, one per line, so the command
- *   refuses exactly what the lock refuses, a runtime load C-114 refuses included, and the digest it prints is the one
+ *   refuses exactly what the lock refuses, a runtime load it refuses included, and the digest it prints is the one
  *   the lock writes;
  * - the manifest is read again and validated by the SDK's validator compiled from the SDK's schema text, as boot
  *   compiles it for admission, and refused with admission's sentence for the validator's first refusal.

@@ -60,7 +60,7 @@ export const UNAUTHORIZED_SENTENCE =
 
 /** What a 401 or 403 adds for a connection that sends neither a token nor a client certificate. */
 const NO_CREDENTIAL =
-  "this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field, as docs/providers/kubernetes.md shows.";
+  "this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field.";
 
 /** The 401 sentence for a connection that sends no credential: the server refused an anonymous request. */
 export const ANONYMOUS_UNAUTHORIZED_SENTENCE = `The API server rejected an anonymous request (401 Unauthorized): ${NO_CREDENTIAL}`;

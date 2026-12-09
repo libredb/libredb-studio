@@ -1,5 +1,5 @@
 /**
- * The bounds of an object's source document and the SDK's bound helper (docs/providers/CONTRACT.md, clause C-115).
+ * The bounds of an object's source document and the SDK's bound helper.
  *
  * A source document holds at most `SOURCE_PART_LIMIT` parts, and each part's text and each sentence in it at most
  * `SOURCE_CHARACTER_LIMIT` UTF-16 code units. `applySourceBound` cuts one text at a bound and marks only a text it cut,
@@ -87,7 +87,7 @@ function boundPart(answered: ObjectSourcePart): ObjectSourcePart {
 }
 
 /**
- * `document`, an answer `checkSourceAnswer` read, cut where clause C-115 cuts it: a new document whose readable parts
+ * `document`, an answer `checkSourceAnswer` read, cut to the source bounds: a new document whose readable parts
  * past `SOURCE_CHARACTER_LIMIT` are cut and marked (`boundPart`), each part without the members it holds with no value
  * (`definedPart`), and whose other parts, its path and its kind are the answer's own, by reference. Only a text is
  * cut: a document of more parts than `SOURCE_PART_LIMIT`, or with a sentence past the character bound, is refused by

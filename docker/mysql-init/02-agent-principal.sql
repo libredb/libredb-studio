@@ -7,8 +7,7 @@
 --
 -- The password is the login's own name, which is the convention every other credential in
 -- this repository's fixtures follows (`postgres`, `root`, `admin`, `druid`, `src_probe`).
--- Use a real secret for a real deployment; `docs/providers/mysql.md` is where an operator
--- meets that instruction.
+-- Use a real secret for a real deployment.
 --
 -- ============================================================================
 -- Why this principal is the boundary, and why the grant is the size it is
@@ -50,8 +49,8 @@
 -- The wire-compatible relatives of this protocol (TiDB, StarRocks, Doris, Vitess,
 -- OceanBase, SingleStore, Percona) are NOT admitted by the profile even where they
 -- accept these grants: the enforcement was measured on MySQL and MariaDB only, and the
--- ones that self-identify are refused before the first read. `docs/providers/mysql.md` records which
--- of them cannot be told apart from MySQL by their version string at all.
+-- ones that self-identify are refused before the first read. Some of them cannot be told apart
+-- from MySQL by their version string at all.
 
 -- ============================================================================
 -- libredb_agent: dropped and recreated

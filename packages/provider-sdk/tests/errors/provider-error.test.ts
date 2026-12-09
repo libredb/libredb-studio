@@ -1,5 +1,5 @@
 /**
- * A provider package raises an error kind as data (docs/providers/CONTRACT.md, clause E-9): `providerError` returns an
+ * A provider package raises an error kind as data: `providerError` returns an
  * `Error` whose record, frozen, sits under the registered symbol `Symbol.for("libredb.provider-error")`, so a package's
  * bundled copy of the SDK and Studio's own read one key. It refuses anything outside the record's vocabulary with a
  * `TypeError` naming the member, never the value or a key the caller chose; every bad value here is generated at run

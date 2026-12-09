@@ -249,8 +249,7 @@ GO
 -- THE FLAG IS `sys.syscomments.encrypted` AND NOT `OBJECTPROPERTY(..., 'IsEncrypted')`, which
 -- the provider rejects by name: measured on SQL Server 2022 RTM-CU26, OBJECTPROPERTY resolves
 -- its object id in the CONNECTED database whatever database a three-part name addresses, and
--- this is the one engine whose catalog level is part of every path. `docs/providers/mssql.md`
--- carries the measurement. Reading it here would answer for somebody else's object.
+-- this is the one engine whose catalog level is part of every path. Reading it here would answer for somebody else's object.
 --
 -- EXECUTE is not generosity. Measured on SQL Server 2022 RTM-CU26: a principal holding
 -- only SELECT ON SCHEMA::app sees no PROCEDURE in the schema at all, because SQL Server's

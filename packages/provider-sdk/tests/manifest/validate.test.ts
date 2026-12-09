@@ -1,6 +1,5 @@
 /**
- * Every failure of a manifest is a named refusal, and no refusal carries a value of the manifest
- * (docs/providers/CONTRACT.md, clauses M-4, M-5, M-7, M-11 and M-14).
+ * Every failure of a manifest is a named refusal, and no refusal carries a value of the manifest.
  *
  * Each case starts from the minimal fixture, changes one thing, and asserts the exact refusal list, so a change in how
  * ajv reports an error fails here rather than reaching a host as a different refusal.
@@ -9361,7 +9360,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(containing(["ab"], shortNames))).toEqual([]);
   });
 
-  test("each member a declared language adds after M-8's amendment may be absent, and where present is checked", () => {
+  test("each member added to a declared language later may be absent, and where present is checked", () => {
     const PLAN = `${TEXT}/posture/plan`;
     const plan = () => ({
       qualifier: "plans only",
@@ -9503,7 +9502,7 @@ describe("the calls segment", () => {
         else m.calls.console.execute.honours = [...honours];
         m.calls.console.execute.sessions = sessions;
       });
-    // The member is optional (M-8's amendment): the fixture, which writes none, is today's manifest.
+    // The member is optional, added to the schema later: the fixture, which writes none, is today's manifest.
     expect(refusalsFor(manifest())).toEqual([]);
     expect(refusalsFor(manifest((m) => (m.calls.console.execute.honours = ["readOnly"])))).toEqual([]);
     // Stated, it lists readOnly exactly where execute honours it.
@@ -9805,7 +9804,7 @@ describe("the object model", () => {
       });
     const SHAPE = `${OBJECTS}/keyScan`;
 
-    // Both members are optional (M-8's amendment): the fixture, which writes neither, is today's manifest.
+    // Both members are optional, added to the schema later: the fixture, which writes neither, is today's manifest.
     expect(refusalsFor(manifest())).toEqual([]);
     expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([]);
     expect(refusalsFor(walked())).toEqual([]);

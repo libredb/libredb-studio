@@ -62,7 +62,7 @@ services:
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
   mongodb:
     # Pinned by digest: the agent read-only profile's privilege allowlist, plan shapes and memory figures are measured
-    # on this build (docs/providers/mongodb.md), and the engine's live agent profile check and its CI step run
+    # on this build, and the engine's live agent profile check and its CI step run
     # the same reference; a unit test of the engine's live environment holds the three equal.
     image: mongo:9.0.4@sha256:f90507905ce6e52e4a63d0ff8964fc254fa4d37ccbe56c56f4bc0186eb02edea
     container_name: libredb-mongodb
@@ -165,7 +165,7 @@ services:
       - ./packages/provider-db2/tests/fixtures/docker/db2-init/01-object-fixture.sh:/var/custom/01-object-fixture.sh:ro
       - ./packages/provider-db2/tests/fixtures/docker/db2-init/01-object-fixture.sql:/var/custom-fixture/01-object-fixture.sql:ro
       # The agent's least-privilege user AGENT_RO (password not-a-real-password) and the PUBLIC revokes its check
-      # needs on a fresh database (docs/providers/db2.md section 10.1). This revokes from every user of TESTDB.
+      # needs on a fresh database. This revokes from every user of TESTDB.
       - ./packages/provider-db2/tests/fixtures/docker/db2-init/02-agent-principal.sh:/var/custom/02-agent-principal.sh:ro
       - ./packages/provider-db2/tests/fixtures/docker/db2-init/02-agent-principal.sql:/var/custom-fixture/02-agent-principal.sql:ro
     healthcheck:
@@ -517,7 +517,7 @@ services:
     # it that would run it. Apply it by hand, in one command, once the service is up:
     #   docker exec -i libredb-redis redis-cli --no-raw < packages/provider-redis/tests/fixtures/docker/01-object-fixture.redis
     # redis-cli reading stdin uses ONE connection for the whole file, which is what makes the
-    # `SELECT 3` in the middle of it land in database 3. See docs/providers/redis.md 11.5.
+    # `SELECT 3` in the middle of it land in database 3.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -542,8 +542,8 @@ services:
   # ---------------------------------------------------------------------------------------
   elasticsearch:
     # Pinned to the exact build the provider was live-verified against, the same rule the
-    # clickhouse service follows: the status codes, fault names and paging behaviour recorded
-    # in docs/providers/elasticsearch.md are version-specific claims.
+    # clickhouse service follows: the status codes, fault names and paging behaviour the
+    # provider package records are version-specific claims.
     image: docker.elastic.co/elasticsearch/elasticsearch:9.1.4
     container_name: libredb-elasticsearch
     restart: unless-stopped
@@ -562,7 +562,7 @@ services:
       # and neither product has DDL - an index, an alias, an ingest pipeline, an index
       # template and a data stream are all created over REST - so the fixture is a
       # script, mounted read-only and run by hand or by `docker exec`. The exact
-      # commands are in docs/providers/elasticsearch.md.
+      # commands are in the script's header.
       - ./packages/provider-elasticsearch/tests/fixtures/docker/search-init:/opt/search-init:ro
     ports:
       # 9200 is the HTTP API, the only protocol this provider speaks. 9300 (transport) is
@@ -594,7 +594,7 @@ services:
       OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
     volumes:
       # The same fixture script, unchanged: every endpoint it calls answered identically
-      # on both products (#789). See docs/providers/opensearch.md for the commands.
+      # on both products (#789). The script's header has the commands.
       - ./packages/provider-elasticsearch/tests/fixtures/docker/search-init:/opt/search-init:ro
     ports:
       # 9201 on the host because both products ship on 9200 in the container and the
@@ -673,19 +673,18 @@ services:
   # exactly ONE operating-system process, measured refused even in read-only mode, so a
   # sidecar holding it open would lock the app out rather than help it.
   #
-  # To repeat the live pass, build a local file instead of starting a service - see
-  # docs/providers/duckdb.md.
+  # To repeat the live pass, build a local file instead of starting a service.
   # ---------------------------------------------------------------------------------------
 
   # ---------------------------------------------------------------------------------------
   # Snowflake has no service here: it is managed-only, and no emulator speaks the SQL API v2
   # with real authentication. Its tests replay documented answers through an injected
-  # transport; docs/providers/snowflake.md says how a capture on a live account replaces them.
+  # transport, which a capture on a live account replaces.
   # ---------------------------------------------------------------------------------------
 
   # ---------------------------------------------------------------------------------------
-  # Apache Spark (issue #1736): Spark Connect, the gRPC server of sbin/start-connect-server.sh;
-  # docs/providers/spark.md says what each service is for. The catalog is in memory, so
+  # Apache Spark (issue #1736): Spark Connect, the gRPC server of sbin/start-connect-server.sh.
+  # The catalog is in memory, so
   # the provider package's capture harness, run with `--setup <service>`, creates the sample
   # namespace after each start. `spark` carries no token and exercises the tokenless path;
   # `spark-auth` takes its token from SPARK_CONNECT_TOKEN and refuses to start without one;
@@ -804,7 +803,7 @@ services:
   trino:
     # Pinned to the exact build the provider was live-verified against, the same rule the
     # clickhouse and elasticsearch services follow: the fault names, the page count of an
-    # exchange, the `SHOW STATS` shape and the 401 body recorded in docs/providers/trino.md
+    # exchange, the `SHOW STATS` shape and the 401 body the provider package records
     # are claims about 476, not about Trino in general. `version()` here returns the bare
     # string "476", so the pin and the engine's own answer are the same token.
     image: trinodb/trino:476
@@ -861,15 +860,13 @@ services:
     # all the way up and WORKS - `CREATE SCHEMA`, `CREATE TABLE` and a two-row `INSERT` all
     # succeeded - and `CREATE MATERIALIZED VIEW` still answered
     # `createMaterializedView is not supported for Iceberg JDBC catalogs`. Two traps found on
-    # the way, both recorded in docs/providers/trino.md: Trino 476 never creates the JDBC
+    # the way: Trino 476 never creates the JDBC
     # catalog's own `iceberg_tables` table, and a `file://` warehouse needs
     # `fs.hadoop.enabled=true` rather than the native local filesystem.
     #
     # So an Iceberg catalog here would mean a metastore service, a warehouse volume and a
     # second image in this file for one object kind. The object surface therefore answers
-    # `materialized_view: 0` everywhere on this cluster, which is the TRUE answer for it, and
-    # docs/providers/trino.md carries the catalog properties and the exact statements that
-    # reproduce the materialized-view measurements on a cluster that does have one.
+    # `materialized_view: 0` everywhere on this cluster, which is the TRUE answer for it.
 
   trino-init:
     # One-shot sidecar, the same shape as couchbase-init above. The Trino image has no
@@ -897,7 +894,7 @@ services:
     # Pinned to the exact build the provider was live-verified against, the same rule
     # the clickhouse, elasticsearch and trino services follow: the error codes, the
     # `system_views` table set, the type codes for `duration` and `vector`, and the
-    # size_estimates behaviour recorded in docs/providers/cassandra.md are claims about
+    # size_estimates behaviour the provider package records are claims about
     # 5.0.9 (`system.local.release_version`), not about Cassandra in general.
     image: cassandra:5.0.9
     container_name: libredb-cassandra
@@ -959,8 +956,8 @@ services:
       # service here uses, because that name is a promise this image does not keep: it
       # would tell a reader the file runs itself at start, and nothing runs it.
       #
-      # The full recipe, including the optional trigger step, is in
-      # docs/providers/cassandra.md.
+      # The full recipe, including the optional trigger step, is in the fixture's header and
+      # its trigger section.
       - ./packages/provider-cassandra/tests/fixtures/docker/cassandra-init:/fixtures:ro
     # No seed sidecar, because there is nothing for one to hook into: see the volume
     # above. The object fixture (issue #789) builds keyspace `probe` with three tables, a
@@ -1055,7 +1052,7 @@ services:
   # `kafka-auth`, TLS plus SCRAM plus an authorizer, for the answers only such a broker gives.
   # ---------------------------------------------------------------------------------------
   kafka:
-    # Pinned to the exact build the provider was live-verified against (docs/providers/kafka.md):
+    # Pinned to the exact build the provider was live-verified against (packages/provider-kafka/docs/kafka.md):
     # the error names, the config sources and the group states captured under
     # the provider's captures are claims about 4.3.1, not about Kafka in general.
     # A single combined KRaft node; the listener names follow apache/kafka's own
@@ -3056,7 +3053,7 @@ services:
 
   # ---------------------------------------------------------------------------------------
   # Databend over its own HTTP API (the databend provider), the surface Databend Cloud serves on
-  # 443 (docs/providers/databend.md). The compat `databend` service below is the mysql provider's
+  # 443. The compat `databend` service below is the mysql provider's
   # MySQL-wire probe and is left alone. The fixture, the seed and the measured bounds are
   # described in the engine's fixture README.
   # ---------------------------------------------------------------------------------------
@@ -3121,7 +3118,7 @@ services:
 
   # ---------------------------------------------------------------------------------------
   # S3-compatible object storage (the s3 provider). The four servers the provider is verified on
-  # (docs/providers/s3.md): MinIO, built here from its last community release because MinIO
+  # (packages/provider-s3/tests/fixtures/docker/s3/README.md): MinIO, built here from its last community release because MinIO
   # publishes no image any more, and the region-strict MinIO variant, both behind profiles
   # because that build is frozen and unpatched (the MinIO kit's README); Silo, Garage and RustFS,
   # pulled and pinned by tag and digest. Each server's principals and objects come from one-shots
@@ -3502,8 +3499,7 @@ services:
   # This service exists to reproduce a REFUSAL, not a working connection: QuestDB was probed
   # on 2026-08-26 and earns no registry row, because the editor cannot run anything there -
   # every run with a `queryId` is preceded by `SELECT pg_backend_pid()`, which QuestDB does
-  # not have. It stays here so that finding can be re-measured rather than trusted; see
-  # `docs/providers/README.md`, "Measured, and refused a row".
+  # not have. It stays here so that finding can be re-measured rather than trusted.
   #
   # The HTTP port is published because the fixture recipe seeds through it: QuestDB has no
   # `psql`-friendly bulk insert, and `long_sequence()` over /exec is the documented way.
@@ -3670,7 +3666,7 @@ services:
       # from the MySQL one on purpose: the MySQL session's object kinds are resolved from the
       # server's own version string, and MariaDB has `package` and `sequence`, which MySQL
       # does not have at all (the package's manifest states MySQL's six kinds, so Studio's
-      # tree shows neither). See docs/providers/mysql.md.
+      # tree shows neither).
       - ./docker/mariadb-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "mariadb-admin", "ping", "-uroot", "-proot", "--silent"]
@@ -3748,8 +3744,7 @@ services:
   # a file handle per tablet and the container default of 1024 is not enough for a
   # loaded table.
   #
-  # `root` has no password on a fresh image. Set one before probing - the fixture
-  # recipe in docs/providers/README.md does - because the connection dialog treats an
+  # `root` has no password on a fresh image. Set one before probing, because the connection dialog treats an
   # empty password as a field the user has not filled in yet.
   doris:
     image: apache/doris:all-in-one-4.1.3
@@ -3911,8 +3906,8 @@ services:
   # have to stay in step.
   #
   # No volume, deliberately: Garnet holds everything in memory here and a restart empties it
-  # (measured - `dbsize` 71 before a `docker stop`, 0 after), so re-run the key seeding from
-  # docs/providers/README.md rather than expecting the fixture to survive.
+  # (measured - `dbsize` 71 before a `docker stop`, 0 after), so re-run the key seeding
+  # rather than expecting the fixture to survive.
   garnet:
     image: ghcr.io/microsoft/garnet:2.1.5
     container_name: libredb-garnet
@@ -3975,7 +3970,7 @@ services:
   # The other thing a probe here must know: the 2026.2 line REFUSES SimpleStrategy
   # (`SimpleStrategy doesn't support tablet replication`), so a keyspace has to be
   # created with `{'class':'NetworkTopologyStrategy','datacenter1':1}` and the
-  # recipe in docs/providers/cassandra.md does not run unchanged.
+  # recipe in the Cassandra fixture's header does not run unchanged.
   #
   # 9142 on the host because the cassandra service already publishes 9042; the
   # native port is 9042 in the container on both, so this is a collision on THIS
@@ -4115,7 +4110,7 @@ services:
     memswap_limit: 256M
 
   # Kubernetes has no service here: a cluster is not a compose service. The engine's fixture README makes the
-  # throwaway k3s clusters its fixtures and its live pass use, and docs/providers/kubernetes.md connects to them.
+  # throwaway k3s clusters its fixtures and its live pass use, and says how to connect to them.
 
   # -- MTConnect, the agent and the device behind it (#1722) ---------------------
 

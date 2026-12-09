@@ -1,5 +1,5 @@
 /**
- * The function table's slots and the check of a function's answer (docs/providers/CONTRACT.md, clause M-32):
+ * The function table's slots and the check of a function's answer:
  * `readFunctionSlots` reads the names an engine states at the table's slots by their descriptors, and
  * `checkFunctionAnswer` holds what a function Studio calls answered to its slot's form and bound, answering Studio's own
  * copy of a container. Each case builds its answers in memory; no function of an answer is called.

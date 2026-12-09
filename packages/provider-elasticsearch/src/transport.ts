@@ -330,8 +330,7 @@ export interface SearchObjectInfo {
  * definition: a pipeline arrives wrapped in a map keyed by its id and a template arrives
  * as one entry of an array, so the bytes the server sent carry a wrapper this seam's
  * caller must not be handed. Turning the document back into text is the PROVIDER's job,
- * and `docs/providers/elasticsearch.md` and `docs/providers/opensearch.md` record what
- * that rendering costs: a JSON re-serialisation is not byte-identical to what the
+ * and that rendering has a cost: a JSON re-serialisation is not byte-identical to what the
  * cluster answered.
  */
 export type SearchObjectDefinition = Readonly<Record<string, unknown>>;

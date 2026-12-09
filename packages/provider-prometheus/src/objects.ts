@@ -34,7 +34,7 @@
  *   by label set and URL (`scrape/target.go`, `Target.hash`).
  *
  * No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: this product offers no write path to
- * Prometheus (#1085 section 2), and `docs/providers/prometheus.md` names that absence.
+ * Prometheus (#1085 section 2).
  */
 import { createHash } from "node:crypto";
 import {
@@ -247,7 +247,7 @@ export class PrometheusObjects {
    * before the window is not, while they remain in the head. The head answers the label listings
    * with no per-series time filter, so that metric is listed and `describeObject` still reads its
    * labels, but the series read skips a series with no sample in range (`tsdb/head_read.go`,
-   * `tsdb/querier.go`); `docs/providers/prometheus.md` states the difference.
+   * `tsdb/querier.go`).
    */
   async describeObjects(container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch> {
     this.requireKind(kind);

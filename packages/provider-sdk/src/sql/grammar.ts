@@ -1,6 +1,6 @@
 /**
  * The SQL grammar facts: what a handful of characters and forms mean in one engine's SQL, the type Studio's SQL
- * readers in `src/lib/sql/` read a statement's structure with (docs/providers/CONTRACT.md, "SQL grammar").
+ * readers in `src/lib/sql/` read a statement's structure with.
  *
  * Each engine states its facts in a grammar row beside its provider, and Studio resolves the row by engine id
  * (`resolveSqlGrammar` in `src/lib/sql/grammar.ts`), whose module header gives the two rules the facts keep. This

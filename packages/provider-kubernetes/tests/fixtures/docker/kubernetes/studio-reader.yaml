@@ -1,4 +1,4 @@
-# The studio-reader identity of docs/providers/kubernetes.md: a ServiceAccount bound to the built-in view
+# The studio-reader identity: a ServiceAccount bound to the built-in view
 # ClusterRole, plus get and list on the cluster-scoped kinds view leaves out. Never Secrets.
 apiVersion: v1
 kind: Namespace

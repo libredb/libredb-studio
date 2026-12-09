@@ -201,8 +201,7 @@ const DATABEND_NESTED_DECLINE = `Databend can run part of a statement with ${NES
 
 /**
  * Why `planStatement` declines a SELECT-shaped statement, one sentence per reason, which `declineReason` hands the
- * Explain button in place of the sentence that the statement is not a SELECT (CL-CORE-1). The doc quotes each one
- * (`docs/providers/databend.md` section 5.6).
+ * Explain button in place of the sentence that the statement is not a SELECT (CL-CORE-1).
  *
  * A name is matched as a word, wherever it stands, so the first two say only that the statement names it: a column
  * called `materialized` declines as a MATERIALIZED CTE does. Each advice sentence ends its reason only where the text

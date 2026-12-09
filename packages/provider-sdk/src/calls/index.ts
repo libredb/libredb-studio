@@ -1,11 +1,11 @@
 /**
- * The provider contract's calls (docs/providers/CONTRACT.md, the calls chapter): the shapes of the mandatory calls, the
+ * The provider contract's calls (CONTRACT.md, "5. Calls"): the shapes of the mandatory calls, the
  * optional console facets, the optional object facets, the optional maintenance facets, the optional monitoring facets
  * and the optional Test Connection check, the contexts the host passes them, with `READ_ROOTS_MAX` and
  * `READ_ROOT_MAX_CHARACTERS`, the bounds of the read roots an open is handed, `defineProvider` and `checkProviderModule`, which make and check the
  * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
  * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
- * function Studio calls answered to its slot's form and bound (clause M-32), the forms of a plan's three functions
+ * function Studio calls answered to its slot's form and bound, the forms of a plan's three functions
  * (`PlanStatementFunction` answering a `PlanStatementAnswer`, `PlanRenderFunction` and `PlanSummaryFunction`) and the
  * bounds of their answers (`PLAN_STATEMENT_SLACK_BYTES`, `PLAN_DECLINE_MAX_CHARACTERS`, `PLAN_STEPS_MAX`,
  * `PLAN_DEPTH_MAX`, `PLAN_LABEL_MAX_CHARACTERS`, `PLAN_DETAIL_MAX_CHARACTERS`, `PLAN_RAW_MAX_BYTES`,
@@ -62,13 +62,13 @@
  * answer's late outcome to the host; and `cleanupContext`, the context of a cleanup call of its own,
  * `CLEANUP_DEADLINE_MS` ahead; and `DEFAULT_CONNECT_BUDGET_MS`, how long the host waits for an open of an engine that
  * declares no connect budget of its own; and `isStatementTimeout`, the one range check of the statement timeout an open
- * may be handed; and the metadata-only answer mode (clause M-62): `projectMetadata`, which
+ * may be handed; and the metadata-only answer mode: `projectMetadata`, which
  * builds a metadata-only answer's rows from a projection's reads, each cell held to its column's kind,
  * `declareMetadataOnly`, the statement of a set of projections without their readers, and the host's hold of a
  * package's read-only answer to its declaration's `safeguards.metadataOnly` by the same kind rules,
  * `checkMetadataOnlyColumns`, which answers the stated operation an answer's first result's columns are, and
- * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds; and an open's cautions (clauses
- * M-93 and C-120): `checkOpenCautions`, which reads the cautions an open answered against the ones its engine declares,
+ * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds; and an open's cautions:
+ * `checkOpenCautions`, which reads the cautions an open answered against the ones its engine declares,
  * and `cautionText`, which writes a named caution's declared sentence with its counts; and a Test Connection check's
  * answer: `checkTestConnectionAnswer`, which reads it into Studio's own frozen copy within its bounds,
  * `CHECK_CAUTIONS_MAX` and `CHECK_CAUTION_TEXT_MAX`, and `TEST_CONNECTION_CHECK_BUDGET_MS`, how long Studio waits for

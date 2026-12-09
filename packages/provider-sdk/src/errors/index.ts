@@ -1,5 +1,5 @@
 /**
- * The error record's contract (docs/providers/CONTRACT.md, Errors): the closed fields a failed call answers beside its
+ * The error record's contract (CONTRACT.md, "9. Errors"): the closed fields a failed call answers beside its
  * words, the vocabulary and pattern of each, the kinds a provider may raise, and the driver error row contract.
  *
  * Studio's core reads its error classes into a record (src/lib/db/error-record.ts); this module states what a record
@@ -163,7 +163,7 @@ export const SQLSTATE_PATTERN = /^(?=[A-Z]*\d)[0-9A-Z]{5}$/;
 export const ENGINE_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 /*
- * How a provider package raises an error kind (docs/providers/CONTRACT.md, clause E-9): as data, never as a class.
+ * How a provider package raises an error kind: as data, never as a class.
  *
  * A package bundles its own copy of this SDK into its artifact, so a class declared here would be a different class in
  * the package than in Studio, and no `instanceof` could read it. `providerError` instead brands a plain `Error` with a
@@ -176,7 +176,7 @@ export const ENGINE_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
 export const PROVIDER_ERROR_KEY: unique symbol = Symbol.for("libredb.provider-error");
 
 /**
- * The provider kinds a package may claim not-sent for (clause E-5): a statement it refused before sending it, and a
+ * The provider kinds a package may claim not-sent for: a statement it refused before sending it, and a
  * call on a held transaction whose session it found ended before it sent anything.
  */
 export const PROVIDER_NOT_SENT_KINDS = [
@@ -231,7 +231,7 @@ export function isFixStatement(value: unknown): value is string {
 
 /** What a package states of its error beside the kind: its words, and the members the record may carry. */
 export interface ProviderErrorDetails {
-  /** The error's message, which Studio's client receives only as the engine's register row grants (clause C-112). */
+  /** The error's message, which Studio's client receives only as the engine's register row grants. */
   readonly message: string;
   /** `not-sent`, only on a kind of `PROVIDER_NOT_SENT_KINDS`, when the statement cannot have reached the database. */
   readonly outcome?: "not-sent";

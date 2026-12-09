@@ -1,5 +1,5 @@
 /**
- * The provider contract's calls (docs/providers/CONTRACT.md, the calls chapter): the shapes the host passes a provider
+ * The provider contract's calls (CONTRACT.md, "5. Calls"): the shapes the host passes a provider
  * package's implementation and the shapes it answers.
  *
  * The host calls the implementation in its own process, as async functions. Every request and answer is data in the
@@ -65,7 +65,7 @@ export type TransactionAction = (typeof TRANSACTION_ACTIONS)[number];
 /**
  * The optional object facets, the keys of `$defs/objectsCalls`, in schema order. Each is the path to its function under
  * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not; `keyScan` and
- * `edit`, added after M-8's amendment, may be left out, which reads as not offered.
+ * `edit`, added to the schema later, may be left out, which reads as not offered.
  */
 export const OBJECTS_FACETS = Object.freeze([
   "tree",
@@ -133,7 +133,7 @@ export type MonitoringFacet = (typeof MONITORING_FACETS)[number];
 /**
  * The Test Connection facets, the keys of `$defs/testConnectionCalls`, in schema order. Each is the path to its function
  * under the implementation's `testConnection`, and the manifest's `calls.testConnection` declares each as offered or
- * not; the segment, added after M-8's amendment, may be left out, which reads as no facet offered.
+ * not; the segment, added to the schema later, may be left out, which reads as no facet offered.
  */
 export const TEST_CONNECTION_FACETS = Object.freeze([
   "check",
@@ -143,8 +143,8 @@ export type TestConnectionFacet = (typeof TEST_CONNECTION_FACETS)[number];
 
 /**
  * The agent facets, the keys of `$defs/agentCalls`, in schema order. Each is the path to its function under the
- * implementation's `agent`, and the manifest's `calls.agent` declares each as offered or not; the segment, added after
- * M-8's amendment, may be left out, which reads as no facet offered.
+ * implementation's `agent`, and the manifest's `calls.agent` declares each as offered or not; the segment, added to
+ * the schema later, may be left out, which reads as no facet offered.
  */
 export const AGENT_FACETS = Object.freeze(["reading"] as const) satisfies readonly (keyof AgentCalls)[];
 
@@ -153,7 +153,7 @@ export type AgentFacet = (typeof AGENT_FACETS)[number];
 /**
  * The call that serves each agent reading, `$defs/agentReading`, in schema order: the monitoring panel of
  * `$defs/monitoringPanels` whose `monitoring.panel` call reads it, or null for `health`, which the mandatory health
- * call serves. An engine's reading is admitted where that call is offered (clause C-4).
+ * call serves. An engine's reading is admitted where that call is offered.
  */
 export const AGENT_READING_PANELS = Object.freeze({
   sessions: "activeSessions",
@@ -173,7 +173,7 @@ export const EXECUTE_REQUEST_FIELDS = Object.freeze([
 ] as const) satisfies readonly ExecuteRequestField[];
 
 /**
- * The modes of a read-only execute (clause C-78): `execute` runs the statement and answers its rows, and
+ * The modes of a read-only execute: `execute` runs the statement and answers its rows, and
  * `estimate-plan` answers the engine's estimated plan for it, never running it, or refuses. A request without a mode
  * executes the statement.
  */
@@ -302,7 +302,7 @@ export interface OpenPolicy {
   /**
    * Whether the session will be sent the statements a model or a caller wrote under that boundary, so a provider that
    * proves it at open does. A session opened with `readOnly` and not this is sent no statement but one the engine's own
-   * SQL dialect composed (clause M-69).
+   * SQL dialect composed.
    */
   readonly sendsStatements: boolean;
   /** Whether a statement may reach files and the network beyond the database's own. */
@@ -501,7 +501,7 @@ export interface OpenAnswer<Handle> {
   readonly engineUser?: string;
   /**
    * The cautions of the engine's declaration that apply to the connection, each named by its id with the counts its
-   * declaration states, in the order Studio shows them (docs/providers/CONTRACT.md, clauses M-93 and C-120). Only Test
+   * declaration states, in the order Studio shows them. Only Test
    * Connection reads them, showing each declared sentence with its counts; an open for any other caller may answer them,
    * and nothing reads them there.
    */
@@ -525,7 +525,7 @@ export interface ReadBudget {
 }
 
 /**
- * A read-only execute (clause C-78): the statement runs on the session's read-only boundary, its answer within the
+ * A read-only execute: the statement runs on the session's read-only boundary, its answer within the
  * budget's rows and bytes or refused, never truncated, in the mode asked for. Its time is the call's deadline, so it
  * carries none of its own, and the billed-read allowance of the run it belongs to rides on the call's context
  * (`CallContext.readAllowance`), never in the request.
@@ -555,7 +555,7 @@ export interface ExecuteRequest {
   readonly transaction?: true;
   /**
    * A read-only execute, sent only to a package that honours `readOnly`, and only to a session opened with
-   * `policy.readOnly` and `policy.sendsStatements` both true, which takes no execute without it (clause C-78).
+   * `policy.readOnly` and `policy.sendsStatements` both true, which takes no execute without it.
    */
   readonly readOnly?: ReadOnlyExecute;
   /**
@@ -1670,7 +1670,7 @@ export interface ProviderModule {
   readonly impl: ProviderImpl<unknown>;
   /**
    * The package's function table, by engine id and then by name, present exactly where the package exports functions
-   * its manifest names at the table's slots (`FUNCTION_TABLE_SLOTS`, clause M-32).
+   * its manifest names at the table's slots (`FUNCTION_TABLE_SLOTS`).
    */
   readonly functions?: ProviderFunctions;
 }

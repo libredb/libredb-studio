@@ -292,7 +292,7 @@ describe("partial imports and the settings Studio does not take", () => {
 describe("a user that gives no credential Studio imports", () => {
   test("the notice says the requests would reach the server as an anonymous user and points to the token section", () => {
     expect(S.noCredential).toBe(
-      "This context gives no token and no client certificate and key that Studio imports, so its requests would reach the API server as an anonymous user, which most clusters refuse. Create a ServiceAccount token bound to the view or studio-reader ClusterRole and paste it under Token, as the ServiceAccount token section of docs/providers/kubernetes.md shows.",
+      "This context gives no token and no client certificate and key that Studio imports, so its requests would reach the API server as an anonymous user, which most clusters refuse. Create a ServiceAccount token bound to the view or studio-reader ClusterRole and paste it under Token.",
     );
   });
 

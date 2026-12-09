@@ -216,7 +216,7 @@ describe("an agent-mode session's other surfaces", () => {
 
   test("an agent read's answer passes the host's metadata-only check, which every read-only answer of the engine is held to", async () => {
     // Studio's host holds every read-only execute answer of an engine whose manifest states metadata-only operations to
-    // one of them, column for column (clause M-62), and withholds the whole answer otherwise. An agent read answers the
+    // one of them, column for column, and withholds the whole answer otherwise. An agent read answers the
     // device's own columns, so a stated operation would withhold every read; the manifest states none.
     const operations = manifest.engines[0]?.safeguards.metadataOnly ?? null;
     const { execute } = await opened(AGENT_STATEMENTS);

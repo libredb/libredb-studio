@@ -1,6 +1,6 @@
 /**
  * A call's one deadline, the signal that aborts at it, the check that no call starts after either ended, and the
- * host's wait on a provider's answer, ended by that signal (docs/providers/CONTRACT.md, clauses C-26 to C-28).
+ * host's wait on a provider's answer, ended by that signal.
  *
  * The host owns the deadline: one absolute time, in epoch milliseconds on the clock `Date.now()` reads, consumed by
  * every step of the call. `deadlineSignal` builds the signal the host passes in the call's context, from the standard
@@ -14,13 +14,13 @@
  *
  * A cleanup call, a close or the cancel a stopped wait sends, ends work the call it follows started, so it never runs
  * under that call's context, which may have aborted: `cleanupContext` gives it one of its own, `CLEANUP_DEADLINE_MS`
- * ahead (docs/providers/CONTRACT.md, clause C-47).
+ * ahead.
  *
  * `isStatementTimeout` is the one range check of the statement timeout an open may be handed
  * (`OpenContext.statementTimeoutMs`), which is no deadline: the host ends nothing at it.
  *
  * `DEFAULT_CONNECT_BUDGET_MS` is the connect budget the manifest's null names: how long the host waits for an open
- * and a Test connection of an engine that declares none of its own (docs/providers/CONTRACT.md, clause M-51).
+ * and a Test connection of an engine that declares none of its own.
  */
 import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
@@ -45,7 +45,7 @@ export const CLEANUP_DEADLINE_MS = 10_000;
 
 /**
  * How long the host waits for an open of an engine whose manifest leaves `connection.connectBudgetMs` out, and for
- * its Test connection, in milliseconds from the open's start (docs/providers/CONTRACT.md, clause M-51). An engine
+ * its Test connection, in milliseconds from the open's start. An engine
  * states its own budget there when its connect takes longer.
  */
 export const DEFAULT_CONNECT_BUDGET_MS = 70_000;

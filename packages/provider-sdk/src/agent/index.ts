@@ -1,6 +1,5 @@
 /**
- * `@libredb/provider-sdk/agent`: what a provider package's SQL dialect composes agent statements with
- * (docs/providers/CONTRACT.md, clauses M-32, M-67 and M-68): the composed statement building blocks (the refusal a
+ * `@libredb/provider-sdk/agent`: what a provider package's SQL dialect composes agent statements with: the composed statement building blocks (the refusal a
  * composer throws and its reason codes, the catalog selector and its validation, `equalsClause`, the catalog read and
  * plan estimate shapes), the catalog rows module a capture builder reads a catalog read's rows back with (the cell
  * readers, the table index and its helpers, the kind resolver and the capture's shape), the statistics and profile

@@ -1,6 +1,5 @@
 /**
- * The memory test transport (docs/providers/CONTRACT.md, clauses C-19, C-22 to C-25, C-27, C-31 to C-33, C-115 and
- * M-89): `serve` puts a provider module record behind JSON frames, so a test calls a provider exactly as the contract
+ * The memory test transport: `serve` puts a provider module record behind JSON frames, so a test calls a provider exactly as the contract
  * says calls look.
  *
  * Every call crosses as one request frame and one answer frame, each the JSON text of values `encodeValue` wrote; a call
@@ -25,35 +24,35 @@
  * called and the tables are unchanged. It holds every call to the session's calls before any frame
  * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`,
  * `checkTestConnectionFacet`, `checkAgentFacet`),
- * every execute to the read-only policy its session was opened under (`checkReadOnlyRequest`, clause C-78), read from
+ * every execute to the read-only policy its session was opened under (`checkReadOnlyRequest`), read from
  * the open context's `policy` and kept with the session, every agent reading to a session opened under the read-only
  * policy to be sent statements (`checkAgentReadingSession`) and to the curated readings its engine states
  * (`checkAgentReadingRequest`), the manifest's readings, since the transport reads no grant register,
  * every maintenance request to the session's maintenance (`checkMaintenanceRunRequest`,
  * `checkMaintenancePreviewRequest`), every monitoring panel request to the panels the session's engine offers and its
  * limit to its list's bound (`checkMonitoringPanelRequest`), every tree request to the object model the session's
- * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115),
- * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117) and every object edit
+ * engine states (`checkTreeRequest`), every source request to it (`checkSourceRequest`),
+ * every key scan request to the key scan shape it states (`checkKeyScanRequest`) and every object edit
  * request to the model (`checkEditRequest`),
  * reads `open`'s refinement with `sessionCalls`, against the manifest's calls composed (`composeCalls`),
  * `sessionMaintenance` and `sessionExplainFormat`, the latter two against
  * the maintenance and the explain formats of the engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
- * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
+ * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`), in
  * the host core's order, throwing a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a
  * check did not finish,
  * and closes what an answer it refuses handed over: the session through the provider's `close`, under a cleanup
  * context of its own (`cleanupContext`), never the open's, which may have aborted, and each source through its own,
  * every close run and no failure lost.
- * The host's side reads a decoded execute answer as the host core does (`checkExecuteAnswer`, clause C-112) and throws
+ * The host's side reads a decoded execute answer as the host core does (`checkExecuteAnswer`) and throws
  * a member outside the SDK's types as a `CallRefusalError`, after closing the answer's sources, so a provider's own
- * test refuses what Studio refuses. It reads a decoded tree answer the same way (`checkTreeAnswer`, clause C-62) and
+ * test refuses what Studio refuses. It reads a decoded tree answer the same way (`checkTreeAnswer`) and
  * throws an answer that is not its request's action's form as a `CallRefusalError`, a decoded source answer
- * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, a decoded key scan
- * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), a decoded object edit answer
+ * (`checkSourceAnswer`), throwing one that is not the SDK's closed source document, a decoded key scan
+ * page against its request and the engine's shape (`checkKeyScanAnswer`), a decoded object edit answer
  * against its request (`checkEditAnswer`), answering the frozen copy it reads, and a decoded
  * monitoring panel, pool statistics, health, maintenance run and maintenance preview answer (`checkPanelAnswer` with
  * the request it sent, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
- * `checkMaintenancePreviewAnswer`, clause C-112), a decoded Test Connection check answer
+ * `checkMaintenancePreviewAnswer`), a decoded Test Connection check answer
  * (`checkTestConnectionAnswer`) and a decoded agent reading answer against its request and the reading it names
  * (`checkAgentReadingAnswer`), answering the frozen copy it reads. A cancel and an end of scope answer need no reading
  * of their own

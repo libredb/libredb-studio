@@ -1,7 +1,6 @@
 /**
  * The host's reading of what a console execute, cancel and end of scope, an object tree call, an object source call, a
- * monitoring call, a health call and a maintenance call answered (docs/providers/CONTRACT.md, clauses C-48, C-62, C-112
- * and C-115).
+ * monitoring call, a health call and a maintenance call answered.
  *
  * The host passes an execute answer's result list, its first result's columns with each column's vector shape, its row
  * count, its execution time and its warnings on to the caller, so it reads each of them once, here, before it pumps a
@@ -13,7 +12,7 @@
  * The host passes a tree answer on to the caller whole, by reference, so `checkTreeAnswer` reads all of it once, here,
  * against the form its request's action answers: every record and every list closed over the members the SDK's object
  * tree types state, a key outside them refused by name, and a value of another type, more details than the request's
- * limit or `needsConfiguration` where clause C-61 does not allow it refused at its pointer as `tree-answer-unreadable`.
+ * limit or `needsConfiguration` with a `parent` or beside a container refused at its pointer as `tree-answer-unreadable`.
  * Each record's form is declared against its SDK type, one entry per member, so a member added to a tree type fails
  * typecheck here until its form names it, as the frame reader's shapes do.
  *
@@ -142,7 +141,7 @@ function checked<Answer>(answer: unknown, refusals: readonly CallRefusal[]): Ans
 }
 
 /**
- * The most items each list of an answer may hold, by the member that holds it (clauses C-62 and C-112): a list longer
+ * The most items each list of an answer may hold, by the member that holds it: a list longer
  * than its bound is refused at the list before any of its items is read. A list of a database's containers, objects,
  * details or tables, or a maintenance run's rows, may hold 2^20 items, and every other list, one within an answer, an
  * object or a path, 2^16. A `describeMany` request that sends a `limit` bounds its `details` by that limit instead, and
@@ -777,13 +776,13 @@ const truncatedForm = recordForm<NonNullable<ObjectDetailBatch["truncated"]>>({
 });
 
 /**
- * Every way `answer`, what an `objects.tree` call answered `request`, is not its action's form (clause C-62), as
+ * Every way `answer`, what an `objects.tree` call answered `request`, is not its action's form, as
  * `tree-answer-unreadable` at a pointer into the answer: a `containers` request answers `TreeContainersAnswer`, a
  * `count` request `TreeCountAnswer`, a `list` request `TreeListAnswer`, a `describe` request `TreeDescribeAnswer` and a
  * `describeMany` request `ObjectDetailBatch`, each record and each list closed over the members the SDK's object tree
  * types state, every count a non-negative safe integer, and every list at most its bound long: a `describeMany`
  * request's `limit` for its details where it sends one, and its member's `ANSWER_LIST_MAX` otherwise. It also refuses
- * `needsConfiguration` sent with a `parent` or beside a container (clause C-61), from the sentence and the container
+ * `needsConfiguration` sent with a `parent` or beside a container, from the sentence and the container
  * list's length its forms read, so every member is read once. An optional member present as an own `undefined` reads
  * as absent, as does a member of another arm of a union; a getter is refused, never called, an inherited property is
  * never read, and no refusal carries a value. A reading that throws, a revoked Proxy or a trap that throws, is refused
@@ -971,8 +970,7 @@ function echoedPathForm(expected: readonly string[]): Form {
 }
 
 /**
- * Every way `answer`, what an `objects.source` call answered `request`, is not the SDK's closed source document
- * (clause C-115), as `source-answer-unreadable` at a pointer into the answer: a plain record of exactly `path`, the
+ * Every way `answer`, what an `objects.source` call answered `request`, is not the SDK's closed source document, as `source-answer-unreadable` at a pointer into the answer: a plain record of exactly `path`, the
  * request's path segment by segment (`echoedPathForm`), `kind`, the request's kind, and `parts` (`partListForm`). An
  * optional member present as an own `undefined` reads as absent, as does a member of another form of a part; a getter
  * is refused, never called, an inherited property is never read, and no refusal carries a value. A reading that
@@ -1181,7 +1179,7 @@ function panelAnswerForm(request: MonitoringPanelRequest): Form {
 }
 
 /**
- * `answer`, what a `monitoring.panel` call answered `request`, read against its panel's form (clause C-112): the
+ * `answer`, what a `monitoring.panel` call answered `request`, read against its panel's form: the
  * answer itself, typed as the SDK's `MonitoringPanelAnswer`, where nothing is refused, and its refusals as
  * `panel-answer-unreadable` otherwise: a plain record whose one key is the request's panel, another key named, holding
  * that panel's member closed over the SDK's monitoring types, every count a non-negative safe integer, every time,
@@ -1424,7 +1422,7 @@ const READ_OUTCOME_SCOPES: Readonly<Record<NonNullable<KeyScanAnswer["readOutcom
 
 /**
  * Every way `answer`, what an `objects.keyScan` call answered `request` under `shape`, the key scan shape of the
- * session's engine (clause C-117), is not readable, as `key-scan-answer-unreadable` at a pointer into the answer: a
+ * session's engine, is not readable, as `key-scan-answer-unreadable` at a pointer into the answer: a
  * closed record of the SDK's `KeyScanAnswer`; `keys` a list of at most the request's count, or under the shape's
  * `count: "hint"` at most `ANSWER_LIST_MAX.keys`, each filled, well-formed text no earlier key is, beginning with the
  * request's pattern where one was sent under the shape's `prefix` pattern (under `glob` the engine matched, and the

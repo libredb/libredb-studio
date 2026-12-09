@@ -6762,7 +6762,7 @@ describe("object surface", () => {
    * The second assertion is the one that matters over time, exactly as it is for the source
    * declaration above it: a kind added to `objectKinds` later cannot quietly gain an edit
    * affordance, and the three REFUSED kinds are refused with an engine fact each rather than
-   * left unbuilt. `docs/providers/postgres.md` carries all three.
+   * left unbuilt.
    */
   test("declares acceptsSourceEdits on exactly the two routine kinds", () => {
     const provider = makeProvider();
@@ -8660,7 +8660,7 @@ describe("PostgreSQL keys a SELECT-only role can see", () => {
  *
  * VERBATIM AND NOT ABRIDGED, and that is the correction a review made on 2026-09-12. The view
  * constant used to be a hand-shortened four-column reading of `app.order_summary` while this
- * same docblock claimed it was measured, and `docs/providers/postgres.md`'s own verification
+ * same docblock claimed it was measured, and Studio's PostgreSQL provider document's own verification
  * block said 606 characters for the same object. Re-measured on a `postgres:18` brought up on
  * `docker/postgres-init`: 606 characters and twelve select-list columns. A length assertion
  * now pins each one, so an abridgement cannot creep back in while the claim stays.
@@ -9201,8 +9201,8 @@ describe("PostgreSQL object source", () => {
       await expect(provider.readObjectSource(["app", "order_summary"], "view")).rejects.toThrow(
         /declares an editable kind "view" but has no statement that reads it/,
       );
-      // AND IT COSTS NO QUERY, which is what `docs/providers/postgres.md` and the comment at the
-      // guard both claim and neither the sentence above nor coverage can see: moving the guard
+      // AND IT COSTS NO QUERY, which is what the comment at the
+      // guard claims and neither the sentence above nor coverage can see: moving the guard
       // below the read leaves the thrown sentence identical and this assertion is the only thing
       // that goes red. The recorder is live in this very test, because the sibling reads through
       // `sourceDouble` assert what it captured.
@@ -9939,7 +9939,7 @@ describe("PostgreSQL object edit (#789 Phase 3)", () => {
      * `mockParseAnswer` says. So these tests pin THIS PROVIDER'S half, which is the half that can
      * regress in a diff: the wire shape that makes the check non-executing, and the mapping from
      * each answer to an outcome. The engine's half, that it is the rider and only the rider that
-     * answers 42601, is the measured table above and `docs/providers/postgres.md`.
+     * answers 42601, is the measured table above.
      */
     describe("the single-statement check, and it is PostgreSQL's own (D76)", () => {
       /** The D76 reproduction, byte for byte: the definition, a `;`, and a rider that drops another routine. */

@@ -1,5 +1,5 @@
 /**
- * Sparkplug B's quiet-plant caution as manifest data (docs/providers/CONTRACT.md, clauses M-93 and C-120): the package
+ * Sparkplug B's quiet-plant caution as manifest data: the package
  * declares the legacy provider's sentence with a `seconds` count and its one-count sentence, and its open names the
  * caution exactly where the legacy provider's `connectWarnings()` gave it, from the same window measurement. Each
  * window is rendered as Studio renders it (`checkOpenCautions` against the manifest's declaration, then `cautionText`)

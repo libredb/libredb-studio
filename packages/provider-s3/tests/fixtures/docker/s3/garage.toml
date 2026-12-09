@@ -1,4 +1,4 @@
-# Garage for the s3 provider's acceptance (docker/s3/README.md). Single node; secrets come from the
+# Garage for the s3 provider's acceptance (tests/fixtures/docker/s3/README.md). Single node; secrets come from the
 # s3-garage-keys volume through GARAGE_*_FILE, never from this file.
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"

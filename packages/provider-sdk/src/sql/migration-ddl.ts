@@ -1,6 +1,6 @@
 /**
  * The vocabulary of Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, the values Studio
- * fills into a declined change's line, `MIGRATION_DECLINE_FILLS` (docs/providers/CONTRACT.md, clause S-19), and those it
+ * fills into a declined change's line, `MIGRATION_DECLINE_FILLS`, and those it
  * fills into the line of a dropped default a column restatement cannot remove, `MIGRATION_REMOVAL_FILLS`. The
  * functions themselves are Studio's: the schema diff writes a migration from the engine's catalog entry, so the SDK
  * carries only their names. At the slots of `PACKAGE_MIGRATION_DDL_SLOTS` a package's engine may name a function of its

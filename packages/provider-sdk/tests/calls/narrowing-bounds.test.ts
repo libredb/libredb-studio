@@ -1,6 +1,6 @@
 /**
- * A maintenance narrowing `open` answers is refused by its length before any item is read (docs/providers/CONTRACT.md,
- * clause C-68), proven where a failure is bounded.
+ * A maintenance narrowing `open` answers is refused by its length before any item is read,
+ * proven where a failure is bounded.
  *
  * A reader that walked the list to its `length` would loop over a sparse array of length 2^32 - 1 and push a refusal
  * per hole until the heap is gone. So no case runs in this process: each runs in a Node child under the helper's bound

@@ -1434,7 +1434,7 @@ describe("connect closes what it opened", () => {
 /**
  * Every payload in this section was captured on 2026-09-11 from the live Apache
  * Cassandra 5.0.9 that `tests/fixtures/docker/cassandra-init/01-object-fixture.cql` builds, applied
- * exactly as `docs/providers/cassandra.md` documents. The fixture is committed, so
+ * exactly as the fixture's header says. The fixture is committed, so
  * each of these can be re-measured rather than trusted.
  *
  * Five measurements shape what is asserted:
@@ -1895,7 +1895,7 @@ describe("the object surface declaration", () => {
    * `sql` and NOT `cql` on every one of the six. MEASURED in this epic's Monaco census: the
    * installed monaco-editor 0.57.0 bundle registers 89 language ids and `cql` is not among
    * them, and an unregistered id degrades to plain text with no throw and nothing observable.
-   * `docs/providers/cassandra.md` states that as a limitation rather than hiding it.
+   * That is a stated limitation, not a hidden one.
    *
    * The second expectation is the other direction, so a kind added later cannot quietly gain a
    * Source tab, and it is the one that pins `trigger`: `DescribeStatement` has NO `TRIGGER`
@@ -2066,7 +2066,7 @@ describe("the object surface, against the committed fixture", () => {
       // service enables `materialized_views_enabled` and `user_defined_functions_enabled`
       // before the node starts and the fixture then builds one materialized view and four
       // functions. On a STOCK 5.0 node both ship disabled and this expectation would be the
-      // wrong shape for that deployment; `docs/providers/cassandra.md` records which node this
+      // wrong shape for that deployment; the fixture's header records which node this
       // suite describes.
       absentSource: { path: [KEYSPACE, "no_such_table"], kind: "table" },
     });
@@ -2638,7 +2638,7 @@ describe("the object source read, against the committed fixture", () => {
    * This object is NOT in the committed fixture, and that is a disclosed trade rather than an
    * omission: adding a fifth function would move the `function` count that this suite, the
    * provider doc and `database-compose.yml`'s own comment all carry, and that last file belongs
-   * to another task in this phase. `docs/providers/cassandra.md` carries the exact commands that
+   * to another task in this phase. The fixture's header carries the exact commands that
    * recreate it.
    */
   test("a routine whose NAME holds a parenthesis is still matched by its argument list", async () => {
@@ -3298,7 +3298,7 @@ describe("the bulk column read", () => {
     // The committed fixture has no such index, because adding one changes the count every
     // other test in this file asserts. It is one statement to create:
     //   CREATE INDEX aaa_orders_ck ON probe.orders (order_id);
-    // and `docs/providers/cassandra.md` carries that alongside this measurement.
+    // and this comment carries it alongside the measurement.
     const { provider } = await connectedProvider(
       objectReplies({
         [cassandraObjectListCql(KEYSPACE, "index")!]: result(

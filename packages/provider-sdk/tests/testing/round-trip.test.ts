@@ -1,6 +1,6 @@
 /**
  * What one side handed is compared deep-equal with what the other side decoded, and whatever the value codec's JSON
- * round trip changes or drops is refused by name (docs/providers/CONTRACT.md, clause C-21).
+ * round trip changes or drops is refused by name.
  *
  * Each admitted case is compared against its own encode, stringify, parse and decode, as a frame carries it; each
  * refused case either crosses the same way or is a synthetic pair whose received side differs in one place.

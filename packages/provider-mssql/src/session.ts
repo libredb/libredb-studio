@@ -293,8 +293,8 @@ function readOuterQueryClauses(
  * are: an `OFFSET` inside a subquery (`… FROM (SELECT … OFFSET 10 ROWS) x`) is a
  * different query expression, which a `TOP` on the outer one may legally join,
  * and one written in a trailing comment is not a page at all. A digit count only,
- * as the shared probes read: `OFFSET @skip ROWS` is not recognised, which is the
- * limitation `docs/providers/mssql.md` records.
+ * as the shared probes read: `OFFSET @skip ROWS` is not recognised, a stated
+ * limitation.
  */
 const TSQL_PAGE_TAIL = /\bOFFSET\s+\d+\s+ROWS?\s*$/i;
 
@@ -583,7 +583,7 @@ const AZURE_SQL_DATABASE_EDITION = 5;
  * | `TR`, `TA` | NOT here: a trigger is counted and listed from `sys.triggers`, which holds the CLR ones too. See below. |
  * | `C`, `D`, `F`, `PK`, `UQ`, `EC` | not an object kind: a constraint belongs to the table it constrains and reaches the tree through `describeObject`. |
  * | `S`, `IT`, `SQ` | Microsoft's own: a system base table, an internal table and a Service Broker queue. All carry `is_ms_shipped = 1`, so the predicate already drops them. |
- * | `TT` | a table TYPE, not a table. Measured: `CREATE TYPE ... AS TABLE` writes a `sys.objects` row named `TT_<type>_<hex>` with `is_ms_shipped = 1`, so the predicate already drops it, and the object a person wrote lives in `sys.types`. A Types folder is out of Phase 1's scope and is recorded in `docs/providers/mssql.md` as a known gap. |
+ * | `TT` | a table TYPE, not a table. Measured: `CREATE TYPE ... AS TABLE` writes a `sys.objects` row named `TT_<type>_<hex>` with `is_ms_shipped = 1`, so the predicate already drops it, and the object a person wrote lives in `sys.types`. A Types folder is out of Phase 1's scope, a known gap. |
  * | `R`, `PG`, `RF` | a rule, a plan guide and a replication filter procedure. Each is a real user object with no declared kind, and each is recorded as a known gap rather than folded into a kind it is not. |
  *
  * `trigger` is deliberately ABSENT from this table, and that absence is the whole reason it
@@ -617,7 +617,7 @@ const TRIGGER_KIND = "trigger";
  * installed monaco-editor 0.57.0 bundle registers, and neither are `plsql` and `cql`, so
  * the one id in the bundle that highlights this dialect is the generic one. T-SQL keywords
  * the generic grammar does not know (`OUTER APPLY`, `MERGE ... OUTPUT`) render as plain
- * identifiers, which is a compromise `docs/providers/mssql.md` records rather than hides.
+ * identifiers, a compromise stated here rather than hidden.
  */
 const MSSQL_SOURCE_DECLARATION = { hasSource: true, sourceLanguage: "sql" } as const;
 
@@ -653,8 +653,8 @@ const KIND_CASE = Object.entries(MSSQL_OBJECT_TYPES)
  * query at all, so every catalog other than the connected one would draw a container that
  * opens onto an error - and answering an empty list there would be a lie about the
  * database the caller is connected to, which is why the level lists exactly one row
- * instead. UNVERIFIED against a live Azure SQL Database: `docs/providers/mssql.md` records
- * that, and records that the arm was probed here by inverting the edition it tests.
+ * instead. UNVERIFIED against a live Azure SQL Database: the arm was probed here by
+ * inverting the edition it tests.
  *
  * `DB_ID()` rather than the configured database name: it is the server's own answer for
  * which database this session is in, so it stays right for a connection string that named
@@ -872,7 +872,7 @@ function sourceObjectSql(database: string, types: readonly string[]): string {
  * `sys.syscomments` row either, readable or encrypted, so `is_encrypted` is NULL for one. Its
  * definition is readable and the text arm answers first, so the only degraded case is an
  * ENCRYPTED DDL trigger, which reports the "cannot be read here" refusal rather than the
- * encryption one. `docs/providers/mssql.md` records it.
+ * encryption one.
  */
 function sourceTriggerSql(database: string, bySchema: boolean): string {
   return `
@@ -1743,7 +1743,7 @@ type ArrayModeRecordset = unknown[] & { columns?: unknown };
  * that name, so `SELECT @@VERSION` came back under an empty key no grid column can take,
  * and `SELECT 1 AS a, 2 AS a` as ONE column holding `[1, 2]`. In array row mode it answers
  * the columns as a list and each row as its values in that order (measured on SQL Server
- * 2022, docs/providers/mssql.md section 5.1), so the names come from `uniqueFieldNames` and
+ * 2022), so the names come from `uniqueFieldNames` and
  * each value lands under its own column.
  *
  * A statement that answers no result set (an UPDATE) has no recordset at all. A recordset
@@ -3390,7 +3390,7 @@ export class MssqlSession {
     // performance-counter DMV wanted, not a sibling grant (`Msg 300 ... VIEW SERVER
     // PERFORMANCE STATE permission was denied on object 'server', database
     // 'master'`). Azure SQL Database wants VIEW DATABASE STATE and restricts the
-    // same server-scoped DMVs. See docs/providers/mssql.md section 7.2.
+    // same server-scoped DMVs.
     let activeConnections: number | undefined;
     let databaseSize = "N/A";
     let cacheHitRatio: string = CACHE_HIT_RATIO_UNAVAILABLE;
@@ -3590,7 +3590,7 @@ export class MssqlSession {
     // card and each refresh added a real 0 point to the trend. No percentage was
     // involved: the ceiling comes from the SAME statement, so a refused read left
     // maxConnections at its 0 initialiser and the card said "no limit published",
-    // with no "/32767" and no bar. See docs/providers/mssql.md section 7.2.
+    // with no "/32767" and no bar.
     let activeConnections: number | undefined;
     // maxConnections stays a required number: 0 MEANS "no limit published" here,
     // so unlike the count above, 0 and absence are the SAME fact for the ceiling.
@@ -3611,7 +3611,7 @@ export class MssqlSession {
     // monitoring tabs render that string as the headline size, so a leftover
     // "0 bytes" printed a confident zero beside that message. "N/A" while the bytes
     // are unknown is the shape merged for libSQL (#569) and the search provider
-    // (#517). See docs/providers/mssql.md section 7.3.
+    // (#517).
     let databaseSize = "N/A";
     let databaseSizeBytes: number | undefined;
     let tableCount = 0;
@@ -3660,8 +3660,7 @@ export class MssqlSession {
          own session information", the server-state grant only widening that to ALL
          sessions - so on 2019 and earlier the same login may instead SUCCEED with a
          COUNT of its own session, an under-reading no guard here can see because
-         nothing failed. That case is unmeasured and unfixed; see
-         docs/providers/mssql.md section 7.2. */
+         nothing failed. That case is unmeasured and unfixed. */
     }
 
     // Database size

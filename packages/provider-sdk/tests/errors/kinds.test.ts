@@ -1,5 +1,5 @@
 /**
- * The error record's vocabularies, and the kinds a provider may raise (docs/providers/CONTRACT.md, Errors).
+ * The error record's vocabularies, and the kinds a provider may raise (CONTRACT.md, "9. Errors").
  *
  * `ERROR_KINDS` is every kind a record can hold. `PROVIDER_ERROR_KINDS` are the kinds a provider raises, and
  * `CORE_ERROR_KINDS` the kinds only Studio's core raises, each with its reason beside the constant; the two partition

@@ -10,8 +10,6 @@
 --   until docker exec libredb-cassandra nodetool status | grep -q '^UN'; do sleep 5; done
 --   docker exec libredb-cassandra cqlsh -f /fixtures/01-object-fixture.cql
 --
--- The same recipe is in docs/providers/cassandra.md, which is where a reader looks.
---
 -- TWO SERVER SETTINGS ARE REQUIRED and the compose service sets them, because both
 -- ship DISABLED in 5.0: `materialized_views_enabled` and
 -- `user_defined_functions_enabled`. Without the first, CREATE MATERIALIZED VIEW is
@@ -115,7 +113,7 @@ INSERT INTO probe.events (pk, ck, payload) VALUES (1, 0, 'first');
 -- The `trigger` kind is real and this fixture cannot create one with cqlsh alone: a
 -- trigger's body is a Java class that must already be loadable on the node, so the step
 -- needs a JDK and a file copied into every node's trigger directory. MEASURED on 5.0.9,
--- the full recipe, and it is in docs/providers/cassandra.md too:
+-- the full recipe:
 --
 --   javac --release 17 -cp apache-cassandra-5.0.9.jar -d classes NoopTrigger.java
 --   jar cf noop-trigger.jar -C classes .

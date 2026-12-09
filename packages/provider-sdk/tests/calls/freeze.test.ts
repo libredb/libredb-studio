@@ -1,6 +1,6 @@
 /**
  * The host passes every context and request deep-frozen, leaving the signal, the environment reader, the socket
- * egress service and the read allowance service as they are (docs/providers/CONTRACT.md, clauses C-11 and C-12).
+ * egress service and the read allowance service as they are.
  *
  * The test files are modules, so each write below runs in strict mode, where a write to a frozen object throws.
  */

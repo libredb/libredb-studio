@@ -17,9 +17,7 @@
 -- WHAT THIS FILE COVERS, and what it deliberately does not. It seeds the `memory` half of
 -- the surface: the two relation kinds this catalog can hold, and the catalog-stored
 -- functions with their overloads. It seeds NO materialized view, because the compose
--- cluster configures no Iceberg catalog and a materialized view needs one. That absence is
--- recorded, with the exact commands that reproduce the Iceberg measurements, in
--- `docs/providers/trino.md`.
+-- cluster configures no Iceberg catalog and a materialized view needs one.
 --
 -- Every statement below was applied through this mount against trinodb/trino:476.
 

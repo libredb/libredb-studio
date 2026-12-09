@@ -100,7 +100,7 @@ import { ConnectionRegistry, notOpenSentence, type OpenRecord } from "./registry
 export interface BackendFactory {
   /** The editor's session of any served engine: what the open, query/run and query/cancel read on. */
   getOrCreateEditorSession: typeof getOrCreateEditorSession;
-  /** The tree calls' session of any served engine, the connection's metadata session (docs/providers/CONTRACT.md, clause C-66). */
+  /** The tree calls' session of any served engine, the connection's metadata session. */
   getOrCreateMetadataSession: typeof getOrCreateMetadataSession;
   /** The tree calls' session of a server-level connection, on which its databases are listed. */
   getOrCreateServerSession: typeof getOrCreateServerSession;
@@ -164,7 +164,7 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
  * `recordCapabilities` of the object model the connection answers (`connectionObjectModel`: the declared session
  * model, with the engine's server level above its levels on a server-level connection), its calls and maintenance, catalog
  * sessions where the connection serves them (`servesCatalogSessions`), and the labels its presentation declares, null
- * where it declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md, clause C-119).
+ * where it declares none, as provider-meta answers a package's engine.
  *
  * Where `editorEntry`, the connection's editor session the caller just opened, is handed, the capabilities carry that
  * session's own run controls (`sessionRunControls`), its cancel offer, its blocking claim and the plan its open
@@ -400,7 +400,7 @@ export function createHandlers(
   // The target the four tree calls and selectStatement's describe read on, as the six tree routes resolve theirs
   // (`metadataTreeTarget` in src/lib/api/editor-provider.ts): the connection's metadata session, beside the editor's,
   // so a tree call never waits for the editor's statements, except on a connection that serves one session, whose tree
-  // reads on the editor's (docs/providers/CONTRACT.md, clause C-66). On a server-level connection
+  // reads on the editor's. On a server-level connection
   // (`servesCatalogSessions`) it is the server session's, which lists the databases, with every read below them routed
   // to the session of the database its address names first (`serverTreeTarget`), admitted on that listing first.
   const treeTargetOf = async (record: OpenRecord): Promise<TreeTarget> => {
@@ -417,7 +417,7 @@ export function createHandlers(
   };
   /**
    * Answers `error`, a failure of the `call` of an open record's engine, as the routes answer it (`packageFailureAnswer`
-   * in src/lib/api/package-errors.ts; docs/providers/CONTRACT.md, clauses C-112 and E-9): Studio's own as raised; a
+   * in src/lib/api/package-errors.ts): Studio's own as raised; a
    * provider package's logged once under `route`, its words through the connection's scrub,
    * and answered as a fresh error of the kind it raised as data or else as Studio's answer of the call, not-sent for an
    * open, in Studio's sentence naming its code where no register row grants the engine its own words. `answeringFor`
@@ -519,8 +519,8 @@ export function createHandlers(
       };
     },
 
-    // The core bounds the whole test by its own deadline, the engine's connect budget (docs/providers/CONTRACT.md,
-    // clause C-56): at it the core answers a ConnectionError naming the budget, closes a one-shot tunnel at once and
+    // The core bounds the whole test by its own deadline, the engine's connect budget: at
+    // it the core answers a ConnectionError naming the budget, closes a one-shot tunnel at once and
     // the provider it built once the driver's connect settles. The engine's record is the one the catalog this child's
     // admission installed holds. The record of a failure the core logged already goes unread: this answer
     // (`toResponseError`) writes no log line of its own.

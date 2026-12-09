@@ -595,7 +595,7 @@ export class DuckDBSession {
     // post-execution deadline here: an overrunning statement is not preempted, but its
     // result is refused rather than returned as if it had been within budget. The
     // engine CAN be interrupted (`cancelQuery`), and wiring the deadline to that is
-    // recorded as follow-up work in `docs/providers/duckdb.md` rather than claimed.
+    // follow-up work rather than claimed.
     if (executionTime > budget.statementTimeoutMs) {
       throw new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: ${executionTime}ms > ${budget.statementTimeoutMs}ms allowed`);
     }

@@ -104,8 +104,7 @@ const SENTENCES = Object.freeze({
   influxqlParse: (text: string) => `InfluxQL could not parse the statement: ${text}`,
   databaseNotFound: (text: string) =>
     `InfluxDB has no database named in this run, or this credential cannot see it: ${text}`,
-  cloudDbrp:
-    "On InfluxDB Cloud Serverless, InfluxQL needs a DBRP mapping for the bucket first; see docs/providers/influxdb.md.",
+  cloudDbrp: "On InfluxDB Cloud Serverless, InfluxQL needs a DBRP mapping for the bucket first.",
   chooseDatabase: RUN_DATABASE_SENTENCES.chooseDatabase,
   readerCannotRead: (database: string) => `This user cannot read database ${database}, or it does not exist.`,
   oneDatabasePerStatement: "InfluxDB 3 reads one database per InfluxQL statement; name one database in the statement.",

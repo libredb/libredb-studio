@@ -54,7 +54,7 @@
  *    is written exactly as an operator's is, its digests over the addons kept; the lock command prints its own refusal,
  *    and a non-zero exit is one more sentence naming it.
  * The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest,
- * reviewed with the manifest's change (docs/providers/CONTRACT.md, clause M-84), and boot refuses a bundled lock whose
+ * reviewed with the manifest's change, and boot refuses a bundled lock whose
  * entry holds one (`readBundledProvidersLock`, src/lib/provider-host/providers-lock.ts).
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2

@@ -61,9 +61,9 @@ export const KUBECONFIG_IMPORT_SENTENCES = Object.freeze({
   unknownCurrentContext:
     "The kubeconfig's current-context names no context it lists: choose one of the contexts below.",
   credentialPlugin:
-    "This context's user signs in through a credential plugin (exec or auth-provider), which Studio does not run, so the Token is empty. Create a ServiceAccount token bound to the view or studio-reader ClusterRole and paste it under Token, as docs/providers/kubernetes.md shows; on your own machine, kubectl proxy is another way in.",
+    "This context's user signs in through a credential plugin (exec or auth-provider), which Studio does not run, so the Token is empty. Create a ServiceAccount token bound to the view or studio-reader ClusterRole and paste it under Token; on your own machine, kubectl proxy is another way in.",
   noCredential:
-    "This context gives no token and no client certificate and key that Studio imports, so its requests would reach the API server as an anonymous user, which most clusters refuse. Create a ServiceAccount token bound to the view or studio-reader ClusterRole and paste it under Token, as the ServiceAccount token section of docs/providers/kubernetes.md shows.",
+    "This context gives no token and no client certificate and key that Studio imports, so its requests would reach the API server as an anonymous user, which most clusters refuse. Create a ServiceAccount token bound to the view or studio-reader ClusterRole and paste it under Token.",
   insecure:
     "This context sets insecure-skip-tls-verify, so SSL mode is require, which a Studio server refuses unless its operator sets KUBERNETES_ALLOW_INSECURE_TLS=true. Add the cluster's CA under SSL / TLS and choose verify-full instead.",
   plaintext:

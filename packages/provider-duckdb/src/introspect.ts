@@ -356,7 +356,7 @@ export async function readDatabaseSize(client: DuckDBClient): Promise<DuckDBData
  * measured on a purpose-built fixture, 12 one-row tables occupied 12 distinct blocks
  * with NO block shared between two tables, and 12 x 256 KiB against a `database_size`
  * of 3.2 MiB. It is also block-granular, so a one-row table reports 256 KiB - which is
- * what the file really holds for it, and is stated in `docs/providers/duckdb.md`.
+ * what the file really holds for it.
  *
  * `undefined` for three other reasons too, and none of them is a zero. A name
  * `pragma_storage_info()` cannot address (see `nameIsAddressable`) is refused before a

@@ -1,6 +1,5 @@
 /**
- * The calls the memory test transport serves, the parts of their frames, and what it refuses of a frame
- * (docs/providers/CONTRACT.md, clauses C-20 to C-22).
+ * The calls the memory test transport serves, the parts of their frames, and what it refuses of a frame.
  *
  * Every refusal names its rule, the call, the part of the call's frame it is about and a JSON Pointer rooted at that
  * part. No refusal and no sentence carries a value of the frame: a sentence names the rule, the call, the part, the

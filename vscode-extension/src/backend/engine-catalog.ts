@@ -102,7 +102,7 @@ export function engineForm(record: EngineRecord): EngineForm {
 
 /**
  * The records of `engines`, the catalog the backend serves, whose location is external and, when `enabled` is not
- * null, whose id it holds, in the connection picker's order (`inPickerOrder`, docs/providers/CONTRACT.md, clause M-91),
+ * null, whose id it holds, in the connection picker's order (`inPickerOrder`),
  * the order the web dialog lists them in: the enabled set the factory's refusal reads keeps an engine out here too. The
  * paste formats are the web box's own phrase over every served record (`pasteFormatsText`), whatever is enabled.
  */

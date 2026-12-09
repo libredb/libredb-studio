@@ -40,6 +40,16 @@ const SLOT = "/statementLanguageData/confirmation/function";
 
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+/**
+ * The fixture's reading of the legacy Flux refusal, whose sentence ended by pointing at a section of a Studio document
+ * that was retired. The package's sentence ends at "Write it in InfluxQL.", so a Flux refusal is held to this digest.
+ */
+const LEGACY_FLUX_READING = "f62e49832dfa1d8d";
+
+/** The fixture's reading of a refusal sentence the reader answers now. */
+const legacyReadingOf = (sentence: string): string =>
+  sentence === INFLUXQL_POLICY_SENTENCES.flux ? LEGACY_FLUX_READING : digest(sentence);
+
 /** The capture statements past the request form's bound and within the row's byte bound, as the fixture holds them. */
 const LONG_CAPTURES = ["form-64k-multibyte", "form-64k-quotes"].map(
   (name) => loadInfluxCapture("1.13.1", name).request.form?.q as string,
@@ -89,7 +99,7 @@ describe("the confirmation reader", () => {
         const same =
           reading.kind === "operations"
             ? legacyReading === 1 && reading.operations.length === 0
-            : reading.kind === "refusal" && legacyReading === digest(reading.sentence);
+            : reading.kind === "refusal" && legacyReading === legacyReadingOf(reading.sentence);
         return same ? [] : [{ text: text.slice(0, 200), legacyReading, reading }];
       });
       expect(differing).toEqual([]);

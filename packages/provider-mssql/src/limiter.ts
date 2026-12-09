@@ -134,7 +134,7 @@ const anchoredClauses = new WeakMap<RegExp, RegExp>();
  * compiled once per pattern. The whole pattern is grouped, so a source with a top-level alternative is anchored at both
  * ends too: anchoring its first alternative alone would try every later one from each position of a whitespace run, in
  * time quadratic in the run's length, and an earlier alternative that does not end in `\s*$` would match in the middle
- * of a statement and strip the text after it (docs/providers/CONTRACT.md, clause S-6).
+ * of a statement and strip the text after it.
  */
 function clausePattern(clause: RegExp): RegExp {
   let anchored = anchoredClauses.get(clause);

@@ -24,7 +24,7 @@
 -- this repository's fixtures follows (`postgres`, `root`, `admin`, `druid`, `src_probe`), and
 -- 01-object-fixture.sql argues the case: a fixture credential shaped like a real password is
 -- indistinguishable from one, to a secret scanner and to a reader. Use a real secret for a
--- real deployment; `docs/providers/mssql.md` is where an operator meets that instruction.
+-- real deployment.
 --
 -- ============================================================================
 -- Why this principal is the boundary, and why each grant is the size it is

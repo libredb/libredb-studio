@@ -23,7 +23,7 @@
  *   schema listing on `NOT internal` therefore drops the default schema, which is where
  *   most objects live. The container list filters on the CATALOG instead, where `internal`
  *   means what a reader expects: `system` and `temp` carry it and no attached database
- *   does. Already recorded for `getSchema()` in `docs/providers/duckdb.md` section 3.3.
+ *   does. `getSchema()` reads it the same way.
  * - **Every built-in function lives in the `system` catalog** (`system.main` and
  *   `system.pg_catalog`, 2949 rows on a bare instance), so a `database_name = $1` filter
  *   over a user catalog already excludes all of them and the macro read needs no
@@ -250,8 +250,8 @@ function objectSource(kind: string): DuckDBObjectSource {
  *
  * `NOT internal` is the engine's own answer for `system` and `temp`, the two DuckDB
  * attaches to every session. `system` holds the `duckdb_*` and `pg_catalog` views and
- * nothing a person wrote; `temp` holds session-scoped objects, which is a real absence
- * recorded in `docs/providers/duckdb.md` rather than a silent one.
+ * nothing a person wrote; `temp` holds session-scoped objects, which is a real absence,
+ * stated here rather than left silent.
  *
  * `is_session_default` marks the catalog the session is already in, which on this engine
  * is the file the connection names - every other row is something a statement attached.
@@ -586,7 +586,7 @@ export function blankDefinitionShape(row: ObjectSourceRow): BlankDefinitionShape
 /**
  * The sentence a row carrying no definition is refused with, ONE PER SHAPE, four of them (#789).
  *
- * OURS rather than the engine's, and `docs/providers/duckdb.md` records that as this
+ * OURS rather than the engine's, and that is this
  * engine's one exception to the "the engine's own sentence, unprefixed" guarantee: DuckDB
  * supplies no sentence at all here, because from its point of view the read SUCCEEDED and
  * answered a row. There is nothing to carry verbatim.

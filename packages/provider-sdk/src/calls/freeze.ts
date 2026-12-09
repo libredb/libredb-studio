@@ -1,5 +1,5 @@
 /**
- * The contexts and requests the host passes, deep-frozen (docs/providers/CONTRACT.md, clauses C-11 and C-12).
+ * The contexts and requests the host passes, deep-frozen.
  *
  * The host passes every context and request through these functions on every call, in every environment, so a
  * provider that writes to what the host passed fails at the line that writes, the same way in a test and in production.

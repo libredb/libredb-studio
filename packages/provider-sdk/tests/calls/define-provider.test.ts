@@ -1,6 +1,6 @@
 /**
  * A package's entry default-exports the record `defineProvider` returns, and `checkProviderModule` refuses any other
- * value by a named rule (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67, C-71 and M-32).
+ * value by a named rule.
  *
  * Each case starts from a manifest and an implementation that match, changes one thing, and asserts the exact refusal
  * list. Every pointer is a JSON Pointer into the module record, `{ contract, manifest, impl, functions }`, so a refusal

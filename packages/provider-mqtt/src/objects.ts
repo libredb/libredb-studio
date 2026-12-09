@@ -56,8 +56,8 @@ function blankPayloadSentence(topic: string, bytes: number, kept: boolean): stri
  * which is not the topic's history and not a guarantee that another is not already on its way.
  *
  * A payload of 0 bytes (a broker delivers a live publish with an empty payload as a message), one the read did not
- * keep, or one that decodes to only blank characters has no text to show, and a source part is never empty (docs/providers/CONTRACT.md, clause
- * C-115): the payload part is then the engine's statement of what the read saw, naming the topic and the byte count,
+ * keep, or one that decodes to only blank characters has no text to show, and a source part is never empty: the
+ * payload part is then the engine's statement of what the read saw, naming the topic and the byte count,
  * and the Metadata part is unchanged.
  */
 export function mqttSourceDocument(

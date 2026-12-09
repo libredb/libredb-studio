@@ -1,5 +1,5 @@
 /**
- * Sparkplug B's presentation, as its manifest states it (docs/providers/CONTRACT.md, clause M-92): the labels, the icon
+ * Sparkplug B's presentation, as its manifest states it: the labels, the icon
  * and the identity colour Studio drew for it before it moved into this package, so the move took none of its display
  * away. The legacy values are copied here from Studio's tree at the parent of the move (b588b3b17): `SPARKPLUG_LABELS`
  * less its statement language (src/lib/db/providers/industrial/sparkplug/labels.ts), the `SparkplugIcon` component's

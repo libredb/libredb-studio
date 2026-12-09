@@ -100,7 +100,7 @@ type ArrayModeColumn = { index: number; name: string; type?: unknown; scale?: nu
  *
  * In array row mode the driver hands each row back as an array of values in column order
  * and hangs an ARRAY of column metadata off the recordset, where object mode keys both by
- * column name (measured on SQL Server 2022, the probe in docs/providers/mssql.md section 5.1).
+ * column name (measured on SQL Server 2022).
  * Most fixtures here describe a result by name because that is the readable way to write
  * one, so a set whose rows are objects is converted: its columns from the fixture's
  * `columns` map, or from the first row's keys when the fixture gives none, and each row's
@@ -2396,8 +2396,8 @@ describe("MSSQLProvider", () => {
       // 2019 and earlier that arm needs no grant, and `sys.dm_exec_sessions` is
       // documented as row-filtered rather than refused ("Everyone can see their own
       // session information"), so an ungranted login there may instead SUCCEED with a
-      // COUNT of its own session. That under-reading is neither measured nor caught -
-      // see docs/providers/mssql.md section 7.2. The Msg 300 wording below is the
+      // COUNT of its own session. That under-reading is neither measured nor caught.
+      // The Msg 300 wording below is the
       // refusal measured 2026-08-23 on SQL Server 2022 CU26 against a login holding
       // nothing beyond CONNECT; nothing asserts on it, only that it throws.
       mockQueryFn = async (sql: string) => {
@@ -3322,8 +3322,7 @@ describe("MSSQLProvider zoneless value types (#1132)", () => {
  * with one name. Keyed by name, as the driver's object row mode keys them, `SELECT @@VERSION`
  * answered `fields: [""]` (a grid column no table can take), `SELECT 1, 2` one column
  * holding `[1, 2]`, and `SELECT 1 AS a, 2 AS a` the same. Each fixture below is the shape the
- * driver answers in array row mode, measured on SQL Server 2022 (docs/providers/mssql.md
- * section 5.1): the column list carries the empty or repeated name, and the row carries
+ * driver answers in array row mode, measured on SQL Server 2022: the column list carries the empty or repeated name, and the row carries
  * every value in column order.
  */
 describe("MSSQLProvider result column names", () => {

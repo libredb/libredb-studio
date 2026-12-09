@@ -3,7 +3,7 @@
  * Packs in-repository provider packages into artifacts a providers directory holds (docs/TOOLCHAIN.md, "The provider
  * pack step (`providers:pack`)"): for each package it runs the package's own `build` script, judges what the build
  * wrote with the lock command's artifact sequence and admission's own checks, and places the artifact as
- * `<out>/<name>/<version>/`. It writes no lock: the lock command (scripts/providers-lock.ts, C-91) locks what it
+ * `<out>/<name>/<version>/`. It writes no lock: the lock command (scripts/providers-lock.ts) locks what it
  * placed.
  * Studio holds no bundler configuration of any package and names no engine: what a build needs, a driver's optional
  * requires or its WebAssembly entry, stays in the package's `build` script.
@@ -39,7 +39,7 @@
  *    its manifest declares as a target's `file` under `runtime.native` (`declaredNativeFiles`). A declared addon passes
  *    here because admission admits it in Studio's bundled providers directory; in the operator's, admission still
  *    refuses every `.node` file and every manifest declaring `runtime.native` (admission's step 8);
- * 8. no module file makes a runtime load the lock's record cannot hold (C-114), each named by file, line and form, as
+ * 8. no module file makes a runtime load the lock's record cannot hold, each named by file, line and form, as
  *    the lock's one scan of each module file found them (`runtimeLoads` in scripts/providers-lock.ts, over each reading
  *    of the lock's own parse): it names `createRequire` (an identifier in any position, or a string or a template
  *    without substitution equal to it, so a computed member is named too); it reads `require` other than as the callee
@@ -49,7 +49,7 @@
  *    key, a label, an imported or exported name, the name a namespace is re-exported under, and the local name of a
  *    re-export with a source. Not refused: a member named `require` read without a call, `process.getBuiltinModule`,
  *    which loads built-ins only, and code built at run time by `new Function` or `eval`, which no rule over the source
- *    can follow; an admitted package is not sandboxed (C-102). The lock and key commands refuse the same loads by the
+ *    can follow; an admitted package is not sandboxed. The lock and key commands refuse the same loads by the
  *    same rule; admission does not repeat it. A line is 1 plus the count of line feeds before the node;
  * 9. `<out>/<name>/<version>`, its existing part resolved through any link, lies outside the repository's real path,
  *    since `--out` may be an ancestor of the repository or hold a link into it, and does not exist yet; the artifact

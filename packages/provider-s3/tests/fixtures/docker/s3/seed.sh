@@ -1,7 +1,7 @@
 #!/bin/sh
-# The one object seed of the S3 fixtures (docker/s3/README.md): the same buckets, keys and bytes on every server.
+# The one object seed of the S3 fixtures (tests/fixtures/docker/s3/README.md): the same buckets, keys and bytes on every server.
 #
-#   seed.sh <endpoint> <region> <server>               every bucket and object of docker/s3/README.md
+#   seed.sh <endpoint> <region> <server>               every bucket and object of tests/fixtures/docker/s3/README.md
 #   seed.sh --raw <dir> <endpoint> <region> <server>   only the run-time objects s3-seed-raw.ts wrote to <dir>
 #
 # <server> is minio, silo, garage or rustfs: it selects how buckets are made and which outcome each special key
@@ -106,7 +106,7 @@ LONG="$(seg 250)/$(seg 250)/$(seg 250)/$(seg 245)"
 
 # The special keys: the wire form (RFC 3986, upper-case hex, "/" kept), then the outcome on MinIO (and the MinIO
 # region variant), Silo, Garage and RustFS: stored, <status>:<code> for a refusal, or measure for a cell a seed run
-# measures and docker/s3/README.md records. Every cell below is the outcome the first seed run measured on
+# measures and tests/fixtures/docker/s3/README.md records. Every cell below is the outcome the first seed run measured on
 # 2026-10-10. Each key is stored with the body of root.txt.
 SPECIAL_KEYS='
 sp/with%20space.txt|stored|stored|stored|stored

@@ -1,8 +1,8 @@
 #!/bin/sh
-# The TLS fixture's CA and server certificate (docker/s3/README.md), written into <dir> only when missing, in the
+# The TLS fixture's CA and server certificate (tests/fixtures/docker/s3/README.md), written into <dir> only when missing, in the
 # layout MinIO and Silo read from --certs-dir: public.crt, private.key and CAs/ca.crt, plus ca.pem, a copy of the
 # CA for Studio's TLS panel. The certificate names localhost, 127.0.0.1 and silo-tls. <owner uid> owns the private
-# key, the user the Silo image runs as (docker/s3/README.md records the measured value).
+# key, the user the Silo image runs as (tests/fixtures/docker/s3/README.md records the measured value).
 #
 #   certs.sh <dir> <owner uid>
 set -eu

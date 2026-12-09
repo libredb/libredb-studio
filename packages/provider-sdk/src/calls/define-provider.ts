@@ -1,6 +1,5 @@
 /**
- * The provider module record and its check (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67, C-71, C-72 and
- * M-32).
+ * The provider module record and its check.
  *
  * A package's entry default-exports what `defineProvider` returns: `{ contract, manifest, impl }`, and `functions`, the
  * package's function table, where it exports one. `checkProviderModule`
@@ -192,7 +191,7 @@ function readHonours(execute: Fields, refusals: DefinitionRefusal[]): void {
 type Offers = Partial<Record<string, boolean>>;
 
 /**
- * The facets the schema leaves optional, by contract name: each was added after M-8's amendment, so a manifest that
+ * The facets the schema leaves optional, by contract name: each was added to the schema later, so a manifest that
  * leaves one out does not offer it.
  */
 const OPTIONAL_FACETS: readonly string[] = Object.freeze(["objects.keyScan", "objects.edit"]);
@@ -245,8 +244,8 @@ function readOptionalSegment(
 /**
  * The manifest's console, object, maintenance, monitoring, Test Connection and agent facet offers, by contract name,
  * each `true` when offered, `false` when not, and absent when it cannot be read, with a refusal for every key the check
- * reads that is missing, of the wrong type or an accessor. The Test Connection and the agent segments, added after
- * M-8's amendment, may be left out, which records their facets as not offered (`readOptionalSegment`).
+ * reads that is missing, of the wrong type or an accessor. The Test Connection and the agent segments, added to
+ * the schema later, may be left out, which records their facets as not offered (`readOptionalSegment`).
  */
 function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   const offers: Offers = {};
