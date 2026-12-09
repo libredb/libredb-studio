@@ -110,7 +110,9 @@ describe("the AUR publish job", () => {
     const srcinfo = fs.readFileSync(path.join(aur, ".SRCINFO"), "utf8").match(/^\s*pkgdesc = (.*)$/m)?.[1];
     expect(pkgbuild).toContain("PostgreSQL");
     expect(pkgbuild).toContain("many more engines");
-    expect(pkgbuild).not.toMatch(/\b(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty)\b[- ]?\w*\s+(database\s+)?engines/i);
+    expect(pkgbuild).not.toMatch(
+      /\b(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty)\b[- ]?\w*\s+(database\s+)?engines/i,
+    );
     expect(pkgbuild).not.toMatch(/natural[- ]language/i);
     expect(srcinfo).toBe(pkgbuild);
   });
