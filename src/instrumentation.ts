@@ -110,10 +110,10 @@ export async function register(): Promise<void> {
   // Boot admission: read the providers lock, admit each package it verified,
   // run the catalog's set rules, register the packages they keep and install the server's engine catalog, once per
   // process, before governance, the banner and the samples, so no request is served before it. A lock that cannot be
-  // read stops the boot with exit 1; with neither providers directory set, nothing is read and the bundled catalog is
-  // the server's. A refused package leaves Studio running without its engines. The set rules read the module languages'
-  // MCP statement tools, which only the agent holds, so this composition root hands them (the set rule
-  // `mcp-tool`).
+  // read stops the boot with exit 1, and so does a boot with neither providers directory set, which would serve no
+  // engine: its banner names LIBREDB_BUNDLED_PROVIDERS_DIR. A refused package leaves Studio running without its
+  // engines. The set rules read the module languages' MCP statement tools, which only the agent holds, so this
+  // composition root hands them (the set rule `mcp-tool`).
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
   if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;

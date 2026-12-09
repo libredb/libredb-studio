@@ -128,6 +128,8 @@ describe("instrumentation register()", () => {
   let planted: PlantedDeclaredSample;
   let second: PlantedDeclaredSample;
   let handedPlanted: { mockRestore(): void };
+  /** Studio's bundled providers directory for every boot below: its lock lists no package. */
+  let bundledDir: string;
 
   beforeEach(() => {
     orig = {};
@@ -137,6 +139,11 @@ describe("instrumentation register()", () => {
     }
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-"));
     process.env.STORAGE_SQLITE_PATH = path.join(tmpDir, "libredb-storage.db");
+    // A boot with no providers directory set is refused, so each boot below reads a bundled directory whose lock lists
+    // no package; it is a directory of its own, so tmpDir holds only what register() writes.
+    bundledDir = fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-bundled-"));
+    writeLock(bundledDir, []);
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundledDir;
     // Keep the boot banner out of the test output; the banner tests below opt
     // back in explicitly.
     process.env.LIBREDB_NO_BANNER = "1";
@@ -194,6 +201,7 @@ describe("instrumentation register()", () => {
       fs.rmSync(planted.declared.artifact, { recursive: true, force: true });
       fs.rmSync(second.declared.artifact, { recursive: true, force: true });
       fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(bundledDir, { recursive: true, force: true });
       resetSampleSeedStates();
       forgetEgressDecision();
       forgetTrustMaterial();
@@ -786,6 +794,50 @@ describe("instrumentation register()", () => {
     expect(exitCalls).toEqual([1]);
     expect(banner).toContain("LibreDB Studio cannot start: its providers lock is invalid");
     expect(banner).toContain("the providers directory does not exist");
+    expect(noSampleStarted()).toBe(true);
+    expect(output).not.toContain("Star the project");
+    expect(serverCatalogInstalled()).toBe(false);
+  });
+
+  test("a boot with no providers directory set stops register before governance, the banner and the samples", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
+    delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    delete process.env.LIBREDB_PROVIDERS_DIR;
+    delete process.env.LIBREDB_NO_BANNER;
+
+    const originalExit = process.exit;
+    const exitCalls: Array<number | undefined> = [];
+    process.exit = ((code?: number) => {
+      exitCalls.push(code);
+    }) as unknown as typeof process.exit;
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const printed = spyOn(startupBanner, "printStartupBanner");
+    const governance = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot");
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot");
+    let banner = "";
+    let output = "";
+    try {
+      await register();
+      banner = errorSpy.mock.calls.flat().join("\n");
+      output = log.mock.calls.flat().join("\n");
+      expect([printed, governance, reseal].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+    } finally {
+      process.exit = originalExit;
+      errorSpy.mockRestore();
+      log.mockRestore();
+      printed.mockRestore();
+      governance.mockRestore();
+      reseal.mockRestore();
+    }
+
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("LibreDB Studio cannot start: no providers directory is set, so it would serve no engine");
+    expect(banner).toContain("LIBREDB_BUNDLED_PROVIDERS_DIR names the providers/ directory beside server.js");
     expect(noSampleStarted()).toBe(true);
     expect(output).not.toContain("Star the project");
     expect(serverCatalogInstalled()).toBe(false);

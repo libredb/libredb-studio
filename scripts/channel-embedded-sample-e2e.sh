@@ -186,9 +186,8 @@ channel_tarball() {
   tar -xzf "$tarball" -C "$WORK/app" --strip-components=1
   # No launcher here: the script sets the bundled providers directory itself,
   # as a user running server.js directly would
-  # (docs/DISTRIBUTION.md, "Bundled providers directory"). Without that
-  # directory the server serves no bundled provider package, the embedded
-  # sample's among them, so it seeds no sample.
+  # (docs/DISTRIBUTION.md, "Bundled providers directory"). Without it, and
+  # with no operator providers directory, the server refuses to start.
   (
     cd "$WORK/app" && exec env "${AUTH_ENV[@]}" \
       NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
