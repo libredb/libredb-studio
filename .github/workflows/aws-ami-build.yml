@@ -111,10 +111,11 @@ jobs:
             VERSION=$(node -p 'require(process.env.GITHUB_WORKSPACE + "/package.json").version')
           fi
 
-          # A marketplace version is a product release. Prereleases ship here
-          # (release-artifacts.yml triggers on `0.0.0-*` tags) and they are NOT
-          # flagged `prerelease` on the GitHub release, so the tag shape - not
-          # the flag - is what tells them apart.
+          # A marketplace version is a product release. Release candidates ship
+          # here too (release-artifacts.yml triggers on `0.0.0-*` tags); the
+          # release chain flags them `prerelease` on the GitHub release, but a
+          # dispatched run has no release to read, so the version shape - not
+          # the flag - is what tells them apart on every path.
           case "$VERSION" in
             *[!0-9.]*|*..*|.*|*.) refuse "version is not a product release: $VERSION" ;;
           esac

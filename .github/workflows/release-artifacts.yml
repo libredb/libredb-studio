@@ -42,6 +42,12 @@ name: Release Artifacts
 # triggers; npm-publish and docker-build-push are chained explicitly by the
 # dispatch-downstream job instead. A hand-written draft release for the tag
 # is reused if one exists; otherwise a draft is created with generated notes.
+#
+# RELEASE CANDIDATES: the guard asks scripts/release-track.mjs whether the tag
+# is a release (x.y.z) or a release candidate (x.y.z-rc.N) and refuses any
+# other shape. A candidate is published as a GitHub prerelease that is never
+# Latest, whatever the hand-written draft says, and the image workflow is
+# dispatched without the latest tags.
 
 on:
   push:
@@ -76,6 +82,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      # scripts/release-track.mjs decides whether the version is a release or
+      # a release candidate, and what each channel does with it.
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      snap_channels: ${{ steps.version.outputs.snap_channels }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -95,10 +105,10 @@ jobs:
           else
             VERSION="$PUSHED_TAG"
           fi
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
-            echo "Version '$VERSION' is not a valid semver (no v prefix) - refusing to build release artifacts" >&2
-            exit 1
-          fi
+          # The chain publishes a release (x.y.z) or a release candidate
+          # (x.y.z-rc.N) and nothing else: the module refuses any other shape
+          # with its reason, and the step stops here before writing an output.
+          TRACK=$(node scripts/release-track.mjs "$VERSION")
           # Tarball names always derive from package.json (see the build
           # script), so a dispatched version must match it too.
           if [ "$VERSION" != "$PKG_VERSION" ]; then
@@ -117,7 +127,9 @@ jobs:
             fi
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$TRACK" >> "$GITHUB_OUTPUT"
           echo "Version: ${VERSION}"
+          echo "$TRACK"
 
   channels:
     # Reads update.ci_enabled out of distribution/channels.yaml so the optional
@@ -176,6 +188,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
           set -euo pipefail
           if IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
@@ -183,10 +196,19 @@ jobs:
               echo "::error::Release '$TAG' is already published; immutable releases cannot receive assets. Delete it (if policy allows) or bump the version. See #154."
               exit 1
             fi
+            # A reused draft keeps its checkboxes: the publish step below sets
+            # the prerelease and Latest fields for both tracks.
             echo "Reusing existing draft release for '$TAG'."
           else
-            gh release create "$TAG" --draft --title "$TAG" --generate-notes
-            echo "Created draft release for '$TAG'."
+            case "$PRERELEASE" in
+              true) gh release create "$TAG" --draft --prerelease --title "$TAG" --generate-notes ;;
+              false) gh release create "$TAG" --draft --title "$TAG" --generate-notes ;;
+              *)
+                echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to create the draft release."
+                exit 1
+                ;;
+            esac
+            echo "Created draft release for '$TAG' (prerelease: $PRERELEASE)."
           fi
 
   build:
@@ -1197,10 +1219,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false --latest
-          echo "Release '$TAG' published with the verified asset set."
+          # The draft may be hand-written with either checkbox, so this edit
+          # sets both fields for both tracks: a release candidate is a
+          # prerelease and never Latest, so releases/latest stays on the last
+          # release; a release is not a prerelease and becomes Latest.
+          case "$PRERELEASE" in
+            true) gh release edit "$TAG" --draft=false --prerelease --latest=false ;;
+            false) gh release edit "$TAG" --draft=false --prerelease=false --latest ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to publish the release."
+              exit 1
+              ;;
+          esac
+          echo "Release '$TAG' published with the verified asset set (prerelease: $PRERELEASE)."
 
       # Building a snapshot consumes DO resources and still needs a tested image
       # and a Vendor Portal submission. Keep it manual, with a handoff on every
@@ -1251,8 +1285,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
           set -euo pipefail
+          # A release candidate never moves the latest image tags; a release
+          # does. npm and the operator are dispatched for both tracks.
+          case "$PRERELEASE" in
+            true) PUBLISH_LATEST=false ;;
+            false) PUBLISH_LATEST=true ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to dispatch the downstream channels."
+              exit 1
+              ;;
+          esac
           # --ref pins both runs to the tagged commit: a default-branch
           # dispatch would build whatever main has moved to in the meantime.
           # npm-publish gets NO version input: its "Set version" step runs
@@ -1262,7 +1307,7 @@ jobs:
           # version at the tag, which is the released version by definition.
           gh workflow run npm-publish.yml --ref "refs/tags/$TAG"
           gh workflow run docker-build-push.yml --ref "refs/tags/$TAG" \
-            -f "version=$TAG" -f "publish_latest=true"
+            -f "version=$TAG" -f "publish_latest=$PUBLISH_LATEST"
           # The operator image wraps the chart at the tagged commit; its
           # release trigger never fires for GITHUB_TOKEN-published releases,
           # so it joins the same explicit chain.

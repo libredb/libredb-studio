@@ -24,7 +24,7 @@ below:
 bump commit on main -> all main workflows green -> draft release (hand-written notes)
   -> push bare tag -> release-artifacts: build assets -> verify asset set -> PUBLISH (last)
      -> dispatch npm-publish (--ref tag, NO version input)
-     -> dispatch docker-build-push (--ref tag, publish_latest=true) -> dispatch helm-release (tag ref)
+     -> dispatch docker-build-push (--ref tag, publish_latest=true; false for a release candidate) -> dispatch helm-release (tag ref)
      -> dispatch operator-release (--ref tag)
      -> npm-publish dispatches npx-engine-smoke with the published version
   -> verify the registry rows moved (Phase 6)
