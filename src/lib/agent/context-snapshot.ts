@@ -365,7 +365,8 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  * but a withheld kind's count (`withheldCount`, `withheldUncounted`) does not, since no
  * object of that kind is listed: a withheld object added or removed leaves the fingerprint
  * as it was, and a snapshot reused under that fingerprint says the count as of its capture.
- * The same holds for `unreadContainers`, which says what a scoped walk read.
+ * The same holds for `unreadContainers`, which says what a scoped walk read, and for `unreadParts`, which says what
+ * the walk could not read.
  *
  * Nor is an object's `partlyReadable`, for truncation's reason: it says what this
  * connection's grants let it read (#1089 4.7), a property of the READING and not of the
