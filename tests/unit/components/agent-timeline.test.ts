@@ -15,7 +15,6 @@
 
 import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
-import { randomUUID } from "node:crypto";
 import {
   connectionRefusalSentence,
   describeRunFailure,
