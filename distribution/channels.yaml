@@ -534,7 +534,7 @@ channels:
       docs: deploy/caprover/README.md
     pin:
       strategy: remote_file
-      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio.yml
+      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio.yml
       extract: "defaultValue:\\s*[\"']?(\\d+\\.\\d+\\.\\d+)"
       note: The plain CapRover entry; caprover-autoconnect below is the second. A LibreDB-owned
         3rd-party repo served the app while this submission was in review and was retired once it
@@ -563,7 +563,7 @@ channels:
       docs: deploy/caprover/README.md
     pin:
       strategy: remote_file
-      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio-autoconnect.yml
+      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio-autoconnect.yml
       extract: "defaultValue:\\s*[\"']?(\\d+\\.\\d+\\.\\d+)"
       note: The opt-in second CapRover entry. It installs Studio with a discovery companion that reads
         the Docker socket and connects Studio to the databases CapRover runs, so the libredb-studio entry
