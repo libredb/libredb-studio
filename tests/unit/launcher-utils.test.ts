@@ -205,13 +205,17 @@ describe("resolveLedgerDir", () => {
    * history belongs to the user, not to the release they happened to start.
    */
   test("resolves beside the payload cache, not inside a versioned one", () => {
-    expect(resolveLedgerDir("/home/alice")).toBe(path.join("/home/alice", ".libredb-studio", "workflow-data"));
+    expect(resolveLedgerDir("/home/alice")).toBe(path.resolve("/home/alice", ".libredb-studio", "workflow-data"));
   });
 
   test("does not depend on the working directory, which is what loses a run's history", () => {
     // The whole point: two `npx` invocations from two folders must reach one
     // ledger. A cwd-relative default silently gives each folder its own.
     expect(path.isAbsolute(resolveLedgerDir("/home/alice"))).toBe(true);
+  });
+
+  test("is absolute when the home directory is relative, since the server runs from the payload", () => {
+    expect(resolveLedgerDir("rel-home")).toBe(path.resolve("rel-home", ".libredb-studio", "workflow-data"));
   });
 });
 
@@ -1308,6 +1312,7 @@ describe("launcher data location", () => {
     'console.log("DATA=" + path.dirname(storage));',
     'console.log("STORAGE_SQLITE_PATH=" + process.env.STORAGE_SQLITE_PATH);',
     'console.log("STORAGE_PROVIDER=" + process.env.STORAGE_PROVIDER);',
+    'console.log("WORKFLOW_LOCAL_DATA_DIR=" + process.env.WORKFLOW_LOCAL_DATA_DIR);',
     'if (fs.existsSync(bootstrap)) console.log("KEPT=" + fs.readFileSync(bootstrap, "utf8"));',
     "else {",
     "  fs.mkdirSync(path.dirname(bootstrap), { recursive: true });",
@@ -1453,6 +1458,15 @@ describe("launcher data location", () => {
     const data = path.join(fs.realpathSync(home), ".libredb-studio", "data");
     expect(out).toContain(`STORAGE_SQLITE_PATH=${path.join(data, "libredb-storage.db")}`);
     expect(out).toContain(`DATA=${data}`);
+  });
+
+  test("hands an absolute agent ledger directory when the home directory is relative", () => {
+    const { home } = fixtureHome();
+    const out = launch(plant(home, "2.0.0"), home, { relativeHome: true });
+    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+    expect(out).toContain(
+      `WORKFLOW_LOCAL_DATA_DIR=${path.join(fs.realpathSync(home), ".libredb-studio", "workflow-data")}`,
+    );
   });
 
   // Only Windows reads environment names without letter case.

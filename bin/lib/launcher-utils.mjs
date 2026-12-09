@@ -425,11 +425,15 @@ export function resolveCacheDir(version, homeDir) {
  * the user, not to the release they happened to start it with, and
  * `@workflow/world-local` migrates its own data directory across its versions.
  *
+ * Resolved, not joined, as `resolveDataDir` is: os.homedir() returns a relative
+ * HOME as given on POSIX, and the server would resolve a relative ledger
+ * directory inside the payload it runs from.
+ *
  * @param {string} homeDir
  * @returns {string}
  */
 export function resolveLedgerDir(homeDir) {
-  return path.join(homeDir, ".libredb-studio", "workflow-data");
+  return path.resolve(homeDir, ".libredb-studio", "workflow-data");
 }
 
 /** The variable that names the server's storage file, whose directory is its data directory (src/lib/data-dir.ts). */
