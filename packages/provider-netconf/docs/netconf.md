@@ -19,6 +19,7 @@ The manifest's `compatibility` names NETCONF 1.0 and 1.1, tested on 1.1 against 
 | A top-level data node of a module | An object of the node kind |
 | A node below it, addressed by its key path | A key of the Keys panel, read one level at a time |
 | A list's entries | The rows of a read, one per entry |
+| A leaf's value, or a leaf-list's values | The rows of a read, one per value, in one column named after the node |
 
 The wire is ssh2's client, bundled by the package's build, with the package's own end-of-message and chunked framing (`src/session.ts`), its XML reader from `@libredb/provider-sdk/xml` (`src/xml.ts`) and its YANG reader (`src/yangtree.ts`).
 
@@ -57,6 +58,7 @@ The console text is one JSON read request: `{"datastore": "running", "path": "ie
 The datastore is one of running, candidate and startup, read with `get-config`, or operational and intended, read with `get-data` on a device that serves NMDA.
 The path names its module on its first node, `module:node`, then one name per level, with a list entry's keys after `=` and a key's `/` written `%2F` (`src/keypath.ts`); every node and module name is held to the YANG identifier grammar, because it becomes element text in the subtree filter.
 The limit is a whole number of rows, 1,000 when it is left out; a list is answered up to it, and a list of more than 10,000 entries, or a cell of more than 64 KiB, is cut with a warning that says so (`src/rows.ts`).
+A path that ends at a leaf or a leaf-list answers its values, one row per value in one column named after the node, under the same limits (`src/rows.ts`).
 A key written twice is read by its last value.
 No span of a request is SQL text: a request names a datastore and a path and no verb, so the package decides alone that it reads.
 Each request waits the shorter of its own cap and what the call has left: the hello 15 seconds and a request 120 seconds, a message at most 16 MiB and the framing's buffer at most 32 MiB (`NETCONF_SESSION_LIMITS` in `src/open.ts`, `src/time.ts`).
