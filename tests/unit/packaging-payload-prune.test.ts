@@ -1,9 +1,10 @@
 /**
  * Unit test for the standalone payload prune step (issue #124): Next.js
- * output file tracing sweeps the repo root, dragging non-runtime extras
- * (docs/, charts/, e2e/, tests/, CLAUDE.md, bun.lock, fly.toml, deploy
- * manifests) into .next/standalone - and from there into every
- * payload-derived artifact (release tarballs, .deb/.rpm, snap, npx cache).
+ * output file tracing copies into .next/standalone the project files whose
+ * path matches a file read of the server (src/, packages/, bin/, tests/ and
+ * more), and from there into every payload-derived artifact (release
+ * tarballs, .deb/.rpm, snap, npx cache); the root check of
+ * tests/unit/packaging-payload-root.test.ts stops anything the prune misses.
  * Exercises the real `scripts/lib/prune-standalone-payload.sh` as a
  * subprocess against a fixture payload dir - no full `bun run build`
  * needed, since the helper only prunes an already-assembled payload.

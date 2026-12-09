@@ -50,7 +50,11 @@ export function storageLocation(): StorageLocation {
   const holder = globalThis as LocationHolder;
   const kept = holder[LOCATION_KEY];
   if (kept !== undefined) return kept;
-  const storageFile = path.resolve(getStorageSqlitePath());
+  // `turbopackIgnore` keeps Turbopack's file tracing off this call. The path is an operator's, never a file of the
+  // build's project, and unmarked the call makes the tracing copy the whole checkout (.git, .github, operator/ and the
+  // rest) into .next/standalone, which scripts/lib/check-standalone-payload-root.sh then refuses. The build names each
+  // such call with the warning "Dynamic filesystem access causes tracing of the whole project"; mark it the same way.
+  const storageFile = path.resolve(/* turbopackIgnore: true */ getStorageSqlitePath());
   const location: StorageLocation = Object.freeze({ storageFile, dataDirectory: path.dirname(storageFile) });
   holder[LOCATION_KEY] = location;
   logger.info("Studio's storage location is taken for this process", {
@@ -254,7 +258,11 @@ export function reservedStorageKey(): (key: string) => boolean {
   const temps = bootstraps.map((file) => foldPathKey(`${file}.`));
   const tmp = foldPathKey(".tmp");
   // The backups sit beside the store's configured name, so its directory's real path is the other spelling of them.
-  const stores = [storage, path.join(canonicalPath(location.dataDirectory), path.basename(storage))];
+  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+  const stores = [
+    storage,
+    path.join(/* turbopackIgnore: true */ canonicalPath(location.dataDirectory), path.basename(storage)),
+  ];
   const backups = stores.map((file) => foldPathKey(`${file}.${STORE_BACKUP_LABEL_PREFIX}`));
   return (key) =>
     files.has(key) ||

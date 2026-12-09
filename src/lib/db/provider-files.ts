@@ -134,7 +134,8 @@ export function admittedFile(engine: EngineRecord, connection: EngineConnection,
   const file = namedFile(engine, connection, form.provider);
   if (file === null || file === IN_MEMORY) return file;
   if (file.includes("\0")) throw new DatabaseConfigError(NUL_IN_DATABASE_PATH, form.provider);
-  const absolute = path.resolve(file);
+  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+  const absolute = path.resolve(/* turbopackIgnore: true */ file);
   const reserved = reservedOrUnchecked(absolute, form, "", "database-file");
   if (reserved !== null) throw new DatabaseConfigError(reserved, form.provider);
   return absolute;

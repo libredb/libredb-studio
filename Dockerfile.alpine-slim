@@ -44,10 +44,11 @@
 #      `images: { unoptimized: true }` in next.config.ts to make that loud.
 #
 # NOT on this list any more: the repo tree (-11 MB raw). Next's output file
-# tracing sweeps the repository root into `.next/standalone`, and this variant
-# was the first to run `scripts/lib/prune-standalone-payload.sh` over it. All
-# three files run it now, so `src/`, `scripts/`, the lockfile and the tooling
-# configs are out of every image rather than out of the smallest one - it was
+# tracing copies into `.next/standalone` the project files whose path matches a
+# file read of the server, and this variant was the first to run
+# `scripts/lib/prune-standalone-payload.sh` over it. All three files run it now,
+# so `src/`, `packages/` and the other entries it names are out of every image
+# rather than out of the smallest one - it was
 # never a size trade, it is issue #124 closing for the container channel.
 #
 # WHAT IT DOES NOT GIVE UP: every other engine, the agent,
@@ -255,6 +256,10 @@ ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
 # addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
 # in sync).
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
+# LICENSE and README.md, the MIT notice that travels with every copy, used to
+# arrive inside .next/standalone through file tracing and no longer do, so they
+# are copied by name (keep scripts/build-standalone-payload.sh in sync).
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
 
 # Group 0 with the owner's bits on the two paths the app writes at run time, so
 # an arbitrary UID whose only group is 0 can write them, which is how
