@@ -81,8 +81,8 @@ const ENGINE_UNSERVED_ADVICE =
 const UNBINDABLE_ADVICE =
   "A value marked unbindable belongs to a connection whose id or identity fields nest deeper than any connection does, so no sealed value can be bound to it: delete that connection and create it again.";
 
-const READ_BEFORE_INITIALIZE =
-  "Stored credentials were read before initialize: the store's envelope state is read there, so call initialize() first.";
+const USED_BEFORE_INITIALIZE =
+  "Stored credentials were read or written before initialize: the store's envelope state is read there, so call initialize() first.";
 
 /** An id as a report line names it: a string as it is, any other JSON value as its JSON text. */
 function idText(id: unknown): string {
@@ -205,9 +205,9 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
     });
   }
 
-  /** The state initialize read; a read of a credential before it is refused rather than guessed. */
+  /** The state initialize read; a read or a connection write before it is refused rather than guessed. */
   private envelopeState(): CredentialEnvelopeState {
-    if (this.state === null) throw new Error(READ_BEFORE_INITIALIZE);
+    if (this.state === null) throw new Error(USED_BEFORE_INITIALIZE);
     return this.state;
   }
 
@@ -272,15 +272,18 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
   /**
    * Every connection list is written here: sealed by `encryptConnections` against the list as stored, which the inner
    * store reads in the same transaction it writes in (`SealableStorageProvider.mergeOverStoredConnections`), so no
-   * write lands between that read and this one.
+   * write lands between that read and this one. The write opens a sealed value a client hands back as a read would,
+   * so it takes the envelope state initialize read, before the store operation starts: a write before initialize is
+   * refused as a read is.
    */
-  private writeConnections(
+  private async writeConnections(
     userId: string,
     others: Omit<Partial<StorageData>, "connections">,
     connections: DatabaseConnection[],
   ): Promise<void> {
+    const state = this.envelopeState();
     return this.inner.mergeOverStoredConnections(userId, others, (stored) =>
-      encryptConnections(userId, connections, storedFieldClasses, storedConnectionList(stored)),
+      encryptConnections(userId, connections, state, storedFieldClasses, storedConnectionList(stored)),
     );
   }
 

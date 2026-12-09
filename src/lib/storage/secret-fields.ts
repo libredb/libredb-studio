@@ -493,6 +493,18 @@ function pathTarget(path: string): { container?: "ssl" | "sshTunnel"; key: strin
 }
 
 /**
+ * The value `connection` holds at the secret path `path` (`password`, `ssl.clientKey`, `sshTunnel.passphrase`, a root
+ * key its engine declares), as `walkSecretFields` names it: undefined when the record holds no own key there, or when
+ * the path's container is not an object. The input is not changed.
+ */
+export function secretPathValue<T extends SecretFieldRecord>(connection: T, path: string): unknown {
+  const { container, key } = pathTarget(path);
+  const record = connection as unknown as Record<string, unknown>;
+  const holder = container ? record[container] : record;
+  return isPlainObject(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined;
+}
+
+/**
  * A copy of `connection` without the values at `paths`, each a path `nonTextSecretPaths` names. The input is not
  * changed.
  */

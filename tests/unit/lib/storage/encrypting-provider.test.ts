@@ -180,7 +180,7 @@ describe("a connection whose type names no provider", () => {
     const untyped: Record<string, unknown> = { ...connection, id: "n1" };
     delete untyped.type;
     const inner = stubProvider();
-    const provider = withCredentialEncryption(inner);
+    const provider = await ready(inner);
 
     await provider.setCollection("u", "connections", [unknown, untyped as unknown as DatabaseConnection]);
     const written = inner.writtenConnections[0] as unknown as Record<string, unknown>[];
@@ -288,6 +288,55 @@ describe("the classes of each connection's engine", () => {
       expect(store.row("u", "connections")).toBe(before);
       expect(store.row("u", "history")).toBeUndefined();
       expect(overStored).toHaveBeenCalledTimes(3);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("the write opens a held version 1 value only while the store accepts version 1", async () => {
+    const pkg = admittedFor(
+      "acme-storeclasses",
+      admittedManifest(
+        "acmestoreclasses",
+        withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }]),
+      ),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmestoreclasses", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+    ]);
+    const secret = randomUUID();
+    // A record as the release before envelope v2 stored it, read while its engine is away and written back once it
+    // is served.
+    const record = {
+      ...connection,
+      id: "d3",
+      type: "acmestoreclasses",
+      plannedRoute: `route-${randomUUID()}`,
+      password: sealVersionOne(secret),
+    };
+    const echo = async (marker: string | undefined) => {
+      forgetServerCatalog();
+      const store = new MemoryStorageProvider();
+      store.marker = marker;
+      store.putRow("u", "connections", JSON.stringify([record]));
+      const provider = await ready(store);
+      const stale = (await provider.getCollection("u", "connections")) ?? [];
+      installServerCatalog(composeServerCatalog([pkg], [], register));
+      const before = store.row("u", "connections");
+      await provider.setCollection("u", "connections", stale);
+      return { store, provider, before };
+    };
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      // Retired: the held value is not opened, and the row is written byte for byte.
+      const retired = await echo("v2");
+      expect(retired.store.row("u", "connections")).toBe(retired.before);
+
+      // Accepted: the held value is opened as a read opens it and sealed for the record as written.
+      const accepted = await echo(undefined);
+      const [stored] = JSON.parse(accepted.store.row("u", "connections") ?? "[]") as Record<string, string>[];
+      expect(stored?.password).toStartWith("v2:");
+      expect(((await accepted.provider.getCollection("u", "connections")) ?? [])[0]?.password).toBe(secret);
     } finally {
       warn.mockRestore();
     }
@@ -480,6 +529,19 @@ describe("the envelope state", () => {
     await expect(provider.getCollection("u", "connections")).rejects.toThrow("before initialize");
     await expect(provider.getAccount("ada@example.com")).rejects.toThrow("before initialize");
     await expect(provider.listAccounts()).rejects.toThrow("before initialize");
+  });
+
+  test("a connection list written before initialize is refused", async () => {
+    const inner = stubProvider();
+    const provider = withCredentialEncryption(inner);
+
+    await expect(provider.setCollection("u", "connections", [connection])).rejects.toThrow(
+      "Stored credentials were read or written before initialize",
+    );
+    await expect(provider.mergeData("u", { connections: [connection], history: [] })).rejects.toThrow(
+      "Stored credentials were read or written before initialize",
+    );
+    expect(inner.mergeOverStoredConnections).not.toHaveBeenCalled();
   });
 
   test("an initialize whose state read fails fails by name", async () => {

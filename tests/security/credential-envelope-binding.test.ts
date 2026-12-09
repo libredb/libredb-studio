@@ -11,6 +11,7 @@ import * as encryption from "@/lib/storage/encryption";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 import type { ServerStorageProvider } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { sealVersionOne } from "../helpers/storage-envelope-v1";
 
 /**
  * Property: a credential the server store seals opens only in the place it was sealed for: the row's owner, the
@@ -214,6 +215,37 @@ describe("a sealed credential opens only where it was stored", () => {
     expect("connectionString" in asList.list[0]).toBe(false);
     expect(JSON.stringify(asList.list)).not.toContain(unsealedValue);
     expect(asList.warnings).toEqual([expect.stringContaining("c1 connectionString (not-text)")]);
+  });
+
+  test("a version 1 envelope from another account's row sent as a password is refused and never opened", async () => {
+    const bobs = randomUUID();
+    editRow("bob", (list) => {
+      list[0].password = sealVersionOne(bobs);
+    });
+    editRow("alice", (list) => {
+      list.push({ ...record("c3"), password: sealVersionOne(randomUUID()) } as never);
+    });
+    const bobsValue = String(storedList("bob")[0].password);
+    const alicesValue = String(storedList("alice")[2].password);
+    const before = JSON.stringify(storedList("alice"));
+    const { list } = await read("alice");
+    /** Alice's list as read, with `password` at c3. */
+    const sending = (password: string) => {
+      const copy = structuredClone(list);
+      (copy.find((connection) => connection.id === "c3") as DatabaseConnection).password = password;
+      return copy;
+    };
+
+    // Bob's value at the same connection id and field, sent by alice.
+    await expect(provider.setCollection("alice", "connections", sending(bobsValue))).rejects.toThrow(
+      "connections[2] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection.",
+    );
+    expect(JSON.stringify(storedList("alice"))).toBe(before);
+
+    // Her own held value, written back, is kept.
+    await provider.setCollection("alice", "connections", sending(alicesValue));
+    expect(String(storedList("alice")[2].password)).toBe(alicesValue);
+    expect(JSON.stringify((await read("alice")).list)).not.toContain(bobs);
   });
 
   test("a value with one ciphertext bit flipped does not open", async () => {
