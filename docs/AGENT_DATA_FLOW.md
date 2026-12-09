@@ -105,6 +105,7 @@ Each row's bytes are counted by the provider and again by Studio (`holdReadOnlyR
 - Not into the server log: the SDK's default error handler, which would print the whole prompt, is replaced where Studio calls the SDK.
 - Not into the audit trail: an agent audit event carries the operation id, an `agent:<role>` actor, the outcome, a reason code, the elapsed time and a correlation id, and never the statement.
 - Not into the browser as provider text: a drive failure reaches the rail as a label, and the provider's message stays in the server log after the credential scrub above.
+  The one exception is a provider package's own sentence for a read-only profile it refused: the rail quotes it beside the label only where the engine's manifest grants its own words, and after the same scrub.
 
 ## The other AI surfaces
 

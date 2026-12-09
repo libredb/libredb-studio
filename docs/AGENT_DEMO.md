@@ -323,7 +323,7 @@ the best-written thing in the product:
 > `[ ]` **Also run the final answer in my editor**
 >
 > The run always produces its answer on its own read-only path, bounded to 200 rows and 10 seconds.
-> Tick this and it will also put that statement in your editor and run it there — on the connection
+> Tick this and it will also put that statement in your editor and run it there, on the connection
 > the run was opened on, at the editor's 500-row limit and with no time limit. It is the same
 > database-enforced read-only session either way, so writes and DDL are refused by the engine rather
 > than by reading the statement. Statements whose plan reads as expensive, or which the run measured
@@ -566,7 +566,8 @@ demonstrated on one connection. Demonstrating this one needs a **seed entry that
 superuser**, added on purpose. Add it before the demo if the room is a security audience; otherwise
 describe it and move on rather than improvising.
 
-*(The rail names the cause: the credential the run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so connect with a credential that holds only read privileges.)*
+*(The rail names the cause: the credential the run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.
+Where the engine's provider package states its own reason, the rail quotes that sentence under it, and the package's sentence names the repair; otherwise the rail adds: connect with a credential that holds only read privileges.)*
 
 ### 23. Every claim is checkable
 Open any report and look at a claim. Each one cites something **this run** produced, and the citation
