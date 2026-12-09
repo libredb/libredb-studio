@@ -196,7 +196,8 @@ describe("the SEED_CONFIG_PATH source", () => {
     const second = await load();
 
     expect(second.entries).not.toBe(first.entries);
-    expect(callsOf(info, LOADED)).toHaveLength(2);
+   expect(callsOf(info, LOADED)).toHaveLength(1);
+expect(callsOf(debug, LOADED)).toHaveLength(1);
   });
 
   it("reports an explicit path that does not exist as missing", async () => {
@@ -352,4 +353,79 @@ describe("the SEED_CONFIG_PATH source", () => {
       expect(callsOf(warn, NOT_FOUND)).toHaveLength(2);
     });
   });
+});
+describe("loaded info log deduplication", () => {
+  it("logs info once on unchanged repeated loads and debug thereafter", async () => {
+const tempDir = mkdtempSync("/tmp/seed-dedup-");
+try {
+const file = path.join(tempDir, "seed-connections.yaml");
+copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
+process.env.SEED_CONFIG_PATH = file;
+
+await load();
+await load();
+await load();
+
+expect(callsOf(info, LOADED)).toHaveLength(1);
+expect(callsOf(debug, LOADED)).toHaveLength(2);
+} finally {
+rmSync(tempDir, { recursive: true, force: true });
+}
+});
+
+it("logs info again when file content changes", async () => {
+const tempDir = mkdtempSync("/tmp/seed-dedup-");
+try {
+const file = path.join(tempDir, "seed-connections.yaml");
+writeFileSync(file, "connections: []\n");
+process.env.SEED_CONFIG_PATH = file;
+
+await load();
+expect(callsOf(info, LOADED)).toHaveLength(1);
+
+writeFileSync(file, "connections: []\n# updated\n");
+await load();
+expect(callsOf(info, LOADED)).toHaveLength(2);
+} finally {
+rmSync(tempDir, { recursive: true, force: true });
+}
+});
+
+it("logs info again after the file is removed and restored", async () => {
+const tempDir = mkdtempSync("/tmp/seed-dedup-");
+try {
+const file = path.join(tempDir, "seed-connections.yaml");
+copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
+process.env.SEED_CONFIG_PATH = file;
+
+await load();
+expect(callsOf(info, LOADED)).toHaveLength(1);
+
+unlinkSync(file);
+await load();
+
+copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
+await load();
+expect(callsOf(info, LOADED)).toHaveLength(2);
+} finally {
+rmSync(tempDir, { recursive: true, force: true });
+}
+});
+
+it("logs info again after resetFileSourceState", async () => {
+const tempDir = mkdtempSync("/tmp/seed-dedup-");
+try {
+const file = path.join(tempDir, "seed-connections.yaml");
+copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
+process.env.SEED_CONFIG_PATH = file;
+
+await load();
+resetFileSourceState();
+await load();
+
+expect(callsOf(info, LOADED)).toHaveLength(2);
+} finally {
+rmSync(tempDir, { recursive: true, force: true });
+}
+});
 });
