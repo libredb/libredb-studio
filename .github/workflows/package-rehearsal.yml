@@ -10,22 +10,35 @@ name: Package Rehearsal
 # packaging, to run those jobs first: the standalone build for both Linux
 # targets, the .deb and .rpm packages with their smoke and channel E2E, the
 # desktop AppImage and .deb built from the payload, the snap with its channel
-# E2E, the whole Windows zip job with its launcher smoke, and the SBOM.
+# E2E, the whole Windows zip job with its launcher smoke, and the SBOM. Its
+# chart job is helm-release.yml's lint-test job installing the image tag the
+# image_tag input names, where the release installs the chart's appVersion, so
+# a candidate image is installed under the chart before it is released.
 #
 # Each job is the release job of the same id, with the same steps, runner,
 # matrix and timeout, minus the release's gates, attestations, uploads to the
 # release, registry logins and publishes. The version the release jobs read
 # from the guard job comes from package.json here, through the version job.
 # Artifacts pass between the jobs with upload-artifact at one day of
-# retention. tests/unit/package-rehearsal-workflow.test.ts holds every job to
-# the release job's steps after a named filter, so a step added to the release
-# fails there until this workflow takes it or the filter names it.
+# retention, and each package job keeps its packages the same way, so they can
+# be downloaded from the run and installed by hand.
+# tests/unit/package-rehearsal-workflow.test.ts holds every job to the source
+# job's steps after a named filter, so a step added to the release fails there
+# until this workflow takes it or the filter names it.
 #
 # payload-rehearsal.yml stays the quick, artifact-free check of the payload on
 # all four build targets; this workflow needs no credential and reads no secret.
 
 on:
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: >-
+          The ghcr.io/libredb/libredb-studio tag the chart job installs: main
+          (the newest main commit's image), a version, or a sha-<short sha>
+          tag. Only letters, digits, underscores, periods and hyphens.
+        type: string
+        default: main
 
 permissions:
   contents: read
@@ -305,6 +318,16 @@ jobs:
           (cd pkgs && for f in *.deb *.rpm; do sha256sum "$f" > "$f.sha256"; done)
           ls -l pkgs
 
+      # Kept as soon as they are built, so a smoke or channel E2E that fails
+      # below still leaves the packages to download and inspect.
+      - name: Keep the .deb and .rpm for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages-${{ matrix.arch }}
+          path: pkgs/*
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Smoke test the .deb (native arch only)
         if: matrix.arch == 'amd64'
         env:
@@ -453,6 +476,16 @@ jobs:
             --payload "dist/libredb-studio-standalone-${VERSION}-linux-${ARCH}.tar.gz" \
             --smoke
 
+      - name: Keep the AppImage and GUI .deb for one day
+        # Both artifacts and their .sha256 sidecars: the script writes only
+        # those four files to dist-desktop/.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-appimage-${{ matrix.arch }}
+          path: dist-desktop/*
+          if-no-files-found: error
+          retention-days: 1
+
   snap:
     name: Build Snap (${{ matrix.arch }})
     # The release's snap job without its store availability check, its store
@@ -493,6 +526,16 @@ jobs:
       - name: Build the snap
         id: snapcraft
         uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+
+      # Kept as soon as it is built, so a version check or channel E2E that
+      # fails below still leaves the snap to download and inspect.
+      - name: Keep the snap for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snap-${{ matrix.arch }}
+          path: ${{ steps.snapcraft.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Verify snap version matches the release
         # snapcraft.yaml adopts its version from package.json; the built
@@ -650,6 +693,16 @@ jobs:
             fs.writeFileSync(file, JSON.stringify(doc, null, 2));
           ' "sbom/libredb-studio-${VERSION}.cdx.json" "$VERSION"
 
+      # Kept once it is named and versioned, so a verification that fails below
+      # still leaves the document to inspect.
+      - name: Keep the SBOM for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/libredb-studio-*.cdx.json
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Verify the SBOM describes something
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -674,3 +727,86 @@ jobs:
             if (licensed === 0) throw new Error("no licence data - were dependencies installed?");
             console.log("SBOM ok: " + components.length + " components, " + licensed + " with licences");
           ' "sbom/libredb-studio-${VERSION}.cdx.json"
+
+  chart:
+    # helm-release.yml's lint-test job, without the release's preflight gate:
+    # chart-testing lints the chart, then installs it twice on a kind cluster,
+    # once with the release's test secrets and once with default values. Both
+    # installs set image.tag to the image_tag input, where the release installs
+    # the image the chart's appVersion names, so the chart is installed with a
+    # candidate image before the release publishes it.
+    name: Install the chart with the image_tag image
+    runs-on: ubuntu-latest
+    # lint-test sets no timeout; two chart-testing installs on a fresh kind
+    # cluster, each waiting for the pod to be Ready, fit well inside this one.
+    timeout-minutes: 30
+    steps:
+      - name: Refuse an image_tag that is not an image tag
+        # The input is read from the environment, never pasted into a script,
+        # and refused here unless it has the form of an image tag, so no other
+        # step reads a value that could be shell syntax.
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "${IMAGE_TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            printf '::error::image_tag %q is not an image tag: one letter, digit or underscore, then up to 127 letters, digits, underscores, periods or hyphens\n' "${IMAGE_TAG}"
+            exit 1
+          fi
+          echo "Installing the chart with ghcr.io/libredb/libredb-studio:${IMAGE_TAG}"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
+
+      # helm3-pinned: our users install with Helm 3, and this job is
+      # helm-release.yml's lint-test job, whose two `ct install` runs are where
+      # a Helm 3 client installs the chart into a cluster. It installs the chart
+      # SOURCE directory with the chosen image, never the released .tgz. See
+      # tests/unit/helm-pin-matrix.test.ts. Do not "consistency fix" this.
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.16.0
+
+      - name: Add Bitnami repo
+        run: helm repo add bitnami https://charts.bitnami.com/bitnami
+
+      - name: Set up Python (for chart-testing)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+
+      - name: Run chart-testing lint
+        run: ct lint --target-branch ${{ github.event.repository.default_branch }} --charts charts/libredb-studio
+
+      - name: Create Kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+
+      - name: Run chart-testing install
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          ct install \
+            --target-branch ${{ github.event.repository.default_branch }} \
+            --charts charts/libredb-studio \
+            --helm-extra-set-args "\
+              --set secrets.jwtSecret=test-jwt-secret-minimum-32-characters-long \
+              --set secrets.adminPassword=TestAdmin123 \
+              --set secrets.userPassword=TestUser123 \
+              --set image.tag=${IMAGE_TAG}"
+
+      # Certified catalogs (Rancher partner-charts) require the chart to deploy
+      # with default values: zero-config bootstrap must bring the pod to Ready
+      # with no secrets set. The image tag is the one value this install sets.
+      - name: Run chart-testing install (default values, zero-config)
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          ct install \
+            --target-branch ${{ github.event.repository.default_branch }} \
+            --charts charts/libredb-studio \
+            --helm-extra-set-args "--set image.tag=${IMAGE_TAG}"

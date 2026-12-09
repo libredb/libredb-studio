@@ -1,6 +1,6 @@
 /**
- * Unit tests for the Helm CLI version matrix pinned across the five workflows
- * that run `azure/setup-helm` (eight sites in total).
+ * Unit tests for the Helm CLI version matrix pinned across the six workflows
+ * that run `azure/setup-helm` (nine sites in total).
  *
  * This exists because of #434. Its NOTES.txt assertions used
  * `helm install --dry-run=client`, which is green on Helm 4 (the maintainer's
@@ -12,7 +12,7 @@
  * from drifting away from what contributors run locally.
  *
  * The matrix is deliberately NOT uniform, and the asymmetry is the point:
- *   - Six sites run Helm 4, so the test suite, the lint job and every
+ *   - Seven sites run Helm 4, so the test suite, the lint job and every
  *     byte-producing release step use the client the project develops against.
  *   - `helm-release.yml` -> lint-test stays on Helm 3.16, because its two
  *     `ct install` runs are the only place in this repo where a Helm 3 client
@@ -22,6 +22,9 @@
  *     curls the index and compares sha256. Raising that one pin would leave the
  *     project publishing for Helm 3 users while only ever install-testing as
  *     Helm 4.
+ *   - `package-rehearsal.yml` -> chart is that job's copy, run on dispatch with
+ *     the image tag its input names (tests/unit/package-rehearsal-workflow.test.ts
+ *     holds it to lint-test's steps), so it stays on Helm 3.16 with it.
  *
  * Be precise about what that job proves, because the marker comment at the site
  * is the thing a future maintainer reads: `ct install` installs the chart SOURCE
@@ -79,6 +82,8 @@ const EXPECTED_PINS: Record<string, string> = {
   "npm-publish.yml:validate": HELM_4,
   // THE DELIBERATE ODD ONE OUT. Do not "fix" this. See the header.
   "helm-release.yml:lint-test": HELM_3,
+  // lint-test's copy in the package rehearsal, installing a chosen image tag. Same pin, same reason.
+  "package-rehearsal.yml:chart": HELM_3,
   // helm dependency build + helm package + helm repo index --merge.
   "helm-release.yml:release-github-pages": HELM_4,
   // helm registry login + helm package + helm push to oci://ghcr.io/libredb/charts.
@@ -87,8 +92,8 @@ const EXPECTED_PINS: Record<string, string> = {
   "operator-release.yml:build-and-push": HELM_4,
 };
 
-/** The site whose Helm 3 pin is load-bearing evidence, not an oversight. */
-const HELM3_PINNED_SITE = "helm-release.yml:lint-test";
+/** The sites whose Helm 3 pin is load-bearing evidence, not an oversight: lint-test and its rehearsal copy. */
+const HELM3_PINNED_SITES = ["helm-release.yml:lint-test", "package-rehearsal.yml:chart"];
 
 /** The jobs that run the helm-touching test suite; #434 was their drift. */
 const SUITE_SITES = ["ci.yml:test-shard", "ci.yml:test-cross-platform", "npm-publish.yml:validate"];
@@ -236,9 +241,9 @@ describe("jobCommandLines", () => {
   });
 });
 
-describe("the eight setup-helm sites", () => {
-  test("there are exactly eight, and every one is classified", () => {
-    expect(ALL_PINS).toHaveLength(8);
+describe("the nine setup-helm sites", () => {
+  test("there are exactly nine, and every one is classified", () => {
+    expect(ALL_PINS).toHaveLength(9);
     expect([...BY_SITE.keys()].sort()).toEqual(Object.keys(EXPECTED_PINS).sort());
   });
 
@@ -311,25 +316,28 @@ describe("#434 regression: the suite-running jobs cannot drift apart", () => {
   });
 });
 
-describe("the Helm 3 site is pinned on purpose and says so", () => {
-  test("helm-release.yml lint-test stays on Helm 3.16", () => {
-    // Its two `ct install` runs are the only cluster install in the repo, and
-    // Helm 3 is what users run. Do not unify this with the other six.
-    expect(BY_SITE.get(HELM3_PINNED_SITE)?.version).toBe(HELM_3);
+describe("the Helm 3 sites are pinned on purpose and say so", () => {
+  test.each(HELM3_PINNED_SITES)("%s stays on Helm 3.16", (site) => {
+    // Their two `ct install` runs are the only Helm 3 cluster installs in the repo,
+    // and Helm 3 is what users run. Do not unify these with the other seven.
+    expect(BY_SITE.get(site)?.version).toBe(HELM_3);
   });
 
-  test("a marker comment above the step explains why, so deleting the reason is a red build", () => {
-    const comments = (BY_SITE.get(HELM3_PINNED_SITE)?.comments ?? []).join(" ");
-    expect(comments).toMatch(/#\s*helm3-pinned:/);
-    expect(comments).toContain("Helm 3");
-    expect(comments).toContain("install");
-  });
+  test.each(HELM3_PINNED_SITES)(
+    "%s has a marker comment above the step that explains why, so deleting the reason is a red build",
+    (site) => {
+      const comments = (BY_SITE.get(site)?.comments ?? []).join(" ");
+      expect(comments).toMatch(/#\s*helm3-pinned:/);
+      expect(comments).toContain("Helm 3");
+      expect(comments).toContain("install");
+    },
+  );
 });
 
 describe("Helm-4-only flags stay out of the Helm 3 job", () => {
-  test("the Helm 3 job's `helm repo add bitnami` carries no --timeout", () => {
+  test.each(HELM3_PINNED_SITES)("the Helm 3 job %s's `helm repo add bitnami` carries no --timeout", (site) => {
     // `--timeout` does not exist on `helm repo add` in 3.16; it would hard-fail.
-    const pin = BY_SITE.get(HELM3_PINNED_SITE);
+    const pin = BY_SITE.get(site);
     const runs = jobCommandLines(readWorkflow(pin?.file ?? ""), pin?.job ?? "").filter((line) =>
       line.includes("helm repo add bitnami"),
     );
@@ -341,7 +349,7 @@ describe("Helm-4-only flags stay out of the Helm 3 job", () => {
     // Helm 4 imposes a 2m0s deadline on the index download; bitnami's index is
     // big enough that this has already been reproduced as a hard failure.
     for (const pin of ALL_PINS) {
-      if (pin.site === HELM3_PINNED_SITE) continue;
+      if (HELM3_PINNED_SITES.includes(pin.site)) continue;
       const runs = jobCommandLines(readWorkflow(pin.file), pin.job).filter((line) =>
         line.includes("helm repo add bitnami"),
       );

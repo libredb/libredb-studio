@@ -155,8 +155,8 @@ conclusion:
 gh run view <docker-run-id> --json jobs --jq '.jobs[] | "\(.name)\t\(.conclusion)"'
 ```
 
-`helm repo add bitnami` (eight workflow sites: `ci.yml` x3, `helm-release.yml` x3, `npm-publish.yml`,
-`operator-release.yml`) fetches a 27 MB index with no retry and flakes with
+`helm repo add bitnami` (nine workflow sites: `ci.yml` x3, `helm-release.yml` x3, `npm-publish.yml`,
+`operator-release.yml`, `package-rehearsal.yml`) fetches a 27 MB index with no retry and flakes with
 `connection reset by peer`. Verify the repo really is reachable, then re-run only the failed job:
 
 ```bash
@@ -164,9 +164,10 @@ curl -sSL -o /dev/null -w '%{http_code}\n' https://charts.bitnami.com/bitnami/in
 gh run rerun <run-id> --failed
 ```
 
-Those eight sites do **not** all pin the same Helm CLI. Seven run Helm 4.1.3; `helm-release.yml`'s
-`lint-test` job stays on Helm 3.16 on purpose, because its two `ct install` runs are the only place
-the chart is installed into a cluster and our users install with Helm 3. The split is enforced by
+Those nine sites do **not** all pin the same Helm CLI. Seven run Helm 4.1.3; `helm-release.yml`'s
+`lint-test` job stays on Helm 3.16 on purpose, because its two `ct install` runs are where a Helm 3
+client installs the chart into a cluster and our users install with Helm 3, and `package-rehearsal.yml`'s
+`chart` job, its copy installing a chosen image tag, stays with it. The split is enforced by
 `tests/unit/helm-pin-matrix.test.ts` in the required test lane - do not unify the odd one out.
 
 ## Phase 3 - Draft release with hand-written notes
