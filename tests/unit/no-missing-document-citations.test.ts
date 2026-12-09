@@ -37,6 +37,8 @@ const PLANTED: Readonly<Record<string, string>> = {
     "the matchers' own fixture test plants every form this guard refuses, in strings the guard would read",
   "tests/unit/bind-then-close-matcher.test.ts":
     "plants a Markdown path among the paths its matcher leaves out of scope",
+  "tests/unit/caprover-fork-workflow.test.ts":
+    "plants the one-click catalog's v4 README in a scratch catalog the staging script must leave alone",
   "tests/unit/claude-plugin-mirror-workflow.test.ts":
     "plants a second plugin's README in a scratch repository the mirror workflow must leave out",
   "tests/unit/core-engine-prose.test.ts":
