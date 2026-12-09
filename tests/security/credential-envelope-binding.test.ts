@@ -17,7 +17,7 @@ import type { ServerStorageProvider } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../helpers/memory-storage-provider";
 import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../helpers/package-catalog";
-import { sealVersionOne } from "../helpers/storage-envelope-v1";
+import { sealVersionOne, sealVersionOneSpelled } from "../helpers/storage-envelope-v1";
 
 /**
  * Property: a credential the server store seals opens only in the place it was sealed for: the row's owner, the
@@ -502,6 +502,28 @@ describe("version 1 is never retired over a credential the re-seal did not seal"
         return {
           record: { ...base(), password: sealVersionOne(password), plannedPort: 7001 },
           credentials: { password },
+        };
+      },
+    },
+    {
+      name: "a version 1 core secret with base64 padding",
+      refused: true,
+      stored: async () => {
+        const password = randomUUID();
+        return {
+          record: { ...base(), password: sealVersionOneSpelled(password, "padded"), plannedPort: 7001 },
+          credentials: { password },
+        };
+      },
+    },
+    {
+      name: "a version 1 value in the field its package declares secret, in the standard base64 alphabet",
+      refused: true,
+      stored: async () => {
+        const tenantToken = randomUUID();
+        return {
+          record: { ...base(), tenantToken: sealVersionOneSpelled(tenantToken, "standard-alphabet") },
+          credentials: { tenantToken },
         };
       },
     },

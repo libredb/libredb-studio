@@ -27,7 +27,7 @@ import { identityFields, secretFieldValues, storedRecordClasses } from "@/lib/st
 import { ConnectionWriteRefused } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../../helpers/package-catalog";
-import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
+import { sealVersionOne, sealVersionOneSpelled } from "../../../helpers/storage-envelope-v1";
 
 const OWNER = "alice";
 const bindingOf = (owner: string, connection: DatabaseConnection, path: string) =>
@@ -867,6 +867,25 @@ describe("resealConnections over a record whose engine is not served", () => {
       "plannedClaim",
     ]);
     expect(result.connections[0]).toEqual(stored);
+  });
+
+  test("names a version 1 envelope in any spelling openSecret opens as version 1, padded or in the standard alphabet", () => {
+    const stored = {
+      ...base,
+      id: "x4",
+      password: sealVersionOneSpelled(randomUUID(), "padded"),
+      privateKey: sealVersionOneSpelled(randomUUID(), "standard-alphabet"),
+      tenantToken: sealVersionOneSpelled(randomUUID(), "padded"),
+    } as unknown as DatabaseConnection;
+
+    expect(resealConnections(OWNER, [stored], storedFieldClasses).unserved).toEqual(
+      ["password", "privateKey", "tenantToken"].map((path) => ({
+        id: "x4",
+        type: "acmeunserved",
+        path,
+        shape: "version-1",
+      })),
+    );
   });
 
   test("a record of an unserved type that holds only core fields is re-sealed as before", () => {
