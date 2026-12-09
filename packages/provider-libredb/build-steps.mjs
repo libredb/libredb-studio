@@ -84,7 +84,7 @@ export function refuseDependencies(metafile, workingDir = here) {
   const carried = new Set(
     inputs.map(packageOf).filter((name) => name !== undefined && name !== "@libredb/provider-sdk"),
   );
-  const extra = [...carried].filter((name) => name !== DRIVER_PACKAGE).sort();
+  const extra = [...carried].filter((name) => name !== DRIVER_PACKAGE).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (extra.length > 0 || !carried.has(DRIVER_PACKAGE)) {
     const parts = [
       ...(extra.length > 0 ? [`would carry ${extra.join(", ")}, outside the driver`] : []),

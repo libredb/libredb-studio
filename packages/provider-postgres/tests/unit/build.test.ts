@@ -299,6 +299,16 @@ describe("the build's checks", () => {
     );
   });
 
+  test("the packages outside the reviewed set are named in UTF-16 code unit order, whatever order the bundle holds them in", () => {
+    // Held out of order. Code unit order puts "@" and capitals before lower case and "\u00e9" after "z", where a
+    // locale-aware order would not.
+    const inputs = { ...plantedMetafile().inputs };
+    for (const name of ["zod", "\u00e9lan", "JSONStream", "@scope/kit"]) inputs[packageInput(name)] = {};
+    expect(() => refuseDependencies({ inputs })).toThrow(
+      "The bundle would carry @scope/kit, JSONStream, zod, \u00e9lan, outside",
+    );
+  });
+
   test("a bundle without pg 8.23.1 exactly, or with two copies of it, fails the build", () => {
     // The real package.json of pg, read from the repository's node_modules beside the package.
     expect(() => requireDriverVersion(plantedMetafile())).not.toThrow();

@@ -162,7 +162,7 @@ export function requireDriverChunks(metafile, entryOutput, workingDir = here) {
           .map(packageOf)
           .filter((name) => DRIVER_PACKAGES.includes(name)),
       ),
-    ].sort();
+    ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     if (held.length > 0 && (statics.has(output) || !lazy.has(output))) {
       const reach = statics.has(output) ? "reaches by a static import" : "does not reach";
       throw new Error(
@@ -198,7 +198,9 @@ export function refuseDependencies(metafile) {
       .map(packageOf)
       .filter((name) => name !== undefined && name !== "@libredb/provider-sdk"),
   );
-  const extra = [...carried].filter((name) => !DRIVER_PACKAGES.includes(name)).sort();
+  const extra = [...carried]
+    .filter((name) => !DRIVER_PACKAGES.includes(name))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const gone = DRIVER_PACKAGES.filter((name) => !carried.has(name));
   if (extra.length > 0 || gone.length > 0) {
     const parts = [

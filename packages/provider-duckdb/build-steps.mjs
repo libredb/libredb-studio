@@ -87,7 +87,7 @@ export function installedBindingsPackages(packageDir = here) {
   const owner = JSON.parse(readFileSync(path.join(bindings, "package.json"), "utf8"));
   const resolve = createRequire(path.join(bindings, "package.json")).resolve;
   const installed = [];
-  for (const name of Object.keys(owner.optionalDependencies ?? {}).sort()) {
+  for (const name of Object.keys(owner.optionalDependencies ?? {}).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     let manifestFile;
     try {
       manifestFile = resolve(`${name}/package.json`);

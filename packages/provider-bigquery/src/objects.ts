@@ -248,7 +248,7 @@ export class BigQueryCatalog {
     const datasets = await this.transport.listDatasets(deadline(CATALOG_TIMEOUT_MS));
     return datasets
       .map((d) => d.id)
-      .sort()
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((id) => ({ path: [id], name: id, level: 0, isSessionDefault: id === this.defaultDataset }));
   }
 

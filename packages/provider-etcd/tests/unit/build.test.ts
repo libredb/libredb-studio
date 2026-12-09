@@ -186,6 +186,16 @@ describe("the build's checks", () => {
     ).toThrow("The bundle would no longer carry long.");
   });
 
+  test("the packages outside the reviewed set are named in UTF-16 code unit order, whatever order the bundle holds them in", () => {
+    // Held out of order. Code unit order puts "@" and capitals before lower case and "\u00e9" after "z", where a
+    // locale-aware order would not.
+    const inputs = { ...planted().inputs };
+    for (const name of ["zod", "\u00e9lan", "JSONStream", "@scope/kit"]) inputs[packageInput(name)] = {};
+    expect(() => refuseDependencies({ inputs })).toThrow(
+      "The bundle would carry @scope/kit, JSONStream, zod, \u00e9lan, outside",
+    );
+  });
+
   test("a bundle without the RPC allowlist or the write policy fails the build, naming the module", () => {
     expect(() => requireGateModules(planted())).not.toThrow();
     // The wire chunk holds src/grpc-client.ts in the planted build, so an entry without the policy misses only it.
