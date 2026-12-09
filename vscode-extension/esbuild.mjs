@@ -1,7 +1,9 @@
 // The extension's single build entry (part 5, "Builds"): the engine logos, the Marketplace icon, the LICENSE copy, the bundled providers directory
 // dist/providers (scripts/bundled-providers.mjs, once per build, in watch mode too), the host, child and webview bundles,
 // their metafile checks, the webview stylesheet through the Tailwind CLI, and THIRD_PARTY_NOTICES.txt. Production is the default; --watch builds unminified.
-// --e2e-tests bundles the e2e leg's test files into out/ and builds nothing else: the leg runs against the dist/ that ships.
+// --e2e-tests bundles the e2e leg's test files and the upgrade leg's driver (test/upgrade/driver.ts, which
+// scripts/upgrade-check.mjs copies into an installed extension's folder) into out/ and builds nothing else: both legs
+// run against the dist/ that ships.
 
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -142,12 +144,17 @@ async function writeEngineIcons() {
 }
 
 if (e2eTests) {
-  for (const leg of ["e2e", "e2e-workspace", "e2e-coexistence"]) {
+  for (const leg of ["e2e", "e2e-workspace", "e2e-coexistence", "upgrade"]) {
     rmSync(join(root, "out", "test", leg), { recursive: true, force: true });
   }
   await esbuild.build({
     absWorkingDir: root,
-    entryPoints: ["test/e2e/**/*.test.ts", "test/e2e-workspace/**/*.test.ts", "test/e2e-coexistence/**/*.test.ts"],
+    entryPoints: [
+      "test/e2e/**/*.test.ts",
+      "test/e2e-workspace/**/*.test.ts",
+      "test/e2e-coexistence/**/*.test.ts",
+      "test/upgrade/driver.ts",
+    ],
     outbase: ".",
     outdir: "out",
     bundle: true,

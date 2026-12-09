@@ -1,0 +1,328 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  admissionFailures,
+  candidatePackArgs,
+  candidateVerdicts,
+  candidateVersion,
+  controlVerdicts,
+  ignoredEntries,
+  inheritedVariableVerdicts,
+  marketplaceVsixUrl,
+  newestRelease,
+  nextReleaseVersion,
+  profileArgs,
+  readyProviders,
+  refuseUnlessPublished,
+  startToReadyMs,
+  unchangedFilesVerdict,
+  upgradeFromRefusal,
+} from "../../../scripts/upgrade-check.mjs";
+import upgradeFrom from "../../upgrade-from.json";
+
+const READY =
+  "The LibreDB backend is ready: Node 22.22.1, Electron 39.8.0, modules 140, linux/x64; enabled providers: alpha, beta, gamma.";
+const STARTING =
+  "Starting the LibreDB backend (generation 1) from /opt/code/code; ELECTRON_RUN_AS_NODE in the host: unset.";
+const BAD_PORT = "The connection Bad port has a port that is not a whole number from 1 to 65535.";
+
+/** A candidate phase's record on which every oracle passes. */
+function passingRecord() {
+  return {
+    phase: "candidate",
+    log: [
+      { at: 1000, line: "LibreDB activated." },
+      { at: 1200, line: STARTING },
+      { at: 2400, line: READY },
+      { at: 2500, line: `Ignoring the libredb.connections entry bad-port: ${BAD_PORT}` },
+    ],
+    walks: [{ type: "gamma", name: "Gamma", enginePick: ["gamma", "alpha", "beta"], dialogs: [] }],
+    root: [
+      { id: "c/one", connectionId: "one", label: "One", contextValue: "libredb;node=connection" },
+      { id: "i/1", connectionId: "bad-port", label: "Bad port", contextValue: "libredb;node=invalid" },
+    ],
+    opens: [{ connectionId: "one", boxes: 0, children: [{ kind: "container", label: "main" }] }],
+    selectRows: { rows: 25, hasMore: true },
+    boundDocuments: ["untitled:Untitled-1"],
+    commands: ["libredb.addConnection", "libredb.refresh"],
+    backendChildren: 1,
+    headers: { "search-key": ["ApiKey a2V5"] },
+  };
+}
+
+const expectations = {
+  entries: [
+    { id: "one", name: "One" },
+    { id: "bad-port", name: "Bad port" },
+  ],
+  invalid: { "bad-port": BAD_PORT },
+  rowLimit: 25,
+  commands: ["libredb.addConnection", "libredb.refresh"],
+  headers: { "search-key": ["ApiKey a2V5"] },
+  startBudgetMs: 5000,
+  pickerEngines: undefined as readonly string[] | undefined,
+};
+
+/** The oracles that failed, by name. */
+const failed = (verdicts: { oracle: string; pass: boolean }[]) =>
+  verdicts.filter((verdict) => !verdict.pass).map((verdict) => verdict.oracle);
+
+describe("upgrade-check", () => {
+  describe("the version the candidate is packed at", () => {
+    it("is the next even minor above the published release, since an odd minor is a pre-release", () => {
+      assert.equal(nextReleaseVersion("0.4.1"), "0.6.0");
+      assert.equal(nextReleaseVersion("0.6.0"), "0.8.0");
+      assert.equal(nextReleaseVersion("0.5.2"), "0.6.0");
+      assert.equal(nextReleaseVersion("1.10.3"), "1.12.0");
+    });
+
+    it("refuses a version that is not major.minor.patch", () => {
+      assert.throws(() => nextReleaseVersion("0.4"), /The version "0.4" is not major.minor.patch./);
+    });
+
+    it("is the manifest's own once a version step put it above the published one, else the next release", () => {
+      assert.equal(candidateVersion("0.6.0", "0.4.1"), "0.6.0");
+      assert.equal(candidateVersion("0.4.10", "0.4.9"), "0.4.10");
+      assert.equal(candidateVersion("0.4.1", "0.4.1"), "0.6.0");
+      assert.equal(candidateVersion("0.4.0", "0.4.1"), "0.6.0");
+    });
+
+    it("packs with vsce at that version without touching package.json or git, into the scratch path", () => {
+      assert.deepEqual(candidatePackArgs("0.6.0", "/scratch/libredb-studio-0.6.0.vsix"), [
+        "package",
+        "0.6.0",
+        "--no-update-package-json",
+        "--no-git-tag-version",
+        "--no-dependencies",
+        "--out",
+        "/scratch/libredb-studio-0.6.0.vsix",
+      ]);
+      assert.deepEqual(candidatePackArgs("0.7.0", "/s/x.vsix").at(-1), "--pre-release");
+    });
+  });
+
+  describe("the profile every VS Code start uses", () => {
+    it("names the scratch user data and extensions directories and the basic password store", () => {
+      assert.deepEqual(profileArgs({ userData: "/s/user-data", extensions: "/s/extensions" }), [
+        "--user-data-dir=/s/user-data",
+        "--extensions-dir=/s/extensions",
+        "--password-store=basic",
+      ]);
+    });
+  });
+
+  describe("the published VSIX", () => {
+    const bytes = new TextEncoder().encode("a published package");
+    const named = { ...upgradeFrom, sha256: createHash("sha256").update(bytes).digest("hex") };
+
+    it("names a released version, its SHA-256 and where it came from", () => {
+      assert.match(upgradeFrom.version, /^\d+\.\d+\.\d+$/);
+      assert.match(upgradeFrom.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(upgradeFrom.source.length > 0);
+    });
+
+    it("is downloaded from the Marketplace's package URL of that version", () => {
+      assert.equal(
+        marketplaceVsixUrl("libredb.libredb-studio", "0.4.1"),
+        "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/libredb/vsextensions/libredb-studio/0.4.1/vspackage",
+      );
+    });
+
+    it("passes a file whose SHA-256 is the one upgrade-from.json names", () => {
+      assert.equal(refuseUnlessPublished(bytes, named, "the Marketplace"), bytes);
+    });
+
+    it("refuses any other file by its SHA-256", () => {
+      const other = new TextEncoder().encode("another package");
+      const actual = createHash("sha256").update(other).digest("hex");
+      assert.throws(
+        () => refuseUnlessPublished(other, named, "the Marketplace"),
+        new Error(
+          `The VSIX from the Marketplace has SHA-256 ${actual}, not ${named.sha256}, which test/upgrade-from.json names for ${named.version}; it is refused.`,
+        ),
+      );
+    });
+  });
+
+  describe("the Marketplace's newest release", () => {
+    const property = (key: string, value: string) => ({ key, value });
+    const answer = (versions: unknown[]) => ({ results: [{ extensions: [{ versions }] }] });
+
+    it("is the highest version not marked pre-release", () => {
+      const versions = [
+        { version: "0.5.0", properties: [property("Microsoft.VisualStudio.Code.PreRelease", "true")] },
+        { version: "0.4.1", properties: [property("Microsoft.VisualStudio.Code.Engine", "^1.123.0")] },
+        { version: "0.10.0", properties: [] },
+        { version: "0.1.1", properties: [property("Microsoft.VisualStudio.Code.PreRelease", "true")] },
+      ];
+      assert.equal(newestRelease(answer(versions)), "0.10.0");
+    });
+
+    it("refuses an answer that lists no release", () => {
+      assert.throws(
+        () => newestRelease(answer([])),
+        /The Marketplace lists no release of the extension; its answer was /,
+      );
+      assert.throws(() => newestRelease({ results: [] }), /The Marketplace lists no release of the extension/);
+    });
+
+    it("must be the version upgrade-from.json names, so a forgotten move fails the daily run", () => {
+      assert.equal(upgradeFromRefusal({ version: "0.4.1" }, "0.4.1"), undefined);
+      assert.equal(
+        upgradeFromRefusal({ version: "0.4.1" }, "0.6.0"),
+        "The Marketplace's newest release is 0.6.0, and test/upgrade-from.json names 0.4.1: move it to 0.6.0 and that VSIX's SHA-256.",
+      );
+    });
+  });
+
+  describe("the log oracles", () => {
+    const lines = passingRecord().log.map((entry) => entry.line);
+
+    it("read the providers the last ready line names", () => {
+      assert.deepEqual(readyProviders(lines), ["alpha", "beta", "gamma"]);
+      assert.equal(readyProviders(["LibreDB activated."]), undefined);
+    });
+
+    it("measure the interval from the first start to the ready line after it", () => {
+      assert.equal(startToReadyMs(passingRecord().log), 1200);
+      assert.equal(startToReadyMs([{ at: 1, line: STARTING }]), undefined);
+    });
+
+    it("read each ignored entry's id and reason", () => {
+      assert.deepEqual(ignoredEntries(lines), { "bad-port": BAD_PORT });
+    });
+
+    it("find the child's admission failure among the lines it wrote to stderr", () => {
+      assert.deepEqual(admissionFailures(lines), []);
+      const failure = "The LibreDB backend could not admit its bundled provider packages: the lock does not match";
+      assert.deepEqual(admissionFailures([...lines, failure]), [failure]);
+    });
+  });
+
+  describe("the candidate's verdicts", () => {
+    it("pass a record on which every stored item reads as 0.4.1 left it", () => {
+      const verdicts = candidateVerdicts(passingRecord(), expectations);
+      assert.deepEqual(failed(verdicts), [], JSON.stringify(verdicts, null, 2));
+    });
+
+    it("fail every entry lists when a seeded entry is missing or renamed", () => {
+      const record = passingRecord();
+      record.root = [{ id: "c/one", connectionId: "one", label: "One (2)", contextValue: "libredb;node=connection" }];
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["every entry lists"]);
+    });
+
+    it("fail the ignored entries when one more entry is ignored than the hand-written invalid ones", () => {
+      const record = passingRecord();
+      record.log.push({
+        at: 2600,
+        line: "Ignoring the libredb.connections entry one: The connection One has no type.",
+      });
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), [
+        "only the hand-written invalid entries are ignored",
+      ]);
+    });
+
+    it("fail the secrets when an open asked for one, and the headers when the listener saw another", () => {
+      const record = passingRecord();
+      record.opens[0].boxes = 1;
+      record.headers = { "search-key": ["Basic dXNlcjo="] };
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), [
+        "every secret is read, not asked",
+        "the listeners see the headers 0.4.1 sent",
+      ]);
+    });
+
+    it("fail the SQLite open on a page that is not the seeded row limit with more to load", () => {
+      const record = passingRecord();
+      record.selectRows = { rows: 60, hasMore: false };
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the SQLite seed opens"]);
+    });
+
+    it("fail the view state on its refusal line, and the commands on a missing command or binding", () => {
+      const record = passingRecord();
+      record.log.push({ at: 2700, line: "Ignored the saved view state: v is 3" });
+      record.commands = ["libredb.addConnection"];
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), [
+        "the view state is kept",
+        "the commands and keys are there",
+      ]);
+    });
+
+    it("fail the packed VSIX when the ready line and the picker disagree, or the child could not admit its packages", () => {
+      const record = passingRecord();
+      record.walks[0].enginePick = ["alpha", "beta"];
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the packed VSIX serves its packages"]);
+      const refused = passingRecord();
+      refused.log.push({ at: 2800, line: "The LibreDB backend could not admit its bundled provider packages:" });
+      assert.deepEqual(failed(candidateVerdicts(refused, expectations)), ["the packed VSIX serves its packages"]);
+    });
+
+    it("compare a second start's ready line with the picker the first start recorded", () => {
+      const again = { ...passingRecord(), walks: [] };
+      assert.deepEqual(failed(candidateVerdicts(again, { ...expectations, pickerEngines: ["alpha", "beta"] })), [
+        "the packed VSIX serves its packages",
+      ]);
+      assert.deepEqual(
+        failed(candidateVerdicts(again, { ...expectations, pickerEngines: ["gamma", "beta", "alpha"] })),
+        [],
+      );
+    });
+
+    it("fail the start budget when the backend took longer than it", () => {
+      const record = passingRecord();
+      record.log[2].at = 6300;
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the backend starts within the budget"]);
+    });
+  });
+
+  describe("the control phase", () => {
+    it("passes when 0.4.1 opens its own connections again with no box and the same headers", () => {
+      const control = { opens: [{ connectionId: "one", boxes: 0, children: [] }], headers: expectations.headers };
+      assert.deepEqual(failed(controlVerdicts(control, expectations.headers)), []);
+    });
+
+    it("fails on a box or another header, which is the profile's fault and stops the run", () => {
+      const control = { opens: [{ connectionId: "one", boxes: 2, children: [] }], headers: { "search-key": [] } };
+      assert.deepEqual(failed(controlVerdicts(control, expectations.headers)), [
+        "0.4.1 reads its own secrets again",
+        "0.4.1 sends its own headers again",
+      ]);
+    });
+  });
+
+  describe("the start with LIBREDB_BUNDLED_PROVIDERS_DIR inherited", () => {
+    const refusal =
+      "The LibreDB backend cannot start: LIBREDB_BUNDLED_PROVIDERS_DIR is set in VS Code's environment, and the extension sets it for its backend to the providers directory it ships; unset it and restart VS Code.";
+
+    it("passes when the log and the opened node carry the refusal and no child runs", () => {
+      const record = {
+        log: [{ at: 1, line: refusal }],
+        opens: [{ connectionId: "one", boxes: 0, children: [{ kind: "error", label: refusal, message: refusal }] }],
+        backendChildren: 0,
+      };
+      assert.deepEqual(failed(inheritedVariableVerdicts(record)), []);
+    });
+
+    it("fails when a child runs or the node does not say why", () => {
+      const record = {
+        log: [{ at: 1, line: refusal }],
+        opens: [{ connectionId: "one", boxes: 0, children: [{ kind: "container", label: "main" }] }],
+        backendChildren: 1,
+      };
+      assert.deepEqual(failed(inheritedVariableVerdicts(record)), [
+        "the opened node names the variable",
+        "no backend child runs",
+      ]);
+    });
+  });
+
+  describe("nothing is rewritten", () => {
+    it("passes when every file keeps the SHA-256 captured before the update, and names each that changed", () => {
+      const before = { "settings.json": "aa", "keybindings.json": "bb" };
+      assert.equal(unchangedFilesVerdict(before, { ...before }).pass, true);
+      const verdict = unchangedFilesVerdict(before, { "settings.json": "cc", "keybindings.json": "bb" });
+      assert.equal(verdict.pass, false);
+      assert.equal(verdict.detail, "settings.json changed: aa before the update, cc now");
+    });
+  });
+});
