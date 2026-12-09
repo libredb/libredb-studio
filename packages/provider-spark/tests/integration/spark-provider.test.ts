@@ -468,6 +468,8 @@ for (const version of ["4.2.0", "4.1.3"] as const) {
       const before = transport.served.length;
       const unloaded = await failureOf(containersOf(provider, handle, ["studio_unloaded"]));
       expect(unloaded.message).toContain(UNLOADED_CATALOG_TEXT);
+      // The kind Studio reads to cost the one catalog, and not the whole inventory, in a grounding walk.
+      expect(unloaded.kind).toBe("query");
       expect(transport.served.slice(before)).toStrictEqual([
         "connect-current-namespace",
         "show-namespaces-unloaded",

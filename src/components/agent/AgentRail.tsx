@@ -1972,7 +1972,9 @@ export const AgentRail = React.memo(function AgentRail({
     The run's scaffolding, folded away (item 7 of the redesign).
 
     Three entries of every run say only that it began: the header, the drive starting and
-    the schema capture that grounded it. On a plan run that is three of five lines, and
+    the schema capture that grounded it, unless that capture left a part of the inventory
+    unread, which the run's reader needs before the answer (#3377). On a plan run that is
+    three of five lines, and
     the two that matter — the statement and what the model said about it — start below
     the fold. They are collapsed into one dim summary that expands, and they are still
     rendered in full inside it: nothing is dropped, and the objective quoted under the

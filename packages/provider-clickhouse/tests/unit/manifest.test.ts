@@ -238,6 +238,15 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(false);
   });
 
+  test("the dictionary kind states that its count is its listing", () => {
+    // The count and the listing of dictionaries read the one catalog, system.dictionaries, so a refused count is a
+    // refused listing, and a walk over the kinds sends no listing the count already saw refused. Every other kind is
+    // counted in a statement of its own beside its listing, so it states nothing.
+    const objects = engine?.objects && composeObjectModel(engine.objects);
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    expect(objects.objectKinds.filter((kind) => kind.countIsListing).map((kind) => kind.id)).toEqual(["dictionary"]);
+  });
+
   test("the grants equal the legacy register row, with the reasons byte for byte but the statementRead doc path", () => {
     // The register gained connectionFieldClasses after the move, empty for an engine that declares no field of its own.
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.

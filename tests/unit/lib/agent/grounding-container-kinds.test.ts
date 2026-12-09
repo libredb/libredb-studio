@@ -29,7 +29,7 @@ afterAll(forgetHostCore);
  *
  * A cluster's `Cluster` container holds the cluster-scoped kinds and a namespace the namespaced ones,
  * and the provider refuses the other pairs with a sentence. The walk asks each container only for its
- * own kinds, so one refused pair cannot end the whole capture; a provider whose containers name no
+ * own kinds, so it asks no pair the provider would refuse; a provider whose containers name no
  * kinds is walked exactly as before.
  *
  * The run's engine is a planted provider package engine whose object model is the provider's (`walkedEngineCatalog`),

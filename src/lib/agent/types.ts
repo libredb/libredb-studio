@@ -699,8 +699,8 @@ export interface AgentInventoryObject {
 
 /**
  * A container above the deepest level whose children a scoped walk could not list, where the scope reads nothing
- * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it rather than losing
- * the whole capture.
+ * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it. A parent the walk
+ * would have read below is an `AgentUnreadPart` instead.
  */
 export interface AgentUnlistedParent {
   /** Its path, dotted as `unreadContainers.read` is. */
@@ -712,6 +712,49 @@ export interface AgentUnlistedParent {
    * surrogate as U+FFFD, and cut at 200 code points, the cut marked "...".
    */
   readonly reason: string;
+}
+
+/**
+ * One read of the grounding walk that its provider package raised a refusal or a failure of the read for, so what it
+ * would have answered is not in the inventory, while the walk went on with the rest (`readObjectInventoryForGrounding`
+ * in tools.ts). A failure that says the connection or the configuration is gone, and Studio's own refusals, end the
+ * walk instead.
+ */
+export interface AgentUnreadPart {
+  /** The tree read that failed, by the SDK's name of its action. */
+  readonly read: "containers" | "count" | "list" | "describeMany";
+  /**
+   * The address the read was of, dotted as `unreadContainers.read` is: the parent of `containers`, the container of
+   * the others. Absent for the one container of an engine with no container level.
+   */
+  readonly container?: string;
+  /** That container's level's own word, singular: "Catalog", "Database". Absent with `container`. */
+  readonly containerLabel?: string;
+  /** The declared kind id the read was of: `list` and `describeMany` only. */
+  readonly kind?: string;
+  /**
+   * Studio's answer of the failure: the package's sentence through core's scrub where the engine's record grants it
+   * its own words, and Studio's sentence naming the code where it does not; on one line and cut as
+   * `AgentUnlistedParent.reason` is.
+   */
+  readonly reason: string;
+}
+
+/**
+ * One part of an inventory its reading did not read, in Studio's words (`inventoryGaps` in inventory-objects.ts): a kind
+ * whose count was refused, a parent a scoped walk could not list, or a read the walk could not make (`AgentUnreadPart`).
+ */
+export interface AgentInventoryGap {
+  /** The part, named from the declared labels with a container's path quoted: `the Function Libraries of the Database "0"`. */
+  readonly part: string;
+  /** The sentence the part was not read with, as the inventory carries it. */
+  readonly reason: string;
+}
+
+/** What an inventory's reading did not read: the parts it names and how many more it only counted. */
+export interface AgentInventoryGaps {
+  readonly named: readonly AgentInventoryGap[];
+  readonly notNamed: number;
 }
 
 /**
@@ -745,7 +788,7 @@ export interface AgentUnlistedParentsNotNamed {
  *    kind that declares `countIsListing` and whose count was refused, so its listing was never
  *    sent (#1089 4.7). Its presence means none of the kind is among the objects, and that
  *    absence is no absence in the database; it is what lets plan mode ground a key-value engine's user who
- *    is not root, where listing that kind would have lost the whole capture. It is also every
+ *    is not root without a listing that would only meet the same refusal. It is also every
  *    kind's sentence where the provider declared through `inventoryNeedsConfiguration` that
  *    nothing can be listed without configuration the connection lacks (U189), and the packing
  *    then says nothing was listed rather than that the database reported none.
@@ -819,6 +862,14 @@ export interface AgentInventory {
      */
     readonly unlistedParentsNotNamed?: AgentUnlistedParentsNotNamed;
   };
+  /**
+   * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
+   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * database. Absent where every read answered.
+   */
+  readonly unreadParts?: readonly AgentUnreadPart[];
+  /** How many reads past the first `UNREAD_PARTS_NAMED_MAX` failed as well, counted. Absent where it named every one. */
+  readonly unreadPartsNotNamed?: number;
   /**
    * The container the session is IN, where the reading that produced this knew it (#789).
    *
@@ -1263,6 +1314,12 @@ export type AgentRunEvent =
       readonly tableCount: number;
       /** How old the reading was when this run took it, in milliseconds. */
       readonly ageMs: number;
+      /**
+       * What that inventory's reading did not read (#3377), since the entry carries no snapshot: the reused reading's
+       * gaps through core's scrub, so the rail can say which parts the run was not given. Absent where it read every
+       * part.
+       */
+      readonly unread?: AgentInventoryGaps;
       /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.

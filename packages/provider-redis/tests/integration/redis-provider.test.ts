@@ -11,7 +11,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { type RedisHandle, redisProviderImpl } from "../../src/provider";
 import { answerRows } from "../helpers/answer-rows";
 import { type RespHandler, RespPeer } from "../helpers/resp-peer";
-import { EDITOR, fakeCall, openContext, realCall, refusalOf, rejection } from "../helpers/served";
+import { AGENT_METADATA, EDITOR, fakeCall, openContext, realCall, refusalOf, rejection } from "../helpers/served";
 
 const record = redisProviderImpl();
 let peer: RespPeer | undefined;
@@ -24,9 +24,9 @@ afterEach(async () => {
   peer = undefined;
 });
 
-async function openOn(handler: RespHandler): Promise<RedisHandle> {
+async function openOn(handler: RespHandler, policy = EDITOR): Promise<RedisHandle> {
   peer = await RespPeer.start(handler);
-  const opened = await record.open(openContext({ host: "127.0.0.1", port: peer.port }, EDITOR, realCall()));
+  const opened = await record.open(openContext({ host: "127.0.0.1", port: peer.port }, policy, realCall()));
   return opened.handle;
 }
 
@@ -46,5 +46,40 @@ describe("the record over the real driver", () => {
       record.console.execute(handle, { statement: "GET k", page: { unlimited: true } }, realCall()),
     );
     expect(refusalOf(error)).toMatchObject({ kind: "query", message: "Redis error: ERR wrong number of arguments" });
+  });
+
+  test("a refused FUNCTION LIST costs the function libraries alone: the count and the key patterns answer, and the library listing is refused as the query kind", async () => {
+    // Plan mode's metadata session: agent-mode and sent no statement, so its tree reads the server. The server refuses
+    // FUNCTION LIST as Redis words a missing command, naming the ACL user.
+    handle = await openOn((words) => {
+      const command = words[0]?.toUpperCase();
+      if (command === "SCAN") return ["0", ["user:1", "user:2"]];
+      if (command === "TYPE") return { status: "string" };
+      if (command === "FUNCTION") {
+        return { error: "NOPERM User plan_reader has no permissions to run the 'function|list' command" };
+      }
+      return undefined;
+    }, AGENT_METADATA);
+    const tree = record.objects?.tree;
+    if (tree === undefined) throw new Error("the record serves no tree");
+
+    expect(await tree(handle, { action: "count", container: ["0"] }, realCall())).toEqual({
+      counts: {
+        keyspace: { count: 1 },
+        function: { unavailable: "NOPERM User plan_reader has no permissions to run the 'function|list' command" },
+      },
+    });
+    expect(await tree(handle, { action: "list", container: ["0"], kind: "keyspace" }, realCall())).toEqual({
+      objects: [{ path: ["0", "user:*"], name: "user:*", kind: "keyspace", rowCount: 2 }],
+    });
+    const refusal = refusalOf(
+      await rejection(tree(handle, { action: "list", container: ["0"], kind: "function" }, realCall())),
+    );
+    expect(refusal).toEqual({
+      kind: "query",
+      message:
+        "Redis refused the read: the connection's ACL user does not hold the 'function|list' command it needs (NOPERM).",
+    });
+    expect(refusal.message).not.toContain("plan_reader");
   });
 });

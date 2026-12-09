@@ -504,11 +504,15 @@ your quoted objective included. On a Plan run that is three of five lines, and t
 were starting below the fold. That summary line counts entries, and a counter is not progress, so it
 is excluded from what a screen reader is told as the run goes: the entries below it are announced as
 they arrive, exactly as before.
+A capture the server could read only in part is not folded: `Schema captured in part` stays in the timeline, because it states what the run was not given.
 
 | Headline | When |
 | --- | --- |
 | `Run opened in <mode> mode for <workflow>` | The run's own header. Your objective is shown quoted underneath. Folded under *Run setup* |
 | `Schema captured` | The run read the catalog once: how many rows the inventory held, in the engine's own noun — tables, collections, key patterns, datasources — and the first 8 characters of the snapshot fingerprint. Folded under *Run setup* |
+| `Schema captured in part` | The same capture, where the engine refused some of its reads: a container's count, one kind's listing in a container, or a folder's columns and indexes. The detail names the parts the run was not given, the first three and then how many more, and each distinct reason is quoted as the engine gave it. A Plan run is told the same, so it does not read a missing part as an absent one. Not folded |
+| `Schema reused` | The run was grounded on an inventory an earlier run read on this connection: its count, its fingerprint and how old that reading is |
+| `Schema reused in part` | The same, where that earlier reading left parts unread, worded as `Schema captured in part` |
 | `Statement drafted` | The model wrote SQL. The statement is shown quoted, with the model's stated reason |
 | `Tool invoked` / `Result stored` | The call, then its outcome: rows, columns, elapsed ms, and the artifact id |
 | `Refused by policy` | The operation layer denied it. Shown by deny code — there is no engine text, because a denial produced none |

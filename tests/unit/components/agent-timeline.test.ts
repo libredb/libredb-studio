@@ -1270,6 +1270,121 @@ describe("foldLedgerEntries", () => {
   });
 
   /**
+   * #3377: an inventory its reading left in part. The entry is the one place a reader learns, before the answer, that
+   * an object of an unread part was not given to the run, so it is a substantive entry with its own headline and not
+   * folded under Run setup; the part is named in Studio's words and the reason quoted as the engine said it.
+   */
+  describe("an inventory read in part", () => {
+    const FUNCTION_REASON = "Redis refused the read: the 'function|list' command is not granted (NOPERM).";
+    const CATALOG_REASON = "[CATALOG_NOT_FOUND] The catalog studio_unloaded is not loaded.";
+    const KINDS = [
+      { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+      { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+    ] as const;
+    const captured = (snapshot: Record<string, unknown>): AgentLedgerEntry =>
+      event({
+        kind: "event",
+        event: {
+          kind: "context-captured",
+          atMs: 3,
+          fingerprint: "abcdef1234567890",
+          tableCount: 1,
+          snapshot: {
+            connectionId: "c1",
+            fingerprint: "abcdef1234567890",
+            capturedAtMs: 1,
+            objects: [{ name: "orders", kind: "table", columns: [] }],
+            kinds: KINDS,
+            ...snapshot,
+          },
+        },
+      } as unknown as AgentLedgerEntry & { kind: "event" });
+    const reused = (extra: Record<string, unknown>): AgentLedgerEntry =>
+      event({
+        kind: "event",
+        event: { kind: "context-reused", atMs: 3, fingerprint: "abcdef1234", tableCount: 1, ageMs: 0, ...extra },
+      } as AgentLedgerEntry & { kind: "event" });
+
+    test("a capture that left a part unread folds to its own headline, names the part and quotes the reason, outside Run setup", () => {
+      const view = foldLedgerEntries([
+        captured({
+          unreadParts: [
+            { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: FUNCTION_REASON },
+          ],
+        }),
+      ]);
+
+      expect(view.items[0].headline).toBe("Schema captured in part");
+      expect(view.items[0].detail).toBe(
+        '1 table, fingerprint abcdef12. Not given to this run, because the server could not read it: the Function Libraries of the Database "0".',
+      );
+      expect(view.items[0].quoted).toBe(FUNCTION_REASON);
+      expect(view.items[0].chrome).toBeUndefined();
+      // Still the run's grounding: the surfaces that state where an answer came from read it as they read a whole one.
+      expect(view.capture?.fingerprint).toBe("abcdef1234567890");
+    });
+
+    test("a kind that could not be read and a catalog that could not be listed are stated the same way", () => {
+      const view = foldLedgerEntries([
+        captured({
+          kinds: [KINDS[0], { ...KINDS[1], unavailable: FUNCTION_REASON }],
+          unreadContainers: {
+            count: 1,
+            label: "Catalog",
+            labelPlural: "Catalogs",
+            read: ["spark_catalog"],
+            unlistedParents: [{ path: "studio_unloaded", label: "Catalog", reason: CATALOG_REASON }],
+          },
+        }),
+      ]);
+
+      expect(view.items[0].headline).toBe("Schema captured in part");
+      expect(view.items[0].detail).toBe(
+        '1 table, fingerprint abcdef12. Not given to this run, because the server could not read them: the Function Libraries; and the Catalog "studio_unloaded".',
+      );
+      // Each distinct reason on its own line.
+      expect(view.items[0].quoted).toBe(`${FUNCTION_REASON}\n${CATALOG_REASON}`);
+      expect(view.items[0].chrome).toBeUndefined();
+    });
+
+    test("a reused inventory that left a part unread says so", () => {
+      const view = foldLedgerEntries([
+        reused({
+          unread: {
+            named: [
+              { part: 'the Function Libraries of the Database "0"', reason: FUNCTION_REASON },
+              { part: 'the Function Libraries of the Database "1"', reason: FUNCTION_REASON },
+              { part: 'the Catalog "studio_unloaded"', reason: CATALOG_REASON },
+            ],
+            notNamed: 2,
+          },
+        }),
+      ]);
+
+      expect(view.items[0].headline).toBe("Schema reused in part");
+      expect(view.items[0].detail).toBe(
+        '1 table, fingerprint abcdef12, read by an earlier run and under a minute old. Not given to this run, because the server could not read them: the Function Libraries of the Database "0"; the Function Libraries of the Database "1"; the Catalog "studio_unloaded"; and 2 more.',
+      );
+      expect(view.items[0].quoted).toBe(`${FUNCTION_REASON}\n${CATALOG_REASON}`);
+      expect(view.items[0].chrome).toBeUndefined();
+    });
+
+    test("a whole capture and a whole reuse fold exactly as before", () => {
+      const view = foldLedgerEntries([captured({}), reused({})]);
+
+      expect(view.items.map(({ headline, detail, quoted, chrome }) => ({ headline, detail, quoted, chrome }))).toEqual([
+        { headline: "Schema captured", detail: "1 table, fingerprint abcdef12", quoted: undefined, chrome: true },
+        {
+          headline: "Schema reused",
+          detail: "1 table, fingerprint abcdef12, read by an earlier run and under a minute old",
+          quoted: undefined,
+          chrome: undefined,
+        },
+      ]);
+    });
+  });
+
+  /**
    * The run's grounding, folded once for the surfaces that state where an answer came
    * from rather than the order it arrived in.
    */

@@ -1595,6 +1595,60 @@ describe("ClickHouse object calls", () => {
     expect(server.sent.length).toBe(sent);
   });
 
+  test("a refused system.dictionaries costs the dictionaries alone: the count, the tables and their columns answer", async () => {
+    // A user with no grant on system.dictionaries: ClickHouse answers code 497 for that catalog and every other read.
+    const { server, session } = await connect();
+    server.replyFor = (sql) => {
+      if (sql.includes("system.dictionaries")) return DENIED();
+      if (sql.includes("AS columnName")) {
+        return jsonReply([
+          {
+            objectName: "orders",
+            columnName: "id",
+            columnType: "UInt64",
+            isPrimaryKey: 1,
+            defaultKind: "",
+            defaultExpression: "",
+          },
+        ]);
+      }
+      if (sql.includes("AS indexName")) return jsonReply([]);
+      if (/^SELECT objectName FROM \(/.test(sql)) return jsonReply([{ objectName: "orders" }]);
+      if (sql.includes("objectCount")) return jsonReply([{ objectKind: "table", objectCount: "1" }]);
+      if (sql.includes("AS objectRows")) {
+        return jsonReply([{ objectName: "orders", objectRows: "5", objectBytes: "2613" }]);
+      }
+      return defaultReply(sql);
+    };
+
+    expect(await tree(session, { action: "count", container: [DATABASE] }, callContext())).toEqual({
+      counts: {
+        table: { count: 1 },
+        view: { count: 0 },
+        materialized_view: { count: 0 },
+        dictionary: { unavailable: expect.stringContaining("Not enough privileges") },
+        function: { count: 0 },
+      },
+    });
+    expect(await tree(session, { action: "list", container: [DATABASE], kind: "table" }, callContext())).toEqual({
+      objects: [{ path: [DATABASE, "orders"], name: "orders", kind: "table", rowCount: 5, sizeBytes: 2613 }],
+    });
+    const described = await tree(
+      session,
+      { action: "describeMany", container: [DATABASE], kind: "table", limit: 5 },
+      callContext(),
+    );
+    if (!("details" in described)) throw new Error("the tree answered no details");
+    expect(described.details.map((detail) => [detail.path, detail.columns.map((column) => column.name)])).toEqual([
+      [[DATABASE, "orders"], ["id"]],
+    ]);
+    expect(
+      recordOf(
+        await rejection(tree(session, { action: "list", container: [DATABASE], kind: "dictionary" }, callContext())),
+      ).kind,
+    ).toBe("authentication");
+  });
+
   test("a tree read the server refuses is thrown as its kind, and a refusal of the package's own as a query error", async () => {
     const { server, session } = await connect();
     server.replyFor = () => DENIED();

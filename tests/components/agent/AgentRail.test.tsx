@@ -7232,6 +7232,49 @@ describe("AgentRail", () => {
         expect((await view.findByTestId("agent-answer-chip-inventory")).textContent).toBe("3 datasources read");
         expect(view.getByTestId("agent-answer-chip-fingerprint").textContent).toBe("ctx_drui");
       });
+
+      test("a plan run whose capture left a part unread shows which part above the answer, outside Run setup", async () => {
+        // #3377: the part the run was not given is said before the answer's own entry, not folded with the run's setup.
+        const reason = "Redis refused the read: the 'function|list' command is not granted (NOPERM).";
+        const captured = `${JSON.stringify({
+          kind: "event",
+          event: {
+            kind: "context-captured",
+            atMs: 1_002,
+            fingerprint: "ctx_partial0",
+            tableCount: 1,
+            snapshot: {
+              connectionId: "seed:sample",
+              fingerprint: "ctx_partial0",
+              capturedAtMs: 1_001,
+              objects: [{ name: "film", kind: "table", columns: [] }],
+              kinds: [
+                { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+                { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+              ],
+              unreadParts: [{ read: "list", container: "0", containerLabel: "Database", kind: "function", reason }],
+            },
+          },
+        })}\n`;
+        const view = await liveRun({}, [OPENED_LINE, STARTED_LINE, captured, draftedLine(READ), FINISHED_LINE]);
+
+        const statement = await view.findByTestId("agent-plan-statement");
+        const items = view.getAllByTestId("agent-timeline-item");
+        const partial = items.find((item) => item.textContent?.includes("Schema captured in part"));
+        if (partial === undefined) throw new Error("no substantive entry says the schema was captured in part");
+        expect(partial.textContent).toContain(
+          'Not given to this run, because the server could not read it: the Function Libraries of the Database "0".',
+        );
+        expect(partial.textContent).toContain(reason);
+        // Before the answer's own entry, in document order.
+        const answerEntry = statement.closest('[data-testid="agent-timeline-item"]');
+        if (answerEntry === null) throw new Error("the drafted statement is in no timeline entry");
+        expect(items.indexOf(partial)).toBeLessThan(items.indexOf(answerEntry as HTMLElement));
+        // And not folded: the run's setup holds the opening and the start only.
+        const chrome = view.getByTestId("agent-timeline-chrome");
+        expect(chrome.textContent).toContain("Run setup · 2 entries");
+        expect(chrome.textContent).not.toContain("Schema captured");
+      });
     });
   });
 });

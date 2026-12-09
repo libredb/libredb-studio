@@ -75,6 +75,7 @@ import {
   reusableSnapshot,
   scrubSnapshotSentences,
 } from "./context-snapshot";
+import { inventoryGaps } from "./inventory-objects";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
@@ -1879,12 +1880,32 @@ const PLANNING_SNAPSHOT_PREFACE: Readonly<
   }),
 });
 
-/** Which of the four sentences this snapshot has earned. */
+/**
+ * What a Plan run is told, in the server's voice, of an inventory whose reading left parts unread (#3377): how many,
+ * and what that means for an object in one of them. By count alone, because a part's name is database content and
+ * belongs inside the fence, where the inventory's notes name each part with its reason. `undefined` where the reading
+ * read every part. The statement contract (use no name the inventory lacks) is not changed by it: an objective that
+ * needs an unread part is answered by saying which part was not read.
+ */
+const partialInventorySentence = (snapshot: AgentContextSnapshot): string | undefined => {
+  const gaps = inventoryGaps(snapshot);
+  const count = gaps.named.length + gaps.notNamed;
+  if (count === 0) return undefined;
+  return count === 1
+    ? "This inventory is partial: one part of this database could not be read. The note at the top of the inventory says which and why. You were not given it, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read."
+    : `This inventory is partial: ${count} parts of this database could not be read. The notes at the top of the inventory say which and why. You were not given them, so an object in one of them is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read.`;
+};
+
+/** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
   snapshot: AgentContextSnapshot,
   readBy: PlanningGrounding["readBy"],
   noun: AgentInventoryNoun,
-): string => PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
+): string => {
+  const preface = PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
+  const partial = partialInventorySentence(snapshot);
+  return partial === undefined ? preface : `${preface} ${partial}`;
+};
 
 function packPlanningSnapshotMessage(
   snapshot: AgentContextSnapshot,
@@ -3239,6 +3260,9 @@ export async function runInvestigation(
           arrive — a clock reading that went backwards — rather than recording an age that
           says the reading has not been taken yet.
         */
+        // What the reused reading did not read, through core's scrub as the prompt is shown it: the entry carries no
+        // snapshot, so this is how the rail can say which parts the run was not given (#3377).
+        const unread = inventoryGaps(scrubSnapshotSentences(held, runTextScrub(context)));
         await service.recordEvent(runId, {
           kind: "context-reused",
           fingerprint: held.fingerprint,
@@ -3247,6 +3271,7 @@ export async function runInvestigation(
           // The same noun the capture entry records, and from the same source: what this
           // engine calls these rows is part of what the run was shown.
           noun: engine.noun,
+          ...(unread.named.length === 0 && unread.notNamed === 0 ? {} : { unread }),
         });
       }
 
