@@ -675,6 +675,11 @@ function defaultMockQuery(sql: string): Promise<{ rows: unknown[]; fields?: { na
     });
   }
 
+  // Health and slow queries ask whether pg_stat_statements exists before reading it.
+  if (normalized.includes("to_regclass('pg_stat_statements')")) {
+    return Promise.resolve({ rows: [{ present: true }], fields: [{ name: "present" }], rowCount: 1 });
+  }
+
   // pg_stat_statements with total_exec_time (getHealth slow queries)
   if (
     normalized.includes("pg_stat_statements") &&
@@ -3000,6 +3005,32 @@ describe("PostgresProvider", () => {
       expect(Array.isArray(health.slowQueries)).toBe(true);
       expect(health.slowQueries.length).toBe(1);
       expect(health.slowQueries[0].query).toContain("pg_stat_statements extension not enabled");
+    });
+
+    test("asks whether pg_stat_statements exists before reading it", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) {
+          return { rows: [{ present: false }], fields: [{ name: "present" }], rowCount: 1 };
+        }
+        if (normalized.includes("from pg_stat_statements")) {
+          throw new Error("read a relation the server does not have");
+        }
+        return originalMock(sql, params);
+      };
+
+      const health = await provider.getHealth();
+      expect(health.slowQueries[0].query).toContain("pg_stat_statements extension not enabled");
+      await provider.getSlowQueries();
+
+      expect(spoken.some((query) => query.includes("from pg_stat_statements"))).toBe(false);
+      mockQueryFn = originalMock;
     });
 
     // Engines with no pg statistics catalog at all (Materialize, RisingWave)

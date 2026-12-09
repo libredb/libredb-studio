@@ -555,6 +555,7 @@ describe("health, monitoring and maintenance", () => {
     fake.answer = (sql) => {
       if (sql === "SELECT count(*) FROM pg_stat_activity") return { rows: [{ count: "3" }] };
       if (sql === "SELECT pg_size_pretty(pg_database_size($1))") return { rows: [{ pg_size_pretty: "8 MB" }] };
+      if (sql.includes("to_regclass('pg_stat_statements')")) return { rows: [{ present: true }] };
       return { rows: [] };
     };
     const { provider, handle } = await opened();

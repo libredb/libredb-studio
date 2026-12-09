@@ -2333,6 +2333,22 @@ const HEALTH_CACHE_HIT_SQL = `
         FROM pg_statio_user_tables;
       `;
 
+// Both health and the Monitoring panel ask whether pg_stat_statements is installed before they read it: a read of a
+// missing relation is answered as an ERROR in the server log, and `to_regclass` resolves the name through the same
+// search_path without one.
+const PG_STAT_STATEMENTS_PRESENT_SQL = `
+          SELECT pg_catalog.to_regclass('pg_stat_statements') IS NOT NULL AS present
+        `;
+
+async function pgStatStatementsPresent(client: PoolClient): Promise<boolean> {
+  try {
+    const res = await client.query(PG_STAT_STATEMENTS_PRESENT_SQL);
+    return res.rows[0]?.present === true;
+  } catch {
+    return false;
+  }
+}
+
 // getHealth: top slow queries from pg_stat_statements (optional extension).
 const HEALTH_SLOW_QUERIES_SQL = `
           SELECT
@@ -5554,16 +5570,20 @@ export class PostgresSession {
       }
 
       let slowQueries: SlowQuery[] = [];
-      try {
-        const slowRes = await client.query(HEALTH_SLOW_QUERIES_SQL);
-        // `calls` is a bigint, which pg answers as text, and the health answer's call count is a number; a NULL
-        // `query` is the server's unreadable query text file (`HEALTH_QUERY_TEXT_UNAVAILABLE`).
-        slowQueries = slowRes.rows.map((r) => ({
-          query: r.query ?? HEALTH_QUERY_TEXT_UNAVAILABLE,
-          calls: parseInt(r.calls),
-          avgTime: r.avgtime,
-        }));
-      } catch {
+      if (await pgStatStatementsPresent(client)) {
+        try {
+          const slowRes = await client.query(HEALTH_SLOW_QUERIES_SQL);
+          // `calls` is a bigint, which pg answers as text, and the health answer's call count is a number; a NULL
+          // `query` is the server's unreadable query text file (`HEALTH_QUERY_TEXT_UNAVAILABLE`).
+          slowQueries = slowRes.rows.map((r) => ({
+            query: r.query ?? HEALTH_QUERY_TEXT_UNAVAILABLE,
+            calls: parseInt(r.calls),
+            avgTime: r.avgtime,
+          }));
+        } catch {
+          slowQueries = [{ query: "pg_stat_statements extension not enabled", calls: 0, avgTime: "N/A" }];
+        }
+      } else {
         slowQueries = [{ query: "pg_stat_statements extension not enabled", calls: 0, avgTime: "N/A" }];
       }
 
@@ -6022,47 +6042,51 @@ export class PostgresSession {
 
     const client = await this.pool!.connect();
     try {
-      // Try pg_stat_statements first (requires extension)
-      try {
-        const res = await client.query(SLOW_QUERIES_SQL, [this.monitoredDatabase(), limit]);
-
-        // pg_stat_statements answers `queryid` NULL for another role's statement to a role without
-        // pg_read_all_stats, and an id nobody published is left undefined, which reads as absent, never a NULL.
-        return res.rows.map((r) => ({
-          queryId: r.query_id ?? undefined,
-          query: r.query || "",
-          calls: parseInt(r.calls || "0"),
-          totalTime: parseFloat(r.total_time || "0"),
-          avgTime: parseFloat(r.avg_time || "0"),
-          minTime: parseFloat(r.min_time || "0"),
-          maxTime: parseFloat(r.max_time || "0"),
-          rows: parseInt(r.rows || "0"),
-          sharedBlksHit: parseInt(r.shared_blks_hit || "0"),
-          sharedBlksRead: parseInt(r.shared_blks_read || "0"),
-        }));
-      } catch {
-        // Fallback: use pg_stat_activity for currently running queries
-        // This doesn't provide historical stats, but shows active queries
+      // Try pg_stat_statements first (requires extension). Its absence is checked first: reading a missing
+      // relation is an ERROR in the server log, and `to_regclass` answers the same question without one.
+      if (await pgStatStatementsPresent(client)) {
         try {
-          const fallbackRes = await client.query(SLOW_QUERIES_FALLBACK_SQL, [this.monitoredDatabase(), limit]);
+          const res = await client.query(SLOW_QUERIES_SQL, [this.monitoredDatabase(), limit]);
 
-          return fallbackRes.rows.map((r) => ({
-            queryId: r.query_id,
+          // pg_stat_statements answers `queryid` NULL for another role's statement to a role without
+          // pg_read_all_stats, and an id nobody published is left undefined, which reads as absent, never a NULL.
+          return res.rows.map((r) => ({
+            queryId: r.query_id ?? undefined,
             query: r.query || "",
-            calls: parseInt(r.calls || "1"),
+            calls: parseInt(r.calls || "0"),
             totalTime: parseFloat(r.total_time || "0"),
             avgTime: parseFloat(r.avg_time || "0"),
-            minTime: undefined,
-            maxTime: undefined,
+            minTime: parseFloat(r.min_time || "0"),
+            maxTime: parseFloat(r.max_time || "0"),
             rows: parseInt(r.rows || "0"),
-            sharedBlksHit: undefined,
-            sharedBlksRead: undefined,
+            sharedBlksHit: parseInt(r.shared_blks_hit || "0"),
+            sharedBlksRead: parseInt(r.shared_blks_read || "0"),
           }));
         } catch {
-          // No pg_stat_statements AND no pg_stat_activity (Materialize, RisingWave):
-          // no statistics catalog at all, so there is nothing to show, not a failure.
-          return [];
+          // Fall through to the pg_stat_activity fallback.
         }
+      }
+      // Fallback: use pg_stat_activity for currently running queries
+      // This doesn't provide historical stats, but shows active queries
+      try {
+        const fallbackRes = await client.query(SLOW_QUERIES_FALLBACK_SQL, [this.monitoredDatabase(), limit]);
+
+        return fallbackRes.rows.map((r) => ({
+          queryId: r.query_id,
+          query: r.query || "",
+          calls: parseInt(r.calls || "1"),
+          totalTime: parseFloat(r.total_time || "0"),
+          avgTime: parseFloat(r.avg_time || "0"),
+          minTime: undefined,
+          maxTime: undefined,
+          rows: parseInt(r.rows || "0"),
+          sharedBlksHit: undefined,
+          sharedBlksRead: undefined,
+        }));
+      } catch {
+        // No pg_stat_statements AND no pg_stat_activity (Materialize, RisingWave):
+        // no statistics catalog at all, so there is nothing to show, not a failure.
+        return [];
       }
     } finally {
       client.release();
