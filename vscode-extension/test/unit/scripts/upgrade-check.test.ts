@@ -157,18 +157,12 @@ describe("upgrade-check", () => {
     });
 
     it("names the phase and the timeout when VS Code did not quit in time", () => {
-      assert.throws(
-        () => phaseOutcome("seed", file, { code: null, signal: "SIGKILL", timedOut: true }, record),
-        {
-          message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its record: ${file}.`,
-        },
-      );
-      assert.throws(
-        () => phaseOutcome("control", file, { code: null, signal: "SIGKILL", timedOut: true }, undefined),
-        {
-          message: `The control phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; it wrote no record at ${file}.`,
-        },
-      );
+      assert.throws(() => phaseOutcome("seed", file, { code: null, signal: "SIGKILL", timedOut: true }, record), {
+        message: `The seed phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; its record: ${file}.`,
+      });
+      assert.throws(() => phaseOutcome("control", file, { code: null, signal: "SIGKILL", timedOut: true }, undefined), {
+        message: `The control phase did not end within ${PHASE_TIMEOUT_MS} ms, so VS Code was stopped; it wrote no record at ${file}.`,
+      });
     });
 
     it("names the phase when it wrote no record, so the driver never ran", () => {
