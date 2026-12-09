@@ -236,16 +236,23 @@ const CHART: JobFilter = {
   change: {
     "Run chart-testing install": [
       installsTheTag(
-        "installs the dispatched image tag, added to the values the release's install already sets",
+        "installs the dispatched image tag as a string, added to the values the release's install already sets",
         /"\n$/,
-        ' \\\n    --set image.tag=${IMAGE_TAG}"\n',
+        ' \\\n    --set-string image.tag=${IMAGE_TAG}"\n',
       ),
+      {
+        reason: "sets the two account passwords to values generated for the run, not the release's literal test values",
+        apply: (step) => ({
+          ...step,
+          run: (step.run ?? "").replace(/(--set secrets\.(admin|user)Password=)\S+ /g, "$1$(openssl rand -hex 16) "),
+        }),
+      },
     ],
     "Run chart-testing install (default values, zero-config)": [
       installsTheTag(
-        "installs the dispatched image tag and otherwise the default values",
+        "installs the dispatched image tag as a string and otherwise the default values",
         /\n$/,
-        ' \\\n  --helm-extra-set-args "--set image.tag=${IMAGE_TAG}"\n',
+        ' \\\n  --helm-extra-set-args "--set-string image.tag=${IMAGE_TAG}"\n',
       ),
     ],
   },

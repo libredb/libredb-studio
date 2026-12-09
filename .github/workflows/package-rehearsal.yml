@@ -795,9 +795,9 @@ jobs:
             --charts charts/libredb-studio \
             --helm-extra-set-args "\
               --set secrets.jwtSecret=test-jwt-secret-minimum-32-characters-long \
-              --set secrets.adminPassword=TestAdmin123 \
-              --set secrets.userPassword=TestUser123 \
-              --set image.tag=${IMAGE_TAG}"
+              --set secrets.adminPassword=$(openssl rand -hex 16) \
+              --set secrets.userPassword=$(openssl rand -hex 16) \
+              --set-string image.tag=${IMAGE_TAG}"
 
       # Certified catalogs (Rancher partner-charts) require the chart to deploy
       # with default values: zero-config bootstrap must bring the pod to Ready
@@ -809,4 +809,4 @@ jobs:
           ct install \
             --target-branch ${{ github.event.repository.default_branch }} \
             --charts charts/libredb-studio \
-            --helm-extra-set-args "--set image.tag=${IMAGE_TAG}"
+            --helm-extra-set-args "--set-string image.tag=${IMAGE_TAG}"
