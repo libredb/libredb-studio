@@ -66,7 +66,8 @@ describe("a connection's own refusals are configuration errors, which is a diffe
   });
 
   test("a build with no transport dials for itself, and a name no resolver answers is a connection failure", async () => {
-    // `broker.invalid` resolves nowhere (RFC 6761), so this is the live form of `dial-failed`.
+    // The helper's egress answers `broker.invalid` as the resolver answers a name it does not know (RFC 6761 reserves
+    // .invalid so that none does), so this is the product's own dial ending in `dial-failed`.
     const error = await rejection(served().open(openContext()));
     expect(recordOf(error)).toEqual({ kind: "connection" });
     expect((error as Error).message).toContain("broker.invalid:1883");
