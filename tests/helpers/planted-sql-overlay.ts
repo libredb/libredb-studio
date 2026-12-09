@@ -1,14 +1,13 @@
 /**
- * A planted provider package SQL engine that states an agent overlay (docs/providers/CONTRACT.md, clauses M-32 and
- * M-67 to M-69), for the tests of a package engine's agent dialect: its manifest is the SDK's minimal manifest with its
- * agent segment requesting the SQL language and stating a dialect, eight function names, an estimating prefix no
- * bundled engine states, a statistics probe and a limit note, and, where a case states one, a catalog capture built
- * by a ninth function beside an object model stating its words' kinds, a catalog row mapper, and a plan reading whose
- * summary is the function `planSummarise`; its package exports a function table of those
- * names, each a recorder around the case's own function or the plant's default; its console execute honours
- * `readOnly` unless a case names other fields; and, where the language is granted, a register row grants it, agent
- * execution, the grammar its manifest declares and, where its execute honours `readOnly`, no read roots, so its
- * read-only statement session opens.
+ * A planted provider package SQL engine that states an agent overlay, for the tests of a package engine's agent
+ * dialect: its manifest is the SDK's minimal manifest with its agent segment requesting the SQL language and stating a
+ * dialect, eight function names, an estimating prefix no bundled engine states, a statistics probe and a limit note,
+ * and, where a case states one, a catalog capture built by a ninth function beside an object model stating its words'
+ * kinds, a catalog row mapper, and a plan reading whose summary is the function `planSummarise`; its package exports a
+ * function table of those names, each a recorder around the case's own function or the plant's default; its console
+ * execute honours `readOnly` unless a case names other fields; and, where the language is granted, a register row
+ * grants it, agent execution, the grammar its manifest declares and, where its execute honours `readOnly`, no read
+ * roots, so its read-only statement session opens.
  *
  * Built in memory (tests/helpers/package-catalog.ts): no file is written and no package is imported. The engine's id,
  * its package's name and digest, and the marker its probe and limit note carry are generated at run time; no engine id

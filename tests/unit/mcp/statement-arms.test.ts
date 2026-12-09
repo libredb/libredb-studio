@@ -507,10 +507,9 @@ describe("list_connections on a connection whose type names no provider (FND-1)"
   });
 });
 
-// An engine only a refused package names (docs/providers/CONTRACT.md, clause C-107) is listed as the type that names no
-// provider is: its type as written, no read tool, and the server catalog's refusal, which names the refusal code. An
-// admitted package's engine is listed by its record, and with no register row offering it to MCP it carries the
-// exposure refusal.
+// An engine only a refused package names is listed as the type that names no provider is: its type as written, no read
+// tool, and the server catalog's refusal, which names the refusal code. An admitted package's engine is listed by its
+// record, and with no register row offering it to MCP it carries the exposure refusal.
 describe("list_connections on a connection of an engine a provider package serves or a refused package names", () => {
   afterEach(() => {
     forgetServerCatalog();

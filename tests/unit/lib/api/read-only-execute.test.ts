@@ -1,10 +1,9 @@
 /**
- * The read-only execute facade (src/lib/api/read-only-execute.ts; docs/providers/CONTRACT.md, clause C-79): one agent
- * or hand-over statement runs through the host core's execute on a provider package's read-only statement session the
- * provider factory opened through its package, under a deadline of the statement timeout from its own start and the
- * caller's signal, and keeps today's answers: the review gate and the budget check first, the row and byte refusals in
- * the providers' sentences, the time refusal's class and sentence at every wait a stop ends, and the caller's hold of a
- * stopped call.
+ * The read-only execute facade (src/lib/api/read-only-execute.ts): one agent or hand-over statement runs through the
+ * host core's execute on a provider package's read-only statement session the provider factory opened through its
+ * package, under a deadline of the statement timeout from its own start and the caller's signal, and keeps today's
+ * answers: the review gate and the budget check first, the row and byte refusals in the providers' sentences, the time
+ * refusal's class and sentence at every wait a stop ends, and the caller's hold of a stopped call.
  *
  * The real host core is installed for the file; a case that needs to see the call, or a record the real core would
  * answer only at a real deadline, installs a core of its own around the real one and restores it. A deadline case runs
@@ -552,7 +551,7 @@ describe("a provider package's read-only statement session", () => {
       ...callOf({ type: PKG, budget: budgetOf({ maxResultRows: 1 }), mode: "estimate-plan" }),
       page: { unlimited: true },
     });
-    // A plan's rows are the optimizer's operators, held to the bytes alone (clause C-78), so the page is every row.
+    // A plan's rows are the optimizer's operators, held to the bytes alone, so the page is every row.
     expect(seen.map(({ request }) => request.page)).toEqual([{ unlimited: true }]);
     expect(answer.result.rows).toEqual(plan.map(([op]) => ({ op })));
     expect(answer.result.rowCount).toBe(5);

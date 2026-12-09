@@ -1752,8 +1752,8 @@ describe("SeedConfigSchema: the file-wide checks run once every entry's own fiel
 
 /**
  * A seed entry whose type is an engine an admitted provider package serves is parsed by that engine's record: its
- * declared connection fields and seed-only names, its field rules (M-33) and seed check (M-43) as the dialog's are,
- * save a required user or password its complete agent credential meets, its credential warnings (M-30) and its grants,
+ * declared connection fields and seed-only names, its field rules and seed check as the dialog's are,
+ * save a required user or password its complete agent credential meets, its credential warnings and its grants,
  * so a package's engine is configured in a seed file as a bundled one is. Each case installs a catalog composed in memory (tests/helpers/package-catalog.ts) and forgets it after.
  */
 describe("SeedConfigSchema: a seed of a provider package's engine", () => {

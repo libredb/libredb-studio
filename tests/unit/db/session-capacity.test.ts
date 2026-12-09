@@ -24,11 +24,11 @@ import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 /**
- * The host's session capacity class (docs/providers/CONTRACT.md, clause C-66): whether a connection's object tree reads
- * on the editor's session (`one`) or on a metadata session of its own (`several`), decided from Studio's records and
- * the connection alone. The admission's reading of an in-memory name is the class's too, so the agreement case runs
- * the real admission against a storage location under its own scratch directory, as tests/unit/lib/db/provider-files.test.ts
- * does, and no file of this checkout is reserved or created.
+ * The host's session capacity class: whether a connection's object tree reads on the editor's session (`one`) or on a
+ * metadata session of its own (`several`), decided from Studio's records and the connection alone. The admission's
+ * reading of an in-memory name is the class's too, so the agreement case runs the real admission against a storage
+ * location under its own scratch directory, as tests/unit/lib/db/provider-files.test.ts does, and no file of this
+ * checkout is reserved or created.
  *
  * The file engine whose record names no reason for one session is the package stand-in
  * (tests/helpers/fake-package-provider.ts), the embedded store, served from its provider package since #3182, with its

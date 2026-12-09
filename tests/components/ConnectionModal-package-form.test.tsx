@@ -14,7 +14,7 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
  * The connection dialog over a provider package's engine, through the real dialog, the real form hook and the real
  * composer, with nothing mocked: choosing the planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts)
  * draws exactly the form its catalog entry declares, and none of the functions it names by the names Studio's own
- * engines use (docs/providers/CONTRACT.md, clause M-32).
+ * engines use.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.

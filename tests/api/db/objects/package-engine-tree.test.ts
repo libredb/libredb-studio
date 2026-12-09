@@ -1,13 +1,13 @@
 /**
  * The object tree's routes and the other object routes on an engine an admitted provider package serves, through the
  * real `resolveServedConnection`, the provider factory's real metadata cache, the real host core and the real tree
- * facade (docs/providers/CONTRACT.md, clauses C-66, C-107, C-111 and C-112): each tree route answers the package's tree
- * on the record's metadata session, opened once per key through the package; a level or a kind its object model does not
- * state is refused before the package is called; a code-only package's sentences in a tree answer reach the client as
- * Studio's sentence and a granted one's through core's scrub; an open failure answers not-sent, and a malformed tree
- * answer the package's defect; the target a tree route is handed keeps every function its session offers, the source
- * read among them; a session that offers no tree is refused by its offer, and the edit plan, the edit apply and the key
- * scan by the record's offer before any open, none of them as the route-level 501.
+ * facade: each tree route answers the package's tree on the record's metadata session, opened once per key through the
+ * package; a level or a kind its object model does not state is refused before the package is called; a code-only
+ * package's sentences in a tree answer reach the client as Studio's sentence and a granted one's through core's scrub;
+ * an open failure answers not-sent, and a malformed tree answer the package's defect; the target a tree route is handed
+ * keeps every function its session offers, the source read among them; a session that offers no tree is refused by its
+ * offer, and the edit plan, the edit apply and the key scan by the record's offer before any open, none of them as the
+ * route-level 501.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.

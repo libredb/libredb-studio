@@ -1,6 +1,5 @@
 /**
- * How Studio installs and reaches the provider loader (docs/providers/CONTRACT.md, clause C-90; docs/TOOLCHAIN.md,
- * "The provider loader").
+ * How Studio installs and reaches the provider loader (docs/TOOLCHAIN.md, "The provider loader").
  *
  * Next.js bundles a package that bun links into node_modules from a workspace directory: measured on Next.js 16.4.6,
  * Turbopack followed the link, bundled one copy of the loader into instrumentation and another into a route, and

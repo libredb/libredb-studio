@@ -321,7 +321,7 @@ describe("buildQueryEvent", () => {
 
   test("an event of a package engine keeps no statement and no error text in any capture mode, and reads its statement as OTHER", () => {
     // An engine only a provider package serves, with no register row, a row for another grammar, or a row that reviews
-    // none: no grant covers its text (S-7), so the restrictive reading keeps nothing of it, whatever the capture mode.
+    // none: no grant covers its text, so the restrictive reading keeps nothing of it, whatever the capture mode.
     const cases: readonly EnginesCase[] = [
       {},
       { row: { redaction: { kind: "none" }, grammarSha256: grammarSha256({ planted: randomUUID() }) } },

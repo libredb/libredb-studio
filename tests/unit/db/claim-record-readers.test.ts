@@ -1,8 +1,8 @@
 /**
  * Studio's review of each policy, MCP, connection and agent mode claim is read only by Studio's grant reader,
- * `src/lib/db/claim-grants.ts` (docs/providers/CONTRACT.md, clauses M-54, M-82 and M-83): every gate reads the grant,
- * the more restrictive of the engine's request and the review, so a gate that read the review again would read a claim
- * no grant covers once a loader admits a package's declaration.
+ * `src/lib/db/claim-grants.ts`: every gate reads the grant, the more restrictive of the engine's request and the
+ * review, so a gate that read the review again would read a claim no grant covers once a loader admits a package's
+ * declaration.
  *
  * Studio's review of each policy, MCP and connection claim and of the statement language claim, and the two host review
  * records, is the grant register, `@libredb/grant-register`, and no longer a record of core: no module but the grant
@@ -94,7 +94,7 @@ const REGISTER_FORM_READERS: Readonly<
   "src/lib/provider-host/providers-lock-format.ts": {
     subpaths: [`${GRANT_REGISTER_PACKAGE}/parse`, `${GRANT_REGISTER_PACKAGE}/register.schema.json`],
     reason:
-      "reads a lock entry's grant by the register's row schema and reader, which hold no row (clause M-84: an operator package's grant is its lock entry's)",
+      "reads a lock entry's grant by the register's row schema and reader, which hold no row (an operator package's grant is its lock entry's)",
   },
 };
 

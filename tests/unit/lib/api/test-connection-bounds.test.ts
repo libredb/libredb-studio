@@ -1,10 +1,10 @@
 /**
- * Test connection's deadline with a real timer, in a bounded Node child (src/lib/api/test-connection.ts;
- * docs/providers/CONTRACT.md, clauses C-56 and C-75): an open that never settles, and a health read through the host
- * core that never settles, are each cut at the test's deadline, its engine's connect budget, and answered as the
- * test's `ConnectionError`, so the child answers within its spawn timeout. Without
- * the deadline the child waits until the spawn timeout kills it, and the case fails within seconds; the child holds a
- * referenced interval, so Node cannot exit early on the unsettled wait (tests/helpers/bounded-node-child.ts).
+ * Test connection's deadline with a real timer, in a bounded Node child (src/lib/api/test-connection.ts):
+ * an open that never settles, and a health read through the host core that never settles, are each cut at the test's
+ * deadline, its engine's connect budget, and answered as the test's `ConnectionError`, so the child answers within its
+ * spawn timeout. Without the deadline the child waits until the spawn timeout kills it, and the case fails within
+ * seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled wait
+ * (tests/helpers/bounded-node-child.ts).
  *
  * The provider factory reaches ssh2's native addon, which the child's bundle cannot load, so the child takes a stub of
  * it: a one-shot open that never settles, or, for the health case, answers a provider package's session whose health

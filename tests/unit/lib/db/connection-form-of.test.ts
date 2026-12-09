@@ -1,7 +1,7 @@
 /**
  * The connection dialog's form composed from an engine's entry in the page's engine catalog (`connectionFormOf` in
  * src/lib/db/connection-form.ts): a package engine's form is its declared data, and a function it names binds nothing,
- * since no package function runs in a browser (docs/providers/CONTRACT.md, clause M-32).
+ * since no package function runs in a browser.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

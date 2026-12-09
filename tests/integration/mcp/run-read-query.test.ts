@@ -127,7 +127,7 @@ function direct(
   return runReadQuery(RunReadQueryInputSchema.parse(args) as McpStatementInput, { context: caller, signal });
 }
 
-/** The connection a fake that declares catalog sessions stands for: a server-level one, which `catalogChoice` reads (M-57). */
+/** The connection a fake that declares catalog sessions stands for: a server-level one, which `catalogChoice` reads. */
 const SERVER_LEVEL = { id: "seed:fake", name: "fake", type: "postgres", database: "" } as const;
 
 /**
@@ -576,8 +576,8 @@ describe("an error answer's record", () => {
 });
 
 // A provider package's engine whose register row grants every MCP statement claim and the SQL statement language: no
-// statement tool serves it while its record offers no execution profile (docs/providers/CONTRACT.md, clause C-109), so
-// run_read_query refuses it by name, naming inspect_schema, before any acquisition, and records no statement text.
+// statement tool serves it while its record offers no execution profile, so run_read_query refuses it by name, naming
+// inspect_schema, before any acquisition, and records no statement text.
 describe("a connection of an engine a provider package serves", () => {
   afterEach(() => {
     forgetServerCatalog();

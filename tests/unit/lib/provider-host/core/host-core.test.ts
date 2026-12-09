@@ -1,8 +1,8 @@
 /**
- * The host core instance (src/lib/provider-host/core/host-core.ts; docs/providers/CONTRACT.md, clauses C-52 and C-53):
- * what a composition root installs once per process holds the core's console calls on a page budget of its own, frozen,
- * and nothing else, so a caller in any bundle reaches the same plain functions and no class or port of the bundle that
- * created it, and the process holds one page budget as it holds one core.
+ * The host core instance (src/lib/provider-host/core/host-core.ts): what a composition root installs once per process
+ * holds the core's console calls on a page budget of its own, frozen, and nothing else, so a caller in any bundle
+ * reaches the same plain functions and no class or port of the bundle that created it, and the process holds one page
+ * budget as it holds one core.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

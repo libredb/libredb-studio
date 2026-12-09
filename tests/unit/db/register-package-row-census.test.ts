@@ -1,9 +1,9 @@
 /**
- * The first-party grant census (docs/providers/CONTRACT.md, clauses M-54, M-84 and M-87): a package of Studio's bundled
- * providers directory states each engine's grant in its own manifest, as the engine's `grants` member, and boot reads
- * it as the engine's register row. This census holds every such grant of the repository to the manifest it sits in,
- * so a change to an engine's grammar or statement language data cannot merge with its grant silently read restrictive:
- * the same change states the new digest in the manifest, the line its reviewer reads.
+ * The first-party grant census: a package of Studio's bundled providers directory states each engine's grant in its own
+ * manifest, as the engine's `grants` member, and boot reads it as the engine's register row. This census holds every
+ * such grant of the repository to the manifest it sits in, so a change to an engine's grammar or statement language
+ * data cannot merge with its grant silently read restrictive: the same change states the new digest in the manifest,
+ * the line its reviewer reads.
  *
  * For every provider package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs:
  * `packages/provider-*` but the SDK, which holds every package `distribution/bundled-providers.json` lists, since the

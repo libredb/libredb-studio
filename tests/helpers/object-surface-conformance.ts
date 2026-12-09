@@ -182,8 +182,8 @@ export interface ObjectSurfaceExpectation {
    * views disabled" reads like a fact and is FALSE here, because the compose service rewrites
    * both into `cassandra.yaml` precisely so the fixture measures an engine and not a
    * configuration, and the committed expectation counts `materialized_view` at 1 and
-   * `function` at 4 (packages/provider-cassandra's `tests/integration/cassandra-provider.test.ts`,
-   * `docs/providers/cassandra.md`). Check the fixture, then write the sentence.
+   * `function` at 4 (packages/provider-cassandra's `tests/integration/cassandra-provider.test.ts`).
+   * Check the fixture, then write the sentence.
    *
    * "not applicable", "n/a", "none" and "TODO" are verdicts rather than facts, and all four
    * are refused by name, as is a blank one. The helper also asks `listObjects` for the kind,

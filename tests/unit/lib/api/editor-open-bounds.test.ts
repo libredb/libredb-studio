@@ -1,13 +1,12 @@
 /**
  * The editor call's open allowance with a real timer, in a bounded Node child (src/lib/api/editor-query.ts,
- * `openWithinBudget`, the wait every engine's open takes with the connect budget its record states;
- * docs/providers/CONTRACT.md, clauses C-44 and C-51): an open that never settles, shared through the
- * host core's open table as the factory shares it, is cut at the call's allowance and answered not-sent, so the child
- * answers within its spawn timeout. Without the call's wait reaching the open table, the child waits until the spawn
- * timeout kills it, and the case fails within seconds; the child holds a referenced interval, so Node cannot exit early
- * on the unsettled wait (tests/helpers/bounded-node-child.ts). The allowance is the SDK's default connect budget: the
- * case read a legacy engine's budget by type (`openWithinCall`) before LibreDB, the last legacy engine, moved into its
- * provider package (#3182).
+ * `openWithinBudget`, the wait every engine's open takes with the connect budget its record states): an open that never
+ * settles, shared through the host core's open table as the factory shares it, is cut at the call's allowance and
+ * answered not-sent, so the child answers within its spawn timeout. Without the call's wait reaching the open table,
+ * the child waits until the spawn timeout kills it, and the case fails within seconds; the child holds a referenced
+ * interval, so Node cannot exit early on the unsettled wait (tests/helpers/bounded-node-child.ts). The allowance is the
+ * SDK's default connect budget: the case read a legacy engine's budget by type (`openWithinCall`) before LibreDB, the
+ * last legacy engine, moved into its provider package (#3182).
  *
  * `editor-query.test.ts` holds the same rule with caller-driven aborts and an allowance already passed, in the test
  * process.

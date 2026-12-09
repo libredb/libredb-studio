@@ -116,7 +116,7 @@ describe("AWS AMI Packer template", () => {
   });
 
   test("ami_description repeats the listing's first sentence verbatim", () => {
-    const description = fs.readFileSync(path.join(AMI, "../listing/description.md"), "utf8");
+    const description = fs.readFileSync(path.join(AMI, "..", "listing", "description.md"), "utf8");
     const firstSentence = description
       .split("\n")
       .filter((line) => !line.trim().startsWith("<!--") && !line.startsWith("#") && line.trim().length > 0)
@@ -386,7 +386,7 @@ describe("AWS AMI SSH policy", () => {
 
 describe("AWS AMI build workflow", () => {
   const workflow = fs.readFileSync(path.join(AMI, "../../../.github/workflows/aws-ami-build.yml"), "utf8");
-  const readme = fs.readFileSync(path.join(AMI, "../README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(AMI, "..", "README.md"), "utf8");
   /** The preflight step that decides whether there is anything to build. */
   const decide = workflow.slice(workflow.indexOf("- id: decide"), workflow.indexOf("  build:\n"));
 

@@ -1739,8 +1739,7 @@ describe("isDangerousQuery", () => {
   });
 
   /**
-   * Answers pinned so a regression is silence, and so `docs/editor/query-optimization.md`
-   * cannot drift from them.
+   * Answers pinned so a regression is silence.
    *
    * A `DELETE`, `MERGE` or `INSERT` that opens a CTE body whose list can be read asks
    * (#1862), including a body that opens with `WITH` and a `WITH` that is not the

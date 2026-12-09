@@ -1,10 +1,9 @@
 /**
- * The monitoring caller facade (src/lib/api/provider-monitoring.ts; docs/providers/CONTRACT.md, clause C-74): each
- * panel read of the monitoring dashboard and each pool statistics read is one host core monitoring call on the session
- * of the target its caller hands it, a provider package's session (`entryMonitoringTarget` in
- * src/lib/api/session-target.ts), under a deadline of its own, the statement timeout plus ten
- * seconds from that read's start, and the caller's signal; the dashboard is the declared panels' one orchestration over
- * those calls, and every answer is the provider's own by reference.
+ * The monitoring caller facade (src/lib/api/provider-monitoring.ts): each panel read of the monitoring dashboard and
+ * each pool statistics read is one host core monitoring call on the session of the target its caller hands it, a
+ * provider package's session (`entryMonitoringTarget` in src/lib/api/session-target.ts), under a deadline of its own,
+ * the statement timeout plus ten seconds from that read's start, and the caller's signal; the dashboard is the declared
+ * panels' one orchestration over those calls, and every answer is the provider's own by reference.
  *
  * The real host core is installed for the file; a case that needs a record the real core would answer only at a real
  * deadline installs a core of its own around the real one and restores it. Every double signals when the call reaches
@@ -13,7 +12,7 @@
  * LibreDB, the last legacy engine, moved into its provider package (#3182); restating it on a package session's target
  * is backlog PP398.
  *
- * The granted reads, the agent's curated readings' facade (clause C-76), run under a deadline the caller was granted
+ * The granted reads, the agent's curated readings' facade, run under a deadline the caller was granted
  * and no signal of the caller's own; their cases build each grant here.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
@@ -279,7 +278,7 @@ describe("providerMonitoring", () => {
         poolStatsCall: async (): Promise<PoolStatsRecord> => ({
           kind: "refused",
           called: false,
-          // A rule none of the accessor's rows for a refusing package session reads (clause C-111).
+          // A rule none of the accessor's rows for a refusing package session reads.
           refusals: [{ rule: "request-field-empty", pointer: "/monitoring/poolStats", name: "monitoring.poolStats" }],
         }),
       }),

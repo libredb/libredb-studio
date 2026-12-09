@@ -1,6 +1,6 @@
 /**
  * The export's numeric wrapper is taken off a declared type only while its capture is a strictly shorter type, in a
- * bounded Node child (src/lib/export/result-export.ts, `unwrappedNumericType`; docs/providers/CONTRACT.md, clause S-15).
+ * bounded Node child (src/lib/export/result-export.ts, `unwrappedNumericType`).
  *
  * The schema admits any one-group pattern as an engine's `numericWrapper`, so the CSV writer cannot strip it while it
  * merely matches: a capture as long as the type, `^(.*)$`, matches its own capture forever, and a group that can be

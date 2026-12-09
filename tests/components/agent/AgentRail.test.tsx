@@ -5050,8 +5050,7 @@ describe("AgentRail", () => {
     });
   });
   /**
-   * Inferred workflow selection
-   * (`docs/superpowers/specs/2026-08-16-agent-workflow-inference-design.md`).
+   * Inferred workflow selection.
    *
    * The axis and all five workflows are unchanged. What these tests pin is who decides
    * and when:

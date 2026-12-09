@@ -190,7 +190,7 @@ afterAll(forgetServerCatalog);
 
 let activeProvider: DatabaseProvider = createMockProvider();
 const mockGetOrCreateProvider = mock(async () => activeProvider);
-/** The tree routes' resolution (docs/providers/CONTRACT.md, clause C-66): the file's provider unless a test says otherwise. */
+/** The tree routes' resolution: the file's provider unless a test says otherwise. */
 const answerActiveProvider = async () => activeProvider;
 const mockGetOrCreateMetadataProvider = mock(answerActiveProvider);
 
@@ -2389,7 +2389,7 @@ describe("POST /api/db/objects/source", () => {
         if (kind !== "function") {
           throw new QueryError(`the engine has no readable ${kind} at ${path.join(".")}`, "postgres");
         }
-        // The request's own path and kind, as the host core holds a source answer to (clause C-115).
+        // The request's own path and kind, as the host core holds a source answer to.
         return { ...document, path: [...path], kind };
       }),
     });
@@ -2648,7 +2648,7 @@ describe("POST /api/db/objects/source", () => {
   });
 
   test("a source answer the core refuses, an over-long refused sentence, is answered as Studio's host defect, 500", async () => {
-    // The host core reads every source answer once with the SDK's `checkSourceAnswer` (clause C-115), which refuses a
+    // The host core reads every source answer once with the SDK's `checkSourceAnswer`, which refuses a
     // sentence past the character bound, since no mark can state its cut; for a legacy provider that refusal is a
     // defect of Studio's own bridge, so the route answers the generic 500. The SDK's answers.test.ts holds every other
     // shape the check refuses: a hybrid part, a document of no part or of more parts than the bound.
@@ -3867,7 +3867,7 @@ describe("the tree routes on the host core", () => {
 });
 
 // ============================================================================
-// The tree routes on the metadata session (docs/providers/CONTRACT.md, clause C-66)
+// The tree routes on the metadata session
 // ============================================================================
 
 describe("the tree routes on the metadata session", () => {

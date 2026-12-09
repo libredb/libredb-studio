@@ -1,7 +1,7 @@
 /**
  * Threat: a provider package's engine whose grant opens a local file is handed a connection that names one of Studio's
- * own storage files or a path in a providers directory, and opens it as a database (docs/providers/CONTRACT.md,
- * clauses C-109 and M-53). Core admits the file before the package's `open` is called, exactly as it admits a legacy
+ * own storage files or a path in a providers directory, and opens it as a database.
+ * Core admits the file before the package's `open` is called, exactly as it admits a legacy
  * engine's, in `packageOpenContext` (src/lib/provider-host/open-context.ts), and hands the package only the admitted
  * file as `admittedFile`.
  *

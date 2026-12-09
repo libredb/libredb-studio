@@ -18,7 +18,7 @@ import {
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
- * A provider package engine's overlay (clause M-67): the dialect its record states, composed by `engineServerDialect`
+ * A provider package engine's overlay: the dialect its record states, composed by `engineServerDialect`
  * (src/lib/agent/package-dialect.ts), and the server facet one run reads, `runServerPack`
  * (src/lib/agent/languages/server.ts), its family's pack with the planning the overlay states as data. Studio holds no
  * overlay of its own, so every engine's overlay is its package's.
@@ -64,7 +64,7 @@ describe("engineServerDialect and runServerPack", () => {
     const sql = agentLanguagePack("sql");
 
     await withCatalog(composeServerCatalog([rowed, bare], [], register), () => {
-      // Its dialect is the one composed from its record where its row grants the SQL language (clause M-67), frozen with
+      // Its dialect is the one composed from its record where its row grants the SQL language, frozen with
       // every member, and every member unsupported, its plan reading unverified, otherwise.
       const rowedDialect = engineServerDialect("acmerowed");
       expect(Object.isFrozen(rowedDialect)).toBe(true);

@@ -941,7 +941,7 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
 });
 
 // ============================================================================
-// A provider package's engine, written from its served entry (docs/providers/CONTRACT.md, clause S-19)
+// A provider package's engine, written from its served entry
 // ============================================================================
 
 /** A planted package engine as the browser's catalog serves it, its minimal manifest changed by `edit`. */

@@ -1,10 +1,9 @@
 /**
- * One host core per process (src/lib/provider-host/instance.ts; docs/providers/CONTRACT.md, clause C-52): a composition
- * root installs the core once under a registered symbol, the caller facade reads it at the start of every call, a call
- * made before the install fails by name, a second install from the same root keeps the first core, and one from another
- * root is refused by name. The library entries reach the slot only through the library's session-backed provider,
- * which installs the core from its own root when it is built, and the caller facades it reads through; the client
- * entries never reach it.
+ * One host core per process (src/lib/provider-host/instance.ts): a composition root installs the core once under a
+ * registered symbol, the caller facade reads it at the start of every call, a call made before the install fails by
+ * name, a second install from the same root keeps the first core, and one from another root is refused by name. The
+ * library entries reach the slot only through the library's session-backed provider, which installs the core from its
+ * own root when it is built, and the caller facades it reads through; the client entries never reach it.
  *
  * Value imports are read with Bun's transpiler (tests/helpers/value-import-closure.ts), so a type-only import, which is
  * erased and loads nothing, is left out, and a path in a comment or a string is never one.

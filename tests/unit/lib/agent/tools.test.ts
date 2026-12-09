@@ -3805,9 +3805,9 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
       // A DatabaseConfigError: the connection's type names no provider, which no statement can change (FND-1).
       UnknownProviderError: "propagates",
       // A DatabaseConfigError: every provider package naming the connection's engine was refused when the server
-      // started, which no statement can change (C-107).
+      // started, which no statement can change.
       ProviderUnavailableError: "propagates",
-      // This Studio opens no session on an engine of a provider package yet, which no statement can change (C-107).
+      // This Studio opens no session on an engine of a provider package yet, which no statement can change.
       PackageEngineUnsupportedError: "propagates",
       // Core's stand-in for a provider error whose text held a credential, built only where an error leaves a path for a
       // renderer without the connection, never inside a statement's call, so the funnel never sees one: the default.
@@ -6257,9 +6257,8 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
 
   test("a health summary carrying no slow-query list at all is refused at the core, never projected", async () => {
     // `HealthInfo` requires both lists, and the host core reads every health answer with the
-    // SDK's `checkHealthAnswer` before this layer sees it (clause C-112), so an answer
-    // without them reaches the model as Studio's bridge defect naming the pointers, never
-    // as a projection that looks complete.
+    // SDK's `checkHealthAnswer` before this layer sees it, so an answer without them reaches the model as Studio's
+    // bridge defect naming the pointers, never as a projection that looks complete.
     const h = curatedHarness(
       {},
       {
@@ -8414,7 +8413,7 @@ describe("Studio's own refusal of a sent statement's answer", () => {
 
 describe("a statement path on a provider package's engine", () => {
   test("a statement path on a package engine whose record composes no SQL dialect refuses in Studio's words, before any acquisition", async () => {
-    // A provider package's engine composes its statements from the dialect its record grants (clause M-67); one with
+    // A provider package's engine composes its statements from the dialect its record grants; one with
     // none composes nothing, so each composed path refuses as on a bundled engine with no composition, and acquires
     // nothing.
     const catalog = composeServerCatalog(

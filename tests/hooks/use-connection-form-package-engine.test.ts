@@ -2,7 +2,7 @@
  * The connection form hook over a provider package's engine, with no module mock: the form is composed from the
  * engine's entry in the page's engine catalog by the real composer (src/lib/db/connection-form.ts), so what is held
  * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names an
- * import and a paste reader, and Studio binds neither for it in the browser (docs/providers/CONTRACT.md, clause M-32): its
+ * import and a paste reader, and Studio binds neither for it in the browser: its
  * import and its paste are read on Studio's server by the functions its package exports.
  */
 import "../setup-dom";

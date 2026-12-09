@@ -1,11 +1,11 @@
 /**
- * A provider package engine's SQL agent dialect, composed from its record (docs/providers/CONTRACT.md, clauses M-32 and
- * M-67 to M-69): its catalog read, plan estimate, profile and statistics are composed through the functions its
- * manifest names, called by Studio from its own copy of the package's table with the literal writer and identifier
- * writer its declared SQL writing names; a declared catalog capture reads its kinds in order and builds its tables
- * through the package's capture builder; a declared row mapper turns a catalog read's rows into the rows the agent
- * reads through the package's function; the SQL workflows' requirement lists hold it where its dialect supplies what
- * each requires; and a restated estimating prefix it declares is stripped under the catalog that serves it.
+ * A provider package engine's SQL agent dialect, composed from its record: its catalog read, plan estimate, profile and
+ * statistics are composed through the functions its manifest names, called by Studio from its own copy of the package's
+ * table with the literal writer and identifier writer its declared SQL writing names; a declared catalog capture reads
+ * its kinds in order and builds its tables through the package's capture builder; a declared row mapper turns a catalog
+ * read's rows into the rows the agent reads through the package's function; the SQL workflows' requirement lists hold
+ * it where its dialect supplies what each requires; and a restated estimating prefix it declares is stripped under the
+ * catalog that serves it.
  *
  * Every engine is planted (tests/helpers/planted-sql-overlay.ts), its id generated at run time.
  */

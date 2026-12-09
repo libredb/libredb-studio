@@ -1,8 +1,8 @@
 /**
- * Studio's SQL writing is composed per engine (docs/providers/CONTRACT.md, clause M-79): each engine's row from the
- * `sqlWriting` segment its catalog entry serves from its package's manifest, and Studio's shared SQL writing functions,
- * `SQL_WRITING_FUNCTIONS`, which bind each function name the declaration gives by its vocabulary name, beside the
- * package's own functions Studio's server hands a composition at the slots a package may name one at.
+ * Studio's SQL writing is composed per engine: each engine's row from the `sqlWriting` segment its catalog entry serves
+ * from its package's manifest, and Studio's shared SQL writing functions, `SQL_WRITING_FUNCTIONS`, which bind each
+ * function name the declaration gives by its vocabulary name, beside the package's own functions Studio's server hands
+ * a composition at the slots a package may name one at.
  *
  * The golden files hold what every reader answers from the rows; this file holds the composition itself: a null hook left
  * out, each type name list a set, each type pattern compiled once, every record frozen, and each name bound at its own

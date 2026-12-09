@@ -1,9 +1,8 @@
 /**
- * The teardown's own deadlines with real timers, in a bounded Node child (src/lib/provider-host/core/teardown.ts;
- * docs/providers/CONTRACT.md, clause C-45): a rollback and a close that never settle are each cut, so the child answers
- * within its spawn timeout. Without the deadlines the child waits until the spawn timeout kills it, and the case fails
- * within seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled wait
- * (tests/helpers/bounded-node-child.ts).
+ * The teardown's own deadlines with real timers, in a bounded Node child (src/lib/provider-host/core/teardown.ts):
+ * a rollback and a close that never settle are each cut, so the child answers within its spawn timeout. Without the
+ * deadlines the child waits until the spawn timeout kills it, and the case fails within seconds; the child holds a
+ * referenced interval, so Node cannot exit early on the unsettled wait (tests/helpers/bounded-node-child.ts).
  *
  * `teardown.test.ts` holds the same rules under fake timers in the test process.
  */

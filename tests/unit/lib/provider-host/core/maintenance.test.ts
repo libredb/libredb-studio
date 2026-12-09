@@ -1,6 +1,6 @@
 /**
- * The host core's maintenance calls (src/lib/provider-host/core/maintenance.ts; docs/providers/CONTRACT.md, clause
- * C-69): a maintenance run or preview is checked before it is made, its facet and its request against the session's
+ * The host core's maintenance calls (src/lib/provider-host/core/maintenance.ts):
+ * a maintenance run or preview is checked before it is made, its facet and its request against the session's
  * maintenance included, and refused as a record; it runs on a context and request frozen in place, is waited for until
  * the call's signal, and answers the session's own answer by reference, as the tree call answers its own.
  *

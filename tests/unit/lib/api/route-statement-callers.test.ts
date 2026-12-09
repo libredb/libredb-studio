@@ -1,5 +1,5 @@
 /**
- * The routes' statements run on the host core (docs/providers/CONTRACT.md, clause C-83).
+ * The routes' statements run on the host core.
  *
  * A native provider is served through the contract alone, so a route that calls a provider's statement member itself
  * is a path no native provider can serve. Each route's statements move onto the host core in their own part of the

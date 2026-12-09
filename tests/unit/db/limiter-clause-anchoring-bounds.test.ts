@@ -1,6 +1,6 @@
 /**
  * A declared trailing limit clause is anchored as a whole, at its start and at the statement's end, in a bounded Node
- * child (src/lib/db/utils/query-limiter.ts, `clausePattern`; docs/providers/CONTRACT.md, clause S-6).
+ * child (src/lib/db/utils/query-limiter.ts, `clausePattern`).
  *
  * The schema admits a clause whose source holds a top-level alternative, `\s+A\s*$|\s+B\s*$`, so the limiter cannot
  * anchor only the first alternative behind a character that is not whitespace: every later alternative would then be

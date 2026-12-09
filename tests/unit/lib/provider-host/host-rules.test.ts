@@ -1,10 +1,10 @@
 /**
- * The provider host's rules for the query, cancel and transaction surface (docs/providers/CONTRACT.md, clauses C-27,
- * C-28, C-30, C-48 and E-5), held through the caller facades (src/lib/api/editor-query.ts and
- * src/lib/api/editor-transaction.ts), a provider package's session and the host core together: no statement starts once the call's
- * signal aborted, a cancel answers what the engine did, an engine that cannot cancel is called for nothing, every
- * provider promise the host abandons keeps a rejection handler, and a failure's outcome says whether the statement can
- * have reached the database; and the protected read path is never left for the plain one (E21-K8, clause C-39).
+ * The provider host's rules for the query, cancel and transaction surface, held through the caller facades
+ * (src/lib/api/editor-query.ts and src/lib/api/editor-transaction.ts), a provider package's session and the host core
+ * together: no statement starts once the call's signal aborted, a cancel answers what the engine did, an engine that
+ * cannot cancel is called for nothing, every provider promise the host abandons keeps a rejection handler, and a
+ * failure's outcome says whether the statement can have reached the database; and the protected read path is never left
+ * for the plain one (E21-K8).
  *
  * Every provider is a fake the test drives through promises it settles itself; no assertion follows a timer. A
  * `process.on("unhandledRejection")` counter, registered for the file, must read zero after every abandoned promise

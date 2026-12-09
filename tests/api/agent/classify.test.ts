@@ -1,7 +1,6 @@
 /**
  * `POST /api/agent/classify` — the endpoint the rail calls between the Start press
- * and the run opening
- * (`docs/superpowers/specs/2026-08-16-agent-workflow-inference-design.md`).
+ * and the run opening.
  *
  * What these pin, beyond the shape checks: the session is verified before the
  * runtime flag is read, so an unauthenticated caller cannot use this route to learn

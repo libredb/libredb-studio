@@ -10,12 +10,12 @@ import { readStatementEnd } from "@/lib/sql/statement-end";
 
 /**
  * A lone carriage return inside a `--` comment ends the comment on some engines and is comment text on others, and one
- * connection type can reach servers from both groups (the measured list is in docs/editor/query-optimization.md). So
- * the text is ambiguous whatever the grammar row says, and every safety decision fails closed on it: the editor gate
- * asks, the agent guard refuses, the EXPLAIN check counts it as more than one statement, and the limiter leaves it
- * unbounded. Each case below runs under every reading here: the dialect-less one, and PostgreSQL's as its provider
- * package declares it, read from its grammar on the server and from its served entry in the browser. No engine Studio
- * bundles has a by-type grammar row since LibreDB's move into its provider package (#3182).
+ * connection type can reach servers from both groups. So the text is ambiguous whatever the grammar row says, and every
+ * safety decision fails closed on it: the editor gate asks, the agent guard refuses, the EXPLAIN check counts it as
+ * more than one statement, and the limiter leaves it unbounded. Each case below runs under every reading here: the
+ * dialect-less one, and PostgreSQL's as its provider package declares it, read from its grammar on the server and from
+ * its served entry in the browser. No engine Studio bundles has a by-type grammar row since LibreDB's move into its
+ * provider package (#3182).
  */
 interface Reading {
   readonly label: string;

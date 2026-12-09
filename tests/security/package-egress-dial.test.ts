@@ -1,9 +1,8 @@
 /**
- * A provider package dials its sockets through core's egress service (docs/providers/CONTRACT.md, clauses C-11 and
- * C-109), built from the egress decision core took, as the legacy socket dialers of
- * tests/security/provider-egress-decision.test.ts are built with it.
- * A third package's open sends one request through the SDK's text transport, whose lookup is the same service, as an
- * HTTP provider package does, against the same listener answering one HTTP response.
+ * A provider package dials its sockets through core's egress service, built from the egress decision core took, as the
+ * legacy socket dialers of tests/security/provider-egress-decision.test.ts are built with it. A third package's open
+ * sends one request through the SDK's text transport, whose lookup is the same service, as an HTTP provider package
+ * does, against the same listener answering one HTTP response.
  *
  * Two packages are planted in a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), one whose engine is granted its own words and one with no row, and Test

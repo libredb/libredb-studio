@@ -150,7 +150,7 @@ const engineId = (fixture.engines[0] as Fixture["engines"][number]).id;
  * `listBody`'s `confirmation: "unconfirmed"` mark is the one a green local run of the script asserted on 2026-11-27,
  * once the gate asked about every statement of an engine no register row reviews. The package name, version and engine id come from the fixture, so a sample stays true when the fixture is renamed; the
  * session cookie's value is drawn at run time. `refusedBody` is the answer to acceptance.json's refused statement once
- * the fixture raises it as the `query` kind (clause E-9): a `QueryError`'s body as `databaseErrorBody`
+ * the fixture raises it as the `query` kind: a `QueryError`'s body as `databaseErrorBody`
  * (src/lib/api/error-body.ts) writes it, with Studio's sentence naming its code. `lockStdout`'s lock line is the one
  * step 4's evidence printed in a green local run of the script on 2026-11-27, once a package's digest listed no file
  * mode. `overBoundBody` and `unconfirmedRunLine` were captured by a probe on 2026-11-27 against the engine smoke payload
@@ -769,7 +769,7 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/statementLanguageData/confirmation/safetyAnalysis": undefined,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
-      // Left out, no SQL text: Studio reads every SQL text claim at its restrictive value (S-3, #3253).
+      // Left out, no SQL text: Studio reads every SQL text claim at its restrictive value (#3253).
       "/engines/0/sqlText": undefined,
       "/engines/0/safeguards/writePaths/editor/reach": "open",
       "/engines/0/safeguards/writePaths/objectEdit/reach": "open",

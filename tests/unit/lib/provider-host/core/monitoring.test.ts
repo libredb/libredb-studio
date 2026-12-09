@@ -1,9 +1,8 @@
 /**
- * The host core's monitoring calls (src/lib/provider-host/core/monitoring.ts; docs/providers/CONTRACT.md, clause
- * C-73): a panel read or a pool statistics read is checked before it is made, its facet and, for a panel, its request
- * against the session's panels included, and refused as a record; it runs on a context and request frozen in place, is
- * waited for until the call's signal, and answers the session's own answer by reference, as the tree call answers its
- * own.
+ * The host core's monitoring calls (src/lib/provider-host/core/monitoring.ts): a panel read or a pool statistics read
+ * is checked before it is made, its facet and, for a panel, its request against the session's panels included, and
+ * refused as a record; it runs on a context and request frozen in place, is waited for until the call's signal, and
+ * answers the session's own answer by reference, as the tree call answers its own.
  *
  * Every session here is a fake whose `panel` and `poolStats` the test drives through promises it settles itself; no
  * assertion follows a timer. `monitoring-bounds.test.ts` holds a call that never settles, with a real deadline, in a

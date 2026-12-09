@@ -1,7 +1,7 @@
 /**
- * One form for a grant (docs/providers/CONTRACT.md, clause M-84): an engine's `grants` member in a provider manifest
- * (packages/provider-sdk/src/manifest/manifest.schema.json, `$defs.engineGrant`) holds `grants` and `reasons` in
- * the form the grant register defines for a row (packages/grant-register/src/register.schema.json, `$defs.grants` and
+ * One form for a grant: an engine's `grants` member in a provider manifest
+ * (packages/provider-sdk/src/manifest/manifest.schema.json, `$defs.engineGrant`) holds `grants` and `reasons` in the
+ * form the grant register defines for a row (packages/grant-register/src/register.schema.json, `$defs.grants` and
  * `$defs.reasons`), but for the sixteen members a grant may leave out where it grants nothing for them (#3253): each is
  * optional in the manifest and refuses its none by its shape, and the SDK's composer (`composeEngineGrant`) writes it
  * at its absent reading before the register reads the row, so a first-party manifest's grant reads as the register row

@@ -1,7 +1,6 @@
 /**
  * `generateTableQuery` and `generateSelectQuery` reach a dialect's text through the engine's catalog entry and through
- * nothing else (vector-family spec 3.8; docs/providers/CONTRACT.md, clause M-50): a dialect added later is one row, and
- * no arm in either generator.
+ * nothing else (vector-family spec 3.8): a dialect added later is one row, and no arm in either generator.
  *
  * Each engine is crafted here: its entry states a dialect of its own, named at run time, whose row states request
  * templates with member names generated at run time, beside PromQL or Cypher capabilities, which no real declaration

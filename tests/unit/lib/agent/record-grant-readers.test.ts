@@ -3,9 +3,9 @@
  * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the engine's type: the run ledger's reading check (`RUN_HEADER_VOCABULARY.hasReading`), the
  * readings a run is offered (`agentReadingsOf`) and the review record every statement-sending gate asserts
  * (`assertStatementsReviewed`), the language grant (`grantedAgentLanguage`) and the server facet one run reads
- * (`runServerPack`). So a package engine's grant reaches each of them through its register row
- * (docs/providers/CONTRACT.md, clause M-54): an engine its row grants a statement language reads that language's
- * family pack, since Studio holds no code overlay of a package's engine.
+ * (`runServerPack`). So a package engine's grant reaches each of them through its register row:
+ * an engine its row grants a statement language reads that language's family pack, since Studio holds no code overlay
+ * of a package's engine.
  *
  * Every catalog here is composed in memory (tests/helpers/package-catalog.ts) and installed by the case that reads it,
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.

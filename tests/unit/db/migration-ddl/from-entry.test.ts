@@ -1,6 +1,6 @@
 /**
- * The schema diff reads an engine's migration DDL from its catalog entry, never its type (docs/providers/CONTRACT.md,
- * clause S-19): `migrationDdlOf` composes the entry's migration DDL once per entry from Studio's migration DDL function
+ * The schema diff reads an engine's migration DDL from its catalog entry, never its type:
+ * `migrationDdlOf` composes the entry's migration DDL once per entry from Studio's migration DDL function
  * table under the engine's id, so a bundled engine's row is its row of Studio's migration DDL, and a package engine
  * naming Studio's shared functions and declined changes composes with no package code. A name Studio holds no function
  * for under the engine's id is refused by name, and an entry stating none has none.

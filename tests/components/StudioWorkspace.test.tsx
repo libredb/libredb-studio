@@ -1223,7 +1223,7 @@ describe("StudioWorkspace", () => {
     three tests that drove them through `capturedSidebarProps` are gone rather than
     rewritten, because a test that asserts a surface nobody can reach pins a defect.
     The modals and their state stay mounted in `StudioWorkspace.tsx` for the consumer
-    task that re-homes them (Task 25); recorded in `docs/superpowers/works/task-07-report.md`.
+    task that re-homes them (Task 25).
   */
 
   // =========================================================================

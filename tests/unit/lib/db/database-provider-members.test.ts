@@ -1,7 +1,7 @@
 /**
- * The legacy provider interface gains no member (docs/providers/CONTRACT.md, clause C-46): a new capability lands
- * contract-first, in the manifest schema or a facet, then in the bridge that serves today's providers as contract
- * providers, then in the facade today's callers use, never as a new method on `DatabaseProvider`.
+ * The legacy provider interface gains no member: a new capability lands contract-first, in the manifest schema or a
+ * facet, then in the bridge that serves today's providers as contract providers, then in the facade today's callers
+ * use, never as a new method on `DatabaseProvider`.
  *
  * The member names of `interface DatabaseProvider` in `src/lib/db/types.ts` are read with the TypeScript compiler's
  * public API and compared with `DATABASE_PROVIDER_MEMBERS` below, in any order. A member the list does not name fails
@@ -58,8 +58,7 @@ const DATABASE_PROVIDER_MEMBERS: readonly string[] = [
   "prepareQuery",
 ];
 
-const CONTRACT_FIRST =
-  "land it contract-first: the manifest schema or a facet, then the bridge, then the facade (docs/providers/CONTRACT.md, clause C-46)";
+const CONTRACT_FIRST = "land it contract-first: the manifest schema or a facet, then the bridge, then the facade";
 
 /** The member names `interface DatabaseProvider` declares in `text`, its heritage included; throws when it has none. */
 function declaredMembers(text: string): string[] {

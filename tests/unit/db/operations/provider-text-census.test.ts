@@ -49,7 +49,7 @@ const PROVIDER_TEXT = join("src", "lib", "db", "operations", "provider-text.ts")
 const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-statement.ts");
 /**
  * The one core place that constructs a provider's class on a package's behalf: the answer of a kind a provider package
- * raised as data (docs/providers/CONTRACT.md, clause E-9), since the SDK gives a package none of Studio's classes.
+ * raised as data, since the SDK gives a package none of Studio's classes.
  */
 const PACKAGE_KIND_ANSWER = `${join("src", "lib", "api", "package-errors.ts")}: kindErrorBuilder`;
 const PACKAGE_READ_ALLOWANCE_ANSWER = `${join("src", "lib", "provider-host", "package-read-allowance.ts")}: recordedReadAllowanceRefusal`;
@@ -595,10 +595,10 @@ const SNAPSHOT_SENTENCE =
 /**
  * The reason the server engine catalog's refusal of a connection's type is no provider text: `servedEngineRefusal`
  * (src/lib/db/server-catalog.ts) writes each of its sentences, quoting only the type the operator's seed entry gave
- * and the closed refusal codes (C-96), and no package's code runs to build one.
+ * and the closed refusal codes, and no package's code runs to build one.
  */
 const ENGINE_CATALOG_REFUSAL =
-  "the server engine catalog's refusal of a connection's type, Studio's sentence naming only the operator's type and the closed refusal codes (C-107)";
+  "the server engine catalog's refusal of a connection's type, Studio's sentence naming only the operator's type and the closed refusal codes";
 
 /**
  * The reason the value a provider package's entry threw at its import at boot is logged without the one scrub: the
@@ -709,7 +709,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${mcp("availability.ts")}: mcpConnectionUnavailable: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${providerHost("boot.ts")}: refusedOf: refusal.name`]:
-    "a refused package's name, the identifier the providers lock and admission record it by (C-96), never an error's name",
+    "a refused package's name, the identifier the providers lock and admission record it by, never an error's name",
   [`${providerHost("composed-admission.ts")}: refusedOf: refusal.name`]:
     "a refused package's name, the identifier the library's build composed it by, never an error's name",
   [`${providerHost("admission-log.ts")}: logRefusal: logger.error(cause)`]: PACKAGE_IMPORT_FAILURE,

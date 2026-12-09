@@ -301,7 +301,7 @@ describe("isCountUnavailable", () => {
   });
 });
 
-describe("a union member present with no value reads as absent (docs/providers/CONTRACT.md, clause C-62)", () => {
+describe("a union member present with no value reads as absent", () => {
   test("isCountUnavailable, isCountSampled and isIndexesUnavailable read an arm by its member's value, never by its presence", () => {
     // The tree answer check admits each of these shapes; the type of a count that crossed it does not state them.
     const shapes = (value: object): KindCount => value as KindCount;

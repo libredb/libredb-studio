@@ -2884,8 +2884,7 @@ describe("Studio", () => {
   // --- profiler/codegen/testdata callbacks ---
   //
   // On the mobile schema tab since the sidebar became the object tree: these four are
-  // what `docs/superpowers/works/task-07-report.md` records as reachable from one surface
-  // only until something re-homes them.
+  // reachable from one surface only until something re-homes them.
   test("onProfileTable opens profiler", () => {
     connMgrOverride = { activeConnection: pgConn };
     const { queryByTestId } = render(<Studio />);

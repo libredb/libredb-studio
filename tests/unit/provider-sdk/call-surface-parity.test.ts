@@ -1,11 +1,10 @@
 /**
  * Every input a provider is built with today, and every member of today's console request and answer, of today's
  * transaction surface, of today's object tree surface, of today's maintenance surface and of today's monitoring, pool
- * statistics and health surface, has a place in the provider contract's calls, or a stated reason it stays with the host
- * (docs/providers/CONTRACT.md, clause C-7). So a provider
- * moves onto the contract without a behaviour change. A session's maintenance, narrowed by what its server accepts, is
- * what Studio's `narrowMaintenance` answers for every shipped spec (clause C-68), and so is the maintenance the legacy
- * bridge answers for a connected provider (clause C-50).
+ * statistics and health surface, has a place in the provider contract's calls, or a stated reason it stays with the
+ * host. So a provider moves onto the contract without a behaviour change. A session's maintenance, narrowed by what its
+ * server accepts, is what Studio's `narrowMaintenance` answers for every shipped spec, and so is the maintenance the
+ * legacy bridge answers for a connected provider.
  *
  * A provider is built from the connection's fields and from the marks core sets beside them under symbol keys: the
  * tunnel's far end and the literal seed-file mark (`WithTunnelFarEnd` and `WithLiteralSeedFile` in src/lib/types.ts).

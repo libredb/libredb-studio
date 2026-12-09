@@ -1,7 +1,7 @@
 /**
  * Studio's reserved paths taken under a scratch directory, for the tests of the local file core admits for a provider
- * package's engine before its open (`admittedFile` in src/lib/db/provider-files.ts; docs/providers/CONTRACT.md, clause
- * C-109): the storage location (`STORAGE_SQLITE_PATH`), the providers directory (`LIBREDB_PROVIDERS_DIR`) and the
+ * package's engine before its open (`admittedFile` in src/lib/db/provider-files.ts):
+ * the storage location (`STORAGE_SQLITE_PATH`), the providers directory (`LIBREDB_PROVIDERS_DIR`) and the
  * bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`) are set to paths in it and taken again, and `restore`
  * sets each variable back and forgets them, so nothing reads or writes the checkout's or the owner's data directory.
  *

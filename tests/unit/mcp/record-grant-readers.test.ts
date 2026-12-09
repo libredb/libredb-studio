@@ -5,8 +5,8 @@
  * (`assertAgentCredentialWhereRequired`, `assertReadRootsWhereRequired`), the `inspect_schema` hints
  * (`metadataReadAnnotations`), the served set of each statement tool (`mcpStatementEngines`) and the statement arm a type
  * reads (`mcpStatementToolFor`, `mcpWithholdsDatabase`). So a package engine's grant reaches every one of them through
- * its register row (docs/providers/CONTRACT.md, clause M-54), availability's exposure gate and both open checks
- * included, and each claim's restrictive value where no row exists.
+ * its register row, availability's exposure gate and both open checks included, and each claim's restrictive value
+ * where no row exists.
  *
  * Every catalog here is composed in memory (tests/helpers/package-catalog.ts) and installed by the case that reads it,
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.
@@ -163,7 +163,7 @@ describe("the MCP readers of a grant", () => {
       deniedFileAccessRefusal: null,
     };
     const register = parseGrantRegister([packageRow(rowed, "acmerowed", granted)], []);
-    // A package engine states no data for a module language, so a row granting it one is refused by name (M-87).
+    // A package engine states no data for a module language, so a row granting it one is refused by name.
     expect(() =>
       parseGrantRegister([packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "libredbkv" })], []),
     ).toThrow("package-language-unreviewed at /0/grants/languageSha256");

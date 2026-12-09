@@ -1,9 +1,9 @@
 /**
- * The object source's caller facade (src/lib/api/object-source.ts; docs/providers/CONTRACT.md, clauses C-115 and
- * C-111): each source read is one host core source call on the session of the target its caller hands it, a
- * provider package's session (`entrySourceTarget` in src/lib/api/session-target.ts) or any other session offering
- * `objects.source`, under a deadline of its own, the statement timeout plus ten seconds from that read's start, and the
- * caller's signal, and answers the document the core checked and cut.
+ * The object source's caller facade (src/lib/api/object-source.ts): each source read is one host core source call on
+ * the session of the target its caller hands it, a provider package's session (`entrySourceTarget` in
+ * src/lib/api/session-target.ts) or any other session offering `objects.source`, under a deadline of its own, the
+ * statement timeout plus ten seconds from that read's start, and the caller's signal, and answers the document the core
+ * checked and cut.
  *
  * The real host core is installed for the file; a case that reads what the core was handed installs a core of its own
  * around the real one and restores it. A deadline is passed by the clock and a stop by an aborted signal, every double

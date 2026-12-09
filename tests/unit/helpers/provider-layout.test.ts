@@ -1,7 +1,7 @@
 /**
  * The resolver that tells a test where a type-id's code and integration test are, in the provider package whose
- * manifest declares it (CLAUDE.md, the provider triad under "Rules & patterns"); the document leg is paused until
- * M18b, so no case needs a doc.
+ * manifest declares it (CLAUDE.md, "Rules & patterns"); a package's document is its own and optional, so no case
+ * needs one.
  *
  * Every case is planted in a throwaway root, because the repository holds none of the refusals.
  */

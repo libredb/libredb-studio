@@ -8,7 +8,7 @@
  * the code, the test or the contract section that holds it.
  *
  * What is read and how a citation is told from an upstream path, a URL or a hyphenated word is described in
- * tests/helpers/document-citation.ts. Three closed lists hold the exceptions, each entry with its reason, and the
+ * tests/helpers/document-citation.ts. Two closed lists hold the exceptions, each entry with its reason, and the
  * last test fails on an entry that no longer holds a finding, so a list only shrinks.
  */
 import { describe, expect, test } from "bun:test";
@@ -35,6 +35,32 @@ const LEGACY_REASON =
 const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/document-citation-matcher.test.ts":
     "the matchers' own fixture test plants every form this guard refuses, in strings the guard would read",
+  "tests/unit/bind-then-close-matcher.test.ts":
+    "plants a Markdown path among the paths its matcher leaves out of scope",
+  "tests/unit/caprover-fork-workflow.test.ts":
+    "plants the one-click catalog's v4 README in a scratch catalog the staging script must leave alone",
+  "tests/unit/claude-plugin-mirror-workflow.test.ts":
+    "plants a second plugin's README in a scratch repository the mirror workflow must leave out",
+  "tests/unit/core-engine-prose.test.ts":
+    "plants Markdown files in the trees and path patterns the prose guard measures",
+  "tests/unit/distribution-check.test.ts": "plants document paths as the inputs and answers of the guide link helpers",
+  "tests/unit/doc-links.test.ts":
+    "plants Markdown files and links, broken ones included, in the trees the link guard reads",
+  "tests/unit/fixed-tool-count-matcher.test.ts": "plants a retired engine document among the paths its matcher scopes",
+  "tests/unit/helm-chart-agent.test.ts":
+    "asserts that the chart's agent warning no longer names the retired backlog document",
+  "tests/unit/helpers/provider-layout.test.ts":
+    "plants package documents in throwaway roots to show that a document claims no type-id",
+  "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
+  "tests/unit/lib/db/provider-imports.test.ts":
+    "plants Markdown files in the trees the import scanner must leave alone",
+  "tests/unit/packaging-payload-root.test.ts":
+    "plants a nested README among the files of a scratch payload whose root alone the check reads",
+  "tests/unit/scripts/switch-files.test.ts":
+    "plants package and Studio document paths as the files a switch's diff classifies",
+  "tests/unit/security-check.test.ts": "plants Markdown links in the posture pages the security check reads",
+  "tests/unit/source-line-citation-matcher.test.ts":
+    "plants document paths, retired ones included, as the files and texts the line citation matchers read",
   "packages/provider-cassandra/tests/unit/manifest.test.ts": LEGACY_REASON,
   "packages/provider-clickhouse/tests/unit/manifest.test.ts": LEGACY_REASON,
   "packages/provider-couchbase/tests/unit/manifest.test.ts": LEGACY_REASON,
@@ -56,12 +82,6 @@ const PLANTED: Readonly<Record<string, string>> = {
 /** Id-shaped tokens that are something other than a clause id, by the file that holds them. */
 const NOT_A_CLAUSE: ReadonlyArray<{ readonly path: string; readonly id: string; readonly reason: string }> = [];
 
-/** Path prefixes not yet swept, each removed by the pull request that sweeps it. */
-const UNSWEPT: Readonly<Record<string, string>> = {
-  "tests/": "Studio's tests are swept last, in the pull request that empties this list",
-  "CLAUDE.md": "the maintainers restate CLAUDE.md's list of parked documents by hand when the sweep of tests/ lands",
-};
-
 const read = (path: string): string => readFileSync(resolve(ROOT, path), "utf8");
 
 function allFindings(): DocumentCitationFinding[] {
@@ -76,14 +96,13 @@ const findings = (): DocumentCitationFinding[] => {
   return cached;
 };
 
-const unswept = (path: string): boolean => Object.keys(UNSWEPT).some((prefix) => path.startsWith(prefix));
 const notAClause = (finding: DocumentCitationFinding): boolean =>
   finding.rule === "clause-id" &&
   NOT_A_CLAUSE.some((entry) => entry.path === finding.path && entry.id === finding.text);
 
 function refused(rule: DocumentCitationRule): string[] {
   return findings()
-    .filter((finding) => finding.rule === rule && !Object.hasOwn(PLANTED, finding.path) && !unswept(finding.path))
+    .filter((finding) => finding.rule === rule && !Object.hasOwn(PLANTED, finding.path))
     .filter((finding) => !notAClause(finding))
     .map((finding) => `${finding.path}:${finding.line} ${finding.text}`);
 }
@@ -101,7 +120,7 @@ describe("no missing document citations", () => {
     expect(refused("clause-id"), "delete the clause id and keep the rule its sentence states").toEqual([]);
   }, 120_000);
 
-  test("every entry of PLANTED, NOT_A_CLAUSE and UNSWEPT still holds a finding", () => {
+  test("every entry of PLANTED and NOT_A_CLAUSE still holds a finding", () => {
     const all = findings();
     const stale = [
       ...Object.keys(PLANTED).filter((path) => !all.some((finding) => finding.path === path)),
@@ -111,7 +130,6 @@ describe("no missing document citations", () => {
             (finding) => finding.rule === "clause-id" && finding.path === entry.path && finding.text === entry.id,
           ),
       ).map((entry) => `${entry.path} ${entry.id}`),
-      ...Object.keys(UNSWEPT).filter((prefix) => !all.some((finding) => finding.path.startsWith(prefix))),
     ];
     expect(stale, "remove each entry that no longer holds a finding").toEqual([]);
   }, 120_000);

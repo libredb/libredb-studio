@@ -123,8 +123,8 @@ describe("mcpConnectionUnavailable", () => {
   });
 
   // A refused package's engine is answered the server catalog's refusal naming its code, and an admitted package's engine
-  // is read by its record's grants (docs/providers/CONTRACT.md, clause C-107): with no register row it is exposed to no
-  // MCP client, so it is answered the exposure sentence.
+  // is read by its record's grants: with no register row it is exposed to no MCP client, so it is answered the exposure
+  // sentence.
   test("answers the server catalog's refusal for an engine only a refused package names, and the exposure sentence for an admitted one no row offers to MCP", () => {
     installServerCatalog(
       composeServerCatalog(

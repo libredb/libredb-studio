@@ -1,10 +1,9 @@
 /**
  * An MCP read-only statement session open's wait with a real timer, in a bounded Node child
- * (src/lib/mcp/tools/read-query-limits.ts, `statementTargetWithinCall`; docs/providers/CONTRACT.md, clause C-81): an
- * open that never settles ends at the call's deadline and is answered as the timeout, so the child answers within its
- * spawn timeout. Without the deadline over the open, the child waits until the spawn timeout kills it, and the case
- * fails within seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled wait
- * (tests/helpers/bounded-node-child.ts).
+ * (src/lib/mcp/tools/read-query-limits.ts, `statementTargetWithinCall`): an open that never settles ends at the call's
+ * deadline and is answered as the timeout, so the child answers within its spawn timeout. Without the deadline over the
+ * open, the child waits until the spawn timeout kills it, and the case fails within seconds; the child holds a
+ * referenced interval, so Node cannot exit early on the unsettled wait (tests/helpers/bounded-node-child.ts).
  *
  * `read-query-limits.test.ts` holds the same rule with caller-driven aborts and a deadline already passed, in the test
  * process.

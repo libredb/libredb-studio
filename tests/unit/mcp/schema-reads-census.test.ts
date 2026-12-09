@@ -4,7 +4,7 @@ import { join } from "node:path";
 import ts from "typescript";
 
 /**
- * MCP's schema reads go through the host core's tree call (docs/providers/CONTRACT.md, clause C-82).
+ * MCP's schema reads go through the host core's tree call.
  *
  * inspect_schema's container listings, relation listings and descriptions, and the database choice's listing, are each
  * one host core tree call on MCP's object tree (`mcpTargetTree` in src/lib/mcp/tools/read-query-limits.ts, on a

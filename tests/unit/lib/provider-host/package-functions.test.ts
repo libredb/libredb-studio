@@ -1,9 +1,9 @@
 /**
- * Studio's one entry into a provider package's function table (src/lib/provider-host/package-functions.ts,
- * docs/providers/CONTRACT.md, clause M-32): `callPackageFunction` calls the function the admitted manifest names at a
- * slot Studio binds, synchronously, with frozen copies of its arguments, and holds the answer to the slot's form with
- * the SDK's `checkFunctionAnswer`. A refused answer or a throw is Studio's `PackageFunctionError` naming the engine and
- * the slot, logged once by engine, slot and kind, the thrown text in neither; a throw carrying a composed SQL reason code is Studio's
+ * Studio's one entry into a provider package's function table (src/lib/provider-host/package-functions.ts):
+ * `callPackageFunction` calls the function the admitted manifest names at a slot Studio binds, synchronously, with
+ * frozen copies of its arguments, and holds the answer to the slot's form with the SDK's `checkFunctionAnswer`. A
+ * refused answer or a throw is Studio's `PackageFunctionError` naming the engine and the slot, logged once by engine,
+ * slot and kind, the thrown text in neither; a throw carrying a composed SQL reason code is Studio's
  * `AgentComposedSqlError` of that code, in Studio's words.
  *
  * `callCaptureBuilder` calls a catalog capture's builder through the same entry, with a copy of the rows by kind and a

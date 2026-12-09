@@ -17,9 +17,9 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
- * The connection dialog's engine picker (docs/providers/CONTRACT.md, clause M-91), through the real dialog and the real
- * form hook: it lists the engines the page's catalog serves, the external ones and then the embedded ones, each by
- * display name, and a new connection names no engine until the person chooses one.
+ * The connection dialog's engine picker, through the real dialog and the real form hook: it lists the engines the
+ * page's catalog serves, the external ones and then the embedded ones, each by display name, and a new connection names
+ * no engine until the person chooses one.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.

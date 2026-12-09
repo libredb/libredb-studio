@@ -1,6 +1,6 @@
 /**
- * The browser reads an engine's statement text only through what its catalog entry serves (docs/providers/CONTRACT.md,
- * clause C-116): each browser reader of statement text reads the grammar row the entry composes (`sqlTextOf` in
+ * The browser reads an engine's statement text only through what its catalog entry serves:
+ * each browser reader of statement text reads the grammar row the entry composes (`sqlTextOf` in
  * src/lib/db/sql-grammar), never a grammar looked up by the engine's type, so a package engine is read under the
  * grammar its register row reviewed and a bundled one under its own row, by one path.
  *
