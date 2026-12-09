@@ -301,7 +301,7 @@ function expectFollows(id: string, sourceFile: string, sourceJob: WorkflowJob, j
     expect({ id, name, inSource: names.includes(name) }).toEqual({ id, name, inSource: false });
     if (after !== null) expect({ id, name, after, inSource: names.includes(after) }).toMatchObject({ inSource: true });
   }
-  expect({ sourceFile, id, steps: job.steps }).toEqual({
+  expect({ sourceFile, id, steps: job.steps as readonly unknown[] }).toEqual({
     sourceFile,
     id,
     steps: expectedSteps(sourceJob.steps, filter, job.steps),
