@@ -481,6 +481,19 @@ describe("built answers (spec 9)", () => {
     await unmarked.provider.disconnect();
   });
 
+  test("an operator-seeded connection with an empty credential and no opt-in is refused naming both ways out", async () => {
+    const { provider, script } = google(undefined, { password: "", managed: true, env: {} });
+    const refused = await provider.connect().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(DatabaseConfigError);
+    expect((refused as DatabaseConfigError).kind).toBe("config");
+    expect((refused as Error).message).toContain("FIRESTORE_SERVER_CREDENTIALS=true");
+    expect((refused as Error).message).toContain("FIRESTORE_EMULATOR_HOST");
+    expect(script.lanes).toEqual([]);
+  });
+
   built("probeNative", async () => {
     const { provider, sent } = google();
     await provider.connect();

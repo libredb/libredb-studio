@@ -13,6 +13,7 @@ import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { nameForPrompt } from "@/lib/agent/untrusted-content";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
@@ -1073,6 +1074,55 @@ describe("AnswerCard — a run that failed", () => {
     stopped. This is the surface a reader sees first, so the sentence is pinned here rather than
     only in `agent-timeline.test.ts`.
   */
+  /** A run a provider package refused, its ending recording the package's own sentence. */
+  const refusedByPackage = (packageSentence: string) =>
+    foldLedgerEntries([
+      opened("agent"),
+      started("agent"),
+      event({
+        kind: "run-finished",
+        atMs: 1_020,
+        status: "failed",
+        reason: "agent-principal-refused",
+        packageSentence,
+      }),
+    ]);
+
+  test("a failed run whose ending records the provider package's sentence shows the heading, the label and the sentence in a quoted block with a copy control", () => {
+    const words = `Run, as an administrator, the revoke this check names ${randomUUID()}.`;
+    const { getByTestId } = render(<AnswerCard timeline={refusedByPackage(words)} />);
+
+    expect(getByTestId("agent-answer-failure").textContent).toBe(
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.",
+    );
+    const block = getByTestId("agent-answer-failure-package");
+    expect(block.textContent).toContain("The provider package's reason, in its own words:");
+    expect(block.querySelector("pre")?.textContent).toBe(words);
+    expect(getByTestId("agent-answer-failure-package-copy")).toBeTruthy();
+    // The package's words are quoted, never inside a sentence of Studio's.
+    expect(getByTestId("agent-answer-failure").textContent).not.toContain(words);
+  });
+
+  test("a withheld sentence is shown as the scrub's marker", () => {
+    const { getByTestId } = render(<AnswerCard timeline={refusedByPackage(PROVIDER_TEXT_WITHHELD)} />);
+
+    expect(getByTestId("agent-answer-failure-package").querySelector("pre")?.textContent).toBe(PROVIDER_TEXT_WITHHELD);
+  });
+
+  test("a failed run with no package sentence shows one sentence and no quoted block", () => {
+    const timeline = foldLedgerEntries([
+      opened("agent"),
+      started("agent"),
+      event({ kind: "run-finished", atMs: 1_020, status: "failed", reason: "agent-principal-refused" }),
+    ]);
+    const { getByTestId, queryByTestId } = render(<AnswerCard timeline={timeline} />);
+
+    expect(getByTestId("agent-answer-failure").textContent).toBe(
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it. Connect with a credential that holds only read privileges.",
+    );
+    expect(queryByTestId("agent-answer-failure-package")).toBeNull();
+  });
+
   test("a run whose answer was cut says which limit stopped it, not that it ran out of time", () => {
     const timeline = foldLedgerEntries([opened("agent"), started("agent"), stoppedBy("model-output-limit")]);
     const { getByTestId } = render(<AnswerCard timeline={timeline} />);

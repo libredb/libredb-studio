@@ -404,6 +404,17 @@ export interface AgentRunTimeline {
    */
   readonly failureReason: AgentRunFailureReason | null;
   /**
+   * The provider package's own sentence for the profile refusal `failureReason` names, as `run-finished` recorded it
+   * (`packageSentence`); null on every other ending and on a ledger written before the member existed.
+   *
+   * The one text on the ending Studio did not write. The server records it only under the engine's grant of the
+   * package's own words and through core's scrub of the run's connection, so a sentence holding a credential arrives
+   * as the scrub's withheld marker. Read only beside a reason a package's refusal is recorded under, so every surface
+   * that shows it shows the reason's heading beside it (`PACKAGE_REFUSAL_HEADINGS`), and shown quoted, never inside a
+   * sentence of Studio's.
+   */
+  readonly packageRefusal: string | null;
+  /**
    * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
    * ledger written before the field existed.
    *
@@ -507,8 +518,10 @@ const TERMINAL_TONES = {
  * A total map rather than a lookup with a fallback: a reason added to
  * `AgentRunFailureReason` and not given a sentence here fails to compile, which is
  * the only way this stays in step with a union that lives on the server. The
- * failure's own message is deliberately absent — it is written by a model provider
- * or a driver, and the server keeps it in the log for exactly that reason.
+ * failure's own message is absent from these sentences: it is written by a model provider
+ * or a driver, and the server keeps it in the log for exactly that reason. The one
+ * provider text an ending carries, a provider package's own profile refusal sentence, is
+ * shown quoted beside the reason's heading instead (`PACKAGE_REFUSAL_HEADINGS`), never here.
  */
 const FAILURE_SENTENCES = {
   "model-unavailable": "The model provider is not configured or could not be reached.",
@@ -547,6 +560,62 @@ const FAILURE_SENTENCES = {
   "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
   internal: "The server could not carry this run. The reason is in the server log.",
 } as const satisfies Record<AgentRunFailureReason, string>;
+
+/** The reasons a provider package's own profile refusal is recorded under, one per deny code the SDK lets it raise. */
+type PackageRefusalReason =
+  | "engine-unsupported"
+  | "profile-target-unsupported"
+  | "agent-principal-refused"
+  | "agent-principal-underprivileged"
+  | "server-authorization-off";
+
+/**
+ * The heading each of those reasons is shown with where the ending records the package's own sentence.
+ *
+ * It states what the reason code states and nothing else: no repair and no example, because the package's sentence
+ * beside it names the repair for its engine, and a repair of Studio's next to it could only contradict it (measured
+ * 2026-12-09: the full sentence named a compatible server or an in-memory database to an operator whose package said
+ * the server needed another edition). Total over the reasons, so a reason added there fails to compile until it has one.
+ */
+const PACKAGE_REFUSAL_HEADINGS = {
+  "engine-unsupported":
+    "This connection's provider package grants no read-only execution profile here, so agent mode cannot run on it.",
+  "profile-target-unsupported":
+    "Agent mode runs on this engine, but its provider package does not grant the read-only profile against this server or target.",
+  "agent-principal-refused":
+    "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.",
+  "agent-principal-underprivileged":
+    "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it.",
+  "server-authorization-off":
+    "This database server does not enforce what a read-only boundary needs, so no user is held read-only there and agent mode cannot run.",
+} as const satisfies Record<PackageRefusalReason, string>;
+
+/** Studio's label over the package's quoted sentence, so the reader sees where Studio stopped speaking. */
+export const PACKAGE_REFUSAL_LABEL = "The provider package's reason, in its own words:";
+
+const isPackageRefusalReason = (reason: string): reason is PackageRefusalReason =>
+  Object.hasOwn(PACKAGE_REFUSAL_HEADINGS, reason);
+
+/**
+ * The package's sentence a `run-finished` event carries, or null.
+ *
+ * A wire value, so narrowed as the fold narrows the rest: a non-empty string, and only beside a reason a package's
+ * refusal is recorded under, so a surface that quotes it always has the reason's heading to show beside it.
+ */
+function packageSentenceOf(event: Extract<AgentRunEvent, { kind: "run-finished" }>): string | null {
+  const sentence: unknown = event.packageSentence;
+  if (typeof sentence !== "string" || sentence === "") return null;
+  return event.reason !== undefined && isPackageRefusalReason(event.reason) ? sentence : null;
+}
+
+/**
+ * The sentence a failure reason is described with: the reason's heading where the provider package's own sentence is
+ * shown beside it, the full sentence otherwise. The one reader of both maps, so the card, the status line, the strip
+ * and the timeline entry cannot drift.
+ */
+function failureSentence(reason: AgentRunFailureReason, packageSpoke: boolean): string {
+  return packageSpoke && isPackageRefusalReason(reason) ? PACKAGE_REFUSAL_HEADINGS[reason] : FAILURE_SENTENCES[reason];
+}
 
 /**
  * The honesty a plan comparison owes its reader, written by the app rather than
@@ -741,7 +810,7 @@ function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun
   }
   const unknown = identifiers.unknownTables.length;
   return unknown === 0
-    ? `Every ${noun.singular} it names is in the inventory this run read — which records what exists, not what your role is permitted to read.`
+    ? `Every ${noun.singular} it names is in the inventory this run read, which records what exists, not what your role is permitted to read.`
     : `${unknown} name(s) it uses are not in the inventory this run read, so it may not run as written.`;
 }
 
@@ -923,13 +992,14 @@ const STOP_SENTENCES: Readonly<Record<AgentRunMode, Record<AgentRunStopReason, s
  */
 function endingSentence(
   reason: AgentRunFailureReason | undefined,
+  packageSpoke: boolean,
   stopReason: AgentRunStopReason | undefined,
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
 ): { detail?: string } {
-  if (reason !== undefined) return { detail: FAILURE_SENTENCES[reason] };
+  if (reason !== undefined) return { detail: failureSentence(reason, packageSpoke) };
   // No rule judged the run, because its provider package no longer states the one its header names: said in the
   // verdict's place, since a reader would otherwise find no verdict and no reason for its absence.
   if (withdrawn !== undefined) {
@@ -986,10 +1056,15 @@ function describeEnding(
   stopUnhonoured: boolean,
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
-): { detail?: string } {
-  const ending = endingSentence(reason, stopReason, verdict, mode, withdrawn, words);
-  if (!stopUnhonoured) return ending;
-  return { detail: ending.detail === undefined ? STOP_ARRIVED_LATE : `${ending.detail} ${STOP_ARRIVED_LATE}` };
+  packageSentence: string | null,
+): { detail?: string; quoted?: string } {
+  const ending = endingSentence(reason, packageSentence !== null, stopReason, verdict, mode, withdrawn, words);
+  let detail = ending.detail;
+  if (stopUnhonoured) detail = detail === undefined ? STOP_ARRIVED_LATE : `${detail} ${STOP_ARRIVED_LATE}`;
+  // The package's sentence is quoted under Studio's label, the label last, so the reader sees where Studio stopped
+  // speaking. `packageSentenceOf` reads one only beside a reason, so `detail` holds that reason's heading here.
+  if (packageSentence !== null) return { detail: `${detail} ${PACKAGE_REFUSAL_LABEL}`, quoted: packageSentence };
+  return detail === undefined ? {} : { detail };
 }
 
 /** The verdict as the ledger carries it. Optional everywhere, like the fields beside it. */
@@ -1100,13 +1175,14 @@ const READING_REFUSAL_HEADLINES: Readonly<Record<AgentReadingDenyCode, string>> 
 );
 
 /**
- * The sentence for a reason, for a surface that shows it outside the timeline.
+ * The sentence for a reason, for a surface that shows it outside the timeline: the reason's
+ * heading where the run's ending recorded the provider package's own sentence beside it.
  *
  * Read through `describeRunFailure` below, so the rail's status line, the answer card and
  * the timeline entry cannot drift into two wordings of the same failure.
  */
-function describeFailureReason(reason: AgentRunFailureReason): string {
-  return FAILURE_SENTENCES[reason];
+function describeFailureReason(reason: AgentRunFailureReason, packageRefusal: string | null): string {
+  return failureSentence(reason, packageRefusal !== null);
 }
 
 /**
@@ -1125,7 +1201,9 @@ const CONNECTION_REFUSALS: ReadonlySet<AgentRunFailureReason> = new Set<AgentRun
 /** The sentence a run that failed for its connection was refused with, or null for every other run. */
 export function connectionRefusalSentence(timeline: AgentRunTimeline): string | null {
   const reason = timeline.failureReason;
-  return reason !== null && CONNECTION_REFUSALS.has(reason) ? FAILURE_SENTENCES[reason] : null;
+  return reason !== null && CONNECTION_REFUSALS.has(reason)
+    ? describeFailureReason(reason, timeline.packageRefusal)
+    : null;
 }
 
 /**
@@ -1141,7 +1219,7 @@ export function connectionRefusalSentence(timeline: AgentRunTimeline): string | 
  * sentence here, because the surfaces that read this are failure lines.
  */
 export function describeRunFailure(timeline: AgentRunTimeline): string | null {
-  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason);
+  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason, timeline.packageRefusal);
   if (timeline.status !== "failed" || timeline.stopReason === null) return null;
   return (
     OFF_TIMELINE_STOP_SENTENCES[timeline.stopReason] ?? STOP_SENTENCES[timeline.mode]?.[timeline.stopReason] ?? null
@@ -1302,7 +1380,7 @@ function describeEvent(
         detail:
           event.rowBudget === undefined
             ? event.reasonCode
-            : `${event.reasonCode} — ${event.rowBudget.projected} rows read against a bound of ${event.rowBudget.allowed}`,
+            : `${event.reasonCode}: ${event.rowBudget.projected} rows read against a bound of ${event.rowBudget.allowed}`,
       };
     case "statement-drafted":
       return {
@@ -1393,7 +1471,7 @@ function describeEvent(
           event.profile.findings.length === 0
             ? `${event.profile.rowCount} row(s), ${event.profile.columns.length} column(s) at ${event.profile.depth} depth. Nothing stood out.`
             : `${event.profile.rowCount} row(s) at ${event.profile.depth} depth. ${event.profile.findings
-                .map((finding) => `${finding.column}: ${finding.code} — ${finding.detail}`)
+                .map((finding) => `${finding.column}: ${finding.code}, ${finding.detail}`)
                 .join(" ")}`,
       };
     case "answer-composed":
@@ -1524,10 +1602,10 @@ function describeEvent(
         // guard had objected to — the same overstatement the paragraph above refuses,
         // arrived at from the other side.
         headline: !guardApplicable
-          ? "Statement drafted — not examined by the statement guard"
+          ? "Statement drafted, not examined by the statement guard"
           : event.readOnly
             ? "Statement drafted"
-            : "Statement drafted — not classified as a read",
+            : "Statement drafted, not classified as a read",
         // The app's own words about the app's own checks, and only the app's: the
         // guard's reason is this repository's own closed vocabulary, while the table
         // names are model and engine text and are therefore COUNTED rather than
@@ -1588,6 +1666,7 @@ function describeEvent(
           stopRequested && event.status !== "cancelled",
           event.goalRuleWithdrawn,
           words,
+          packageSentenceOf(event),
         ),
       };
   }
@@ -1795,6 +1874,7 @@ export function foldLedgerEntries(
   let status: AgentRunStatus = "queued";
   let stopRequested = false;
   let failureReason: AgentRunFailureReason | null = null;
+  let packageRefusal: string | null = null;
   let stopReason: AgentRunStopReason | null = null;
   let statements = 0;
   let databaseMs = 0;
@@ -1934,6 +2014,7 @@ export function foldLedgerEntries(
       } else if (event.kind === "run-finished") {
         status = event.status;
         failureReason = event.reason ?? null;
+        packageRefusal = packageSentenceOf(event);
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
@@ -2042,6 +2123,7 @@ export function foldLedgerEntries(
     stopRequested,
     mode,
     failureReason,
+    packageRefusal,
     stopReason,
     workflowType,
     workflowSource,

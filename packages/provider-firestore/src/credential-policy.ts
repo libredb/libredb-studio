@@ -36,7 +36,7 @@ export type FirestoreAuth =
 export const FIRESTORE_CREDENTIAL_SENTENCES = Object.freeze({
   browserEmpty:
     "Paste a service-account key JSON, an authorized-user JSON or an access token: the server's own Google identity is used only for operator-seeded connections",
-  seedWithoutOptIn: `Set ${ENV.serverCredentials}=true on the server to let this seeded connection use the server's own Google identity`,
+  seedWithoutOptIn: `Set ${ENV.serverCredentials}=true on the server to let this seeded connection use the server's own Google identity, or set ${ENV.emulatorHost} on the server to an emulator's host:port, which sends every Firestore connection of this server to that emulator`,
   literalSeedFile:
     "Paste a service-account key JSON, an authorized-user JSON or an access token: the server's own Google identity is not used for a connection read from a seed file in literal mode (SEED_LITERAL_VALUES)",
   emulatorCredential: (display: string) =>

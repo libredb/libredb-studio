@@ -384,7 +384,9 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
  * resolver, and none of them promise to keep a credential, a host name or an
  * internal path out of it. What reaches the rail is one of these labels, chosen
  * from the error's TYPE; the message stays in the server log where the operator
- * who can act on it already looks.
+ * who can act on it already looks. The one exception is a provider package's own
+ * profile refusal sentence, recorded beside the label under the engine's grant of
+ * its own words and through core's scrub (`run-finished.packageSentence`).
  *
  * `internal` is the honest default. A reason is added here only when a user could
  * do something different knowing it — collapsing an unrecognised failure into a
@@ -1757,6 +1759,18 @@ export type AgentRunEvent =
        * reason visible only in the server log.
        */
       readonly reason?: AgentRunFailureReason;
+      /**
+       * The provider package's own sentence for the execution profile refusal `reason` names, the one member of this
+       * event Studio did not write. Written only by the drive's failure record (`recordDriveFailure` in runtime.ts),
+       * only beside `reason`, only for a refusal the package raised itself (never a `StudioProfileRefusal`) after the
+       * run's connection resolved, only where the engine's record grants the package's own words
+       * (`grants.ownWords` `"scrubbed"`), and only through core's scrub of every secret of the run's connection, so a
+       * sentence holding one is recorded as `PROVIDER_TEXT_WITHHELD`. Never carried into a prompt. Where it is
+       * present, the package's sentence states the repair, and the sentence a `reason` member's docblock says names
+       * the repair is shown only as a heading beside it. Absent on every other ending, and on every ledger written
+       * before it existed.
+       */
+      readonly packageSentence?: string;
       /**
        * Whether the run met the goal its workflow was opened for (ratified 2026-08-13
        * in #347).

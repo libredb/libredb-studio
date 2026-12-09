@@ -373,7 +373,7 @@ function refusalActionText(planModeOffered: boolean, streamingDisproved: boolean
     // itself: the SERVER reads the catalog and the engine's estimated statistics before
     // the first turn. What is still true is the sentence the mode is actually sold on,
     // and it is the one the user is given here.
-    return "Plan mode needs no tools, so it may still work with this model: it reasons about your question and drafts a statement for you to run yourself. It runs no statement of yours and writes nothing. Try it, or configure a different model — one that passes the probe — for a run that investigates the database itself.";
+    return "Plan mode needs no tools, so it may still work with this model: it reasons about your question and drafts a statement for you to run yourself. It runs no statement of yours and writes nothing. Try it, or configure a different model, one that passes the probe, for a run that investigates the database itself.";
   }
   if (streamingDisproved) {
     return "This endpoint answered without streaming, and plan mode reads the same stream, so it would produce nothing here either. A different model, or an endpoint that streams, is what gets an answer.";
@@ -762,7 +762,7 @@ function TimelineEntryBody({
           <p key={declined.id} data-testid="agent-handover-declined" className="mt-0.5 pl-3.5 text-xs text-warning/80">
             It was not run: this run was opened on {declined.openedOn ?? "another connection"} and your editor has moved
             to a different one since. The answer would have arrived in a tab that is connected somewhere else, so
-            nothing was executed. The statement is below — take it yourself if you want it on the connection you are on
+            nothing was executed. The statement is below: take it yourself if you want it on the connection you are on
             now.
           </p>
         ))}
@@ -2340,7 +2340,7 @@ export const AgentRail = React.memo(function AgentRail({
           (connection?.reason === "seed-config-unreadable" ? (
             <p data-testid="agent-seed-config-unreadable" data-tone="warning" className="mt-2 text-xs text-warning/80">
               The server could not read its own connection configuration, so it cannot resolve a connection for a run.
-              This is not a problem with {connectionName ?? "this connection"} — the server log says what failed.
+              This is not a problem with {connectionName ?? "this connection"}: the server log says what failed.
             </p>
           ) : (
             <p data-testid="agent-unresolvable-connection" className="mt-2 text-xs text-warning/80">
@@ -2353,8 +2353,10 @@ export const AgentRail = React.memo(function AgentRail({
         {/*
           Next to the status rather than only in the timeline: the timeline scrolls
           and this is the one line that tells a user whether to fix something before
-          starting another run. The words come from the same map the timeline entry
-          uses, so the two can never disagree.
+          starting another run. The words come from the same reader the timeline entry
+          uses, so the two can never disagree: where a provider package stated its own
+          sentence, this line is the reason's heading, and the package's words are quoted
+          on the answer card and in the timeline entry, never here.
         */}
         {failureSentence !== null && (
           <p data-testid="agent-failure-reason" className="mt-2 text-[0.625rem] text-hue-rose-alt">
@@ -2909,7 +2911,7 @@ export const AgentRail = React.memo(function AgentRail({
             ) : (
               <p data-testid="agent-budget-unknown">
                 Every ceiling here is per workflow, and Automatic decides the workflow from your objective when the run
-                opens — so the figures are stated once the run has one, and by the run&apos;s own record.
+                opens, so the figures are stated once the run has one, and by the run&apos;s own record.
               </p>
             )}
             <span className="inline-flex items-center gap-0.5">

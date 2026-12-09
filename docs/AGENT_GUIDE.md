@@ -178,7 +178,7 @@ configuration, nothing has been established about your connection at all, so the
 instead of blaming it:
 
 > *"The server could not read its own connection configuration, so it cannot resolve a connection
-> for a run. This is not a problem with … — the server log says what failed."*
+> for a run. This is not a problem with …: the server log says what failed."*
 
 ### What a Plan run knows about your database
 
@@ -521,7 +521,7 @@ they arrive, exactly as before.
 | `Answer composed` | The run named one stored result as its answer and said how to show it — as a table, or as a chart of a named type. A chart's caption is the model's own prose and is shown quoted; the columns never appear in the application's own sentence, because they are engine text |
 | `Report composed` | How many claims, each citing evidence |
 | `Closing statement` | The model's closing prose. It cites nothing and claims nothing — a Plan run's whole output, an Agent run's aside. On a Plan run that drafted a statement, this prose is the text that statement was read out of, so the block holding it is not printed here a second time: the statement is in the answer above, once. Every other word of the prose is there, and **Copy all** carries the whole thing, fence included |
-| `Statement drafted` / `Statement drafted — not classified as a read` / `Statement drafted — not examined by the statement guard` / `Statement drafted, refused by the engine's request check` | Plan mode: the one statement the run wrote. **The statement itself, any name it uses that your schema does not have, and Apply to editor are in the answer at the top of the rail** — this entry keeps the headline, the timestamp and one line summarising what the guard made of it, and reprints neither the statement nor the guard's paragraph, so there is exactly one place the statement is offered to your editor and it is the one carrying the guard's marks. The second headline is a statement the guard did not classify as read-only, and its reason travels with it: that can mean the statement writes, and it can equally mean the guard could not settle the text. The third is a draft on an engine whose statements are not SQL and that has no request check, where the guard is not a reader of that language and examined nothing, so no reason is shown, because there was no objection to show. The fourth is a draft the engine's request check refused, and its sentence is quoted in the answer; a draft that check did not refuse keeps the first headline. Nothing runs under any of them |
+| `Statement drafted` / `Statement drafted, not classified as a read` / `Statement drafted, not examined by the statement guard` / `Statement drafted, refused by the engine's request check` | Plan mode: the one statement the run wrote. **The statement itself, any name it uses that your schema does not have, and Apply to editor are in the answer at the top of the rail**: this entry keeps the headline, the timestamp and one line summarising what the guard made of it, and reprints neither the statement nor the guard's paragraph, so there is exactly one place the statement is offered to your editor and it is the one carrying the guard's marks. The second headline is a statement the guard did not classify as read-only, and its reason travels with it: that can mean the statement writes, and it can equally mean the guard could not settle the text. The third is a draft on an engine whose statements are not SQL and that has no request check, where the guard is not a reader of that language and examined nothing, so no reason is shown, because there was no objection to show. The fourth is a draft the engine's request check refused, and its sentence is quoted in the answer; a draft that check did not refuse keeps the first headline. Nothing runs under any of them |
 | `No statement drafted` | A Plan run that could not answer from your schema, with what was missing. A legitimate ending, not a failure |
 | `Stop requested` | You pressed Stop; *"the run takes no further database step; work already in hand, such as a report, still finishes"* |
 
@@ -732,6 +732,8 @@ both, and also appears next to the Start button so you can fix it before startin
 provider not being configured or reachable, limiting this key's requests, rejecting the credentials,
 an engine with no read-only execution profile, a connection that no longer resolves, a connection whose type no provider in this Studio serves, or an internal
 failure whose reason is in the server log.
+Where the engine's provider package refused the read-only profile in its own words, and its manifest grants those words (`ownWords`), the rail states a shorter heading for the reason and quotes the package's sentence under *"The provider package's reason, in its own words:"*, after the same credential scrub the server log gets (`PACKAGE_REFUSAL_HEADINGS`, `timeline.ts`).
+The repair is then the package's, so Studio adds none of its own.
 
 ---
 
@@ -787,7 +789,7 @@ for nginx, ingress-nginx and the common PaaS routers.
 Before any run is open there is no header to read, and what the meter says then depends on whether
 the workflow is decided yet. Name one under **Advanced** and it states that workflow's own ceilings.
 Leave it on **Automatic** and it states none of them — *"Every ceiling here is per workflow, and
-Automatic decides the workflow from your objective when the run opens — so the figures are stated
+Automatic decides the workflow from your objective when the run opens, so the figures are stated
 once the run has one, and by the run's own record."* An Analyze run is bounded twice as long as an
 Investigate one, so a figure shown before the workflow is known would be a number nothing is
 enforcing. The gauges themselves wait for a run either way.
