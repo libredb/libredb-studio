@@ -119,6 +119,17 @@ describe.each(Object.entries(CSVS))("the %s CSV", (_name, file) => {
     expect(features).toEqual(FEATURE_ANNOTATIONS);
   });
 
+  test("names a few engines and links the generated provider list instead of counting or listing every engine", () => {
+    const { metadata, spec } = csv(file);
+    const count = /\b(?:\d{2,}|(?:twenty|thirty|forty|fifty)(?:-\w+)?)\s+(?:database\s+)?engines\b/i;
+    expect(String(metadata.annotations.description)).not.toMatch(count);
+    expect(spec.description).not.toMatch(count);
+    expect(spec.description).toContain(
+      "https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md",
+    );
+    expect(spec.description).not.toContain("natural-language-to-SQL");
+  });
+
   test("declares the console plugin libredb-studio", () => {
     const plugins = csv(file).metadata.annotations["console.openshift.io/plugins"];
     expect(typeof plugins).toBe("string");
