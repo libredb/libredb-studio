@@ -13,7 +13,7 @@ import { type NetconfHandle, netconfProviderImpl } from "../../src/provider";
 import type { Transport } from "../../src/session";
 import { netconfXmlPort } from "../../src/xml";
 import { PASS_THROUGH_EGRESS } from "../helpers/egress";
-import { callContext, openContext, refusalOf, rejection } from "../helpers/served";
+import { answered, callContext, openContext, refusalOf, rejection } from "../helpers/served";
 import { untimed } from "../helpers/time";
 
 /**
@@ -25,7 +25,9 @@ import { untimed } from "../helpers/time";
  * the capture Studio's evidence script recorded from Netopeer2 2.8.7 (now the package's own writer,
  * `tests/live/netconf-evidence.ts`), chunk for chunk as the
  * transport received them - 13 of the 14 exchanges arrive in more than one chunk, up to nine, so
- * the framing is reached rather than stepped over.
+ * the framing is reached rather than stepped over. One exchange is not recorded: the leaf read of
+ * the describe "a path ending at a leaf, through the provider" has a reply written by hand, and its
+ * test says why.
  *
  * WHAT THE UNIT TESTS DO INSTEAD. The package's unit tests drive each module against
  * hand-written replies. That proves the rules and says nothing about what a device sends; this
@@ -247,6 +249,57 @@ describe("the reads, through the framing the device chunked", () => {
      */
     const nodes = await reader.topLevelNodes("operational", MONITORING, untimed());
     expect(nodes.length).toBe(0);
+  });
+});
+
+describe("a path ending at a leaf, through the provider", () => {
+  /**
+   * Every reply but one is the capture's: the two hellos, the library, the datastore list and the `get-schema` of
+   * `ietf-interfaces` (its exchanges 0, 1, 2 and 4). The leaf read's reply is written by hand, in the shape a
+   * subtree filter with a content match node and a selection node is answered (the entry's key and the selected leaf,
+   * RFC 6241 section 6.2.5), with the value the fixture's `setup.sh` writes for `ge-0/0/7`, because a new recording
+   * needs the container. The device's own reply to this read is held by the live check.
+   */
+  test("the console answers the leaf's value as one row and one column, over the session's framing", async () => {
+    const base = 'xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"';
+    const interfaces = 'xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces"';
+    const chunked = (message: string): string => `\n#${Buffer.byteLength(message)}\n${message}\n##\n`;
+    // Written out, not built with the package's own request builder: a request compared with its own builder proves
+    // nothing.
+    const leafRpc = `<rpc message-id="3" ${base}><get-config><source><running/></source><filter type="subtree"><interfaces ${interfaces}><interface><name>ge-0/0/7</name><description></description></interface></interfaces></filter></get-config></rpc>`;
+    const value = "port 7 \u{1F600} uplink";
+    const leafReply = `<rpc-reply ${base} message-id="3"><data><interfaces ${interfaces}><interface><name>ge-0/0/7</name><description>${value}</description></interface></interfaces></data></rpc-reply>`;
+    const [hello, library, datastores, , schema] = CAPTURE.exchanges;
+    if (hello === undefined || library === undefined || datastores === undefined || schema === undefined) {
+      throw new Error("the capture holds fewer than five exchanges");
+    }
+    // A re-recorded capture that reorders its exchanges fails here by name rather than as a request that differs.
+    expect(schema.request).toContain(`<identifier>${MODULE}</identifier>`);
+    const replayer = replay({
+      ...CAPTURE,
+      exchanges: [
+        hello,
+        library,
+        datastores,
+        { request: withoutMessageId(chunked(leafRpc)), chunks: [chunked(leafReply)] },
+        schema,
+      ],
+    });
+    const provider = netconfProviderImpl({
+      openReader: (connection, opening) => openNetconfReader(connection, opening, replayer.ports, netconfXmlPort),
+    });
+    const { handle } = await provider.open(openContext({ connection: fields() }));
+    const statement = JSON.stringify({
+      datastore: "running",
+      path: `${MODULE}:interfaces/interface=ge-0%2F0%2F7/description`,
+    });
+    const read = await answered(
+      await provider.console.execute(handle, { statement, page: { unlimited: true } }, callContext()),
+    );
+    expect(read.fields).toEqual(["description"]);
+    expect(read.rows).toEqual([{ description: value }]);
+    expect(read.rowCount).toBe(1);
+    expect(replayer.wrote.length).toBe(5);
   });
 });
 

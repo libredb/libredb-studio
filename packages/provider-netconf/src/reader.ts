@@ -15,7 +15,7 @@
 import { compareUtf8, type LevelEntry, type PathNode } from "./keypath";
 import { READER_LIMITS, type XmlElement, type XmlReaderPort } from "./reader-port";
 import { moduleNamespace, rememberNamespace, type NetconfRequest, type NmdaDatastore } from "./requests";
-import { buildRows, ROW_LIMITS, type RowLimits, type RowSet } from "./rows";
+import { buildRows, buildValueRows, holdsValues, ROW_LIMITS, type RowLimits, type RowSet } from "./rows";
 import type { CallTime } from "./time";
 import { keyNamesOf, scanYangModule, type YangScan } from "./yangkeys";
 import { QueryError } from "./kinds";
@@ -249,14 +249,14 @@ export class DeviceReaderImpl {
     }));
   }
 
-  /** The grid's rows for the list at the end of `path`. */
+  /** The grid's rows for the node at the end of `path`: a list's entries, or a leaf's or a leaf-list's values. */
   async rows(datastore: string, path: readonly PathNode[], limit: number, time: CallTime): Promise<ReaderRows> {
     const last = path[path.length - 1];
     // Not named `module`: the repository's lint refuses that identifier (Next's
     // no-assign-module-variable), which is a real constraint and not a style note.
     const moduleName = path[0]?.module;
     if (last === undefined || moduleName === undefined) {
-      throw new QueryError("a read names a module and then the list to read");
+      throw new QueryError("a read names a module and then the node to read");
     }
     const started = time.now();
     const reply = await this.session.request(this.readOf(datastore, path, undefined), time);
@@ -347,11 +347,23 @@ export class DeviceReaderImpl {
 }
 
 /**
- * The rows of the list `name` below `parent`, keyed by the module's own key statement, or of the list a container named
- * `name` holds (`listInside`). One shaping for the grid and for the agent's reads, so an agent's answer is rendered as
- * the console renders it.
+ * The rows of the node `name` below `parent`. One shaping for the grid and for the agent's reads, so an agent's answer
+ * is rendered as the console renders it. Three readings, decided in this order:
+ *
+ *   a leaf or a leaf-list            every element of that name holds no element (`holdsValues` in `rows.ts`): one row
+ *                                    per element under one column named after the node (`buildValueRows`)
+ *   a list                           the rows of its entries, keyed by the module's own key statement (`buildRows`)
+ *   a container holding one keyed    the rows of that list (`listInside`)
+ *   list
+ *
+ * What the reply holds is read before the module's key statement, because a key statement is found by the list's name
+ * alone (`keyNamesOf`) and a leaf may share its name with a list the module declares elsewhere. A node the reply does
+ * not hold is none of the three and answers as an absent list does: no rows. An element holding no element is a leaf,
+ * one value of a leaf-list, a leaf of type empty, or a container or entry the device sent with nothing in it; the tree
+ * does not tell them apart, and each answers its text, which is empty for the last two.
  */
 export function rowsIn(parent: XmlElement, name: string, scan: YangScan, limits: RowLimits = ROW_LIMITS): RowSet {
+  if (holdsValues(parent, name)) return buildValueRows(parent, name, limits);
   const keyNames = keyNamesOf(scan, name);
   const descended = keyNames.length === 0 ? listInside(scan, elementAt(parent, [name])) : undefined;
   return descended === undefined
