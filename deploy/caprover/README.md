@@ -158,6 +158,7 @@ So a workflow prepares the branch, and a member tests it and opens the pull requ
    It runs none of the catalog's own npm checks: that would execute another repository's code on the release tag, whose Actions cache later release runs restore.
    The catalog's CI runs them on the pull request, and a member can run them first in a clone of the catalog: `npm ci && npm run validate_apps && npm run formatter`.
 2. A member installs both staged templates on a CapRover: **Apps → One-Click Apps/Databases** → **`>> TEMPLATE <<`**, paste the raw file from the branch, and keep the default version.
+   On a CapRover older than 1.17.0, change `captainVersion: 5` to `4` in the pasted text, and in the auto-connect file turn the `-discovery` app's `entrypoint:` into `command:`, which is what its `caproverLegacyStartup` entry asks the catalog's build to do (the catalog's README, "Test your One Click Apps").
 3. The member opens the pull request from the link in the run's summary, ticks the catalog's checklist from that test, and says what was tested.
    The summary lists every file the branch changes, so a change beside the version, such as a new logo, goes into the pull request's text too.
 

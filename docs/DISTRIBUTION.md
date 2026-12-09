@@ -494,7 +494,8 @@ Published by [`.github/workflows/docker-build-push.yml`](../.github/workflows/do
 | Tag | Published from | Mutability |
 |---|---|---|
 | `<version>` (e.g. `0.9.41`) | GitHub release (or manual dispatch) only | pinned, never overwritten by branch pushes |
-| `latest` | GitHub release only | moves on each release |
+| `<version>` of a release candidate (e.g. `2.0.0-rc.1`) | GitHub release only | pinned like any version tag; no other tag moves to it |
+| `latest` | GitHub release only | moves on each release, never to a release candidate |
 | `main` | every push to `main` (including PR merges) | moving pre-release tag |
 | `sha-<commit>` | every build | immutable |
 
@@ -868,6 +869,10 @@ npx @libredb/studio --port 8080    # or set PORT
 npx @libredb/studio --help
 ```
 
+A release is published under the npm dist-tag `latest`, which a bare `npx @libredb/studio` resolves.
+A release candidate (`x.y.z-rc.N`) is published under `next` only, so it runs only when asked for: `npx @libredb/studio@next`, or its exact version.
+After a release, the `tag-next` job of `npm-publish.yml` points `next` at it too, so `@next` is never older than `latest`.
+
 `--archive` starts from a local tarball and **skips checksum verification** unless you pin a
 digest with `--archive-sha256 <hex>` - only use archives you built yourself or obtained from a
 trusted source. Downloads retry transient failures with
@@ -1167,6 +1172,8 @@ sudo snap logs libredb-studio   # first run prints the generated admin password 
   host (e.g. `/var/run/postgresql/`) are not supported.
 - The `.snap` file is also attached to each GitHub release for offline installs
   (`sudo snap install --dangerous libredb-studio_<version>_amd64.snap`).
+- A release is published to the Snap Store's `stable` and `candidate` channels, a release candidate to `candidate` only.
+  `sudo snap install libredb-studio --candidate` installs the candidate, and that install moves on to the release once it ships.
 
 ### Configuration
 
@@ -1290,6 +1297,8 @@ scoop install extras/libredb-studio
 # Then, from any terminal - first run prints the generated admin credentials
 libredb-studio
 ```
+
+winget and Chocolatey take releases only: the release workflow skips both jobs for a release candidate, since winget has no prerelease channel and every Chocolatey version waits in the moderation queue.
 
 > **Organizations:** from **2027-01-01** Chocolatey's Terms of Service restrict *using* the
 > community repository to manage organizational fleets - pull the package into an internal
@@ -1778,6 +1787,7 @@ All channels have now had their first live run (the Snap publish completed its f
    release (the #130 regression class - npm's picker avoids engine-incompatible versions for bare
    specs and never says so). Check that it went green; dispatch it manually to re-run. Then run
    the `npm deprecate` step below so the pin stops being silent.
+   For a release candidate, the Node 24/26 legs start `npx -y @libredb/studio@next` instead and must read the candidate from the launcher banner, the Node 22 leg stays bare and must not resolve it, and every leg first checks that `latest` is still a release and `next` is the candidate.
 3. `brew tap libredb/tap && brew install libredb-studio && brew services start libredb-studio`.
 4. Download the `.deb` on Debian/Ubuntu: `dpkg -i`, `systemctl start libredb-studio`, health 200
    on `127.0.0.1:3000`; verify the arm64 package on an arm64 machine (the CI smoke covers amd64
@@ -1800,6 +1810,15 @@ All channels have now had their first live run (the Snap publish completed its f
 
    Deprecating a version does not unpublish or hide it: it keeps installing and running exactly as
    before. Undo with `npm deprecate '@libredb/studio@<=0.10.0' ''`.
+7. **For a release candidate**, check that nothing a person installs by default moved, against `node scripts/distribution-check.mjs --json` saved before the tag:
+   - `gh release view <version> --json isPrerelease,isDraft` gives `true`, `false`, and `gh api repos/libredb/libredb-studio/releases/latest --jq .tag_name` still names the last release.
+   - `npm view @libredb/studio dist-tags`: `latest` is the last release, `next` the candidate.
+   - `latest`, `latest-alpine` and `latest-alpine-slim` keep the digests they had before the tag, on GHCR and the Docker Hub mirror, and the three `<version>` tags exist.
+   - `snap info libredb-studio`: `stable` on the last release, `candidate` on the candidate, on both architectures.
+   - No chart release: the chart workflow's push run is a green no-op with the candidate notice, and the Helm index's newest entry is unchanged.
+   - The operator image tag exists, and neither catalog has a pull request for it.
+   - The Homebrew tap step printed its candidate notice and pushed nothing, the winget, Chocolatey and AUR jobs were skipped, and the tap's formula still names the last release.
+   - A day later, `node scripts/distribution-check.mjs --json` shows no `observed` value changed against the saved run, apart from the `helm` row, which reads the local `Chart.yaml`.
 
 ### Artifact provenance roadmap
 

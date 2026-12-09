@@ -499,6 +499,9 @@ everywhere it matters: the `APP VERSION` column in `helm search repo`, ArtifactH
 the `artifacthub.io/images` annotation. Revisit lockstep if the chart reaches 1.0 and
 chart-only churn drops.
 
+A release candidate of the application (`x.y.z-rc.N`) publishes no chart: `helm-release.yml` refuses a candidate `appVersion`, so `helm install` and every catalog that takes the newest chart stay on the last release.
+To try a candidate, install the published chart with `--set image.tag=<candidate>`.
+
 **Two tag series means some third-party catalogs read the wrong version, and that is their
 bug rather than ours.** `helm-release.yml` publishes every chart release with
 `gh release edit --latest=false`, so GitHub's own answer stays correct: the repository page,

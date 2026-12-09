@@ -229,7 +229,7 @@ channels:
       note: Confirms the release-CI tap push actually landed.
 
   - id: snap
-    name: Snap Store (stable channel, amd64+arm64)
+    name: Snap Store (stable and candidate channels, amd64+arm64)
     short_name: Snap Store
     status: live
     category: package-managers
@@ -254,7 +254,8 @@ channels:
       urls:
         info: https://api.snapcraft.io/v2/snaps/info/libredb-studio
       note: Reads the stable channel of each architecture separately, so one lagging build is drift rather
-        than a pass. Edge may legitimately differ from stable and is ignored.
+        than a pass. A release is published to stable and candidate, a release candidate to candidate
+        only, which this row does not read. Edge may legitimately differ from stable and is ignored.
 
   - id: linux-deb-rpm
     name: Linux .deb / .rpm packages (release assets)
@@ -1384,7 +1385,9 @@ channels:
         current - worker.sh resolves the releases API only when the URL has no "download" in it, so a
         direct asset URL freezes the listing at the version it names, which 47 of those 51 do (the
         Arduino IDE entry still points at 2.0.0-rc6). One consequence of the resolving form to keep
-        in mind - the worker takes the newest release carrying a matching AppImage asset, prereleases
-        included, so a prerelease with a desktop asset would become the listed download. Drafts
+        in mind - the worker (code/find-appimage.sh, read 2026-12-09) takes the newest release that is
+        neither a draft nor a prerelease and carries a matching AppImage asset, and a newer prerelease
+        wins only over a release more than 180 days older than it, so a release candidate becomes the
+        listed download only when it comes more than 180 days after the last release. Drafts
         cannot - their token has no read on this repository. Chart releases are skipped because they
         carry no AppImage, and linux-arm64 matches none of the asset patterns.
