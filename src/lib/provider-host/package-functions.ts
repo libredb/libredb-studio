@@ -646,12 +646,13 @@ function failure(engine: string, slot: ComposingFunctionSlot, kind: PackageFunct
 /**
  * Gives a native promise a rejection handler that does nothing, so its rejection is never an unhandled one; Studio
  * refuses the promise as an answer and never awaits it. A promise of another kind is left as it is, since attaching a
- * handler would run its own code.
+ * handler would run its own code. The promise `then` returns is marked with `void`: its handler returns, so it never
+ * rejects.
  */
 function settleIgnored(answer: unknown): void {
   if (!(answer instanceof Promise)) return;
   if (Object.getPrototypeOf(answer) !== Promise.prototype || Object.hasOwn(answer, "constructor")) return;
-  Reflect.apply(Promise.prototype.then, answer, [undefined, () => undefined]);
+  void Reflect.apply(Promise.prototype.then, answer, [undefined, () => undefined]);
 }
 
 /** What one call of a package's function came to: its answer held to its slot's form, a throw, or a refused answer. */

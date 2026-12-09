@@ -35,7 +35,7 @@ export function useCatalogs(connection: DatabaseConnection | null, capabilities:
   useEffect(() => {
     if (readKey === null || connection === null) return;
     let current = true;
-    appFetch("/api/db/objects/containers", {
+    void appFetch("/api/db/objects/containers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(buildConnectionPayload(connection)),

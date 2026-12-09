@@ -257,7 +257,7 @@ function SchemaDiagramInner({
           positionsRef.current.set(node.id, node.position);
         }
         setNodes(layouted);
-        yieldToPaint().then(() => {
+        void yieldToPaint().then(() => {
           if (!cancelled) reactFlowInstance.fitView({ padding: 0.15 });
         });
       })
