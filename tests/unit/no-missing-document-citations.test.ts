@@ -54,6 +54,8 @@ const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
   "tests/unit/lib/db/provider-imports.test.ts":
     "plants Markdown files in the trees the import scanner must leave alone",
+  "tests/unit/packaging-payload-root.test.ts":
+    "plants a nested README among the files of a scratch payload whose root alone the check reads",
   "tests/unit/scripts/switch-files.test.ts":
     "plants package and Studio document paths as the files a switch's diff classifies",
   "tests/unit/security-check.test.ts": "plants Markdown links in the posture pages the security check reads",
