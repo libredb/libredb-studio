@@ -1001,7 +1001,8 @@ describe("launcher startup URL", () => {
     const output = run.stdout.toString();
     expect(output).toContain(`Starting LibreDB Studio ${version} on ${url}\n`);
     expect(output).toContain(`BIND=${host}\n`);
-    expect(output.match(/^Starting LibreDB Studio ([0-9][0-9.]*) /m)?.[1]).toBe(version);
+    // The class after the first digit reads a release candidate such as 2.0.0-rc.1 as well as a release.
+    expect(output.match(/^Starting LibreDB Studio ([0-9][0-9A-Za-z.-]*) /m)?.[1]).toBe(version);
   });
 });
 
