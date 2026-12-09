@@ -75,7 +75,7 @@ import {
   type RecordedEtcdWireOptions,
   recordedEtcdWire,
 } from "../helpers/fixtures";
-import { passThroughEgress } from "../helpers/egress";
+import { handingEgress, passThroughEgress } from "../helpers/egress";
 import { loadTlsFixtures } from "../helpers/tls-material";
 
 // Made at run time: a credential in a test is a stand-in, never a value written in the source.
@@ -3626,7 +3626,18 @@ describe("over grpc-js: sockets and names that answer nothing (spec 5.6)", () =>
   }, 10_000);
 
   test("a name that does not resolve is a failure to connect, for a write too, since nothing was dialled", async () => {
-    const client = await createGrpcEtcdClient({ ...PLAINTEXT, target: "dns:libredb-etcd-fixture.invalid:2379" });
+    // The resolver's own not-found error, as `dns.lookup` raises it for a name under .invalid (RFC 6761), handed at once
+    // so the case never waits on this machine's resolver to say so; its `errno` is the platform's number, unread here.
+    const notFound = Object.assign(new Error("getaddrinfo ENOTFOUND libredb-etcd-fixture.invalid"), {
+      code: "ENOTFOUND",
+      syscall: "getaddrinfo",
+      hostname: "libredb-etcd-fixture.invalid",
+    });
+    const client = await createGrpcEtcdClient({
+      ...PLAINTEXT,
+      target: "dns:libredb-etcd-fixture.invalid:2379",
+      lookup: egressLookupSource(handingEgress(notFound)),
+    });
     const error = await failure(
       client.txn(
         { compare: [], success: [{ op: "put", request: { key: bytes("/a"), value: bytes("v") } }], failure: [] },
