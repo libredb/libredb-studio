@@ -353,7 +353,7 @@ expect(callsOf(debug, LOADED)).toHaveLength(1);
       expect(callsOf(warn, NOT_FOUND)).toHaveLength(2);
     });
   });
-});
+
 describe("loaded info log deduplication", () => {
   it("logs info once on unchanged repeated loads and debug thereafter", async () => {
 const tempDir = mkdtempSync("/tmp/seed-dedup-");
@@ -377,13 +377,13 @@ it("logs info again when file content changes", async () => {
 const tempDir = mkdtempSync("/tmp/seed-dedup-");
 try {
 const file = path.join(tempDir, "seed-connections.yaml");
-writeFileSync(file, "connections: []\n");
+copyFileSync(path.join(FIXTURES, "minimal-config.yaml"), file);
 process.env.SEED_CONFIG_PATH = file;
 
 await load();
 expect(callsOf(info, LOADED)).toHaveLength(1);
 
-writeFileSync(file, "connections: []\n# updated\n");
+copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
 await load();
 expect(callsOf(info, LOADED)).toHaveLength(2);
 } finally {
@@ -427,5 +427,6 @@ expect(callsOf(info, LOADED)).toHaveLength(2);
 } finally {
 rmSync(tempDir, { recursive: true, force: true });
 }
+});
 });
 });
