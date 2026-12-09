@@ -1,0 +1,36 @@
+# The macOS legs, once a day and on a manual dispatch: the test suite on
+# macos-latest and the VS Code extension's smoke subset on macos-latest.
+#
+# They left ci.yml's push run on 2026-12-09 (#3368): GitHub's macOS arm64
+# capacity left main's run 48305879818 red for over an hour with both jobs never
+# acquired by a hosted runner, and `timeout-minutes` cannot bound that wait,
+# since it counts from a job's start on a runner. A red or unacquired leg here
+# holds no merge; it is read the next morning.
+#
+# No step list of its own: both jobs call the reusable workflows ci.yml calls
+# for Windows, so the macOS legs cannot drift from main's. The extension's call
+# also runs its Linux gates job, which the reusable workflow always starts.
+# The extension release still smokes on macOS before it publishes.
+name: macOS Daily
+
+on:
+  schedule:
+    # An hour after vscode-extension-insiders.yml's 04:00 run.
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-cross-platform:
+    name: Cross-platform Tests
+    uses: ./.github/workflows/cross-platform-tests.yml
+    with:
+      os: '["macos-latest"]'
+
+  vscode-extension:
+    name: VS Code Extension
+    uses: ./.github/workflows/vscode-extension.yml
+    with:
+      smoke-os: '["macos-latest"]'

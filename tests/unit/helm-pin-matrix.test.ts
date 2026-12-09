@@ -1,5 +1,5 @@
 /**
- * Unit tests for the Helm CLI version matrix pinned across the six workflows
+ * Unit tests for the Helm CLI version matrix pinned across the seven workflows
  * that run `azure/setup-helm` (nine sites in total).
  *
  * This exists because of #434. Its NOTES.txt assertions used
@@ -69,12 +69,13 @@ const EXPECTED_PINS: Record<string, string> = {
   // The shards of the required "Unit & Integration Tests" check: spawn
   // `helm template` from the helm-chart-*.test.ts files. Produces no published byte.
   "ci.yml:test-shard": HELM_4,
-  // The same suite on windows-latest and macos-latest, not a required check.
+  // The same suite on windows-latest (ci.yml on push to main) and macos-latest
+  // (macos-daily.yml), not a required check.
   // Same pin as ci.yml:test-shard for the same reason the two suite sites below share
   // one: the helm-chart tests assert on what `helm template` renders, so a
   // platform leg on a different client would report a difference that is the
   // client's, not the platform's.
-  "ci.yml:test-cross-platform": HELM_4,
+  "cross-platform-tests.yml:test-cross-platform": HELM_4,
   // Advisory chart lint + a conditional kind `ct install`. Raised on purpose so
   // chart-testing under Helm 4 is exercised somewhere non-blocking.
   "ci.yml:helm-lint": HELM_4,
@@ -96,7 +97,7 @@ const EXPECTED_PINS: Record<string, string> = {
 const HELM3_PINNED_SITES = ["helm-release.yml:lint-test", "package-rehearsal.yml:chart"];
 
 /** The jobs that run the helm-touching test suite; #434 was their drift. */
-const SUITE_SITES = ["ci.yml:test-shard", "ci.yml:test-cross-platform", "npm-publish.yml:validate"];
+const SUITE_SITES = ["ci.yml:test-shard", "cross-platform-tests.yml:test-cross-platform", "npm-publish.yml:validate"];
 
 interface HelmPin {
   site: string;
