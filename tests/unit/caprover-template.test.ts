@@ -8,8 +8,8 @@
  * request. Nothing here measured it, so the description grew to 293 characters while the
  * engine list was kept exhaustive for the catalog-copy gate, and the bump to 0.16.1 was the
  * pull request that would have failed. That gate, which held the numeral and an exhaustive list to the published
- * engines, is parked with the documents until M18b (owner, 2026-12-04); this limit is what makes the abridged form
- * ("and more") the only one that fits.
+ * engines, left with the documents (owner, 2026-12-04) and did not return: the copy names a few engines and no count,
+ * and this limit is what makes that abridged form the only one that fits.
  *
  * Two describes run over every template, because the two sets of rules have different
  * owners. The first is what upstream's validator actually enforces, read from its source.

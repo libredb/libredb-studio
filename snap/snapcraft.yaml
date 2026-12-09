@@ -34,11 +34,9 @@ base: core24
 adopt-info: payload
 summary: The modern, AI-powered open-source SQL IDE for cloud-native teams
 description: |
-  Web-based SQL IDE for PostgreSQL, MySQL, SQLite, libSQL, DuckDB, Oracle,
-  Db2 LUW, SQL Server, MongoDB, Redis, Couchbase, ClickHouse, Apache Druid,
-  Elasticsearch, OpenSearch, Trino, Databend, Snowflake, Apache Spark, Apache Cassandra, Prometheus,
-  InfluxDB (InfluxQL), InfluxDB 3 (SQL), Apache Kafka, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, S3-compatible object storage,
-  Kubernetes, MQTT, RabbitMQ and OPC UA with AI query assistance.
+  Web-based SQL IDE with AI query assistance for PostgreSQL, MySQL, SQL Server,
+  Oracle, MongoDB, Redis, ClickHouse and many more engines. Every engine is
+  listed at https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md.
 
   Installing the snap starts a background service that serves the app on
   port 3000 (http://localhost:3000). State (SQLite storage, generated

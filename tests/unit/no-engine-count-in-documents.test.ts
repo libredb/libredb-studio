@@ -21,26 +21,6 @@ const ROOT = resolve(import.meta.dir, "../..");
 /** The generated provider list states the count it computes from the manifests, so it is the one place one may stand. */
 const GENERATED_LIST = "docs/DATABASE_PROVIDERS.md";
 
-/**
- * Documents that still state a count and are corrected by a later change of the documents pass, each with that
- * change's subject. The list only shrinks: an entry whose document states no count any more fails the second test.
- */
-const NOT_YET_CORRECTED: Readonly<Record<string, string>> = {
-  "charts/libredb-studio/README.md": "the chart README and its operator copy",
-  "operator/helm-charts/libredb-studio/README.md": "the chart README and its operator copy",
-  "deploy/aws/listing/description.md": "the store listings",
-  "deploy/aws/listing/listing-fields.md": "the store listings",
-  "deploy/azure/listing/description.html": "the store listings",
-  "deploy/azure/listing/listing-fields.md": "the store listings",
-  "deploy/digitalocean/assets/description-long.md": "the store listings",
-  "deploy/railway/TEMPLATE_OVERVIEW.md": "the store listings",
-  "deploy/rancher/CATALOG_LISTING.md": "the store listings",
-  "deploy/rancher/E2E_VALIDATION_TASK.md": "the store listings",
-  "deploy/rancher/app-readme.md": "the store listings",
-  "deploy/rancher/pcsc-listing.html": "the store listings",
-  "packaging/aur/README.md": "the packaging documents",
-};
-
 const NUMBER_WORD =
   "(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-(?:one|two|three|four|five|six|seven|eight|nine))?|hundred)";
 const ENGINE_COUNT = new RegExp(`\\b(?:\\d{2,}\\+?|${NUMBER_WORD})\\s+(?:database\\s+)?(?:engines|drivers)\\b`, "gi");
@@ -62,13 +42,8 @@ describe("no engine count in documents", () => {
 
   test("no tracked document outside the generated list states a number of engines", () => {
     const found = [...counted]
-      .filter(([path, counts]) => counts.length > 0 && !(path in NOT_YET_CORRECTED))
+      .filter(([, counts]) => counts.length > 0)
       .map(([path, counts]) => `${path}: ${counts.join(", ")}`);
     expect(found, `name ${GENERATED_LIST} instead of counting the engines`).toEqual([]);
-  });
-
-  test("every document not yet corrected still states a count", () => {
-    const stale = Object.keys(NOT_YET_CORRECTED).filter((path) => (counted.get(path) ?? []).length === 0);
-    expect(stale, "remove these entries from NOT_YET_CORRECTED").toEqual([]);
   });
 });
