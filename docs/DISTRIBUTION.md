@@ -427,13 +427,10 @@ unzips straight into its package tools directory. Windows Explorer's "Extract Al
 defaults to a folder named after the zip, so manual extraction stays tidy.
 
 The payload contains only the runtime (`server.js`, `package.json`, `.next`, `node_modules`,
-`public`, an empty `data/`, plus `LICENSE`/`README.md`): Next.js output file tracing sweeps the
-repo root into `.next/standalone`, so payload assembly prunes the non-runtime extras (docs,
-source, tooling configs, deploy manifests, local build leftovers) via a deny-list
+`public`, `providers`, an empty `data/`, plus `LICENSE`, `README.md` and `THIRD_PARTY_NOTICES.txt`).
+Next.js output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, which brings in source, tests and deploy manifests, so payload assembly prunes them via a deny-list
 ([`scripts/lib/prune-standalone-payload.sh`](../scripts/lib/prune-standalone-payload.sh)).
-The deny-list covers project-conventional paths only - on a local (non-CI) build, arbitrary
-personal files sitting at the repo root can still be traced in, so keep secrets out of the
-repo root (CI release checkouts are clean; published artifacts are unaffected).
+The build then holds the payload root to exactly the entries above ([`scripts/lib/check-standalone-payload-root.sh`](../scripts/lib/check-standalone-payload-root.sh)): any other entry, such as a leftover in a local checkout that tracing matched, stops the build with a line naming it, before anything is packed.
 
 Download URL pattern:
 `https://github.com/libredb/libredb-studio/releases/download/<version>/<artifact>`.
@@ -527,9 +524,7 @@ ships English-only ICU data - safe here because every server-side locale call in
 
 Each channel keeps, of each bundled package, only the native files its manifest declares (`runtime.native`) for that channel's platform, so what an engine can do on a platform its package ships no native file for, such as musl or darwin-x64, is stated in the package's own document.
 
-**All three prune the payload.** Next's output file tracing sweeps the repository root into
-`.next/standalone`, so every image used to unpack `src/`, `scripts/`, the lockfile and the tooling
-configs onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
+**All three prune the payload.** Next's output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, such as `src/`, `packages/` and `tests/`, so every image used to unpack them onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
 builder stage - the same deny-list the release tarballs, `.deb`/`.rpm`, snap and the npx cache
 already share (#124) - so a new repo-root file leaves every artifact family through one edit.
 
@@ -879,14 +874,18 @@ trusted source. Downloads retry transient failures with
 backoff and abort when the connection stalls. The cache in `~/.libredb-studio/<version>/` lives
 in your home directory's trust domain; `--verify-cache` re-checks the cached tarball against the
 cached `SHA256SUMS` and re-extracts the payload. Re-extraction (`--verify-cache` and every
-`--archive` run) preserves the payload's `data/` directory - generated `auth-bootstrap.json`
-credentials and any `STORAGE_PROVIDER=sqlite` state survive across it, so a re-verify or a
-rebuilt archive never invalidates a previously printed admin password.
+`--archive` run) replaces the whole payload and keeps nothing of it.
 
-- Later runs start straight from the cache (per-version directory; delete it to force a
-  re-download).
+The server's data (the generated `auth-bootstrap.json` credentials, the SQLite storage database and the built-in sample databases) live in the per-user data directory `~/.libredb-studio/data` (on Windows `%USERPROFILE%\.libredb-studio\data`), outside every version's cache.
+The launcher sets `STORAGE_SQLITE_PATH` to `libredb-storage.db` in that directory when you set none or an empty one, and a value you set names the storage file, and so the data directory, instead.
+So a re-verify, a rebuilt archive and a newer version all start on the same data, and a previously printed admin password stays valid.
+Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
+
+- Later runs start straight from the cache (per-version directory; for a version after 1.3.0 it
+  holds no data, so deleting it to force a re-download is safe).
 - All environment variables are forwarded to the server (`PORT`, `HOSTNAME`, `JWT_SECRET`,
   `ADMIN_PASSWORD`, `AUTH_BOOTSTRAP`, `STORAGE_PROVIDER`, `STORAGE_SQLITE_PATH`, `LLM_*`, ...).
+  Two have a launcher default when unset or empty: `STORAGE_SQLITE_PATH` (above) and `WORKFLOW_LOCAL_DATA_DIR`, `~/.libredb-studio/workflow-data`.
   Missing auth secrets are handled by the zero-config first run, which prints the admin
   password to the terminal.
 - The launcher sets `LIBREDB_LAUNCH_DIRECTORY` to the directory it was run from, over any value
