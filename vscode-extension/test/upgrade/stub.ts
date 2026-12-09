@@ -7,6 +7,7 @@
 // LibreDB at the next start before the driver could wrap its API, and quits VS Code, whose shutdown writes the profile's
 // storage to disk.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import * as vscode from "vscode";
 
 /** The environment variable that names the phase's plan file, which the driver reads too. */
@@ -22,7 +23,8 @@ interface StubPlan {
 /** Runs the driver; a failure before the driver wrote its record is written as the record, so the phase names it. */
 async function drive(plan: StubPlan): Promise<void> {
   try {
-    const driver = require(plan.driver) as { run(): Promise<void> };
+    // A plain require: the driver is CommonJS at an absolute path known only at run time.
+    const driver = createRequire(__filename)(plan.driver) as { run(): Promise<void> };
     await driver.run();
   } catch (error) {
     if (!existsSync(plan.resultFile)) {
