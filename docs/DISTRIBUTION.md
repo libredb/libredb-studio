@@ -427,13 +427,10 @@ unzips straight into its package tools directory. Windows Explorer's "Extract Al
 defaults to a folder named after the zip, so manual extraction stays tidy.
 
 The payload contains only the runtime (`server.js`, `package.json`, `.next`, `node_modules`,
-`public`, an empty `data/`, plus `LICENSE`/`README.md`): Next.js output file tracing sweeps the
-repo root into `.next/standalone`, so payload assembly prunes the non-runtime extras (docs,
-source, tooling configs, deploy manifests, local build leftovers) via a deny-list
+`public`, `providers`, an empty `data/`, plus `LICENSE`, `README.md` and `THIRD_PARTY_NOTICES.txt`).
+Next.js output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, which brings in source, tests and deploy manifests, so payload assembly prunes them via a deny-list
 ([`scripts/lib/prune-standalone-payload.sh`](../scripts/lib/prune-standalone-payload.sh)).
-The deny-list covers project-conventional paths only - on a local (non-CI) build, arbitrary
-personal files sitting at the repo root can still be traced in, so keep secrets out of the
-repo root (CI release checkouts are clean; published artifacts are unaffected).
+The build then holds the payload root to exactly the entries above ([`scripts/lib/check-standalone-payload-root.sh`](../scripts/lib/check-standalone-payload-root.sh)): any other entry, such as a leftover in a local checkout that tracing matched, stops the build with a line naming it, before anything is packed.
 
 Download URL pattern:
 `https://github.com/libredb/libredb-studio/releases/download/<version>/<artifact>`.
@@ -497,7 +494,8 @@ Published by [`.github/workflows/docker-build-push.yml`](../.github/workflows/do
 | Tag | Published from | Mutability |
 |---|---|---|
 | `<version>` (e.g. `0.9.41`) | GitHub release (or manual dispatch) only | pinned, never overwritten by branch pushes |
-| `latest` | GitHub release only | moves on each release |
+| `<version>` of a release candidate (e.g. `2.0.0-rc.1`) | GitHub release only | pinned like any version tag; no other tag moves to it |
+| `latest` | GitHub release only | moves on each release, never to a release candidate |
 | `main` | every push to `main` (including PR merges) | moving pre-release tag |
 | `sha-<commit>` | every build | immutable |
 
@@ -527,9 +525,7 @@ ships English-only ICU data - safe here because every server-side locale call in
 
 Each channel keeps, of each bundled package, only the native files its manifest declares (`runtime.native`) for that channel's platform, so what an engine can do on a platform its package ships no native file for, such as musl or darwin-x64, is stated in the package's own document.
 
-**All three prune the payload.** Next's output file tracing sweeps the repository root into
-`.next/standalone`, so every image used to unpack `src/`, `scripts/`, the lockfile and the tooling
-configs onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
+**All three prune the payload.** Next's output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, such as `src/`, `packages/` and `tests/`, so every image used to unpack them onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
 builder stage - the same deny-list the release tarballs, `.deb`/`.rpm`, snap and the npx cache
 already share (#124) - so a new repo-root file leaves every artifact family through one edit.
 
@@ -873,20 +869,28 @@ npx @libredb/studio --port 8080    # or set PORT
 npx @libredb/studio --help
 ```
 
+A release is published under the npm dist-tag `latest`, which a bare `npx @libredb/studio` resolves.
+A release candidate (`x.y.z-rc.N`) is published under `next` only, so it runs only when asked for: `npx @libredb/studio@next`, or its exact version.
+After a release, the `tag-next` job of `npm-publish.yml` points `next` at it too, so `@next` is never older than `latest`.
+
 `--archive` starts from a local tarball and **skips checksum verification** unless you pin a
 digest with `--archive-sha256 <hex>` - only use archives you built yourself or obtained from a
 trusted source. Downloads retry transient failures with
 backoff and abort when the connection stalls. The cache in `~/.libredb-studio/<version>/` lives
 in your home directory's trust domain; `--verify-cache` re-checks the cached tarball against the
 cached `SHA256SUMS` and re-extracts the payload. Re-extraction (`--verify-cache` and every
-`--archive` run) preserves the payload's `data/` directory - generated `auth-bootstrap.json`
-credentials and any `STORAGE_PROVIDER=sqlite` state survive across it, so a re-verify or a
-rebuilt archive never invalidates a previously printed admin password.
+`--archive` run) replaces the whole payload and keeps nothing of it.
 
-- Later runs start straight from the cache (per-version directory; delete it to force a
-  re-download).
+The server's data (the generated `auth-bootstrap.json` credentials, the SQLite storage database and the built-in sample databases) live in the per-user data directory `~/.libredb-studio/data` (on Windows `%USERPROFILE%\.libredb-studio\data`), outside every version's cache.
+The launcher sets `STORAGE_SQLITE_PATH` to `libredb-storage.db` in that directory when you set none or an empty one, and a value you set names the storage file, and so the data directory, instead.
+So a re-verify, a rebuilt archive and a newer version all start on the same data, and a previously printed admin password stays valid.
+Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
+
+- Later runs start straight from the cache (per-version directory; for a version after 1.3.0 it
+  holds no data, so deleting it to force a re-download is safe).
 - All environment variables are forwarded to the server (`PORT`, `HOSTNAME`, `JWT_SECRET`,
   `ADMIN_PASSWORD`, `AUTH_BOOTSTRAP`, `STORAGE_PROVIDER`, `STORAGE_SQLITE_PATH`, `LLM_*`, ...).
+  Two have a launcher default when unset or empty: `STORAGE_SQLITE_PATH` (above) and `WORKFLOW_LOCAL_DATA_DIR`, `~/.libredb-studio/workflow-data`.
   Missing auth secrets are handled by the zero-config first run, which prints the admin
   password to the terminal.
 - The launcher sets `LIBREDB_LAUNCH_DIRECTORY` to the directory it was run from, over any value
@@ -1168,6 +1172,8 @@ sudo snap logs libredb-studio   # first run prints the generated admin password 
   host (e.g. `/var/run/postgresql/`) are not supported.
 - The `.snap` file is also attached to each GitHub release for offline installs
   (`sudo snap install --dangerous libredb-studio_<version>_amd64.snap`).
+- A release is published to the Snap Store's `stable` and `candidate` channels, a release candidate to `candidate` only.
+  `sudo snap install libredb-studio --candidate` installs the candidate, and that install moves on to the release once it ships.
 
 ### Configuration
 
@@ -1291,6 +1297,8 @@ scoop install extras/libredb-studio
 # Then, from any terminal - first run prints the generated admin credentials
 libredb-studio
 ```
+
+winget and Chocolatey take releases only: the release workflow skips both jobs for a release candidate, since winget has no prerelease channel and every Chocolatey version waits in the moderation queue.
 
 > **Organizations:** from **2027-01-01** Chocolatey's Terms of Service restrict *using* the
 > community repository to manage organizational fleets - pull the package into an internal
@@ -1642,8 +1650,11 @@ A later pre-release takes the next odd minor, 0.3.x, and stays above the release
 1. The version step is a PR to `main` that runs `npm version <version> --no-git-tag-version` in `vscode-extension/`, which writes `package.json` and `package-lock.json` together; `vscode-extension/test/unit/manifest.test.ts` fails when the two drift.
 2. The release notes are that PR's body.
    No `CHANGELOG.md` ships: the repository has no changelog generator, and `vscode-extension/scripts/check-vsix.mjs` refuses a packed changelog.
-3. Once the PR has merged, the owner tags `main`'s merge commit `vscode-extension-<version>` and pushes the tag.
+3. Once the PR has merged, dispatch `vscode-extension-insiders.yml` on `main` and read its `upgrade` job: it installs the new version over the published one `vscode-extension/test/upgrade-from.json` names and reads every stored item back.
+4. When that job passes, the owner tags `main`'s merge commit `vscode-extension-<version>` and pushes the tag.
    The namespace is the extension's own, like the chart's `libredb-studio-<chart version>`, so product tags stay bare semver and `release-artifacts.yml` never sees it.
+5. Once the version is on the Marketplace, a PR moves `vscode-extension/test/upgrade-from.json` to it: its `version` and the SHA-256 of the Marketplace's package.
+   Until then the upgrade job's last step (`node scripts/upgrade-check.mjs --published`) fails, since it compares the file with the Marketplace's newest release.
 
 ### What the release workflow does today
 
@@ -1779,6 +1790,7 @@ All channels have now had their first live run (the Snap publish completed its f
    release (the #130 regression class - npm's picker avoids engine-incompatible versions for bare
    specs and never says so). Check that it went green; dispatch it manually to re-run. Then run
    the `npm deprecate` step below so the pin stops being silent.
+   For a release candidate, the Node 24/26 legs start `npx -y @libredb/studio@next` instead and must read the candidate from the launcher banner, the Node 22 leg stays bare and must not resolve it, and every leg first checks that `latest` is still a release and `next` is the candidate.
 3. `brew tap libredb/tap && brew install libredb-studio && brew services start libredb-studio`.
 4. Download the `.deb` on Debian/Ubuntu: `dpkg -i`, `systemctl start libredb-studio`, health 200
    on `127.0.0.1:3000`; verify the arm64 package on an arm64 machine (the CI smoke covers amd64
@@ -1801,6 +1813,15 @@ All channels have now had their first live run (the Snap publish completed its f
 
    Deprecating a version does not unpublish or hide it: it keeps installing and running exactly as
    before. Undo with `npm deprecate '@libredb/studio@<=0.10.0' ''`.
+7. **For a release candidate**, check that nothing a person installs by default moved, against `node scripts/distribution-check.mjs --json` saved before the tag:
+   - `gh release view <version> --json isPrerelease,isDraft` gives `true`, `false`, and `gh api repos/libredb/libredb-studio/releases/latest --jq .tag_name` still names the last release.
+   - `npm view @libredb/studio dist-tags`: `latest` is the last release, `next` the candidate.
+   - `latest`, `latest-alpine` and `latest-alpine-slim` keep the digests they had before the tag, on GHCR and the Docker Hub mirror, and the three `<version>` tags exist.
+   - `snap info libredb-studio`: `stable` on the last release, `candidate` on the candidate, on both architectures.
+   - No chart release: the chart workflow's push run is a green no-op with the candidate notice, and the Helm index's newest entry is unchanged.
+   - The operator image tag exists, and neither catalog has a pull request for it.
+   - The Homebrew tap step printed its candidate notice and pushed nothing, the winget, Chocolatey and AUR jobs were skipped, and the tap's formula still names the last release.
+   - A day later, `node scripts/distribution-check.mjs --json` shows no `observed` value changed against the saved run, apart from the `helm` row, which reads the local `Chart.yaml`.
 
 ### Artifact provenance roadmap
 

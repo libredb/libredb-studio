@@ -610,19 +610,22 @@ The previous release wrote `v1:<iv>:<ciphertext>`; this one reads that form unti
 ### Where a sealed value opens
 
 Each sealed value opens only in the place it was sealed for: the row owner, the connection (or the account), the field, and the connection's identity fields.
-Anywhere else it is omitted and named in the server log, exactly as a value the key cannot open is, and it is never returned raw.
+Anywhere else it is omitted and named in the server log, exactly as a value the key cannot open is, and it is never returned raw, except in a connection whose engine the server does not serve, which a read returns exactly as stored (the fifth rule below).
 
-Five more rules hold for every connection, on read, on write and in the re-seal (`src/lib/storage/connection-secrets.ts`):
+Five more rules hold for every connection, on read, on write and in the re-seal, and a sixth on write (`src/lib/storage/connection-secrets.ts`):
 
 - A list element that is not an object is not a connection, and is left exactly as it is.
 - A secret field holding a value that is neither text nor null, such as a number, a list or an object, is omitted on read as `not-text`, refused on write with a `400` that names the list index and the field, and left and named by the re-seal.
 - This version seals every secret of a connection on every write, so a version 1 or unsealed value beside a `v2` value of the same connection was put there outside Studio.
   It is omitted as `mixed`, whatever the store's envelope state, and the re-seal leaves and names it.
 - A connection whose `id` or identity fields nest deeper than 32 levels has no binding, since no connection does: its secrets are omitted as `unbindable`, a write of it is refused with a `400` that names the list index, and the re-seal leaves and names it.
-- A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, and the re-seal leaves and names it.
-  A write of it is kept exactly as given when each of core's secret fields is empty or sealed, and each of those other fields holding text holds an empty value, a sealed value, or the value the store already holds in that field of the connection with the same `id`; otherwise it is refused with a `400` that names the list index.
+- A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, and the re-seal leaves and names it, and refuses to retire version 1 while it holds a version 1 value or unsealed text, in one of core's secret fields or in a field only its engine classifies ([Re-sealing the store](#re-sealing-the-store)).
+  A write of it is kept exactly as given when each of core's secret fields is empty, a `v2` value, or the value the store already holds in that field of the connection with the same `id`, and each of those other fields holding text holds an empty value, a `v2` value, or the value the store already holds in that field of the connection with the same `id`; otherwise it is refused with a `400` that names the list index.
   The server cannot tell which of those fields are secret while the engine is away, so no new plaintext value is stored in any of them: the connection is written back as it was read, and a change to such a field waits until its engine is served again.
   The stored list is read in the same transaction as the write, holding the store's write lock on the user's connections row, so no other write to that row lands between the check and the write; a user with no stored row yet is checked against no list, the strictest reading.
+- A well-formed version 1 or `v2` value that a write holds in a secret field, and that does not open for the connection as written, is a sealed value a client hands back: a browser holds one after a read returned a connection of an unserved engine as stored.
+  It is kept only when the store already holds exactly that value in that field of the connection with the same `id`: then the credential it seals is opened as a read of that stored connection opens it, in the store's envelope state, and sealed for the connection as written, or the value is kept exactly as stored when that read does not open it.
+  Any other such value refuses the whole write with a `400` that names the list index and the field, and nothing is written, so a value sealed for another place, another connection or an older copy of the list is never stored as its own ciphertext.
 
 The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of the RFC 8785 canonical JSON of `{d, f, o, r, s, t}` (`src/lib/storage/envelope-binding.ts`):
 
@@ -690,7 +693,7 @@ A re-seal refuses to run over a version 1 value the key in use does not open; af
 
 ### Existing deployments migrate themselves
 
-Until the store is re-sealed, reads accept version 1 envelopes and values stored before encryption existed, and every write produces a `v2` envelope for the record as written.
+Until the store is re-sealed, reads accept version 1 envelopes and values stored before encryption existed, and every write produces a `v2` envelope for the record as written, except for a sealed value the write hands back that the store holds and cannot open, which is kept as stored ([Where a sealed value opens](#where-a-sealed-value-opens)).
 An existing store therefore moves to `v2` as it is used, with no downtime.
 A value that is never written again keeps its old form until the operator re-seal converts it.
 While the store still accepts version 1, each server logs one warning at its first use of the store that names the state and the steps below.
@@ -710,7 +713,7 @@ At its start, before it serves, the first server:
 1. Takes the store's write lock for one transaction.
 2. Writes a complete backup of the store as it is.
 3. Seals every version 1 envelope and every unsealed value as `v2` for the place it is stored in, keeps every `v2` value that already opens there, and leaves a malformed value, or a `v2` value that opens nowhere, exactly as it is, naming it in the log.
-   A version 1 envelope that does not open under the key in use stops the run here, as described below.
+   A version 1 envelope that does not open under the key in use stops the run here, as described below, and so does a connection of an engine the server does not serve that holds a value only its engine can seal.
 4. Records in `storage_meta` (`credential_envelope = v2`) that version 1 is retired, and commits.
 
 From then on a version 1 or unsealed value is refused by name, as `retired`, and omitted like any value that does not open.
@@ -737,6 +740,12 @@ Such a value comes back only in one of two ways:
   Deleting the row accepts every version 1 value in the store again on a server without `STORAGE_ENCRYPTION_REQUIRE_V2`, so make the re-sealing start the next one; a server with it refuses to start until the store records the re-seal again.
 - Or restore the re-seal's backup ([Downgrading](#downgrading) gives the steps), start once with that key, `STORAGE_ENCRYPTION_RESEAL` set and `STORAGE_ENCRYPTION_REQUIRE_V2` not set, then set `STORAGE_ENCRYPTION_REQUIRE_V2` again; every change made since the backup is lost.
 
+A connection whose engine the server does not serve, because its provider package is missing or refused, is left as it is, since only its engine says which of its fields are credentials and what its sealed values are bound to.
+When it holds a version 1 value or unsealed text, in one of core's secret fields or in a field only its engine classifies, the re-seal refuses as well: once version 1 is retired, that value would be refused as `retired` even after its engine is served again, and the next save of that connection list would drop it.
+The banner names each such connection by its owner, id and stored type, and each such value by its field and shape, never the value.
+Start again with `STORAGE_ENCRYPTION_RESEAL` still set once every engine named is served, or once those connections are deleted; `leave-unopened` does not lift this refusal.
+To start without re-sealing, remove `STORAGE_ENCRYPTION_RESEAL`: version 1 stays accepted and nothing is lost.
+
 A malformed value and a `v2` value that opens nowhere are not changed by retirement, so they never stop the run: they are always left as they are and named.
 
 The backup:
@@ -755,6 +764,7 @@ The start refuses, with a banner and exit status 1, when:
 - the server has no usable key material;
 - the backup cannot be written (a target that already exists, a directory the process cannot write, or an in-memory SQLite store);
 - a version 1 value does not open under the key in use, unless the value is `leave-unopened`;
+- a connection of an engine the server does not serve holds a version 1 value or unsealed text, in one of core's secret fields or in a field only its engine classifies, whatever the value is;
 - an element of a `connections` row cannot be re-sealed, or a row the re-seal must write back cannot be serialized, for example because an element nests deeper than the serializer goes: the banner names the owner and the element, so remove or repair that element and start again;
 - anything else fails during the re-seal.
 
@@ -769,7 +779,7 @@ The log lines, at warning level:
 STORAGE_ENCRYPTION_RESEAL: backed up the store to <backup>, re-sealed N value(s) and kept M already sealed for their place; version 1 is retired.
 STORAGE_ENCRYPTION_RESEAL: left N value(s) as they were, because they open nowhere here: <entry>, ... They are malformed, or sealed as v2 for another place or under another key, which retiring version 1 does not change.
 STORAGE_ENCRYPTION_RESEAL: left N version 1 value(s) as they were, because they do not open under the key in use and STORAGE_ENCRYPTION_RESEAL is leave-unopened: <entry>, ... <what to do>
-STORAGE_ENCRYPTION_RESEAL: left N value(s) as they were, because they are not text or sit beside a value sealed as v2: <entry> (<reason>), ...
+STORAGE_ENCRYPTION_RESEAL: left N value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: <entry> (<reason>), ...
 STORAGE_ENCRYPTION_RESEAL: left N row(s) or element(s) unread, because they are not connections or nest too deep to bind: <entry>, ...
 STORAGE_ENCRYPTION_RESEAL: remove it now, and start with STORAGE_ENCRYPTION_REQUIRE_V2=true from now on; while STORAGE_ENCRYPTION_RESEAL is set without STORAGE_ENCRYPTION_REQUIRE_V2, every start that finds no credential_envelope row re-seals the store as it is then.
 ```
@@ -777,7 +787,7 @@ STORAGE_ENCRYPTION_RESEAL: remove it now, and start with STORAGE_ENCRYPTION_REQU
 The second to fifth lines appear only when they have something to name, and the third only with `leave-unopened`.
 On a store that records the re-seal already, `STORAGE_ENCRYPTION_RESEAL: this store retired version 1 already, so no stored credential was read or re-sealed and nothing was backed up.` takes the place of the first five, and the last line follows it.
 On the second and third lines an entry is `<owner> <connection id> <field>` for a connection value, or `<email> <field>` for an account's second factor (`totpSecret` or `totpPending`).
-On the fourth an entry is always a connection value, `<owner> <connection id> <field>`, and its reason is `not-text` or `mixed`.
+On the fourth an entry is always a connection value, `<owner> <connection id> <field>`, and its reason is `not-text`, `mixed` or `engine-unserved`.
 On the fifth an entry is `<owner> connections` for a row whose data is not a JSON list, or `<owner> connections[<index>]` for one element of the list.
 
 How to set it:
@@ -822,7 +832,7 @@ To re-seal a store whose contents you know, such as one you restored on purpose,
 A process that opens the store without that start step refuses a store with no row by name as well, whatever `STORAGE_ENCRYPTION_RESEAL` says.
 
 Unset, empty, `false`, `0` and `off` leave it unset, and then the store's row decides, as before.
-A server that finds the row but not the setting logs one warning at its first use of the store: the retirement is recorded only in the store, so remove `STORAGE_ENCRYPTION_RESEAL` if it is set, set `STORAGE_ENCRYPTION_REQUIRE_V2=true`, and start again.
+A server that finds the row but not the setting logs one warning at its first use of the store: the retirement is recorded only in that row, so set `STORAGE_ENCRYPTION_REQUIRE_V2=true` and start again.
 Any other value refuses the start by name, and so does setting it with `STORAGE_PROVIDER=local`, which has no server store.
 It is set on each channel the way `STORAGE_ENCRYPTION_RESEAL` is, above.
 
@@ -836,6 +846,7 @@ In this order:
 2. Upgrade every server, stopping the old servers before new ones start (see below).
 3. Once no older server runs, start every server with `STORAGE_ENCRYPTION_RESEAL=true`, without `STORAGE_ENCRYPTION_REQUIRE_V2`.
    The first start backs up, re-seals and retires version 1; the others wait on the lock and find nothing to do.
+   Start it with every provider package the stored connections need served: a connection of an engine the server does not serve that holds a version 1 or unsealed value refuses the re-seal ([Re-sealing the store](#re-sealing-the-store)).
 4. Remove `STORAGE_ENCRYPTION_RESEAL`, set `STORAGE_ENCRYPTION_REQUIRE_V2=true`, and start every server again.
    Every start then checks that the store records version 1 as retired, and refuses the start if it does not.
    `STORAGE_ENCRYPTION_RESEAL` must not stay set: while it is set without `STORAGE_ENCRYPTION_REQUIRE_V2`, every start that finds no `credential_envelope` row re-seals the store as it is then.
@@ -920,7 +931,7 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
 
 | Path | Seals again | Why |
 |------|-------------|-----|
-| `PUT /api/storage/connections`: the connection dialog's save and edit, duplicate, import, client-side migrations, editable seed copies | Yes | The browser holds the plaintext `GET /api/storage` returned and sends whole records; each value is sealed for the record as written |
+| `PUT /api/storage/connections`: the connection dialog's save and edit, duplicate, import, client-side migrations, editable seed copies | Yes | The browser holds the plaintext `GET /api/storage` returned and sends whole records; each value is sealed for the record as written. A connection whose engine was not served when it was read reached the browser as stored, and its sealed values come back sealed: the server opens each one it holds at that place and seals it for the record as written ([Where a sealed value opens](#where-a-sealed-value-opens)) |
 | `POST /api/storage/migrate` | Yes | The same, for a whole localStorage dump |
 | The re-seal | Yes | Each value is sealed for the record as stored |
 | Account insert and update | Yes | Each factor is sealed for the account's email; an account's email never changes |
@@ -968,7 +979,7 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
 | `STORAGE_SQLITE_PATH` | No | `./data/libredb-storage.db` | Path to SQLite file. Directory and file are auto-created. |
 | `STORAGE_POSTGRES_URL` | **Yes** (postgres mode) | none | PostgreSQL connection string. **No default: the app will error without it.** |
 | `STORAGE_POSTGRES_SCHEMA` | No | unset | Schema that holds the storage tables, such as `studio`. The schema must exist. Unset keeps the tables unqualified. See [A Named Schema](#a-named-schema-storage_postgres_schema). |
-| `STORAGE_ENCRYPTION_RESEAL` | No | unset | `true`, `1` or `on` re-seals every stored credential at start, after a complete backup, and retires version 1 envelopes, refusing over a version 1 value the key in use does not open; `leave-unopened` retires version 1 over such values. Set it for one start without `STORAGE_ENCRYPTION_REQUIRE_V2`, then remove it. See [Re-sealing the store](#re-sealing-the-store). |
+| `STORAGE_ENCRYPTION_RESEAL` | No | unset | `true`, `1` or `on` re-seals every stored credential at start, after a complete backup, and retires version 1 envelopes, refusing over a version 1 value the key in use does not open and over a version 1 or unsealed value of a connection whose engine the server does not serve; `leave-unopened` retires version 1 over the first kind only. Set it for one start without `STORAGE_ENCRYPTION_REQUIRE_V2`, then remove it. See [Re-sealing the store](#re-sealing-the-store). |
 | `STORAGE_ENCRYPTION_REQUIRE_V2` | No | unset | `true`, `1` or `on` reads no version 1 or unsealed value whatever the store records, and refuses the start unless the store records version 1 as retired, checked before any re-seal step, so the re-seal runs only on a store that records it; the re-seal stays the one step that converts such values. Set it for every start after the re-sealing one. See [Requiring version 2](#requiring-version-2-storage_encryption_require_v2). |
 
 > These are **server-side only** variables (no `NEXT_PUBLIC_` prefix). The client discovers the mode at runtime via `GET /api/storage/config`. This means one Docker image works for all modes. See [Why Not `NEXT_PUBLIC_*`?](#why-not-next_public_) for the rationale.
@@ -1796,7 +1807,9 @@ In local mode none of this runs: the browser copy is the only copy, it stays on 
 ### Graceful Degradation
 
 - If `/api/storage/config` fails → stays in localStorage-only mode, unless the browser copy carries `libredb_workspace_owner` or `libredb_server_migrated`: then the pages that read the copy show a message instead of it, because the copy may belong to a different account
-- If push fails → logs warning, sets `syncError`, does **not** block the UI
+- If push fails → logs a warning in the browser console, sets `syncError`, does **not** block the UI.
+  No component renders `syncError`, so the user sees nothing: the change stays in this browser's `localStorage`, and the hook pushes it again after 1 second, doubling up to 30 seconds, while the page is open, a refused write (`400`) included.
+  The operator reads the server log: a refused connections write logs `Connection write refused` with the list index and the field, and any other failure logs as its error does.
 - Components always read from `localStorage`, no loading states for storage
 
 ---

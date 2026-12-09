@@ -7,7 +7,7 @@ This folder is the **source of truth** for deploying LibreDB Studio on
 
 | File | Purpose |
 |------|---------|
-| `libredb-studio.yml` | CapRover `captainVersion: 4` template (Docker-Compose + `caproverOneClickApp` block). |
+| `libredb-studio.yml` | CapRover `captainVersion: 5` template (Docker-Compose + `caproverOneClickApp` block). |
 | `libredb-studio.png` | 256×256 app logo used by the CapRover one-click UI. |
 | `libredb-studio-autoconnect.yml` | The auto-connect variant: the same Studio app plus a `-discovery` app that reads the Docker socket so Studio connects itself to the databases on the server. |
 | `libredb-studio-autoconnect.png` | The same logo, under the file name upstream requires for the second app. |
@@ -65,8 +65,9 @@ For the same reason the template has CapRover create the Studio app first, so an
 What it adds to the plain template:
 
 - **The `-discovery` companion.**
-  It runs the same image with `command: ['node', '/usr/local/lib/libredb-studio/discover.mjs']`.
-  A one-click `command` replaces the image entrypoint, so the exporter runs as root, which the Docker socket needs.
+  It runs the same image with `entrypoint: ['node', '/usr/local/lib/libredb-studio/discover.mjs']`.
+  That entrypoint replaces the image's, so the exporter runs as root, which the Docker socket needs.
+  CapRover before 1.17.0 reads a `command` instead, so the template's `caproverLegacyStartup` entry has the catalog's build turn this entrypoint into the command.
   Every 10 seconds it lists the services on `captain-overlay-network` and writes their names, hosts, images and the values of the database environment keys the bundled provider packages declare for container discovery (each engine's `discovery.envKeys`) to `/app/discovery/services.json`, mode 0600, owned by uid 1001.
   It has no port and is not exposed as a web app.
 - **The Docker socket.**
@@ -158,6 +159,7 @@ So a workflow prepares the branch, and a member tests it and opens the pull requ
    It runs none of the catalog's own npm checks: that would execute another repository's code on the release tag, whose Actions cache later release runs restore.
    The catalog's CI runs them on the pull request, and a member can run them first in a clone of the catalog: `npm ci && npm run validate_apps && npm run formatter`.
 2. A member installs both staged templates on a CapRover: **Apps → One-Click Apps/Databases** → **`>> TEMPLATE <<`**, paste the raw file from the branch, and keep the default version.
+   On a CapRover older than 1.17.0, change `captainVersion: 5` to `4` in the pasted text, and in the auto-connect file turn the `-discovery` app's `entrypoint:` into `command:`, which is what its `caproverLegacyStartup` entry asks the catalog's build to do (the catalog's README, "Test your One Click Apps").
 3. The member opens the pull request from the link in the run's summary, ticks the catalog's checklist from that test, and says what was tested.
    The summary lists every file the branch changes, so a change beside the version, such as a new logo, goes into the pull request's text too.
 
