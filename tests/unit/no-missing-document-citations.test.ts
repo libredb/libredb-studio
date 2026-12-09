@@ -8,7 +8,7 @@
  * the code, the test or the contract section that holds it.
  *
  * What is read and how a citation is told from an upstream path, a URL or a hyphenated word is described in
- * tests/helpers/document-citation.ts. Three closed lists hold the exceptions, each entry with its reason, and the
+ * tests/helpers/document-citation.ts. Two closed lists hold the exceptions, each entry with its reason, and the
  * last test fails on an entry that no longer holds a finding, so a list only shrinks.
  */
 import { describe, expect, test } from "bun:test";
@@ -78,11 +78,6 @@ const PLANTED: Readonly<Record<string, string>> = {
 /** Id-shaped tokens that are something other than a clause id, by the file that holds them. */
 const NOT_A_CLAUSE: ReadonlyArray<{ readonly path: string; readonly id: string; readonly reason: string }> = [];
 
-/** Path prefixes not yet swept, each removed by the pull request that sweeps it. */
-const UNSWEPT: Readonly<Record<string, string>> = {
-  "CLAUDE.md": "the maintainers restate CLAUDE.md's list of parked documents by hand when the sweep of tests/ lands",
-};
-
 const read = (path: string): string => readFileSync(resolve(ROOT, path), "utf8");
 
 function allFindings(): DocumentCitationFinding[] {
@@ -97,14 +92,13 @@ const findings = (): DocumentCitationFinding[] => {
   return cached;
 };
 
-const unswept = (path: string): boolean => Object.keys(UNSWEPT).some((prefix) => path.startsWith(prefix));
 const notAClause = (finding: DocumentCitationFinding): boolean =>
   finding.rule === "clause-id" &&
   NOT_A_CLAUSE.some((entry) => entry.path === finding.path && entry.id === finding.text);
 
 function refused(rule: DocumentCitationRule): string[] {
   return findings()
-    .filter((finding) => finding.rule === rule && !Object.hasOwn(PLANTED, finding.path) && !unswept(finding.path))
+    .filter((finding) => finding.rule === rule && !Object.hasOwn(PLANTED, finding.path))
     .filter((finding) => !notAClause(finding))
     .map((finding) => `${finding.path}:${finding.line} ${finding.text}`);
 }
@@ -122,7 +116,7 @@ describe("no missing document citations", () => {
     expect(refused("clause-id"), "delete the clause id and keep the rule its sentence states").toEqual([]);
   }, 120_000);
 
-  test("every entry of PLANTED, NOT_A_CLAUSE and UNSWEPT still holds a finding", () => {
+  test("every entry of PLANTED and NOT_A_CLAUSE still holds a finding", () => {
     const all = findings();
     const stale = [
       ...Object.keys(PLANTED).filter((path) => !all.some((finding) => finding.path === path)),
@@ -132,7 +126,6 @@ describe("no missing document citations", () => {
             (finding) => finding.rule === "clause-id" && finding.path === entry.path && finding.text === entry.id,
           ),
       ).map((entry) => `${entry.path} ${entry.id}`),
-      ...Object.keys(UNSWEPT).filter((prefix) => !all.some((finding) => finding.path.startsWith(prefix))),
     ];
     expect(stale, "remove each entry that no longer holds a finding").toEqual([]);
   }, 120_000);
