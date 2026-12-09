@@ -15,9 +15,7 @@ import { dashFindings, railProseFiles } from "../helpers/rail-prose";
 const ROOT = resolve(import.meta.dir, "../..");
 
 /** `file: declaration` to the reason its dash stays. */
-const EXEMPTIONS: Readonly<Record<string, string>> = {
-  "src/components/agent/AnswerCard.tsx: GUARD_UNREAD_NOTE": "rewritten by issue #3379",
-};
+const EXEMPTIONS: Readonly<Record<string, string>> = {};
 
 const key = (finding: { file: string; declaration: string }): string => `${finding.file}: ${finding.declaration}`;
 
