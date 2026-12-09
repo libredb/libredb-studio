@@ -27,9 +27,10 @@ import {
  * function was called: an implementation that encrypts and then also writes a plaintext copy under
  * a different key would pass a call-shape test and fail this one.
  *
- * No mock.module here on purpose. `bun run test` runs tests/security as ONE process and
+ * No mock.module here on purpose. `bun run test` runs each test file in its own process
+ * (tests/run-tests.ts), but a bare `bun test tests/security` runs the directory as ONE process, and
  * route-auth.test.ts imports every API route (hence every driver), so mocking pg or better-sqlite3
- * in this file would poison it. Provider faithfulness is pinned instead in
+ * in this file would poison it there. Provider faithfulness is pinned instead in
  * tests/unit/lib/storage/providers/*.test.ts.
  */
 

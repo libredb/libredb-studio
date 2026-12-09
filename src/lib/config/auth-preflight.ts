@@ -18,8 +18,10 @@
  *
  * The same reasoning covers `STORAGE_ENCRYPTION_KEY` (backlog K3): too short, it
  * throws only at the first storage write - after login, after the migration
- * attempt - and reaches the operator as a `syncError` badge in someone's browser
- * rather than as a startup failure. It is checked only when a server storage
+ * attempt - and reaches the operator only as an "Unhandled error" line in the
+ * server log, while the browser keeps the change, sets a `syncError` no
+ * component renders and retries the push in the background, so the user sees
+ * nothing. It is checked only when a server storage
  * provider is configured, because with STORAGE_PROVIDER=local (the default) the
  * variable is inert and refusing to boot over it would be plainly wrong.
  *
