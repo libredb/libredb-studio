@@ -151,7 +151,7 @@ const FILTERS: Readonly<Record<string, JobFilter>> = {
   snap: {
     drop: {
       "Check Snap Store availability": "it reads the store credential, and the rehearsal reads no secret",
-      "Publish to the Snap Store (stable)": "it publishes, which the rehearsal never does",
+      "Publish to the Snap Store": "it publishes, which the rehearsal never does",
       "Attest the snap": ATTESTS,
       "Upload snap and its checksum to GitHub release": UPLOADS,
     },
