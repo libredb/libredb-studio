@@ -64,9 +64,14 @@ export const UNDECRYPTABLE_WARNING_PREFIX = "Stored connection secrets could not
 export const V1_ACCEPTED_WARNING =
   "Stored credentials still accept the version 1 envelope and unsealed values. Once every server runs this version, back up the store, start once with STORAGE_ENCRYPTION_RESEAL=true and without STORAGE_ENCRYPTION_REQUIRE_V2 to re-seal and retire version 1, then remove STORAGE_ENCRYPTION_RESEAL, set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again (docs/STORAGE.md, Re-sealing the store).";
 
-/** Logged once per process, at initialize, when the store records version 1 as retired and STORAGE_ENCRYPTION_REQUIRE_V2 is not set. */
+/**
+ * Logged once per process, at initialize, when the store records version 1 as retired and STORAGE_ENCRYPTION_REQUIRE_V2
+ * is not set. A store created from nothing records the same row a re-seal writes, and nothing tells the two apart, so
+ * the line names no re-seal step: with STORAGE_ENCRYPTION_RESEAL set, the boot step logs its own removal line
+ * (./reseal-at-boot.ts).
+ */
 export const RETIRED_IN_STORE_WARNING =
-  "The store records that version 1 is retired, but that is recorded only in the store: remove STORAGE_ENCRYPTION_RESEAL if it is set, set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again, to have the server refuse version 1 and unsealed values whatever the store holds (docs/STORAGE.md, Re-sealing the store).";
+  "This store refuses version 1 envelopes and unsealed values because its storage_meta row credential_envelope records version 1 as retired, and nothing but that row holds it: set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again, to have the server refuse them whatever the store holds (docs/STORAGE.md, Requiring version 2).";
 
 const UNOPENABLE_ADVICE =
   "A value marked unopenable does not open for the place it is stored in with the current key: restore the previous JWT_SECRET (or STORAGE_ENCRYPTION_KEY) BEFORE the app writes again, or re-enter the affected credentials.";

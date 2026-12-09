@@ -397,7 +397,7 @@ describe("the envelope state", () => {
     expect(V1_ACCEPTED_WARNING).not.toContain("STORAGE_ENCRYPTION_RESEAL=true and STORAGE_ENCRYPTION_REQUIRE_V2=true");
   });
 
-  test("a store that retired v1 says once, at initialize, that the retirement is recorded only in the store", async () => {
+  test("a store that retired v1 says once, at initialize, that only its row holds the retirement and how to require version 2", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const provider = await ready(stubProvider({ getAccount: mock(async () => null) } as never));
@@ -407,10 +407,14 @@ describe("the envelope state", () => {
       const calls = warn.mock.calls.map((call) => call[0]);
       expect(calls.filter((line) => line === V1_ACCEPTED_WARNING)).toHaveLength(0);
       expect(calls.filter((line) => line === RETIRED_IN_STORE_WARNING)).toHaveLength(1);
-      expect(RETIRED_IN_STORE_WARNING).toContain("recorded only in the store");
-      expect(RETIRED_IN_STORE_WARNING).toContain(
-        "remove STORAGE_ENCRYPTION_RESEAL if it is set, set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again",
-      );
+      expect(RETIRED_IN_STORE_WARNING).toContain("credential_envelope");
+      expect(RETIRED_IN_STORE_WARNING).toContain("set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again");
+      expect(RETIRED_IN_STORE_WARNING).toContain("(docs/STORAGE.md, Requiring version 2)");
+      // A store created from nothing records the same row a re-seal writes, so the line holds for an operator who never
+      // ran a re-seal: it names no re-seal step. With STORAGE_ENCRYPTION_RESEAL set, the boot step logs its own removal
+      // line (src/lib/storage/reseal-at-boot.ts).
+      expect(RETIRED_IN_STORE_WARNING).not.toContain("STORAGE_ENCRYPTION_RESEAL");
+      expect(RETIRED_IN_STORE_WARNING).not.toContain("Re-sealing the store");
     } finally {
       warn.mockRestore();
     }
