@@ -218,9 +218,15 @@ describe("statementScope", () => {
     expect(names([sources[0], sources[999_998], sources[999_999]])).toEqual(["t", "t", "last"]);
   });
 
+  /**
+   * The input stays at a million, past the overflow above, so the case is bounded by a stated timeout rather than a
+   * smaller input. Measured on 2026-12-09 over 20 runs with another test file running beside them, it took 0.68 to
+   * 1.07 s; one CI run on 2026-12-02 took 5.19 s on an Ubuntu runner and failed on bun's 5 s default. 30 s is six times
+   * that run.
+   */
   test("a WITH list of 1,000,000 CTEs names every one", () => {
     const { ctes } = scopeAt(`WITH ${"c AS (), ".repeat(999_999)}last AS () SELECT |`);
     expect(ctes.length).toBe(1_000_000);
     expect([ctes[0], ctes[999_998], ctes[999_999]]).toEqual(["c", "c", "last"]);
-  });
+  }, 30_000);
 });
