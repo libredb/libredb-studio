@@ -69,7 +69,15 @@ import { ConsentCard } from "./ConsentCard";
   live here. Same components, same comments, same accessible names — see
   `rail-parts.tsx` for why a second copy was not the answer.
 */
-import { guardReading, guardSummaryLine, HydrationControls, InfoNote, OPEN_STATUSES, QuotedBlock } from "./rail-parts";
+import {
+  guardReading,
+  guardReadingMarked,
+  guardSummaryLine,
+  HydrationControls,
+  InfoNote,
+  OPEN_STATUSES,
+  QuotedBlock,
+} from "./rail-parts";
 import { SafetyStrip } from "./SafetyStrip";
 import {
   type AgentBudgetGauge,
@@ -557,16 +565,19 @@ function ProseBlock({
  * `data-read-only` stays, carrying the guard's own verdict as data rather than as a class
  * name, so the distinction can be asserted in a test instead of inferred from styling —
  * three values since #414, because `"unexamined"` is a verdict the guard did not reach and
- * reads as neither `"true"` nor an objection.
+ * reads as neither `"true"` nor an objection. `data-request-check` carries, beside it, what
+ * the engine's own request check said of a draft the guard cannot read (#3379), and is
+ * absent where no request check read it.
  */
 function PlanStatementCard({ draft }: { readonly draft: AgentPlanStatementView }) {
   return (
     <section
       data-testid="agent-plan-statement"
       data-read-only={!draft.guardApplicable ? "unexamined" : draft.readOnly ? "true" : "false"}
+      data-request-check={draft.requestCheck?.verdict}
       className={cn(
         "mt-1 ml-3.5 rounded border p-1.5",
-        draft.readOnly ? "border-hairline-strong" : "border-warning/50 bg-warning-tint/5",
+        guardReadingMarked(guardReading(draft)) ? "border-warning/50 bg-warning-tint/5" : "border-hairline-strong",
       )}
     >
       {/*
@@ -576,7 +587,7 @@ function PlanStatementCard({ draft }: { readonly draft: AgentPlanStatementView }
       */}
       <p
         data-testid="agent-plan-statement-summary"
-        className={cn("text-[0.625rem]", guardReading(draft) === "checked" ? "text-fg-muted" : "text-warning-bright")}
+        className={cn("text-[0.625rem]", guardReadingMarked(guardReading(draft)) ? "text-warning-bright" : "text-fg-muted")}
       >
         {guardSummaryLine(draft)} The statement, what the name check found and what applying it would and would not
         establish are in the answer at the top of this rail.
@@ -643,6 +654,9 @@ function TimelineEntryBody({
     Every other entry's detail is untouched — it is the only place its own fact is said.
   */
   const detail = planCarded && item.planStatement !== undefined ? undefined : item.detail;
+  // The request check's sentence a request-checked draft quotes (#3379) is printed once, by the answer card under its
+  // guard line, while the card shows the plan, for the reason the detail is withheld above.
+  const quoted = planCarded && item.planStatement !== undefined ? undefined : item.quoted;
 
   return (
     <>
@@ -754,9 +768,7 @@ function TimelineEntryBody({
       block rather than folded into a sentence: it is untrusted input, and the
       user should be able to see where the app stops speaking.
     */}
-      {item.quoted !== undefined && (
-        <QuotedBlock text={item.quoted} testId="agent-quoted-copy" className="mt-1 ml-3.5" />
-      )}
+      {quoted !== undefined && <QuotedBlock text={quoted} testId="agent-quoted-copy" className="mt-1 ml-3.5" />}
       {/*
         Withheld on the ONE entry the answer card is already offering these for (item 8
         of the redesign), and rendered here for every other entry exactly as before.

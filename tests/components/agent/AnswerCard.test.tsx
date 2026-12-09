@@ -9,6 +9,7 @@ import { applyStatementName } from "@/components/agent/rail-parts";
 import { foldLedgerEntries } from "@/components/agent/timeline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
+import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { nameForPrompt } from "@/lib/agent/untrusted-content";
@@ -118,6 +119,8 @@ function planTimeline(options: {
   readonly prose?: string;
   /** The run's grounding: another capture entry, or `null` for a run that captured nothing. */
   readonly capture?: AgentLedgerEntry | null;
+  /** What the engine's request check said of the draft (#3379); absent where none read it. */
+  readonly requestCheck?: PlanDraftRequestCheck;
 }) {
   return foldLedgerEntries([
     opened("planning"),
@@ -140,6 +143,8 @@ function draftEvent(options: {
     | { readonly kind: "not-applicable" };
   /** The editor language the server recorded with the draft; absent, as a ledger written before it. */
   readonly language?: EditorLanguage;
+  /** What the engine's request check said of the draft (#3379); absent where none read it. */
+  readonly requestCheck?: PlanDraftRequestCheck;
 }): AgentLedgerEntry {
   return event({
     kind: "plan-statement-drafted",
@@ -151,6 +156,7 @@ function draftEvent(options: {
     ...(options.guardApplicable === undefined ? {} : { guardApplicable: options.guardApplicable }),
     ...(options.guardViolation === undefined ? {} : { guardViolation: options.guardViolation }),
     identifiers: options.identifiers,
+    ...(options.requestCheck === undefined ? {} : { requestCheck: options.requestCheck }),
   });
 }
 
@@ -566,7 +572,7 @@ describe("AnswerCard — what the guard did, and did not, examine", () => {
     // a shared blob cannot distinguish the right sentence for this state from any
     // sentence that happens to contain the phrase.
     expect(getByTestId("agent-plan-statement-guard-unread").textContent).toBe(
-      "The statement guard reads SQL, and this engine's statements are not SQL — so nothing examined this draft. It is drafted, not run — nothing has happened to your data — but nothing here has established anything about it, for or against.",
+      "The statement guard reads SQL, and this engine's statements are not SQL, so nothing examined this draft. It is drafted, not run: nothing has happened to your data. But nothing here has established anything about it, for or against.",
     );
     expect(getByTestId("agent-plan-statement-unread").textContent).toBe(
       "The names in this statement were not checked: the check that would do it reads SQL, and this engine's statements are not SQL.",
@@ -664,6 +670,168 @@ describe("AnswerCard — what the guard did, and did not, examine", () => {
 
     fireEvent.click(info);
     expect(info.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+/*
+  #3379. A draft the guard cannot read is read by the engine's own request check where its provider package states
+  one. The card says which check it was and what it said, and no more: a refusal is a mark with the check's own
+  sentence shown verbatim under the line, and a draft the check did not refuse gets a neutral chip, never a read-only
+  claim, because not refused is all that check established.
+*/
+describe("AnswerCard: what the engine's request check said of a draft", () => {
+  const checkedTimeline = (
+    requestCheck: PlanDraftRequestCheck,
+    identifiers: Parameters<typeof draftEvent>[0]["identifiers"] = { kind: "not-applicable" },
+  ) =>
+    planTimeline({
+      sql: "scan orders",
+      readOnly: false,
+      guardApplicable: false,
+      identifiers,
+      requestCheck,
+      prose: `Here is the read:\n${FENCE}\nscan orders\n${FENCE}`,
+    });
+
+  const renderChecked = (timeline: ReturnType<typeof checkedTimeline>, onApplyStatement?: (sql: string) => void) => {
+    const planted = plantedEditorEngine();
+    return render(<AnswerCard timeline={timeline} engine={planted.engine} onApplyStatement={onApplyStatement} />, {
+      catalog: planted.catalog,
+    });
+  };
+
+  /** The paragraph the guard line is drawn in, whose class carries its tone. */
+  const guardParagraph = (line: HTMLElement): HTMLElement => {
+    const paragraph = line.parentElement;
+    if (paragraph === null) throw new Error("the guard line has no paragraph");
+    return paragraph;
+  };
+
+  test("a draft the editor's check refuses shows the refused chip, the line and the check's sentence verbatim", () => {
+    const sentence = `Refused by the editor's reader ${randomUUID()}.\n  second line`;
+    const { getByTestId, queryByTestId, queryAllByText } = renderChecked(
+      checkedTimeline({ rules: "editor", verdict: "refused", sentence }),
+    );
+
+    expect(getByTestId("agent-answer-chip-guard").textContent).toBe("refused by the request check");
+    expect(getByTestId("agent-answer-chip-guard").className).toContain("text-warning-bright");
+    expect(getByTestId("agent-answer-guard").textContent).toBe(
+      "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
+    );
+    const refusal = getByTestId("agent-answer-request-refusal");
+    expect(refusal.querySelector("pre")?.textContent).toBe(sentence);
+    expect(getByTestId("agent-plan-statement-request-editor").textContent).toBe(
+      "The check is the one this engine's provider package states for its editor. The editor runs it on a statement before it sends anything, and does not send a statement it refuses.",
+    );
+    expect(getByTestId("agent-plan-statement-request-refused").textContent).toBe(
+      "It is drafted, not run: nothing has happened to your data. The sentence under the statement is the check's own.",
+    );
+    expect(queryByTestId("agent-plan-statement-guard-unread")).toBeNull();
+    expect(queryByTestId("agent-plan-statement-request-agent")).toBeNull();
+    expect(queryAllByText("Read-only")).toEqual([]);
+    expect(getByTestId("agent-answer-plan").getAttribute("data-request-check")).toBe("refused");
+    expect(guardParagraph(getByTestId("agent-answer-guard")).className).toContain("text-warning-bright");
+    expect(getByTestId("agent-answer-guard-note-info").getAttribute("aria-label")).toBe("What read this draft");
+  });
+
+  test("a draft the agent request rules refuse names those rules", () => {
+    const sentence = `Refused by the request rules ${randomUUID()}.`;
+    const { getByTestId, queryByTestId } = renderChecked(
+      checkedTimeline({ rules: "agent", verdict: "refused", code: "bad-sequence", sentence }),
+    );
+
+    expect(getByTestId("agent-answer-chip-guard").textContent).toBe("refused by the request check");
+    expect(getByTestId("agent-answer-guard").textContent).toBe(
+      "This engine's request rules refuse this draft. Nothing was executed.",
+    );
+    expect(getByTestId("agent-answer-request-refusal").querySelector("pre")?.textContent).toBe(sentence);
+    expect(getByTestId("agent-plan-statement-request-agent").textContent).toBe(
+      "The check is the request rules this engine's provider package states for agent mode, which read a request before it is sent. The package states no check its editor runs first, so the engine reads this draft itself only when you run it, and it may answer differently.",
+    );
+    expect(queryByTestId("agent-plan-statement-request-editor")).toBeNull();
+    expect(getByTestId("agent-plan-statement-request-refused")).not.toBeNull();
+  });
+
+  test("a draft a request check did not refuse gets a neutral chip and no read-only claim", () => {
+    for (const [rules, line] of [
+      [
+        "editor",
+        "The check this engine's editor runs before it sends a statement read this draft and did not refuse it. Nothing was executed.",
+      ],
+      ["agent", "This engine's request rules read this draft and did not refuse it. Nothing was executed."],
+    ] as const) {
+      const { getByTestId, queryByTestId, queryAllByText, unmount } = renderChecked(
+        checkedTimeline({ rules, verdict: "accepted" }),
+      );
+
+      const chip = getByTestId("agent-answer-chip-guard");
+      expect(chip.textContent).toBe("not refused by the request check");
+      expect(chip.className).toContain("text-fg-tertiary");
+      expect(chip.className).not.toContain("text-warning-bright");
+      expect(chip.className).not.toContain("text-success-bright");
+      expect(getByTestId("agent-answer-guard").textContent).toBe(line);
+      expect(getByTestId("agent-plan-statement-request-accepted").textContent).toBe(
+        "Not refused is all that check established. It does not say what the draft does, that it only reads, or that the engine will answer it.",
+      );
+      expect(queryByTestId("agent-plan-statement-request-refused")).toBeNull();
+      expect(queryByTestId("agent-answer-request-refusal")).toBeNull();
+      expect(queryAllByText("Read-only")).toEqual([]);
+      expect(getByTestId("agent-answer-plan").getAttribute("data-request-check")).toBe("accepted");
+      const paragraph = guardParagraph(getByTestId("agent-answer-guard"));
+      expect(paragraph.className).not.toContain("text-warning-bright");
+      expect(paragraph.querySelector('svg[class*="triangle-alert"]')).toBeNull();
+      unmount();
+    }
+  });
+
+  test("the names of a request-checked draft are reported by what read them", () => {
+    const unread = renderChecked(checkedTimeline({ rules: "agent", verdict: "accepted" }));
+    expect(unread.getByTestId("agent-plan-statement-names-unread").textContent).toBe(
+      "The names in this draft were not looked for in the inventory this run read: the request check reads how a request is written, not whether what it names exists.",
+    );
+    expect(unread.queryByTestId("agent-plan-statement-unread")).toBeNull();
+    unread.unmount();
+
+    const unknown = renderChecked(
+      checkedTimeline({ rules: "agent", verdict: "accepted" }, { kind: "checked", unknownTables: ["shipments"] }),
+    );
+    expect(unknown.getByTestId("agent-plan-statement-unknown")).not.toBeNull();
+    expect(unknown.getAllByTestId("agent-answer-chip-name").map((chip) => chip.textContent)).toEqual(["shipments"]);
+    expect(unknown.queryByTestId("agent-plan-statement-names-unread")).toBeNull();
+  });
+
+  test("Apply to editor carries the request check's mark in its name", () => {
+    const sentence = `refused ${randomUUID()}`;
+    const cases: readonly [PlanDraftRequestCheck, string][] = [
+      [
+        { rules: "editor", verdict: "refused", sentence },
+        "The check this engine's editor runs before it sends a statement refuses this draft, so the editor would not send it as written.",
+      ],
+      [
+        { rules: "editor", verdict: "accepted" },
+        "The check this engine's editor runs before it sends a statement did not refuse this draft, which does not establish what it does.",
+      ],
+      [{ rules: "agent", verdict: "refused", code: "c", sentence }, "This engine's request rules refuse this draft."],
+      [
+        { rules: "agent", verdict: "accepted" },
+        "This engine's request rules did not refuse this draft, which does not establish what it does.",
+      ],
+    ];
+    for (const [check, mark] of cases) {
+      const applied = mock((_sql: string) => {});
+      const { getByTestId, unmount } = renderChecked(checkedTimeline(check), applied);
+      const apply = getByTestId("agent-answer-plan-apply");
+      const name = apply.getAttribute("aria-label") ?? "";
+
+      expect(name.startsWith("Apply to editor.")).toBe(true);
+      expect(name).toContain(mark);
+      expect(name).toContain("The names it uses were not looked for in anything.");
+      expect(name).not.toContain("reads SQL");
+      expect(name).not.toContain(sentence);
+      fireEvent.click(apply);
+      expect(applied).toHaveBeenCalledWith("scan orders");
+      unmount();
+    }
   });
 });
 
