@@ -639,6 +639,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("tools.ts")}: readCatalog: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, read only to decide a catalog retry",
   [`${agent("tools.ts")}: runReadQueryTool: refusal.message`]: "the language reader's own refusal, Studio's",
+  [`${agent("plan-draft-request-check.ts")}: planDraftRequestReader: refusal.message`]:
+    "the language reader's own refusal, handed to the scrub its caller passes (recordPlanStatement's scrubProviderText)",
   [`${agent("workflow-classifier.ts")}: classifyAgentWorkflow: error.name`]: "an LLM error's class",
   [`${agent("workflow-classifier.ts")}: classifyAgentWorkflow: result.warnings`]: "the model SDK's warnings",
   [`${agent("resume-sweep.ts")}: runResumeSweepOnce: logger.error(error)`]:
