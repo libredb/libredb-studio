@@ -314,7 +314,9 @@ class Driver {
         if (this.screen.shown.length <= index) break;
         const next = this.screen.shown[index];
         index += 1;
-        step(`walk ${walk.type}: ${next instanceof ScriptedInputBox ? "box" : next instanceof ScriptedQuickPick ? "pick" : "input"} "${next.title}" shown`);
+        step(
+          `walk ${walk.type}: ${next instanceof ScriptedInputBox ? "box" : next instanceof ScriptedQuickPick ? "pick" : "input"} "${next.title}" shown`,
+        );
         if (next instanceof ScriptedQuickPick) {
           const pick = next;
           // The test's pick is shown busy and disabled until the test answers; it takes no answer.

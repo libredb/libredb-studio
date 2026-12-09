@@ -178,7 +178,10 @@ describe("upgrade-check", () => {
     });
 
     const trailFile = "/s/report/seed.trail.log";
-    const timedOut = (lastLine: string | undefined, screenshot = "the screen at the timeout: /s/report/seed-timeout.png") => ({
+    const timedOut = (
+      lastLine: string | undefined,
+      screenshot = "the screen at the timeout: /s/report/seed-timeout.png",
+    ) => ({
       code: null,
       signal: "SIGKILL",
       timedOut: true,
@@ -257,7 +260,10 @@ describe("upgrade-check", () => {
             "candidate",
             file,
             { code: 0, signal: null, timedOut: false },
-            { ...record, beforeQuitFailures: ["1 editor still open after workbench.action.revertAndCloseActiveEditor"] },
+            {
+              ...record,
+              beforeQuitFailures: ["1 editor still open after workbench.action.revertAndCloseActiveEditor"],
+            },
           ),
         {
           message: `The candidate phase's stub could not prepare the quit: 1 editor still open after workbench.action.revertAndCloseActiveEditor; its record: ${file}.`,
