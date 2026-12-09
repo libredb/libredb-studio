@@ -36,16 +36,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
@@ -544,15 +535,19 @@ async function freePort() {
   return port;
 }
 
-/** Every file under dir, relative to it, with its SHA-256; empty when dir does not exist. */
-function listing(dir) {
+/**
+ * Every entry under dir, relative to it: a regular file with its SHA-256, any other entry, a symbolic link included, as
+ * "not a file"; empty when dir does not exist. The entry's type is the one the directory read answered, so no second
+ * look at the path can disagree with the file read.
+ */
+export function listing(dir) {
   if (!existsSync(dir)) return {};
   const files = {};
   const walk = (path) => {
     for (const entry of readdirSync(path, { withFileTypes: true })) {
       const full = join(path, entry.name);
       if (entry.isDirectory()) walk(full);
-      else files[relative(dir, full)] = statSync(full).isFile() ? sha256(readFileSync(full)) : "not a file";
+      else files[relative(dir, full)] = entry.isFile() ? sha256(readFileSync(full)) : "not a file";
     }
   };
   walk(dir);

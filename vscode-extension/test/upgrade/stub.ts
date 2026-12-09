@@ -8,7 +8,7 @@
 // wrap its API, and quits VS Code, whose shutdown writes the profile's storage to disk.
 // Each of those steps is a line of the phase's trail (test/upgrade/trail.ts), and a step that fails is written to the
 // trail and, as beforeQuitFailures, to the record, which fails the phase; the quit is still issued.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as vscode from "vscode";
 import { firstLine, TRAIL_VARIABLE, trail } from "./trail";
@@ -28,7 +28,7 @@ interface StubPlan {
 const step = (line: string): void => trail("stub", line);
 
 /** Runs the driver; a failure before the driver wrote its record is written as the record, so the phase names it. */
-async function drive(plan: StubPlan): Promise<void> {
+export async function drive(plan: StubPlan): Promise<void> {
   try {
     step(`driver loads: ${plan.driver}`);
     // A plain require: the driver is CommonJS at an absolute path known only at run time.
@@ -38,10 +38,25 @@ async function drive(plan: StubPlan): Promise<void> {
     step("driver settled: ok");
   } catch (error) {
     step(`driver settled: failed: ${firstLine(error)}`);
-    if (!existsSync(plan.resultFile)) {
-      const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-      writeFileSync(plan.resultFile, `${JSON.stringify({ phase: plan.phase, error: message }, null, 2)}\n`);
+    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    try {
+      // "wx" creates the record only where none exists, so a record the driver wrote before it failed is kept.
+      writeFileSync(plan.resultFile, `${JSON.stringify({ phase: plan.phase, error: message }, null, 2)}\n`, {
+        flag: "wx",
+      });
+    } catch (writeError) {
+      if ((writeError as NodeJS.ErrnoException).code !== "EEXIST") throw writeError;
     }
+  }
+}
+
+/** The phase's record as the driver wrote it, or one that names only the phase when the driver wrote none. */
+function readRecord(plan: StubPlan): Record<string, unknown> {
+  try {
+    return JSON.parse(readFileSync(plan.resultFile, "utf8")) as Record<string, unknown>;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { phase: plan.phase };
+    throw error;
   }
 }
 
@@ -78,11 +93,9 @@ async function closeEditors(): Promise<string | undefined> {
 }
 
 /** Adds the failed steps before the quit to the phase's record, so the phase fails by naming them. */
-function recordFailures(plan: StubPlan, failures: readonly string[]): void {
+export function recordFailures(plan: StubPlan, failures: readonly string[]): void {
   try {
-    const record = existsSync(plan.resultFile)
-      ? (JSON.parse(readFileSync(plan.resultFile, "utf8")) as Record<string, unknown>)
-      : { phase: plan.phase };
+    const record = readRecord(plan);
     writeFileSync(plan.resultFile, `${JSON.stringify({ ...record, beforeQuitFailures: failures }, null, 2)}\n`);
     step(`record: ${failures.length} failed steps before the quit`);
   } catch (error) {

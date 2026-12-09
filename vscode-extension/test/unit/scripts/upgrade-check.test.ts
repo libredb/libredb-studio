@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   admissionFailures,
   candidatePackArgs,
@@ -9,6 +12,7 @@ import {
   ignoredEntries,
   inheritedVariableVerdicts,
   lastTrailLine,
+  listing,
   marketplaceVsixUrl,
   newestRelease,
   nextReleaseVersion,
@@ -544,6 +548,31 @@ describe("upgrade-check", () => {
   });
 
   describe("nothing is rewritten", () => {
+    let scratch = "";
+    beforeEach(() => {
+      scratch = mkdtempSync(join(tmpdir(), "libredb-upgrade-listing-"));
+    });
+    afterEach(() => {
+      rmSync(scratch, { recursive: true, force: true });
+    });
+
+    it("lists every file under the folder with its SHA-256, and names an entry that is not a regular file", () => {
+      const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+      writeFileSync(join(scratch, "settings.json"), "{}");
+      mkdirSync(join(scratch, "nested"));
+      writeFileSync(join(scratch, "nested", "state.db"), "rows");
+      symlinkSync(join(scratch, "settings.json"), join(scratch, "linked.json"));
+      assert.deepEqual(listing(scratch), {
+        "settings.json": sha("{}"),
+        [join("nested", "state.db")]: sha("rows"),
+        "linked.json": "not a file",
+      });
+    });
+
+    it("lists nothing for a folder that does not exist", () => {
+      assert.deepEqual(listing(join(scratch, "absent")), {});
+    });
+
     it("passes when every file keeps the SHA-256 captured before the update, and names each that changed", () => {
       const before = { "settings.json": "aa", "keybindings.json": "bb" };
       assert.equal(unchangedFilesVerdict(before, { ...before }).pass, true);
