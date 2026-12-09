@@ -695,7 +695,7 @@ export function assessProvenance({ spawnError, exitCode, stderr, version, artifa
       `Provenance REJECTED for ${artifactName}: ${reason}.\n` +
       "Refusing to start - the archive matches its published checksum but its origin cannot be " +
       "established, which is what a replaced release asset looks like.\n" +
-      "  - delete the cache and retry: rm -rf ~/.libredb-studio && npx @libredb/studio@latest\n" +
+      `  - delete this version's cache and retry: rm -rf ~/.libredb-studio/${version} && npx @libredb/studio@latest\n` +
       "  - if it persists, please report it: https://github.com/libredb/libredb-studio/issues\n" +
       "  - to start anyway (accepting the risk): LIBREDB_STUDIO_SKIP_PROVENANCE=1",
   });

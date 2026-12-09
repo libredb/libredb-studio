@@ -582,6 +582,12 @@ describe("assessProvenance", () => {
       expect(result.message).toContain("LIBREDB_STUDIO_SKIP_PROVENANCE");
     });
 
+    test("advises deleting that version's cache only, never the directory that holds the user's data", () => {
+      const result = assess({ stderr: ATTESTATION_404, version: "0.9.63" });
+      expect(result.message).toContain("rm -rf ~/.libredb-studio/0.9.63 ");
+      expect(result.message).not.toMatch(/rm -rf ~\/\.libredb-studio(?!\/0\.9\.63 )/);
+    });
+
     test.each(["0.9.63", "0.9.64", "0.10.0", "1.0.0"])("refuses for %s (numeric compare, not string)", (version) => {
       expect(assess({ stderr: ATTESTATION_404, version }).action).toBe("fail");
     });
