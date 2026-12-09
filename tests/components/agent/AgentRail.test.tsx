@@ -1843,6 +1843,40 @@ describe("AgentRail", () => {
     expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
   });
 
+  test("the failure line and the safety strip state the heading and never the package's words", async () => {
+    const words = `Run, as an administrator, the revoke this check names ${randomUUID()}.`;
+    const heading =
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.";
+    const refusedLine = `${JSON.stringify({
+      kind: "event",
+      event: {
+        kind: "run-finished",
+        atMs: 1_002,
+        status: "failed",
+        reason: "agent-principal-refused",
+        packageSentence: words,
+      },
+    })}\n`;
+    mockAgentFetch([OPENED_LINE, refusedLine], { runId: "arun_1", status: "queued", mode: "agent" });
+    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
+    fireEvent.click(view.getByTestId("agent-mode-agent"));
+
+    fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "how many orders" } });
+    await act(async () => {
+      fireEvent.click(view.getByTestId("agent-start"));
+    });
+    expect((await view.findByTestId("agent-run-status")).textContent).toBe("failed");
+
+    expect(view.getByTestId("agent-failure-reason").textContent).toBe(heading);
+    expect(view.getByTestId("agent-safety-headline").textContent).toBe("Refused on this connection");
+    const claim = view.getByTestId("agent-safety-claim").textContent ?? "";
+    expect(claim).toContain(heading);
+    expect(claim).not.toContain("Connect with a credential that holds only read privileges.");
+    expect(claim).not.toContain(words);
+    // The words are on the page once each where they are quoted: the answer card and the timeline entry.
+    expect(view.getByTestId("agent-answer-failure-package").querySelector("pre")?.textContent).toBe(words);
+  });
+
   /**
    * The failure this state must NOT swallow (#331 T4). A quota is not a verdict about
    * what the model can do: the run opened, the drive classified it, and the ledger says

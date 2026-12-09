@@ -2353,8 +2353,10 @@ export const AgentRail = React.memo(function AgentRail({
         {/*
           Next to the status rather than only in the timeline: the timeline scrolls
           and this is the one line that tells a user whether to fix something before
-          starting another run. The words come from the same map the timeline entry
-          uses, so the two can never disagree.
+          starting another run. The words come from the same reader the timeline entry
+          uses, so the two can never disagree: where a provider package stated its own
+          sentence, this line is the reason's heading, and the package's words are quoted
+          on the answer card and in the timeline entry, never here.
         */}
         {failureSentence !== null && (
           <p data-testid="agent-failure-reason" className="mt-2 text-[0.625rem] text-hue-rose-alt">

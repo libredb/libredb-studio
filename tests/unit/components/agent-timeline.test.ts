@@ -15,6 +15,7 @@
 
 import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   connectionRefusalSentence,
   describeRunFailure,
@@ -3686,6 +3687,125 @@ describe("a refusal of the connection itself", () => {
   test("is not every failure, and not a run with none", () => {
     expect(connectionRefusalSentence(ended("model-unavailable"))).toBeNull();
     expect(connectionRefusalSentence(foldLedgerEntries([OPENED]))).toBeNull();
+  });
+});
+
+describe("a provider package's own refusal of the read-only profile", () => {
+  /*
+    The heading each reason a package's refusal is recorded under is shown with, beside the package's sentence: what
+    the reason code states, and no repair and no example, so it cannot contradict the package's own words. Total over
+    the five reasons, so a sixth does not compile here until its heading is pinned.
+  */
+  const HEADING_OF = {
+    "engine-unsupported":
+      "This connection's provider package grants no read-only execution profile here, so agent mode cannot run on it.",
+    "profile-target-unsupported":
+      "Agent mode runs on this engine, but its provider package does not grant the read-only profile against this server or target.",
+    "agent-principal-refused":
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.",
+    "agent-principal-underprivileged":
+      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it.",
+    "server-authorization-off":
+      "This database server does not enforce what a read-only boundary needs, so no user is held read-only there and agent mode cannot run.",
+  } as const satisfies Partial<Record<AgentRunFailureReason, string>>;
+  type PackageReason = keyof typeof HEADING_OF;
+  const REASONS = Object.keys(HEADING_OF) as PackageReason[];
+
+  /** The full sentence each of the five reasons reads where no package sentence is recorded, as it always has. */
+  const FULL_SENTENCE_OF: Readonly<Record<PackageReason, string>> = {
+    "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
+    "profile-target-unsupported":
+      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
+    "agent-principal-refused":
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it. Connect with a credential that holds only read privileges.",
+    "agent-principal-underprivileged":
+      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
+    "server-authorization-off":
+      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
+  };
+
+  const LABEL = "The provider package's reason, in its own words:";
+
+  const refusedBy = (reason: string, packageSentence: unknown, before: readonly AgentLedgerEntry[] = []) =>
+    foldLedgerEntries([
+      OPENED,
+      ...before,
+      event({
+        kind: "event",
+        event: { kind: "run-finished", atMs: 9, status: "failed", reason, packageSentence } as never,
+      }),
+    ]);
+
+  test.each(REASONS)(
+    "a failed run whose ending records a provider package's sentence is described by its reason's heading, and the sentence is folded beside it: %s",
+    (reason) => {
+      const words = `The read-only profile needs another server setting ${randomUUID()}.`;
+      const view = refusedBy(reason, words);
+
+      expect(describeRunFailure(view)).toBe(HEADING_OF[reason]);
+      expect(view.packageRefusal).toBe(words);
+      // A heading names no engine and holds no dash, as every sentence of the rail.
+      expect(enginesNamedIn(HEADING_OF[reason])).toEqual([]);
+      expect(/[\u2013\u2014]/.test(HEADING_OF[reason])).toBe(false);
+    },
+  );
+
+  test.each(REASONS)("an ending with no package sentence reads the sentence it always read: %s", (reason) => {
+    const view = refusedBy(reason, undefined);
+
+    expect(describeRunFailure(view)).toBe(FULL_SENTENCE_OF[reason]);
+    expect(view.packageRefusal).toBeNull();
+    expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF[reason]);
+    expect(view.items.at(-1)?.quoted).toBeUndefined();
+  });
+
+  test("the run-finished entry quotes the package's sentence under the heading and the label, a late stop's note before the label", () => {
+    const words = `Run, as an administrator, the grant this check names ${randomUUID()}.`;
+    const plain = refusedBy("agent-principal-refused", words).items.at(-1);
+    expect(plain?.detail).toBe(`${HEADING_OF["agent-principal-refused"]} ${LABEL}`);
+    expect(plain?.quoted).toBe(words);
+    // The package's words are quoted, never spliced into a sentence of Studio's.
+    expect(plain?.detail).not.toContain(words);
+
+    const stopped = refusedBy("agent-principal-refused", words, [
+      { kind: "cancellation-requested", atMs: 7, bySessionId: "ada" },
+    ]).items.at(-1);
+    expect(stopped?.detail).toBe(
+      `${HEADING_OF["agent-principal-refused"]} A stop was requested before this ending: the run took no further database step, and finished what it already had in hand. ${LABEL}`,
+    );
+    expect(stopped?.quoted).toBe(words);
+  });
+
+  test.each([
+    ["a number", 7],
+    ["an object", { words: "refused" }],
+    ["an empty string", ""],
+  ] as const)("a package sentence that is %s is not read", (_label, value) => {
+    const view = refusedBy("agent-principal-refused", value);
+
+    expect(view.packageRefusal).toBeNull();
+    expect(describeRunFailure(view)).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
+    expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
+    expect(view.items.at(-1)?.quoted).toBeUndefined();
+  });
+
+  test("a package sentence beside a reason no package refusal is recorded under is not read", () => {
+    // The server records one only for a package's profile refusal, whose reasons are the five above; a line holding
+    // one beside another reason is not that, so it reads as the reason alone.
+    const view = refusedBy("model-unavailable", `words ${randomUUID()}`);
+
+    expect(view.packageRefusal).toBeNull();
+    expect(describeRunFailure(view)).toBe("The model provider is not configured or could not be reached.");
+    expect(view.items.at(-1)?.quoted).toBeUndefined();
+  });
+
+  test("the connection refusal sentence is the heading where the package spoke", () => {
+    for (const reason of REASONS.filter((each) => each !== "engine-unsupported")) {
+      expect(connectionRefusalSentence(refusedBy(reason, `words ${randomUUID()}`)), reason).toBe(HEADING_OF[reason]);
+      expect(connectionRefusalSentence(refusedBy(reason, undefined)), reason).toBe(FULL_SENTENCE_OF[reason]);
+    }
+    // An unsupported engine is not a refusal of the connection, with or without the package's words.
+    expect(connectionRefusalSentence(refusedBy("engine-unsupported", `words ${randomUUID()}`))).toBeNull();
   });
 });
 

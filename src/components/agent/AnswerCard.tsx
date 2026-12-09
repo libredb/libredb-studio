@@ -30,6 +30,7 @@ import {
   type AgentRunTimeline,
   type AgentTimelineItem,
   describeRunFailure,
+  PACKAGE_REFUSAL_LABEL,
 } from "./timeline";
 
 /**
@@ -598,10 +599,20 @@ function FailureNote({
         <TriangleAlert strokeWidth={1.5} className="w-3 h-3 shrink-0" aria-hidden="true" />
         Run failed
       </p>
-      {/* The same map the timeline entry reads, so the two cannot disagree. */}
+      {/* The same reader the timeline entry reads through, so the two cannot disagree. */}
       <p data-testid="agent-answer-failure" className="mt-1 text-[0.625rem] text-fg-tertiary">
         {describeRunFailure(timeline) ?? UNCLASSIFIED_FAILURE_NOTE}
       </p>
+      {/*
+        A provider package's own sentence for the profile refusal, quoted under Studio's label: the line above is
+        then the reason's heading, and the repair is the package's, in its words. Absent on every other ending.
+      */}
+      {timeline.packageRefusal !== null && (
+        <div data-testid="agent-answer-failure-package" className="mt-1">
+          <p className="text-[0.625rem] text-fg-tertiary">{PACKAGE_REFUSAL_LABEL}</p>
+          <QuotedBlock text={timeline.packageRefusal} testId="agent-answer-failure-package-copy" className="mt-0.5" />
+        </div>
+      )}
       {onRetry !== undefined && (
         <button
           type="button"

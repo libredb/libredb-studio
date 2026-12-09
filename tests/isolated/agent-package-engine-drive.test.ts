@@ -50,6 +50,8 @@ import type { QueryResult } from "@/lib/types";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
+import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import { describeRunFailure, foldLedgerEntries } from "@/components/agent/timeline";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -2344,6 +2346,22 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(JSON.stringify(run.events).split(words).length - 1, code).toBe(1);
       expect(transcriptOf(run.turns).includes(words), code).toBe(false);
       expect(opens, code).toBe(1);
+
+      // The rail folds the sentence beside the reason and describes the run by the reason's heading, never by the
+      // sentence the same ending reads without the package's words: each reason the drive records has a heading.
+      const timeline = foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event })));
+      expect(timeline.packageRefusal, code).toBe(words);
+      const unspoken = foldLedgerEntries(
+        run.events.map(
+          (event): AgentLedgerEntry => ({
+            kind: "event",
+            event: event.kind === "run-finished" ? { ...event, packageSentence: undefined } : event,
+          }),
+        ),
+      );
+      expect(unspoken.packageRefusal, code).toBeNull();
+      expect(describeRunFailure(timeline), code).not.toBeNull();
+      expect(describeRunFailure(timeline), code).not.toBe(describeRunFailure(unspoken));
     }
 
     // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own
@@ -2364,6 +2382,10 @@ describe("an agent run's drive on a provider package's engine", () => {
         packageSentence: PROVIDER_TEXT_WITHHELD,
       });
       expect(JSON.stringify(run.events).includes(secret), label).toBe(false);
+      expect(
+        foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event }))).packageRefusal,
+        label,
+      ).toBe(PROVIDER_TEXT_WITHHELD);
     }
   });
 });
