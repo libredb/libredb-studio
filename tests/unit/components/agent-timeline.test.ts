@@ -748,8 +748,9 @@ describe("foldLedgerEntries", () => {
       ];
       for (const item of entries) {
         const text = `${item?.headline} ${item?.detail} ${item?.quoted ?? ""}`;
-        expect(text).not.toContain("–");
-        expect(text).not.toContain("—");
+        // By code point, so no dash is written in this file: U+2013 is the en dash and U+2014 the em dash.
+        expect(text).not.toContain(String.fromCodePoint(0x2013));
+        expect(text).not.toContain(String.fromCodePoint(0x2014));
       }
     });
 
