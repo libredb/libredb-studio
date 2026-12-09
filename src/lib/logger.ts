@@ -3,7 +3,7 @@
  * Isomorphic logger with level filtering and context support
  */
 
-import { withoutDroppedControls } from "@/lib/logged-text";
+import { sanitizeLogValue, withoutDroppedControls } from "@/lib/logged-text";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -61,11 +61,6 @@ function extractError(error: unknown): { name: string; message: string; stack?: 
     };
   }
   return { name: "Unknown", message: String(error) };
-}
-
-/** Sanitize log message to prevent log injection (newlines, control chars) */
-function sanitizeLogValue(value: string): string {
-  return withoutDroppedControls(value.replace(/[\r\n]/g, " "));
 }
 
 function log(level: LogLevel, message: string, error?: unknown, context?: LogContext): void {

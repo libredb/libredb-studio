@@ -8,6 +8,7 @@ import {
   storedSecretRead,
 } from "./encryption";
 import { connectionBinding, connectionBindingProblem, type EnvelopeBinding } from "./envelope-binding";
+import { isEnvelopeClaim } from "./envelope-claim";
 import {
   type DeclaredFieldClasses,
   nonTextSecretPaths,
@@ -54,8 +55,9 @@ import type { DatabaseConnection } from "@/lib/types";
  *   kept exactly as given when every core secret path holds nothing, an empty value, a well-formed v2 envelope or the
  *   value the store already holds at that path of a record with the same id, and every such field holding text holds
  *   an empty value, a well-formed v2 envelope or the value the store already holds at that field of a record with the
- *   same id (`unheldTextFields`), and refused by its list index otherwise; the re-seal leaves and names it. Once its
- *   engine is served again, it opens.
+ *   same id (`unheldTextFields`), and refused by its list index otherwise; the re-seal leaves and names it, and
+ *   refuses to retire version 1 while it holds a version 1 value, an unsealed core secret or text only its engine
+ *   classifies (`unservedValues`). Once its engine is served again, it opens.
  * - A well-formed version 1 or version 2 envelope a write holds in a secret path is never sealed as text: it is a
  *   sealed value a client hands back, which a client holds after a read handed it a record of an unserved engine as
  *   stored. Unless it opens as v2 for the record as written, it is kept only when the store already holds exactly that
@@ -346,6 +348,49 @@ export function decryptConnections(
   return { connections: opened, omitted };
 }
 
+/** How a value of an opaque record is stored, where retiring version 1 would change how its engine reads it. */
+export type UnservedValueShape = "version-1" | "unsealed" | "unclassified-text";
+
+/** A value of an opaque record the re-seal cannot seal as v2, by its record's id and stored type, and its path. */
+export interface UnservedValue {
+  id: unknown;
+  type: unknown;
+  path: string;
+  shape: UnservedValueShape;
+}
+
+/**
+ * The values of `connection`, a record whose engine the server does not serve and that holds `opaque`, the fields core
+ * does not classify, whose reading retiring version 1 would change, read by place and shape alone, with no key and no
+ * binding, so nothing of the record is opened or sealed: at a core secret path, a well-formed version 1 envelope
+ * (`version-1`) and text that is no envelope claim (`unsealed`); at a field core does not classify, a well-formed
+ * version 1 envelope (`version-1`) and text that is no envelope claim (`unclassified-text`), which only its engine can
+ * tell apart as text it reads as stored or a credential it seals. An empty value, a value that is not text, a
+ * well-formed v2 envelope and any other envelope claim are none: retirement does not change how any of them reads.
+ */
+function unservedValues(connection: DatabaseConnection, opaque: readonly string[]): UnservedValue[] {
+  const id = idOf(connection);
+  const type = (connection as { type?: unknown }).type ?? null;
+  const values: UnservedValue[] = [];
+  walkSecretFields(
+    connection,
+    (value, path) => {
+      if (isVersionOneEnvelope(value)) values.push({ id, type, path, shape: "version-1" });
+      else if (!isEnvelopeClaim(value)) values.push({ id, type, path, shape: "unsealed" });
+      return value;
+    },
+    null,
+  );
+  const record = connection as unknown as Record<string, unknown>;
+  for (const path of opaque) {
+    const value = record[path];
+    if (typeof value !== "string" || value.length === 0) continue;
+    if (isVersionOneEnvelope(value)) values.push({ id, type, path, shape: "version-1" });
+    else if (!isEnvelopeClaim(value)) values.push({ id, type, path, shape: "unclassified-text" });
+  }
+  return values;
+}
+
 export interface ConnectionResealResult {
   connections: DatabaseConnection[];
   /** Values sealed as v2: version 1 envelopes and unsealed values. */
@@ -361,6 +406,11 @@ export interface ConnectionResealResult {
    * `engine-unserved`, each field no walk can classify of a record whose engine the server does not serve.
    */
   refused: OmittedSecret[];
+  /**
+   * The values of such a record whose reading retiring version 1 would change (`unservedValues`): the re-seal refuses
+   * to retire version 1 while any is stored.
+   */
+  unserved: UnservedValue[];
 }
 
 /**
@@ -369,8 +419,8 @@ export interface ConnectionResealResult {
  * version 1 envelope that opens or an unsealed value, and left exactly as it is, and named, when it
  * opens as neither: a well-formed version 1 envelope apart (`unopenedVersionOne`), since the key that sealed it may be
  * another one, every other value in `unopened`. A value the rules above refuse is left exactly as it is and named too,
- * and so is an opaque record, whole. Throws for a record that has no binding (`connectionBindingProblem`), which the
- * caller checks first.
+ * and so is an opaque record, whole, with each of its values retiring version 1 would change named in `unserved`.
+ * Throws for a record that has no binding (`connectionBindingProblem`), which the caller checks first.
  */
 export function resealConnections(
   owner: string,
@@ -380,6 +430,7 @@ export function resealConnections(
   const unopened: OmittedSecret[] = [];
   const unopenedVersionOne: OmittedSecret[] = [];
   const refused: OmittedSecret[] = [];
+  const unserved: UnservedValue[] = [];
   let resealed = 0;
   let kept = 0;
   const rewritten = connections.map((connection) => {
@@ -388,6 +439,7 @@ export function resealConnections(
     const opaque = unclassifiedFields(connection, classes);
     if (opaque.length > 0) {
       for (const path of opaque) refused.push({ id, path, reason: "engine-unserved" });
+      unserved.push(...unservedValues(connection, opaque));
       return connection;
     }
     for (const path of nonTextSecretPaths(connection, classes)) refused.push({ id, path, reason: "not-text" });
@@ -415,5 +467,5 @@ export function resealConnections(
       classes,
     ).connection;
   });
-  return { connections: rewritten, resealed, kept, unopened, unopenedVersionOne, refused };
+  return { connections: rewritten, resealed, kept, unopened, unopenedVersionOne, refused, unserved };
 }
