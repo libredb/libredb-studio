@@ -136,7 +136,9 @@ gh run list --limit 6 --json name,status,conclusion,headSha \
 
 Expected: `CI`, `Docker Build and Push`, `Platform Integration Check`, `CodeQL Advanced` and
 `Security Scan` all success, and `Helm Chart Release` success with its publish jobs **skipped** - the
-image gate refuses to publish a chart whose `appVersion` image does not exist yet. A skipped publish
+image gate refuses to publish a chart whose `appVersion` image does not exist yet. For a release
+candidate the skip is for good: the candidate gate in front of the image gate publishes no chart for
+a candidate `appVersion`, and the chain dispatches no chart release for it. A skipped publish
 here is correct, not a failure; confirm it rather than assuming, because a chart published before the
 app leaves the chain nothing to publish and #167 then blocks the retry. `Security Scan` joined this
 list in 0.10.0 and is not a required check, so a red one does not block a merge - but on a release
