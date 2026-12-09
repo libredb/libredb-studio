@@ -13,6 +13,7 @@
  *    content instead of splicing it into a sentence.
  */
 
+import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import {
   connectionRefusalSentence,
@@ -22,6 +23,7 @@ import {
 } from "@/components/agent/timeline";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
+import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import { enginesNamedIn } from "../../helpers/published-engines";
 import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentRailOf } from "@/lib/agent/posture";
@@ -37,6 +39,7 @@ import {
   DEFAULT_AGENT_WORKFLOW_READING,
   DEFAULT_AGENT_WORKFLOW_SOURCE,
   DEFAULT_AGENT_WORKFLOW_TYPE,
+  type AgentRunEvent,
   type AgentRunFailureReason,
   type AgentRunStatus,
 } from "@/lib/agent/types";
@@ -630,6 +633,109 @@ describe("foldLedgerEntries", () => {
         // This ledger holds no capture, so the fold's default word stands (#414).
         noun: { singular: "table", plural: "tables" },
       });
+    });
+
+    /*
+      #3379. A draft the guard cannot read is read by the engine's own request check where its provider package
+      states one, and the entry says which check it was and what it said, never more: a refusal is marked in the
+      headline with the check's own sentence quoted, and a draft the check did not refuse reads as drafted, with what
+      that does not promise.
+    */
+    const requestChecked = (
+      requestCheck: PlanDraftRequestCheck,
+      identifiers: Extract<AgentRunEvent, { kind: "plan-statement-drafted" }>["identifiers"] = {
+        kind: "not-applicable",
+      },
+    ) =>
+      drafted(
+        event({
+          kind: "event",
+          event: {
+            kind: "plan-statement-drafted",
+            atMs: 8,
+            sql: "scan orders",
+            dialect: "acme",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers,
+            requestCheck,
+          },
+        }),
+      );
+
+    test("a draft the editor's check refuses is marked in the headline, and the check's sentence is quoted", () => {
+      const sentence = `refused ${randomUUID()}`;
+      const requestCheck: PlanDraftRequestCheck = { rules: "editor", verdict: "refused", sentence };
+      const item = requestChecked(requestCheck);
+
+      expect(item?.headline).toBe("Statement drafted, refused by the engine's request check");
+      expect(item?.detail?.startsWith(
+        "The check this engine's editor runs before it sends a statement refuses this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
+      )).toBe(true);
+      // The check's words are content, quoted, never spliced into the app's sentence.
+      expect(item?.quoted).toBe(sentence);
+      expect(item?.detail).not.toContain(sentence);
+      expect(item?.planStatement?.requestCheck).toEqual(requestCheck);
+    });
+
+    test("a draft the agent request rules refuse says whose rules they are", () => {
+      const sentence = `refused ${randomUUID()}`;
+      const item = requestChecked({ rules: "agent", verdict: "refused", code: "bad-sequence", sentence });
+
+      expect(item?.headline).toBe("Statement drafted, refused by the engine's request check");
+      expect(item?.detail?.startsWith(
+        "This engine's request rules refuse this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
+      )).toBe(true);
+      expect(item?.quoted).toBe(sentence);
+    });
+
+    test("a draft a request check did not refuse reads as drafted, with what that does not promise", () => {
+      const editor = requestChecked({ rules: "editor", verdict: "accepted" });
+      expect(editor?.headline).toBe("Statement drafted");
+      expect(editor?.detail?.startsWith(
+        "The check this engine's editor runs before it sends a statement read this draft and did not refuse it, which is not a promise about what it does.",
+      )).toBe(true);
+      expect(editor?.quoted).toBeUndefined();
+
+      const agent = requestChecked({ rules: "agent", verdict: "accepted" });
+      expect(agent?.headline).toBe("Statement drafted");
+      expect(agent?.detail?.startsWith(
+        "This engine's request rules read this draft and did not refuse it, which is not a promise about what it does.",
+      )).toBe(true);
+      expect(agent?.quoted).toBeUndefined();
+      expect(agent?.planStatement?.requestCheck).toEqual({ rules: "agent", verdict: "accepted" });
+    });
+
+    test("a request-checked draft whose names nothing read says so without naming SQL", () => {
+      const item = requestChecked({ rules: "agent", verdict: "accepted" });
+
+      expect(item?.detail?.endsWith(
+        "The objects this draft names were not looked for in the inventory: the request check reads how a request is written, not whether what it names exists.",
+      )).toBe(true);
+      expect(item?.detail).not.toContain("reads SQL");
+    });
+
+    test("a request-checked draft keeps the name check's finding", () => {
+      const item = requestChecked({ rules: "agent", verdict: "accepted" }, { kind: "checked", unknownTables: ["ghost"] });
+
+      expect(item?.detail?.endsWith("1 name(s) it uses are not in the inventory this run read, so it may not run as written.")).toBe(
+        true,
+      );
+      expect(item?.detail).not.toContain("ghost");
+    });
+
+    test("a request-checked entry holds no em or en dash", () => {
+      const entries = [
+        requestChecked({ rules: "editor", verdict: "refused", sentence: "refused" }),
+        requestChecked({ rules: "editor", verdict: "accepted" }),
+        requestChecked({ rules: "agent", verdict: "refused", code: "c", sentence: "refused" }),
+        requestChecked({ rules: "agent", verdict: "accepted" }, { kind: "checked", unknownTables: ["ghost"] }),
+      ];
+      for (const item of entries) {
+        const text = `${item?.headline} ${item?.detail} ${item?.quoted ?? ""}`;
+        expect(text).not.toContain("–");
+        expect(text).not.toContain("—");
+      }
     });
 
     /*
