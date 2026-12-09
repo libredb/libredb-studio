@@ -6,6 +6,7 @@
 
 import { type LLMConfig, type LLMProvider, LLMConfigError } from "./types";
 import { resolveConfig, getSafeConfigForLogging } from "./utils/config";
+import { logger } from "@/lib/logger";
 
 // ============================================================================
 // Provider Factory
@@ -36,7 +37,7 @@ export async function createLLMProvider(config?: Partial<LLMConfig>): Promise<LL
 
   // Log configuration (safely)
   const safeConfig = getSafeConfigForLogging(resolvedConfig);
-  console.log(`[LLM] Creating provider:`, safeConfig);
+   logger.debug("Creating LLM provider", { route: "llm/factory", ...safeConfig });
 
   try {
     switch (resolvedConfig.provider) {
