@@ -10,14 +10,14 @@
  * for any name: metadata.test is refused through the lookup's callback, as Studio's checked lookup refuses an answer,
  * and pinned.test is answered with 127.0.0.1, a name no resolver knows, so a dial that reaches the listener by it
  * proves the address dialled is the lookup's answer. A name under .invalid, which RFC 6761 reserves so that no resolver
- * answers it, goes to the runtime's own lookup, as Studio's checked lookup hands a resolver error to the socket as the
- * resolver gave it. The listener closes every connection it accepts, and counts them.
+ * answers it, gets a lookup that fails at once as `dns.lookup` fails for such a name, as Studio's checked lookup hands
+ * a resolver error to the socket as the resolver gave it; no case asks the machine's own resolver, so none waits on
+ * one that is slow to say a name is unknown. The listener closes every connection it accepts, and counts them.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import type { lookup as dnsLookup } from "node:dns";
 import { delimiter, join } from "node:path";
 import type { readOnce } from "../../src/session";
 
@@ -38,12 +38,25 @@ interface Outcome {
 async function runCases(
   read: typeof readOnce,
   port: number,
-  resolve: typeof dnsLookup,
 ): Promise<{ runtime: string; outcomes: Record<string, Outcome> }> {
   const refusal = (message: string): Error => Object.assign(new Error(message), { name: "StandInRefusal" });
+  type Answer = (error: Error | null, address: string | { address: string; family: number }[], family?: number) => void;
+  // As `dns.lookup` fails for a name no resolver knows: its message, `code`, `syscall` and `hostname` (its `errno` is
+  // the platform's number, which nothing reads). `syscall: "getaddrinfo"` is what the session reads to tell the
+  // resolver's own error from a refusal of the service.
+  const notFound = (hostname: string, _options: unknown, callback: Answer) =>
+    callback(
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+        code: "ENOTFOUND",
+        syscall: "getaddrinfo",
+        hostname,
+      }),
+      "",
+      0,
+    );
   const lookup = (host: string) => {
     if (host === "169.254.169.254") throw refusal(`refused the literal ${host}`);
-    if (host.endsWith(".invalid")) return resolve;
+    if (host.endsWith(".invalid")) return notFound;
     return (
       hostname: string,
       options: { all?: boolean },
@@ -118,9 +131,8 @@ beforeAll(async () => {
     at("child.ts"),
     [
       `import { readOnce } from ${JSON.stringify(SESSION)};`,
-      'import { lookup } from "node:dns";',
       `const runCases = ${runCases.toString()};`,
-      "const report = await runCases(readOnce, Number(process.argv[2]), lookup);",
+      "const report = await runCases(readOnce, Number(process.argv[2]));",
       'process.stdout.write(JSON.stringify(report) + "\\n");',
       "process.exit(0);",
       "",

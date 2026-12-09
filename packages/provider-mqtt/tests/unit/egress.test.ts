@@ -11,10 +11,12 @@
  * address before any lookup (measured on Node 24.22.1 and Bun 1.4.4 by the egress service's own change; the check is
  * the runtime's JavaScript, the same on every platform), which is why the literal case expects the service asked and
  * its lookup not called.
+ *
+ * No case asks this machine's resolver: a name no resolver knows is answered by a lookup that fails at once with the
+ * resolver's own not-found error, so the case cannot wait on a resolver that is slow to say so.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { lookup as dnsLookup } from "node:dns";
 import { createServer, type LookupFunction, type Server, type Socket } from "node:net";
 import { MqttSessionError, readTopics } from "../../src/session";
 
@@ -49,6 +51,24 @@ function service(answer: (host: string) => LookupFunction): {
     },
     asked,
   };
+}
+
+/**
+ * A lookup that fails at once as `dns.lookup` fails for a name no resolver knows: `getaddrinfo ENOTFOUND <name>`, with
+ * the `code`, `syscall` and `hostname` Node sets on it (its `errno` is the platform's number, which nothing here reads).
+ * `syscall: "getaddrinfo"` is what the session reads to tell the resolver's own error from a refusal of the service.
+ */
+function notFoundLookup(): LookupFunction {
+  return (hostname, _options, callback) =>
+    callback(
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+        code: "ENOTFOUND",
+        syscall: "getaddrinfo",
+        hostname,
+      }),
+      "",
+      0,
+    );
 }
 
 /** A lookup that answers 127.0.0.1 for whatever name it is handed, recording each name. */
@@ -121,18 +141,19 @@ describe("the dial's egress service", () => {
 
   test("a name the resolver does not know is a broker that could not be reached, over TCP and TLS", async () => {
     // Studio's checked lookup hands a resolver error to the socket as the resolver gave it, so the service here answers
-    // the runtime's own lookup, and the name is under .invalid, which RFC 6761 reserves so that no resolver answers it.
+    // a lookup that fails as the resolver fails for a name under .invalid, which RFC 6761 reserves so that no resolver
+    // answers it.
     for (const tls of [false, true]) {
-      const egress = service(() => dnsLookup as LookupFunction);
+      const egress = service(() => notFoundLookup());
       const failure = await settled(
         readTopics({ host: "no-such-broker.invalid", port: 1883, tls, dialTimeoutMs: 5_000, lookup: egress.lookup }),
       );
       expect(failure).toBeInstanceOf(MqttSessionError);
       const { category, message } = failure as MqttSessionError;
-      expect({ tls, category, reached: message.startsWith("The broker could not be reached: ") }).toEqual({
+      expect({ tls, category, message }).toEqual({
         tls,
         category: "unreachable",
-        reached: true,
+        message: "The broker could not be reached: getaddrinfo ENOTFOUND no-such-broker.invalid",
       });
     }
   });

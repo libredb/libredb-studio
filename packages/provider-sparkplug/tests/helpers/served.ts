@@ -3,7 +3,6 @@
  * with an editor's or an agent-mode policy on a connection a test shapes, and every answer and refusal read as the
  * host reads it.
  */
-import { lookup as dnsLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import {
   type CallContext,
@@ -32,15 +31,32 @@ const EDITOR: OpenPolicy = {
   literalSeedFile: false,
 };
 
-/** A stand-in egress service whose lookup is the runtime's own, for a test that dials a loopback listener. */
-const LOOPBACK_EGRESS = { lookup: (): LookupFunction => dnsLookup as unknown as LookupFunction };
+/**
+ * A stand-in egress service that asks no resolver: a socket dials an address literal as itself, without its lookup, and
+ * every name is answered at once as `dns.lookup` answers a name no resolver knows, `getaddrinfo ENOTFOUND <name>` with
+ * the `code`, `syscall` and `hostname` Node sets on it (its `errno` is the platform's number, which nothing reads). So a
+ * test that dials a loopback listener dials its literal, and one that dials `broker.invalid` fails its dial at once
+ * instead of waiting on the machine's resolver.
+ */
+const STAND_IN_EGRESS = {
+  lookup: (): LookupFunction => (hostname, _options, callback) =>
+    callback(
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+        code: "ENOTFOUND",
+        syscall: "getaddrinfo",
+        hostname,
+      }),
+      "",
+      0,
+    ),
+};
 
 export function callContext(): CallContext {
   return {
     deadline: Date.now() + 60_000,
     signal: new AbortController().signal,
     env: envReader([], () => undefined),
-    socketEgress: LOOPBACK_EGRESS,
+    socketEgress: STAND_IN_EGRESS,
   };
 }
 
