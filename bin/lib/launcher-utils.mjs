@@ -432,6 +432,50 @@ export function resolveLedgerDir(homeDir) {
   return path.join(homeDir, ".libredb-studio", "workflow-data");
 }
 
+/** The variable that names the server's storage file, whose directory is its data directory (src/lib/data-dir.ts). */
+export const STORAGE_PATH_VARIABLE = "STORAGE_SQLITE_PATH";
+
+/**
+ * The storage file's name in the data directory the launcher hands the server: the base name of the server's own
+ * default, `DEFAULT_STORAGE_SQLITE_PATH` in src/lib/data-dir.ts, which tests/unit/launcher-utils.test.ts holds equal
+ * to this one, since the launcher ships without src.
+ */
+export const STORAGE_FILE_NAME = "libredb-storage.db";
+
+/**
+ * Per-user data directory: <home>/.libredb-studio/data
+ *
+ * The directory of the storage file the launcher hands the server when the operator set none, so the server keeps
+ * its generated credentials (auth-bootstrap.json), its SQLite store, the built-in samples and the state directories
+ * engines declare there, in every storage mode. It is not versioned, unlike `resolveCacheDir`: the data belong to the
+ * user, not to the release that wrote them, so a later version starts on them, and deleting a version's cache
+ * deletes no data. `data` names no cache directory, since `assertReleaseVersion` accepts only names that start with a
+ * digit. Resolved, not joined: os.homedir() returns a relative HOME as given on POSIX, and the server runs with its
+ * working directory in the payload.
+ *
+ * @param {string} homeDir
+ * @returns {string}
+ */
+export function resolveDataDir(homeDir) {
+  return path.resolve(homeDir, ".libredb-studio", "data");
+}
+
+/**
+ * The storage path the launcher hands the server: the storage file in `resolveDataDir`, when the operator set no
+ * STORAGE_SQLITE_PATH or an empty one, the server's own reading of unset (src/lib/data-dir.ts); otherwise nothing, so
+ * the operator's value reaches the server as `resolvePathVariables` left it. Every other launcher follows the same
+ * rule with its own channel's directory: the deb and rpm wrapper, the Homebrew formula, the Windows launcher and the
+ * snap. Pure.
+ *
+ * @param {string} homeDir
+ * @param {string | undefined} current the operator's STORAGE_SQLITE_PATH, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function storagePathEnv(homeDir, current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { [STORAGE_PATH_VARIABLE]: path.join(resolveDataDir(homeDir), STORAGE_FILE_NAME) };
+}
+
 /**
  * Parse `sha256sum` output (the SHA256SUMS release asset): one
  * "<hex>  <name>" line per file, with an optional "*" binary marker before
