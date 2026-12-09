@@ -5,7 +5,7 @@ import { emitAuditEvent, getServerAuditBuffer } from "@/lib/audit";
  * Threat: a secret reaching the audit trail or the log pipeline, or an attacker-controlled value
  * forging a second log line so a brute-force run reads as something else.
  *
- * The audit channel deliberately does NOT reuse logger.ts's sanitizeLogValue. JSON.stringify
+ * The audit channel deliberately does NOT reuse the logger's sanitizeLogValue (logged-text.ts). JSON.stringify
  * escapes newlines and control characters structurally, which is a stronger guarantee than a
  * replace() someone can later narrow, and logger.ts additionally emits a non-parseable
  * "[LEVEL] [ts] {k=v} message" shape and does not redact secrets from error.message or stack.
