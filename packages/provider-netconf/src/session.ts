@@ -455,12 +455,15 @@ export class NetconfSession {
       const turn: Turn = {
         start: () => {
           leave();
+          let sent: Promise<string>;
           try {
-            this.send(request, time).then(resolve, reject);
+            sent = this.send(request, time);
           } catch (refused) {
             // A body the framing refuses throws before anything is sent; the next turn is taken all the same.
             reject(refused);
+            return;
           }
+          sent.then(resolve, reject);
         },
         fail: (error) => {
           leave();
