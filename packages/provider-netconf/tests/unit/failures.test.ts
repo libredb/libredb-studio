@@ -66,7 +66,7 @@ test("a refused credential is the credential's", () => {
   expectBe(given.message, "authentication failed");
 });
 
-test("a session that ended is the connection's, because it spoils every later read", () => {
+test("a session that ended is the connection's, because it spoils every read still on that session", () => {
   const given = asPackageError(new NetconfSessionError({ reason: "closed-by-peer" }), TARGET);
   expectTruthy(given instanceof ConnectionError);
 });

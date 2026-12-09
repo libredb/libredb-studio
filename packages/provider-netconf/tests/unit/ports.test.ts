@@ -191,6 +191,12 @@ test("close ends the channel and the client, so neither half is left open", () =
   expectEqual(f.ended, { channel: 1, client: 1 });
 });
 
+test("end ends the channel and leaves the client, so the device can still answer", () => {
+  const f = fakes();
+  transportOf(f.channel, f.client).end();
+  expectEqual(f.ended, { channel: 1, client: 0 });
+});
+
 test("write passes the text through as it was given", () => {
   const f = fakes();
   transportOf(f.channel, f.client).write("<rpc/>");

@@ -17,7 +17,10 @@ export function openSession(connection: NetconfConnection, call: OpenCall): Retu
   return openNetconfSession(connection, call, { ssh: nodeSshPort, socket: nodeSocketPort });
 }
 
-/** The console's reader over a real socket and a real SSH handshake, the device's YANG library read once. */
+/**
+ * The console's reader over a real socket and a real SSH handshake, the device's YANG library read once, with whether
+ * its session has ended.
+ */
 export function openReader(connection: NetconfConnection, call: OpenCall): ReturnType<typeof openNetconfReader> {
   return openNetconfReader(connection, call, { ssh: nodeSshPort, socket: nodeSocketPort }, netconfXmlPort);
 }

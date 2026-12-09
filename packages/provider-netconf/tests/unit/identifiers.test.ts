@@ -19,6 +19,7 @@ import { parseReadRequest } from "../../src/read-request";
 import { buildRpc, rememberNamespace } from "../../src/requests";
 import { NetconfSession, type Transport } from "../../src/session";
 import { expectBe, expectEqual, expectMatch, expectThrows, expectTruthy } from "../helpers/assertions";
+import { openedReader } from "../helpers/opened-reader";
 import { untimed } from "../helpers/time";
 import { randomUUID } from "node:crypto";
 import { fingerprintOf } from "../../src/hostkey";
@@ -145,6 +146,7 @@ class FakeTransport implements Transport {
   }
   onClose(): void {}
   onError(): void {}
+  end(): void {}
   close(): void {}
   send(chunk: string): void {
     this.data?.(chunk);
@@ -160,6 +162,7 @@ test("on an end-of-message session a refused name writes nothing after the hello
       maxBufferBytes: 4 * 1024 * 1024,
       helloMs: 500,
       requestMs: 500,
+      closeMs: 500,
     },
     untimed(),
   );
@@ -208,7 +211,7 @@ function untouchedDevice(): DeviceReader {
 }
 
 test("the editor, the Keys panel and the Source tab each refuse the name before any read", async () => {
-  const provider = netconfProviderImpl({ openReader: async () => untouchedDevice() });
+  const provider = netconfProviderImpl({ openReader: async () => openedReader(untouchedDevice()) });
   const { handle } = await provider.open(
     openContext({
       connection: {

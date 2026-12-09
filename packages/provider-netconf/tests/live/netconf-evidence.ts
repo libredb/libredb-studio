@@ -172,6 +172,7 @@ function recordingTransport(inner: Transport, capture: Capture): Transport {
     },
     onClose: (handler) => inner.onClose(handler),
     onError: (handler) => inner.onError(handler),
+    end: () => inner.end(),
     close: () => inner.close(),
   };
 }
@@ -208,7 +209,7 @@ const connection = readConnection(
  * egress rule is not what it records, and an hour on the real clock, as each wait is the session's own cap.
  */
 const time = untimed();
-const reader = await openNetconfReader(
+const { reader } = await openNetconfReader(
   connection,
   { egress: PASS_THROUGH_EGRESS, time },
   { socket: nodeSocketPort, ssh: recordingSshPort(capture) },

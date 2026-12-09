@@ -39,6 +39,7 @@ class FakeTransport {
   }
   onClose(): void {}
   onError(): void {}
+  end(): void {}
   close(): void {}
   send(chunk: string): void {
     this.data?.(chunk);
@@ -54,6 +55,7 @@ test("a request refused by end-of-message framing leaves the session free for th
       maxBufferBytes: 4 * 1024 * 1024,
       helloMs: 500,
       requestMs: 5_000,
+      closeMs: 500,
     },
     untimed(),
   );
@@ -90,6 +92,7 @@ test("a request refused by end-of-message framing when its turn comes rejects it
       maxBufferBytes: 4 * 1024 * 1024,
       helloMs: 500,
       requestMs: 5_000,
+      closeMs: 500,
     },
     untimed(),
   );

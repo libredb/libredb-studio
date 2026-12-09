@@ -149,6 +149,7 @@ function watchRekey(transport: Transport): RekeyWatch {
         const kept = early;
         if (kept !== null) queueMicrotask(() => on(kept));
       },
+      end: () => transport.end(),
       close: () => transport.close(),
     },
     fail: (error) => {

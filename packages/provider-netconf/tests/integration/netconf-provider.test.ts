@@ -109,6 +109,7 @@ function replay(capture: Capture = CAPTURE): Replay {
     },
     onClose: () => {},
     onError: () => {},
+    end: () => {},
     close: () => void (closes.count += 1),
   };
 
@@ -161,7 +162,7 @@ const MONITORING = "ietf-netconf-monitoring";
 describe("the session opens against what the device really said", () => {
   test("the hello is read, and its datastores and modules are the device's", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     // Netopeer2 2.8.7 with NMDA: the datastores are the ones its RFC 8525 datastore list names, which
     // holds no `intended`, and the device refuses `<get-data>` on it.
     expect(reader.facts.datastores).toEqual(["running", "candidate", "startup", "operational"]);
@@ -193,7 +194,7 @@ describe("the session opens against what the device really said", () => {
 describe("the reads, through the framing the device chunked", () => {
   test("the interface list is read, and the first row is the fixture's first interface", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     const result = await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -205,7 +206,7 @@ describe("the reads, through the framing the device chunked", () => {
 
   test("a limit is a limit: five rows asked for, five rows answered", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     const five = await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -214,7 +215,7 @@ describe("the reads, through the framing the device chunked", () => {
 
   test("the source tab gets XML the device sent, not a reconstruction", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -226,7 +227,7 @@ describe("the reads, through the framing the device chunked", () => {
 
   test("the monitoring module has no top-level nodes, which is the device's answer and not a miss", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -351,6 +352,7 @@ type DeviceMode =
   | "hello-then-close"
   | "framing-fault-after-open"
   | "channel-close-after-open"
+  | "error-stream-fails-on-a-read"
   | "error-stream-fails-before-hello"
   | "error-stream-fails-with-the-subsystem";
 
@@ -444,6 +446,9 @@ function serve(channel: ServerChannel): void {
         channel.write(`\n#${Buffer.byteLength(ok)}\n${ok}\n##\n`);
       } else if (mode === "framing-fault-after-open" && requests > 2) {
         channel.write("\n#zz\n");
+      } else if (mode === "error-stream-fails-on-a-read" && requests > 2) {
+        // The first read after the open meets a channel whose error stream fails, instead of its reply.
+        failErrorStream(channel);
       } else {
         // The open's two requests, answered with the device's recorded replies, ids and all.
         channel.write((CAPTURE.exchanges[requests]?.chunks ?? []).join(""));
@@ -599,19 +604,18 @@ describe("a session that ends closes its connection to the device", () => {
     expect(openConnections).toBe(0);
   }, 10_000);
 
+  // The read in flight meets the failure, so the ending is the read's answer: a session that ended while no call was
+  // reading is replaced by the next call instead (`session-reopen.test.ts`).
   test("an error stream that fails after the open ends the session by name, and its connection is closed with it", async () => {
-    mode = "normal";
+    mode = "error-stream-fails-on-a-read";
     const provider = deviceProvider();
     await provider.connect();
     expect(openConnections).toBe(1);
-    const channel = channels.at(-1);
-    if (channel === undefined) throw new Error("the device opened no channel");
-    failErrorStream(channel);
-    expect(await openAfter(2000)).toBe(0);
     const failure = await provider
       .query(JSON.stringify({ datastore: "running", path: "/ietf-interfaces:interfaces" }))
       .catch((e: unknown) => e);
     expect((failure as Error).message).toMatch(/the channel to the device failed \(stream\.push\(\) after EOF\)/);
+    expect(await openAfter(2000)).toBe(0);
     await provider.disconnect();
     expect(openConnections).toBe(0);
   }, 10_000);

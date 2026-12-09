@@ -12,6 +12,7 @@ import { fingerprintOf } from "../../src/hostkey";
 import type { LevelEntry, PathNode } from "../../src/keypath";
 import { NETCONF_WHOLE_WALK_REFUSED } from "../../src/key-scan";
 import { type DeviceReader, netconfProviderImpl } from "../../src/provider";
+import { openedReader } from "../helpers/opened-reader";
 import { callContext, openContext, refusalOf, rejection } from "../helpers/served";
 
 const SHAPE = manifest.engines[0]?.objects.keyScan as KeyScanShape;
@@ -44,7 +45,7 @@ function treeReader(levels: Readonly<Record<string, readonly LevelEntry[]>> = {}
 
 /** A key scan over an open record of `reader`, and the request's page held to the SDK's check. */
 async function scanner(reader: DeviceReader) {
-  const provider = netconfProviderImpl({ openReader: async () => reader });
+  const provider = netconfProviderImpl({ openReader: async () => openedReader(reader) });
   const { handle } = await provider.open(
     openContext({
       connection: {
