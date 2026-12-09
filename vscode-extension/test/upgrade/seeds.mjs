@@ -4,11 +4,38 @@
 // writes; each engine's fields are the published version's rows of src/lib/db/connection-fields.ts at its tag
 // (`git show vscode-extension-0.4.1:src/lib/db/connection-fields.ts`). The hand-written entries are written into
 // settings.json before the first start, as a person edits the setting by hand.
-// A value is a kind the leg resolves at run time: the SQLite file, the loopback host, a listener's port, a refused
-// endpoint, or a low-entropy marker for a secret, so no secret scanner reports a log and no secret is a literal here.
+// A field's value is a function of the run (`SeedRun`): the seeded table's file, a listener's port, a refused port, or
+// a low-entropy marker for a secret, so no secret scanner reports a log and no secret is a literal here. Every engine
+// fact of the leg lives in this file, so the leg's script names none.
 
-/** The table of the SQLite seed and how many rows it holds: more than the row limit, so a page has more to load. */
-export const SQLITE_TABLE = { name: "upgrade_rows", rows: 60 };
+/**
+ * @typedef {object} SeedRun
+ * @property {string} tablePath the file `writeSeedTable` wrote
+ * @property {Record<string, number>} ports each listener's loopback port, by the listener's name
+ * @property {number} refusedPort a loopback port nothing listens on
+ */
+
+/** The table the seed of `TABLE_SEED_KEY` opens, and how many rows it holds: more than the row limit. */
+export const SEED_TABLE = { name: "upgrade_rows", rows: 60 };
+
+/** The walked seed whose connection holds `SEED_TABLE`: the candidate opens it, selects its rows and binds an editor to it. */
+export const TABLE_SEED_KEY = "sqlite";
+
+/** Writes the file of the seed of `TABLE_SEED_KEY`: one table of `SEED_TABLE.rows` known rows. */
+export async function writeSeedTable(path) {
+  // Imported when the leg runs, so the unit leg's import of the leg's script loads no node:sqlite.
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(path);
+  database.exec(`CREATE TABLE ${SEED_TABLE.name} (n INTEGER PRIMARY KEY, label TEXT NOT NULL)`);
+  const insert = database.prepare(`INSERT INTO ${SEED_TABLE.name} (n, label) VALUES (?, ?)`);
+  for (let n = 1; n <= SEED_TABLE.rows; n += 1) insert.run(n, `row ${n}`);
+  database.close();
+}
+
+/** The marker a secret field of a seed holds: low entropy, built at run time. */
+const marker = (key, field) => () => `${key}-${field}-marker`;
+const loopback = () => "127.0.0.1";
+const portOf = (listener) => (run) => String(run.ports[listener]);
 
 /** libredb.query.rowLimit in the seeded settings.json. */
 export const ROW_LIMIT = 25;
@@ -27,7 +54,7 @@ export const WALKED_SEEDS = [
     key: "sqlite",
     type: "sqlite",
     name: "Upgrade SQLite",
-    fields: [{ name: "database", value: { kind: "sqlite-file" } }],
+    fields: [{ name: "database", value: (run) => run.tablePath }],
   },
   {
     key: "search-key",
@@ -35,12 +62,12 @@ export const WALKED_SEEDS = [
     name: "Upgrade Elasticsearch API key",
     listener: "search-key",
     fields: [
-      { name: "host", value: { kind: "loopback" } },
-      { name: "port", value: { kind: "listener-port" } },
-      { name: "user", value: { kind: "text", text: "upgrade-user" } },
-      { name: "password", value: { kind: "marker" } },
-      { name: "apiKeyId", value: { kind: "marker" } },
-      { name: "apiKeySecret", value: { kind: "marker" } },
+      { name: "host", value: loopback },
+      { name: "port", value: portOf("search-key") },
+      { name: "user", value: () => "upgrade-user" },
+      { name: "password", value: marker("search-key", "password") },
+      { name: "apiKeyId", value: marker("search-key", "apiKeyId") },
+      { name: "apiKeySecret", value: marker("search-key", "apiKeySecret") },
     ],
   },
   {
@@ -49,10 +76,10 @@ export const WALKED_SEEDS = [
     name: "Upgrade Elasticsearch user",
     listener: "search-user",
     fields: [
-      { name: "host", value: { kind: "loopback" } },
-      { name: "port", value: { kind: "listener-port" } },
-      { name: "user", value: { kind: "text", text: "upgrade-user" } },
-      { name: "password", value: { kind: "marker" } },
+      { name: "host", value: loopback },
+      { name: "port", value: portOf("search-user") },
+      { name: "user", value: () => "upgrade-user" },
+      { name: "password", value: marker("search-user", "password") },
     ],
   },
 ];
@@ -65,7 +92,8 @@ export const STATE_DIRECTORY_SEED = {
   key: "opcua",
   type: "opcua",
   name: "Upgrade OPC UA",
-  fields: [{ name: "host", value: { kind: "refused-endpoint" } }],
+  // The engine's host is its whole endpoint URL.
+  fields: [{ name: "host", value: (run) => `opc.tcp://127.0.0.1:${run.refusedPort}` }],
 };
 
 const CREATED_AT = "2026-10-30T12:00:00.000Z";

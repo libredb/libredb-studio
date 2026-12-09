@@ -26,7 +26,7 @@ const STARTING =
   "Starting the LibreDB backend (generation 1) from /opt/code/code; ELECTRON_RUN_AS_NODE in the host: unset.";
 const BAD_PORT = "The connection Bad port has a port that is not a whole number from 1 to 65535.";
 
-/** A candidate phase's record on which every oracle passes. */
+/** A candidate phase's record on which every check passes. */
 function passingRecord() {
   return {
     phase: "candidate",
@@ -63,9 +63,9 @@ const expectations = {
   pickerEngines: undefined as readonly string[] | undefined,
 };
 
-/** The oracles that failed, by name. */
-const failed = (verdicts: { oracle: string; pass: boolean }[]) =>
-  verdicts.filter((verdict) => !verdict.pass).map((verdict) => verdict.oracle);
+/** The checks that failed, by name. */
+const failed = (verdicts: { check: string; pass: boolean }[]) =>
+  verdicts.filter((verdict) => !verdict.pass).map((verdict) => verdict.check);
 
 describe("upgrade-check", () => {
   describe("the version the candidate is packed at", () => {
@@ -175,7 +175,7 @@ describe("upgrade-check", () => {
     });
   });
 
-  describe("the log oracles", () => {
+  describe("the log checks", () => {
     const lines = passingRecord().log.map((entry) => entry.line);
 
     it("read the providers the last ready line names", () => {
@@ -232,10 +232,10 @@ describe("upgrade-check", () => {
       ]);
     });
 
-    it("fail the SQLite open on a page that is not the seeded row limit with more to load", () => {
+    it("fail the seeded table's open on a page that is not the seeded row limit with more to load", () => {
       const record = passingRecord();
       record.selectRows = { rows: 60, hasMore: false };
-      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the SQLite seed opens"]);
+      assert.deepEqual(failed(candidateVerdicts(record, expectations)), ["the seeded table opens"]);
     });
 
     it("fail the view state on its refusal line, and the commands on a missing command or binding", () => {

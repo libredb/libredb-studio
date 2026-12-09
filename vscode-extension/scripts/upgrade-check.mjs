@@ -9,11 +9,12 @@
 // phase's record and report.json, which the workflow uploads. The phases, each one VS Code start with
 // test/upgrade/driver.ts copied into the installed extension's folder and run as --extensionTestsPath:
 //   seed               the published version: Add Connection for each walked seed of test/upgrade/seeds.mjs, and the
-//                      OPC UA walk whose test writes the provider's state directory;
+//                      state directory seed's walk, whose test writes a provider's state directory;
 //   control            the published version again: its own connections open with no box and the same headers, else
 //                      the profile is at fault and the run stops;
-//   candidate          the packed candidate's first activation: the oracles of `candidateVerdicts`, and the OPC UA walk;
-//   candidate-again    a second start: the same oracles;
+//   candidate          the packed candidate's first activation: the checks of `candidateVerdicts`, and the state
+//                      directory seed's walk;
+//   candidate-again    a second start: the same checks;
 //   inherited-variable one more start with LIBREDB_BUNDLED_PROVIDERS_DIR in VS Code's environment (`inheritedVariableVerdicts`).
 // The provider state directory of the published version's folder (suspect S1) is recorded, not judged.
 // `node scripts/upgrade-check.mjs --published` only compares test/upgrade-from.json with the Marketplace's newest
@@ -40,9 +41,11 @@ import {
   HAND_WRITTEN_ENTRIES,
   KEYBINDINGS,
   ROW_LIMIT,
-  SQLITE_TABLE,
+  SEED_TABLE,
   STATE_DIRECTORY_SEED,
+  TABLE_SEED_KEY,
   WALKED_SEEDS,
+  writeSeedTable,
 } from "../test/upgrade/seeds.mjs";
 import { isDirectExecution } from "./direct-execution.mjs";
 import { isPreRelease } from "./package.mjs";
@@ -183,7 +186,7 @@ export function admissionFailures(lines) {
   return lines.filter((line) => line.startsWith(ADMISSION_FAILED));
 }
 
-const verdict = (oracle, pass, detail) => ({ oracle, pass, detail });
+const verdict = (check, pass, detail) => ({ check, pass, detail });
 const linesOf = (record) => record.log.map((entry) => entry.line);
 const sorted = (values) => [...values].sort();
 const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
@@ -223,7 +226,7 @@ export function controlVerdicts(record, headers) {
 }
 
 /**
- * The candidate's oracles over one phase's record (plan section 3, "The oracle for each stored item"). `expectations`:
+ * The candidate's checks over one phase's record, one per stored item. `expectations`:
  * `entries` every seeded entry's id and name, `invalid` the id and refusal of each entry the load ignores, `rowLimit`,
  * `commands` the published manifest's commands, `headers` each listener's headers in the seed phase, `startBudgetMs`,
  * and `pickerEngines`, the engine pick of an earlier start, for a record with no walk of its own.
@@ -260,7 +263,7 @@ export function candidateVerdicts(record, expectations) {
   const page = record.selectRows;
   verdicts.push(
     verdict(
-      "the SQLite seed opens",
+      "the seeded table opens",
       page !== undefined && page.rows === expectations.rowLimit && page.hasMore === true,
       JSON.stringify(page),
     ),
@@ -399,43 +402,12 @@ function installedFolder(extensions, id, version) {
   return folder;
 }
 
-/** The SQLite seed's file: one table of SQLITE_TABLE.rows known rows. */
-async function writeSqlite(path) {
-  // Imported here, at run time, so the unit leg's import of this module needs no node:sqlite.
-  const { DatabaseSync } = await import("node:sqlite");
-  const database = new DatabaseSync(path);
-  database.exec(`CREATE TABLE ${SQLITE_TABLE.name} (n INTEGER PRIMARY KEY, label TEXT NOT NULL)`);
-  const insert = database.prepare(`INSERT INTO ${SQLITE_TABLE.name} (n, label) VALUES (?, ?)`);
-  for (let n = 1; n <= SQLITE_TABLE.rows; n += 1) insert.run(n, `row ${n}`);
-  database.close();
-}
-
-/** A walk of the driver's plan: the seed's fields with each value kind resolved for this run. */
-function resolveWalk(seed, context, expect) {
-  const value = (field) => {
-    switch (field.value.kind) {
-      case "sqlite-file":
-        return context.sqlitePath;
-      case "loopback":
-        return "127.0.0.1";
-      case "listener-port":
-        return String(context.ports[seed.listener]);
-      case "refused-endpoint":
-        return `opc.tcp://127.0.0.1:${context.refusedPort}`;
-      case "marker":
-        return `${seed.key}-${field.name}-marker`;
-      case "text":
-        return field.value.text;
-      default:
-        throw new Error(
-          `The seed ${seed.key} names the value kind ${field.value.kind}, which the leg does not resolve.`,
-        );
-    }
-  };
+/** A walk of the driver's plan: the seed's fields, each value taken from this run. */
+function resolveWalk(seed, run, expect) {
   return {
     type: seed.type,
     name: seed.name,
-    fields: seed.fields.map((field) => ({ name: field.name, value: value(field) })),
+    fields: seed.fields.map((field) => ({ name: field.name, value: field.value(run) })),
     expect,
   };
 }
@@ -500,12 +472,12 @@ async function upgrade(fromVsix) {
       `${JSON.stringify({ "libredb.query.rowLimit": ROW_LIMIT, "libredb.connections": HAND_WRITTEN_ENTRIES.map((each) => each.entry) }, null, 2)}\n`,
     );
     writeFileSync(userFile("keybindings.json"), `${JSON.stringify(KEYBINDINGS, null, 2)}\n`);
-    const context = { sqlitePath: at("upgrade.sqlite"), ports: {}, refusedPort: await freePort() };
-    await writeSqlite(context.sqlitePath);
+    const run = { tablePath: at("seed-table.db"), ports: {}, refusedPort: await freePort() };
+    await writeSeedTable(run.tablePath);
     const listeners = [];
     for (const seed of WALKED_SEEDS.filter((each) => each.listener !== undefined)) {
-      context.ports[seed.listener] = await freePort();
-      listeners.push({ name: seed.listener, port: context.ports[seed.listener] });
+      run.ports[seed.listener] = await freePort();
+      listeners.push({ name: seed.listener, port: run.ports[seed.listener] });
     }
     // The development path VS Code needs beside --extensionTestsPath: an empty extension of another id.
     writeFileSync(
@@ -540,14 +512,15 @@ async function upgrade(fromVsix) {
     };
 
     // 5. Phase A: the published version seeds through its own Add Connection.
-    const walked = WALKED_SEEDS.map((seed) => resolveWalk(seed, context, "saved"));
-    const stateWalk = resolveWalk(STATE_DIRECTORY_SEED, context, "refused");
+    const walked = WALKED_SEEDS.map((seed) => resolveWalk(seed, run, "saved"));
+    const stateWalk = resolveWalk(STATE_DIRECTORY_SEED, run, "refused");
     const seed = await phase("seed", publishedFolder, { walks: [...walked, stateWalk], opens: [] });
     const savedIds = Object.fromEntries(WALKED_SEEDS.map((each, n) => [each.key, seed.walks[n].savedId]));
     const httpIds = WALKED_SEEDS.filter((each) => each.listener !== undefined).map((each) => savedIds[each.key]);
 
     // 6. Phase A2, the control: a failure here is the profile's, so the run stops.
-    const control = await phase("control", publishedFolder, { walks: [], opens: [savedIds.sqlite, ...httpIds] });
+    const tableId = savedIds[TABLE_SEED_KEY];
+    const control = await phase("control", publishedFolder, { walks: [], opens: [tableId, ...httpIds] });
     const controlVerdictsFound = controlVerdicts(control, seed.headers);
     report.verdicts.push(...controlVerdictsFound.map((each) => ({ phase: "control", ...each })));
     if (controlVerdictsFound.some((each) => !each.pass)) {
@@ -574,9 +547,9 @@ async function upgrade(fromVsix) {
     const opens = [...Object.values(savedIds), ...valid];
     const candidatePlan = {
       opens,
-      selectRows: { connectionId: savedIds.sqlite, relation: SQLITE_TABLE.name },
-      bindEditor: { connectionId: savedIds.sqlite },
-      refreshThenOpen: savedIds.sqlite,
+      selectRows: { connectionId: tableId, relation: SEED_TABLE.name },
+      bindEditor: { connectionId: tableId },
+      refreshThenOpen: tableId,
     };
     const publishedManifest = readJson(join(publishedFolder, "package.json"));
     const expectations = {
@@ -617,7 +590,7 @@ async function upgrade(fromVsix) {
     const inherited = await phase(
       "inherited-variable",
       candidateFolder,
-      { walks: [], opens: [savedIds.sqlite] },
+      { walks: [], opens: [tableId] },
       { LIBREDB_BUNDLED_PROVIDERS_DIR: at("inherited-providers") },
     );
     report.verdicts.push(
@@ -644,12 +617,12 @@ async function main(argv) {
   }
   const report = await upgrade(argv[1]);
   for (const each of report.verdicts) {
-    console.log(`${each.pass ? "PASS" : "FAIL"} ${each.phase}: ${each.oracle}: ${each.detail}`);
+    console.log(`${each.pass ? "PASS" : "FAIL"} ${each.phase}: ${each.check}: ${each.detail}`);
   }
   console.log(`Recorded, not judged: ${JSON.stringify(report.recorded, null, 2)}`);
   const failed = report.verdicts.filter((each) => !each.pass).length;
   if (failed > 0)
-    throw new UpgradeFailure(`${failed} oracles failed; the report is ${join(RUN_DIR, "report", "report.json")}.`);
+    throw new UpgradeFailure(`${failed} checks failed; the report is ${join(RUN_DIR, "report", "report.json")}.`);
   console.log(`The upgrade from ${report.upgradeFrom} to ${report.candidate} kept every stored item.`);
 }
 

@@ -4,7 +4,7 @@
 // (test/e2e/host-capture.ts). Before the extension activates it wraps that object's quick inputs, modal dialogs, the
 // masked secret box, the log channel and the Connections tree; then it plays the person the phase's plan names (Add
 // Connection walks, opens, Select Rows, a bound editor, a Refresh) and writes what it saw to the plan's result file.
-// It judges nothing: the leg's oracles read the record. A step it cannot play throws with what was on screen, and the
+// It judges nothing: the leg's checks read the record. A step it cannot play throws with what was on screen, and the
 // record so far is still written.
 // Every engine fact comes from the plan the leg writes from test/upgrade/seeds.mjs; the walks drive Add Connection by
 // the item ids its flow answers (the engine's type, `details`, `field:<name>`, `ssl`, `test`), the same in the
