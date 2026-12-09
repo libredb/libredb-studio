@@ -22,6 +22,7 @@ import { type DeviceReader, NETCONF_PROVIDER_SENTENCES, netconfProviderImpl } fr
 import { netconfXmlPort } from "../../src/xml";
 import { FAKE_SECRET, fakeNetconfDevice, interfacesData } from "../helpers/fake-device";
 import { refusingEgress } from "../helpers/egress";
+import { openedReader } from "../helpers/opened-reader";
 import {
   AGENT_METADATA,
   AGENT_STATEMENTS,
@@ -59,7 +60,7 @@ async function opened(policy: OpenPolicy, data = interfacesData(2)) {
   const device = fakeNetconfDevice({ data });
   const calls: OpenCall[] = [];
   const provider = netconfProviderImpl({
-    openReader: async () => editorReader,
+    openReader: async () => openedReader(editorReader),
     openAgent: async (_connection, call) => {
       calls.push(call);
       return createNetconfAgentClient(device.session, netconfXmlPort, call.time);
@@ -135,7 +136,7 @@ describe("the read-only execute", () => {
   test("the default door dials through the call's egress service, and its refusal reaches the caller as itself", async () => {
     // The record's own opener: the agent's session goes through the driver chunk, whose dial asks the execute call's
     // egress service for the host, and the service's refusal of it is Studio's answer, passed on as the very object.
-    const provider = netconfProviderImpl({ openReader: async () => editorReader });
+    const provider = netconfProviderImpl({ openReader: async () => openedReader(editorReader) });
     const { handle } = await provider.open(openContext({ connection: fields(), policy: AGENT_STATEMENTS }));
     const refused = new Error("Studio's egress rule refuses this address");
     const egress = refusingEgress(refused, "literal");
@@ -151,7 +152,7 @@ describe("the read-only execute", () => {
   });
 
   test("a call handed no egress service is refused by name, never as the settings", async () => {
-    const provider = netconfProviderImpl({ openReader: async () => editorReader });
+    const provider = netconfProviderImpl({ openReader: async () => openedReader(editorReader) });
     const { handle } = await provider.open(openContext({ connection: fields(), policy: AGENT_STATEMENTS }));
     const refusal = refusalOf(
       await rejection(

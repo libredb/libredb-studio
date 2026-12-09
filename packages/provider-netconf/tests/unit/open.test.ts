@@ -39,6 +39,7 @@ interface Seen {
 function ports(over: { socketError?: unknown } = {}): { ports: { ssh: SshPort; socket: SocketPort }; seen: Seen } {
   const seen: Seen = { dialled: [], connects: [], written: [], closed: { count: 0 } };
   let onData: ((chunk: string) => void) | null = null;
+  let onClose: (() => void) | null = null;
   const SERVER_HELLO =
     '<hello xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><capabilities><capability>urn:ietf:params:netconf:base:1.0</capability></capabilities><session-id>4</session-id></hello>';
   let requests = 0;
@@ -51,6 +52,8 @@ function ports(over: { socketError?: unknown } = {}): { ports: { ssh: SshPort; s
       if (text.includes("<hello")) return;
       requests += 1;
       queueMicrotask(() => onData?.(`<rpc-reply message-id="${requests}"><ok/></rpc-reply>]]>]]>`));
+      // A device closes the channel after it answered a close-session, as RFC 6242 section 5 requires.
+      if (text.includes("<close-session/>")) queueMicrotask(() => onClose?.());
     },
     onData: (handler) => {
       onData = handler;
@@ -58,8 +61,11 @@ function ports(over: { socketError?: unknown } = {}): { ports: { ssh: SshPort; s
       // waiting to be asked, and the session is written to expect that.
       queueMicrotask(() => onData?.(`${SERVER_HELLO}]]>]]>`));
     },
-    onClose: () => {},
+    onClose: (handler) => {
+      onClose = handler;
+    },
     onError: () => {},
+    end: () => {},
     close: () => void (seen.closed.count += 1),
   };
   return {
@@ -123,7 +129,7 @@ const xml = (over: { parseThrows?: boolean } = {}): XmlReaderPort => ({
 test("a connection and a credential become a reader, and the device's facts come back", async () => {
   const { ports: p, seen } = ports();
   const key = randomUUID();
-  const reader = await openNetconfReader(connection({ privateKey: key }), call(), p, xml());
+  const { reader } = await openNetconfReader(connection({ privateKey: key }), call(), p, xml());
   expectEqual(seen.dialled, [{ host: "198.51.100.7", port: 830 }]);
   expectBe(seen.connects[0]?.username, "ro-key");
   expectBe(seen.connects[0]?.privateKey, key);
@@ -149,6 +155,7 @@ test("the published session limits are what the dial and the session run under",
   expectBe(seen.connects[0]?.readyTimeout, NETCONF_SESSION_LIMITS.helloMs);
   expectBe(NETCONF_SESSION_LIMITS.helloMs, 15_000);
   expectBe(NETCONF_SESSION_LIMITS.requestMs, 120_000);
+  expectBe(NETCONF_SESSION_LIMITS.closeMs, 1_000);
   expectBe(NETCONF_SESSION_LIMITS.maxMessageBytes, 16_777_216);
   expectBe(NETCONF_SESSION_LIMITS.maxBufferBytes, 33_554_432);
 });
