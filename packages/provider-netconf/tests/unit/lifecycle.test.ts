@@ -12,7 +12,9 @@ import { fingerprintOf } from "../../src/hostkey";
 import { type DeviceReader, netconfProviderImpl } from "../../src/provider";
 import { expectBe, expectMatch } from "../helpers/assertions";
 import { recordingEgress } from "../helpers/egress";
+import { openedReader } from "../helpers/opened-reader";
 import { callContext, openContext, refusalOf, rejection } from "../helpers/served";
+import { untimed } from "../helpers/time";
 
 const PIN = fingerprintOf(Buffer.from("the device's host key"));
 
@@ -51,17 +53,17 @@ test("connect stores the reader the opener returned, so the provider reads throu
   const provider = netconfProviderImpl({
     openReader: async () => {
       opened += 1;
-      return reader;
+      return openedReader(reader);
     },
   });
   const { handle } = await provider.open(openContext({ connection: credentialed() }));
   expectBe(opened, 1);
-  expectBe(handle.reader, reader);
+  expectBe(await handle.link.reader({ egress: undefined, time: untimed() }), reader);
 });
 
 test("closing a session closes its reader once", async () => {
   const { reader, closes } = countingReader();
-  const provider = netconfProviderImpl({ openReader: async () => reader });
+  const provider = netconfProviderImpl({ openReader: async () => openedReader(reader) });
   const { handle } = await provider.open(openContext({ connection: credentialed() }));
   await provider.close(handle, callContext());
   expectBe(closes(), 1);
@@ -82,7 +84,7 @@ test("a connection the record cannot read is refused before any opener is asked"
   const provider = netconfProviderImpl({
     openReader: async () => {
       opened += 1;
-      return countingReader().reader;
+      return openedReader(countingReader().reader);
     },
   });
   const refusal = refusalOf(

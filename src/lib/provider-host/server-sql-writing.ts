@@ -167,6 +167,7 @@ function isForeignKeyDiff(value: unknown): boolean {
     ["sourceReferencedTable", "targetReferencedTable", "sourceReferencedColumn", "targetReferencedColumn"].every(
       (key) => isOptionalText(value[key]),
     ) &&
+    (value.targetReferencedPath === undefined || isListOf(value.targetReferencedPath, isText)) &&
     isListOf(value.changes, isText)
   );
 }

@@ -17,8 +17,9 @@
  *    nothing else", and it is what makes a recorded inventory reusable. Folding an
  *    estimate into it would change the identity of a schema nobody changed, every
  *    time an `ANALYZE` ran, and a resumed run would re-read a catalog for nothing.
- *  - The snapshot is ALL-OR-NOTHING, because a half inventory that claims to be whole
- *    is worse than none. Statistics are the opposite: absence is the normal case
+ *  - The snapshot never claims to be whole when it is not: a part it could not read is
+ *    recorded as not read, and a reading of nothing loses it, because a half inventory
+ *    that claims to be whole is worse than none. Statistics are the opposite: absence is the normal case
  *    (nobody has analysed that table yet), it is per-table, and it must be REPORTED
  *    rather than allowed to lose the inventory that was read successfully.
  *

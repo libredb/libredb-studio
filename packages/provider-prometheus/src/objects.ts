@@ -107,8 +107,7 @@ const TARGET_KIND = "target";
  * precedent; each child declares `attachedTo` its parent, which is the one declaration that makes its two-segment
  * path legal at depth 0 (`assertObjectPathShape`). A scrape pool's count is its listing (`countIsListing`), so a
  * refused count is a refused listing: VictoriaMetrics does not serve /api/v1/scrape_pools, and the agent's grounding
- * walk then leaves the kind out with that sentence instead of sending the listing and losing the whole inventory on
- * it.
+ * walk then leaves the kind out with that sentence instead of sending a listing the server has already refused.
  */
 export const PROMETHEUS_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(
   manifest.engines[0].objects as ObjectModel,

@@ -17,6 +17,10 @@
  *   not always do;
  *   every read is bounded by bytes before it is bounded by anything else.
  *
+ * Every ending closes the connection to the device. This side's close ends it in order, measured on 2026-12-09: the
+ * channel's EOF when the close-session is answered, then the device's close of the channel or a bounded wait for it,
+ * then the connection (`close`).
+ *
  * Every wait is bounded by the call it serves as well (`time.ts`): the hello waits the shorter of `helloMs` and what
  * the opening call has left, each request the shorter of `requestMs` and what its own call has left, and a call's
  * signal ends the wait it is in. A wait the call's deadline ends answers the call's timeout; a wait its caller stops
@@ -39,9 +43,13 @@ import { type CallTime, callDeadlineSentence, stoppedError, waitFor } from "./ti
 export interface Transport {
   write(text: string): void;
   onData(handler: (chunk: string) => void): void;
+  /** The device closed the channel, or the connection under it dropped. */
   onClose(handler: () => void): void;
   /** The channel under the session failed; the session ends with the error's message. */
   onError(handler: (error: Error) => void): void;
+  /** This side sends nothing more: the channel's EOF. The device may still send, and close the channel itself. */
+  end(): void;
+  /** Ends the channel and the connection under it. */
   close(): void;
 }
 
@@ -50,6 +58,11 @@ export interface SessionLimits extends FrameLimits {
   readonly helloMs: number;
   /** Milliseconds one request may take, at most. */
   readonly requestMs: number;
+  /**
+   * Milliseconds this side's close waits, at most, for the device to close the channel after it answered the
+   * close-session, before it closes the connection itself.
+   */
+  readonly closeMs: number;
 }
 
 /**
@@ -267,6 +280,8 @@ export function framingFor(hello: Hello): Framing {
 
 interface Pending {
   readonly messageId: number;
+  /** The request is this side's close-session, whose reply ends this side of the channel. */
+  readonly closing: boolean;
   resolve(message: string): void;
   reject(error: Error): void;
   /** Disarms the request's wait and stops listening to its call's signal. */
@@ -298,6 +313,12 @@ export class NetconfSession {
   /** The requests made while another was in flight, in the order they were made, each sent when its turn comes. */
   private readonly waiting: Turn[] = [];
   private ended: SessionEnd | null = null;
+  /** This side's close, once it began: a later `close()` answers the same promise, and no other request is sent. */
+  private closing: Promise<void> | null = null;
+  /** The device answered this side's close-session, so its close of the channel completes this side's close. */
+  private closeAnswered = false;
+  /** Ends the wait of this side's close for the device's close of the channel, while that wait runs. */
+  private peerCloseWaiter: (() => void) | null = null;
   private helloWaiter: { resolve(message: string): void; reject(error: Error): void } | null = null;
   /** Settles the hello wait with `error` and ends the session as closed by this side, for a stop of the opening call. */
   private stopHello(error: Error): void {
@@ -317,7 +338,8 @@ export class NetconfSession {
     this.limits = limits;
     this.reader = new FrameReader("eom", limits);
     transport.onData((chunk) => this.onData(chunk));
-    transport.onClose(() => this.end({ reason: "closed-by-peer" }));
+    // Once the device answered this side's close-session, its close of the channel is that close completing.
+    transport.onClose(() => this.end({ reason: this.closeAnswered ? "closed-by-us" : "closed-by-peer" }));
     transport.onError((error) =>
       this.end({
         reason: "transport",
@@ -419,10 +441,24 @@ export class NetconfSession {
    * discarded when it arrives: it answers our own abandoned request, so it is not a device fault, and ending the
    * session on it would tell the user the device broke NETCONF. Any other id that is not the pending request's still
    * ends the session, so the message-id rule holds. Ending the session instead was the other choice, and it was not
-   * taken because nothing reopens a session, so every cancelled read would have closed the console's connection.
+   * taken because a session that ended costs the next call a new one, a dial, a hello and the YANG library read again,
+   * so every cancelled read would have cost that.
+   *
+   * Once this side's close began, a request is refused as closed by this side and nothing is written for it.
    */
   request(request: NetconfRequest, time: CallTime): Promise<string> {
     if (this.ended) return Promise.reject(new NetconfSessionError(this.ended));
+    if (this.closing) return Promise.reject(new NetconfSessionError({ reason: "closed-by-us" }));
+    return this.enqueue(request, time);
+  }
+
+  /** Whether the session has ended, by either side: a session that ended sends nothing more. */
+  get hasEnded(): boolean {
+    return this.ended !== null;
+  }
+
+  /** Sends `request` now, or after the requests ahead of it. */
+  private enqueue(request: NetconfRequest, time: CallTime): Promise<string> {
     // One request on the wire at a time, which is what makes the message-id rule enforceable rather than advisory
     // (Netopeer2 answers pipelined requests in order, measured). A request made while another is in flight waits its
     // turn, in the order requests were made, rather than being refused: the host sends a connection's tree, Keys panel
@@ -524,26 +560,73 @@ export class NetconfSession {
       );
       onAbort = () => ended(stoppedError(time, "read"));
       time.signal.addEventListener("abort", onAbort, { once: true });
-      this.pending = { messageId, resolve, reject, settle };
+      this.pending = { messageId, closing: request.operation === "close-session", resolve, reject, settle };
       this.transport.write(framed);
     });
   }
 
   /**
-   * `<close-session>`, then the transport. Never `<kill-session>`, requirement NC-S8.
+   * This side's close, in the order RFC 4254 section 5.3 and RFC 6242 section 5 give it. Never `<kill-session>`,
+   * requirement NC-S8.
    *
-   * A session that already ended has already closed its transport, so there is nothing to send and
-   * nothing left to close. `time` is the call that closes it, which bounds the wait for the reply.
+   *   1. From here no other request is sent: one made now is refused as closed by this side. A request already sent or
+   *      already waiting its turn keeps its place.
+   *   2. `<close-session>` is sent and its reply awaited, under `time`.
+   *   3. The step that reads the reply ends this side of the channel (`Transport.end`, the channel's EOF), before
+   *      anything else runs, so a device that answers and closes the channel in one burst reads the EOF first.
+   *   4. The device closes the channel, which RFC 6242 section 5 requires of it; the close waits for that, the shorter
+   *      of `limits.closeMs` and what `time` has left, and `time`'s signal ends the wait.
+   *   5. The session ends as closed by this side and closes the transport, once.
+   *
+   * MEASURED before step 3 and 4 existed: the device received the channel's EOF and the disconnect in the same
+   * millisecond, and none at all when its reply and its close arrived together, and libnetconf2 then logged "Timeout
+   * for receiving SSH channel EOF from the client elapsed." for every session Studio closed.
+   *
+   * A close-session refused before it is sent, or whose wait ends, or that the device cuts, ends the session and closes
+   * the transport at once. A session that already ended has already closed its transport, so there is nothing to send
+   * and nothing left to close. A second call answers the first one's close.
    */
-  async close(time: CallTime): Promise<void> {
-    if (this.ended) return;
+  close(time: CallTime): Promise<void> {
+    if (this.ended) return Promise.resolve();
+    this.closing ??= this.closeInOrder(time);
+    return this.closing;
+  }
+
+  private async closeInOrder(time: CallTime): Promise<void> {
     try {
-      await this.request({ operation: "close-session" }, time);
+      await this.enqueue({ operation: "close-session" }, time);
+      if (!this.ended) await this.awaitPeerClose(time);
     } catch {
       // A device that drops the channel on close is not an error worth reporting: the session is
       // over either way, which is the only thing this method promises.
     }
     this.end({ reason: "closed-by-us" });
+  }
+
+  /**
+   * The wait for the device's close of the channel after it answered the close-session: the shorter of
+   * `limits.closeMs` and what the closing call has left, ended also by the call's signal and by any ending of the
+   * session. A call with no time left waits for nothing. It never fails: the close goes on either way.
+   */
+  private awaitPeerClose(time: CallTime): Promise<void> {
+    let wait: ReturnType<typeof waitFor>;
+    try {
+      wait = waitFor(this.limits.closeMs, time, "read");
+    } catch {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      let disarm = (): void => {};
+      const done = (): void => {
+        disarm();
+        time.signal.removeEventListener("abort", done);
+        this.peerCloseWaiter = null;
+        resolve();
+      };
+      disarm = time.schedule(wait.ms, done);
+      time.signal.addEventListener("abort", done, { once: true });
+      this.peerCloseWaiter = done;
+    });
   }
 
   get notificationCount(): number {
@@ -607,6 +690,12 @@ export class NetconfSession {
     }
     pending.settle();
     this.pending = null;
+    if (pending.closing) {
+      // This side's end of the channel, in the step that read the close-session's reply: a device's close of the
+      // channel in the same burst is read after it.
+      this.closeAnswered = true;
+      this.transport.end();
+    }
     pending.resolve(message);
     this.nextTurn();
   }
@@ -617,7 +706,8 @@ export class NetconfSession {
    * Every ending closes the transport, the device's as well as ours: a session that ended on a
    * framing fault, a protocol fault or a channel the device closed is over, and its SSH connection
    * has nothing left to carry. Closing it here rather than in `close()` is what reaches the endings
-   * no caller asked for.
+   * no caller asked for. This side's own close reaches here last, after the channel's EOF and the device's close of the
+   * channel or the wait for it (`close`).
    */
   private end(end: SessionEnd): void {
     if (this.ended) return;
@@ -630,6 +720,7 @@ export class NetconfSession {
       pending.reject(new NetconfSessionError(end));
     }
     for (const turn of [...this.waiting]) turn.fail(new NetconfSessionError(end));
+    this.peerCloseWaiter?.();
     this.transport.close();
   }
 }

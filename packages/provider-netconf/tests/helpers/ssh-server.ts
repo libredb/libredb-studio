@@ -23,19 +23,61 @@ export interface SshFixture {
   readonly attempts: string[];
   /** Each subsystem a client asked for, in order. */
   readonly subsystems: string[];
+  /**
+   * The channel and connection endings the server received, in order: `CHANNEL_EOF`, `CHANNEL_CLOSE` and
+   * `DISCONNECT`, read off ssh2's documented `debug` option when `recordEndings` is set, empty otherwise.
+   */
+  readonly endings: string[];
+  /** Resolves when the client's next connection has closed, the one a test opens after asking. */
+  connectionClosed(): Promise<void>;
   close(): void;
 }
 
+/** What the server does beyond the default, each off unless asked. */
+export interface SshServerOptions {
+  /** After its reply to a close-session, the server closes the channel, as RFC 6242 section 5 requires a device to. */
+  readonly closeChannelAfterCloseSession?: boolean;
+  /** Records the endings the server receives into `endings`. */
+  readonly recordEndings?: boolean;
+}
+
+/**
+ * The inbound lines of ssh2's `debug` option that name the endings a test reads, and the ending each names.
+ *
+ * The line text is ssh2 1.17.0's (`lib/protocol/handlers.misc.js`: "Inbound: CHANNEL_EOF (r:0)", "Inbound: CHANNEL_CLOSE
+ * (r:0)", "Inbound: Received DISCONNECT (11, ...)"), after the `[<hrtime>] ` prefix its server writes in front of each
+ * line (`lib/server.js`). A test reading `endings` that fails after an ssh2 upgrade is measured again against the new
+ * text, not patched to pass.
+ */
+const ENDING_LINES: readonly (readonly [RegExp, string])[] = [
+  [/^\[[\d.]+\] Inbound: CHANNEL_EOF\b/, "CHANNEL_EOF"],
+  [/^\[[\d.]+\] Inbound: CHANNEL_CLOSE\b/, "CHANNEL_CLOSE"],
+  [/^\[[\d.]+\] Inbound: Received DISCONNECT\b/, "DISCONNECT"],
+];
+
 /** Starts a server whose one account is `username` with `password`. */
-export async function startSshServer(account: { username: string; password: string }): Promise<SshFixture> {
+export async function startSshServer(
+  account: { username: string; password: string },
+  options: SshServerOptions = {},
+): Promise<SshFixture> {
   const key = utils.generateKeyPairSync("ecdsa", { bits: 256 });
   const parsed = utils.parseKey(key.private);
   if (parsed instanceof Error || Array.isArray(parsed)) throw new Error("the generated host key did not parse");
   const fingerprint = `SHA256:${createHash("sha256").update(parsed.getPublicSSH()).digest("base64").replace(/=+$/, "")}`;
   const attempts: string[] = [];
   const subsystems: string[] = [];
-  const server = new SshServer({ hostKeys: [key.private] }, (client) => {
+  const endings: string[] = [];
+  let closedWaiters: (() => void)[] = [];
+  const debug = (line: string): void => {
+    for (const [pattern, ending] of ENDING_LINES) if (pattern.test(line)) endings.push(ending);
+  };
+  const server = new SshServer({ hostKeys: [key.private], ...(options.recordEndings ? { debug } : {}) }, (client) => {
     client.on("error", () => {});
+    client.on("close", () => {
+      const waiting = closedWaiters;
+      closedWaiters = [];
+      for (const wake of waiting) wake();
+    });
     client.on("authentication", (ctx) => {
       attempts.push(ctx.method);
       if (ctx.method === "password" && ctx.username === account.username && ctx.password === account.password) {
@@ -63,6 +105,7 @@ export async function startSshServer(account: { username: string; password: stri
               channel.write(
                 `<rpc-reply message-id="${id}" xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><ok/></rpc-reply>${EOM}`,
               );
+              if (options.closeChannelAfterCloseSession) channel.close();
             }
           });
         });
@@ -76,6 +119,8 @@ export async function startSshServer(account: { username: string; password: stri
     fingerprint,
     attempts,
     subsystems,
+    endings,
+    connectionClosed: () => new Promise((resolve) => closedWaiters.push(resolve)),
     close: () => {
       (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
       server.close();

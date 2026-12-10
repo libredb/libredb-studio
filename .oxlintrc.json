@@ -20,6 +20,17 @@
     // cancelled = false; return () => { cancelled = true; }), which the
     // React Compiler rule accepts, so ESLint stays its only enforcer.
     "react/immutability": "off",
+    // oxlint 1.96 added four more React Compiler ports at error.
+    // memo-dependencies and exhaustive-effect-dependencies check the
+    // dependency lists react-hooks/exhaustive-deps checks, which is off above
+    // and which ESLint runs at warn. preserve-manual-memoization and
+    // set-state-in-effect are ports of the react-hooks rules of the same names
+    // that ESLint already runs (set-state-in-effect at warn, where it reports
+    // the same sites the port does), so ESLint stays the only enforcer of all four.
+    "react/memo-dependencies": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/set-state-in-effect": "off",
     "no-unused-vars": "off",
     "no-underscore-dangle": "off",
     "no-shadow": "off",

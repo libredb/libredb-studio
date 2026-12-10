@@ -40,12 +40,16 @@ import { manualCall, untimed } from "../helpers/time";
 const DEVICE_KEY = Buffer.from("the device's host key");
 const PIN = fingerprintOf(DEVICE_KEY);
 
+/** What the dial's transport was asked to do, so a test reads what it passed on to the channel's. */
+const channelCalls: string[] = [];
+
 const transport: Transport = {
   write: () => {},
   onData: () => {},
   onClose: () => {},
   onError: () => {},
-  close: () => {},
+  end: () => void channelCalls.push("end"),
+  close: () => void channelCalls.push("close"),
 };
 
 interface Recorder {
@@ -645,4 +649,14 @@ test("a re-key whose key no longer matches the pin ends the session with the hos
   // The pinned key still passes a re-key.
   expectBe(seen.connects[0]?.hostVerifier(DEVICE_KEY), true);
   expectBe(failures.length, 1);
+});
+
+test("the transport the dial hands over passes end to the channel's transport", async () => {
+  const { ssh, socket } = ports();
+  const opened = await dialNetconf(config(), services(), ssh, socket);
+  channelCalls.length = 0;
+  opened.end();
+  expectEqual(channelCalls, ["end"]);
+  opened.close();
+  expectEqual(channelCalls, ["end", "close"]);
 });

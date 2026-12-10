@@ -560,7 +560,7 @@ export function isCountSampled(count: KindCount): count is { readonly count: num
  * Absent and undeclared both read as false, and the name says the scope, for the reason
  * `kindAcceptsRowWrites` gives. The agent's grounding walk is the one reader: for such a kind whose
  * count answered `{ unavailable }` it sends no listing, which would only meet the same refusal and
- * end the whole capture, and carries the sentence as `AgentInventoryKind.unavailable` instead. A kind
+ * cost a failed read, and carries the sentence as `AgentInventoryKind.unavailable` instead. A kind
  * that declares nothing is walked exactly as before, a refused count and all.
  */
 export function kindCountIsListing(model: ObjectModelView, id: string): boolean {

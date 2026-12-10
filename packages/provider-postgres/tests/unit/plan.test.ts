@@ -383,6 +383,62 @@ describe("the costed plan's analysis", () => {
     });
   });
 
+  // PostgreSQL's JSON plan names the join method in "Node Type" and the join type in "Join Type"; its text plan joins
+  // the two (explain.c): "Hash Anti Join", "Nested Loop Left Join", "Merge Semi Join", and an inner join is the method
+  // alone, "Hash Join" or "Nested Loop". Read from "Node Type" alone, the anti join of a NOT IN was drawn as "Hash Join".
+  test("a join's label names its join type as the text plan does, and an inner join keeps its node type", () => {
+    const stepOf = (nodeType: string, joinType?: unknown) =>
+      drawnJson([{ Plan: { "Node Type": nodeType, ...(joinType === undefined ? {} : { "Join Type": joinType }) } }])
+        ?.root;
+    const joins: readonly (readonly [string, string, string])[] = [
+      ["Hash Join", "Anti", "Hash Anti Join"],
+      ["Hash Join", "Semi", "Hash Semi Join"],
+      ["Hash Join", "Left", "Hash Left Join"],
+      ["Hash Join", "Right", "Hash Right Join"],
+      ["Hash Join", "Full", "Hash Full Join"],
+      ["Hash Join", "Right Semi", "Hash Right Semi Join"],
+      ["Hash Join", "Right Anti", "Hash Right Anti Join"],
+      ["Merge Join", "Semi", "Merge Semi Join"],
+      ["Merge Join", "Full", "Merge Full Join"],
+      ["Nested Loop", "Left", "Nested Loop Left Join"],
+      ["Nested Loop", "Anti", "Nested Loop Anti Join"],
+      ["Hash Join", "Inner", "Hash Join"],
+      ["Merge Join", "Inner", "Merge Join"],
+      ["Nested Loop", "Inner", "Nested Loop"],
+    ];
+    expect(joins.map(([nodeType, joinType]) => [nodeType, joinType, stepOf(nodeType, joinType)?.label])).toEqual(
+      joins.map(([nodeType, joinType, label]) => [nodeType, joinType, label]),
+    );
+
+    // A node with no join type, or one that is no text, is labelled by its node type.
+    expect(stepOf("Hash Join")?.label).toBe("Hash Join");
+    expect(stepOf("Seq Scan")?.label).toBe("Seq Scan");
+    expect(stepOf("Hash Join", "")?.label).toBe("Hash Join");
+    expect(stepOf("Hash Join", 7)?.label).toBe("Hash Join");
+    // The role is still read from the node type, so the step keeps its icon.
+    expect(stepOf("Hash Join", "Anti")?.role).toBe("join");
+    expect(stepOf("Merge Join", "Semi")?.role).toBe("join");
+  });
+
+  test("a join below the root is labelled the same way", () => {
+    const drawn = drawnJson([
+      {
+        Plan: {
+          "Node Type": "Aggregate",
+          Plans: [
+            {
+              "Node Type": "Hash Join",
+              "Join Type": "Anti",
+              Plans: [{ "Node Type": "Seq Scan", "Relation Name": "a" }, { "Node Type": "Hash" }],
+            },
+          ],
+        },
+      },
+    ]);
+    expect(drawn?.root?.children.map((child) => child.label)).toEqual(["Hash Anti Join"]);
+    expect(drawn?.root?.children[0]?.children.map((child) => child.label)).toEqual(["Seq Scan", "Hash"]);
+  });
+
   test("an array whose first element holds no Plan is a costed plan with no root", () => {
     const drawn = drawnJson([{ "Planning Time": 0.1 }]);
     expect(drawn?.root).toBeNull();

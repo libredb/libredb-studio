@@ -1,7 +1,36 @@
 import type { ColumnSchema, IndexSchema, ForeignKeySchema } from "@/lib/types";
-import type { StoredObject } from "@/lib/db/detailed-object";
+import { displayedColumnType, type StoredObject } from "@/lib/db/detailed-object";
+import { resolveObjectAddress } from "@/lib/db/object-address";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { SchemaDiff, TableDiff, ColumnDiff, IndexDiff, ForeignKeyDiff } from "./types";
+
+/**
+ * The types of a column both readings hold, as the diff carries them: `changed` says whether the type changed, and
+ * `source` and `target` are the two types a migration compares and writes.
+ *
+ * A provider that records the base name and the declaration apart answers `type: "character varying"` beside
+ * `declaredType: "character varying(50)"`, and a migration written from the base name alone drops every length and
+ * precision. So where both readings carry a declaration, the declarations are the types, and `character varying(30)`
+ * to `character varying(50)` is a change.
+ *
+ * A snapshot taken before the provider read declarations holds the base name alone and cannot say its modifier:
+ * compared with today's declaration it would report every column with a modifier as changed. Such a pair is compared
+ * by base name, as it always was. Where the base names are spelled alike the pair carries one type on both sides, the
+ * target's as it is shown, so a column modified for another reason gets no type statement; where they differ, each
+ * side carries its own, the target's with its modifier.
+ */
+function comparedTypes(
+  source: ColumnSchema,
+  target: ColumnSchema,
+): { changed: boolean; source: string; target: string } {
+  const written = displayedColumnType(target);
+  if (source.declaredType !== undefined && target.declaredType !== undefined) {
+    const changed = source.declaredType.toLowerCase() !== target.declaredType.toLowerCase();
+    return { changed, source: source.declaredType, target: written };
+  }
+  const changed = source.type.toLowerCase() !== target.type.toLowerCase();
+  return { changed, source: source.type === target.type ? written : displayedColumnType(source), target: written };
+}
 
 function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly ColumnSchema[]): ColumnDiff[] {
   const diffs: ColumnDiff[] = [];
@@ -14,12 +43,12 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "added",
         columnName: name,
-        targetType: col.type,
+        targetType: displayedColumnType(col),
         targetNullable: col.nullable,
         targetDefault: col.defaultValue,
         targetDefaultSql: col.defaultExpression,
         targetIsPrimary: col.isPrimary,
-        changes: [`Added column "${name}" (${col.type})`],
+        changes: [`Added column "${name}" (${displayedColumnType(col)})`],
       });
     }
   }
@@ -30,11 +59,11 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "removed",
         columnName: name,
-        sourceType: col.type,
+        sourceType: displayedColumnType(col),
         sourceNullable: col.nullable,
         sourceDefault: col.defaultValue,
         sourceIsPrimary: col.isPrimary,
-        changes: [`Removed column "${name}" (${col.type})`],
+        changes: [`Removed column "${name}" (${displayedColumnType(col)})`],
       });
     }
   }
@@ -46,8 +75,9 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
 
     const changes: string[] = [];
 
-    if (sourceCol.type.toLowerCase() !== targetCol.type.toLowerCase()) {
-      changes.push(`Type changed: ${sourceCol.type} → ${targetCol.type}`);
+    const types = comparedTypes(sourceCol, targetCol);
+    if (types.changed) {
+      changes.push(`Type changed: ${types.source} → ${types.target}`);
     }
     if (sourceCol.nullable !== targetCol.nullable) {
       changes.push(`Nullable changed: ${sourceCol.nullable} → ${targetCol.nullable}`);
@@ -84,8 +114,8 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "modified",
         columnName: name,
-        sourceType: sourceCol.type,
-        targetType: targetCol.type,
+        sourceType: types.source,
+        targetType: types.target,
         sourceNullable: sourceCol.nullable,
         targetNullable: targetCol.nullable,
         sourceDefault: sourceCol.defaultValue,
@@ -177,9 +207,29 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
   return diffs;
 }
 
+/**
+ * Where a foreign key's referenced table is placed, given its spelling; `undefined` where it cannot be said. Built
+ * once per referencing object by `diffSchemas`, which holds the target reading the spelling resolves in.
+ */
+type ReferencePlacer = (referencedTable: string) => readonly string[] | undefined;
+
+/** A foreign key the target has and the source lacks, its referenced table placed where `place` can place it. */
+function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignKeyDiff {
+  const path = place(fk.referencedTable);
+  return {
+    action: "added",
+    columnName: fk.columnName,
+    targetReferencedTable: fk.referencedTable,
+    ...(path === undefined ? {} : { targetReferencedPath: path }),
+    targetReferencedColumn: fk.referencedColumn,
+    changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
+  };
+}
+
 function diffForeignKeys(
   sourceFKs: readonly ForeignKeySchema[],
   targetFKs: readonly ForeignKeySchema[],
+  place: ReferencePlacer,
 ): ForeignKeyDiff[] {
   const diffs: ForeignKeyDiff[] = [];
 
@@ -190,13 +240,7 @@ function diffForeignKeys(
 
   for (const [key, fk] of targetMap) {
     if (!sourceMap.has(key)) {
-      diffs.push({
-        action: "added",
-        columnName: fk.columnName,
-        targetReferencedTable: fk.referencedTable,
-        targetReferencedColumn: fk.referencedColumn,
-        changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-      });
+      diffs.push(addedForeignKey(fk, place));
     }
   }
 
@@ -313,6 +357,18 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         ? entry.relative
         : [...readings.root, ...entry.relative];
 
+  // Where a foreign key of `from`, a target object, points: the table its spelling names in the target reading,
+  // resolved from `from`'s own container the way the engine resolves an unqualified name, and placed where an added
+  // table would be. A reading without paths, or a spelling that names no single table there, places nothing.
+  const placer =
+    (from: Keyed): ReferencePlacer =>
+    (referencedTable) => {
+      if (from.relative === undefined) return undefined;
+      const segments = (entry: Keyed) => entry.object.path as readonly string[];
+      const resolution = resolveObjectAddress(readings.target, segments, referencedTable, segments(from).slice(0, -1));
+      return resolution.kind === "resolved" ? addedPath(resolution.object) : undefined;
+    };
+
   const tables: TableDiff[] = [];
   let added = 0,
     removed = 0,
@@ -328,12 +384,12 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         columns: table.columns.map((c) => ({
           action: "added" as const,
           columnName: c.name,
-          targetType: c.type,
+          targetType: displayedColumnType(c),
           targetNullable: c.nullable,
           targetDefault: c.defaultValue,
           targetDefaultSql: c.defaultExpression,
           targetIsPrimary: c.isPrimary,
-          changes: [`Added column "${c.name}" (${c.type})`],
+          changes: [`Added column "${c.name}" (${displayedColumnType(c)})`],
         })),
         indexes: (Array.isArray(table.indexes) ? table.indexes : []).map((idx) => ({
           action: "added" as const,
@@ -342,13 +398,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
           targetUnique: idx.unique,
           changes: [`Added index "${idx.name}"`],
         })),
-        foreignKeys: (table.foreignKeys || []).map((fk) => ({
-          action: "added" as const,
-          columnName: fk.columnName,
-          targetReferencedTable: fk.referencedTable,
-          targetReferencedColumn: fk.referencedColumn,
-          changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-        })),
+        foreignKeys: (table.foreignKeys || []).map((fk) => addedForeignKey(fk, placer(entry))),
       });
       added++;
     }
@@ -364,7 +414,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         columns: table.columns.map((c) => ({
           action: "removed" as const,
           columnName: c.name,
-          sourceType: c.type,
+          sourceType: displayedColumnType(c),
           sourceNullable: c.nullable,
           sourceDefault: c.defaultValue,
           sourceIsPrimary: c.isPrimary,
@@ -389,7 +439,11 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
       !Array.isArray(sourceTable.indexes) || !Array.isArray(targetTable.indexes)
         ? []
         : diffIndexes(sourceTable.indexes, targetTable.indexes);
-    const foreignKeys = diffForeignKeys(sourceTable.foreignKeys || [], targetTable.foreignKeys || []);
+    const foreignKeys = diffForeignKeys(
+      sourceTable.foreignKeys || [],
+      targetTable.foreignKeys || [],
+      placer(targetEntry),
+    );
 
     if (columns.length > 0 || indexes.length > 0 || foreignKeys.length > 0) {
       tables.push({

@@ -16,6 +16,7 @@ import {
   guardObjectionLine,
   guardReading,
   type GuardReading,
+  guardReadingMarked,
   guardSummaryLine,
   HydrationControls,
   InfoNote,
@@ -29,6 +30,7 @@ import {
   type AgentRunTimeline,
   type AgentTimelineItem,
   describeRunFailure,
+  PACKAGE_REFUSAL_LABEL,
 } from "./timeline";
 
 /**
@@ -48,7 +50,9 @@ import {
  *  - **On an engine whose statements are not SQL there is no read-only chip.** Nothing
  *    examined the draft, so a chip saying it was read would be a claim no code in this
  *    product made. It gets the amber `not checked` chip and the two existing sentences
- *    instead.
+ *    instead. Where the engine's own request check read it (#3379), the chip says that
+ *    check's verdict, `refused by the request check` or the neutral `not refused by the
+ *    request check`, and never a read-only one.
  *  - **A statement is tinted by the engine's language**, the Monaco language its tabs render in, read with
  *    its accent from the served engine's entry in the page's catalog. Where no engine is to hand it reads the
  *    language the LEDGER recorded with the draft, and in a ledger written before that, what the guard could
@@ -164,6 +168,10 @@ const GUARD_CHIPS: Readonly<Record<GuardReading, { readonly label: string; reado
     // The timeline's own headline for this state, in its own words.
     objected: { label: "not classified as a read", className: "text-warning-bright" },
     unexamined: { label: "not checked", className: "text-warning-bright" },
+    // The engine's own request check (#3379). Neutral, not green: green is the Read-only verdict's, and not refused
+    // is not that verdict. A refusal is a mark, not a block, like the guard's objection.
+    requestAccepted: { label: "not refused by the request check", className: "text-fg-tertiary" },
+    requestRefused: { label: "refused by the request check", className: "text-warning-bright" },
   });
 
 /*
@@ -174,7 +182,11 @@ const GUARD_CHIPS: Readonly<Record<GuardReading, { readonly label: string; reado
   up saying what no branch intended. They are reproduced word for word, and each keeps
   the test id it carried as a paragraph on that card — `agent-plan-statement-guard-unread`,
   `agent-plan-statement-unread`, `agent-plan-statement-unchecked`,
-  `agent-plan-statement-unknown` and `agent-plan-statement-caveat`.
+  `agent-plan-statement-unknown` and `agent-plan-statement-caveat`. A draft the engine's own
+  request check read (#3379) adds its own, under the same rule:
+  `agent-plan-statement-request-editor` or `agent-plan-statement-request-agent`,
+  `agent-plan-statement-request-accepted` or `agent-plan-statement-request-refused`, and
+  `agent-plan-statement-names-unread`.
 
   The id travels WITH the claim rather than being replaced by one id on the popover,
   which is the pattern `InfoNote`'s own docblock states and `agent-budget-limits` and its
@@ -194,7 +206,7 @@ interface GuardNote {
 /** Said where the guard reads SQL and the engine's statements are not. */
 const GUARD_UNREAD_NOTE: GuardNote = Object.freeze({
   testId: "agent-plan-statement-guard-unread",
-  text: "The statement guard reads SQL, and this engine's statements are not SQL — so nothing examined this draft. It is drafted, not run — nothing has happened to your data — but nothing here has established anything about it, for or against.",
+  text: "The statement guard reads SQL, and this engine's statements are not SQL, so nothing examined this draft. It is drafted, not run: nothing has happened to your data. But nothing here has established anything about it, for or against.",
 });
 
 /** The same fact about the NAME check, which is a second SQL reader. */
@@ -215,6 +227,36 @@ const UNKNOWN_NAMES_NOTE: GuardNote = Object.freeze({
   text: "These names are not in the inventory this run read, so the statement may not run as written:",
 });
 
+/** Which check read a draft the guard cannot read (#3379): the engine's editor reader. */
+const REQUEST_EDITOR_NOTE: GuardNote = Object.freeze({
+  testId: "agent-plan-statement-request-editor",
+  text: "The check is the one this engine's provider package states for its editor. The editor runs it on a statement before it sends anything, and does not send a statement it refuses.",
+});
+
+/** Which check read a draft the guard cannot read (#3379): agent mode's request rules, the engine stating no editor reader. */
+const REQUEST_AGENT_NOTE: GuardNote = Object.freeze({
+  testId: "agent-plan-statement-request-agent",
+  text: "The check is the request rules this engine's provider package states for agent mode, which read a request before it is sent. The package states no check its editor runs first, so the engine reads this draft itself only when you run it, and it may answer differently.",
+});
+
+/** What a request check that did not refuse a draft established, and what it did not. */
+const REQUEST_ACCEPTED_NOTE: GuardNote = Object.freeze({
+  testId: "agent-plan-statement-request-accepted",
+  text: "Not refused is all that check established. It does not say what the draft does, that it only reads, or that the engine will answer it.",
+});
+
+/** What a request check's refusal of a draft is, and whose sentence is shown under the statement. */
+const REQUEST_REFUSED_NOTE: GuardNote = Object.freeze({
+  testId: "agent-plan-statement-request-refused",
+  text: "It is drafted, not run: nothing has happened to your data. The sentence under the statement is the check's own.",
+});
+
+/** The names of a request-checked draft whose language reads no names: the check that read it is not a name check. */
+const REQUEST_NAMES_UNREAD_NOTE: GuardNote = Object.freeze({
+  testId: "agent-plan-statement-names-unread",
+  text: "The names in this draft were not looked for in the inventory this run read: the request check reads how a request is written, not whether what it names exists.",
+});
+
 /** What a checked statement is still not: permission to run. */
 const EXECUTION_CAVEAT: GuardNote = Object.freeze({
   testId: "agent-plan-statement-caveat",
@@ -226,7 +268,7 @@ const EXECUTION_CAVEAT: GuardNote = Object.freeze({
  * continued with what the objection does and does not establish.
  */
 const guardObjectionNote = (violation: string | undefined): string =>
-  `${guardObjectionLine(violation)} It is drafted, not run — nothing has happened to your data — but nothing here establishes that running it would only read.`;
+  `${guardObjectionLine(violation)} It is drafted, not run, and nothing has happened to your data, but nothing here establishes that running it would only read.`;
 
 /** The rail's sentence for the ending a plan run reaches when it drafts nothing. */
 const REFUSAL_NOTE =
@@ -246,7 +288,9 @@ const UNCLASSIFIED_FAILURE_NOTE =
 
 /** What the names the check could not find, or could not read, add to the popover. */
 function identifierNote(draft: AgentPlanStatementView): GuardNote | null {
-  if (draft.identifiers.kind === "not-applicable") return NAMES_UNREAD_NOTE;
+  if (draft.identifiers.kind === "not-applicable") {
+    return draft.requestCheck === undefined ? NAMES_UNREAD_NOTE : REQUEST_NAMES_UNREAD_NOTE;
+  }
   if (draft.identifiers.kind === "no-inventory") return NO_INVENTORY_NOTE;
   return draft.identifiers.unknownTables.length > 0 ? UNKNOWN_NAMES_NOTE : null;
 }
@@ -336,19 +380,18 @@ function GuardLine({ draft }: { readonly draft: AgentPlanStatementView }) {
   // sentence goes in the popover. The objection's visible line IS its full sentence,
   // and repeating it below itself would say the same thing twice.
   if (reading === "unexamined") notes.push(GUARD_UNREAD_NOTE);
+  // A draft the engine's request check read (#3379): which check it was, then what its verdict does and does not say.
+  if (draft.requestCheck !== undefined) {
+    notes.push(draft.requestCheck.rules === "editor" ? REQUEST_EDITOR_NOTE : REQUEST_AGENT_NOTE);
+    notes.push(draft.requestCheck.verdict === "refused" ? REQUEST_REFUSED_NOTE : REQUEST_ACCEPTED_NOTE);
+  }
   if (identifier !== null) notes.push(identifier);
   notes.push(EXECUTION_CAVEAT);
+  const marked = guardReadingMarked(reading);
 
   return (
-    <p
-      className={cn(
-        "mt-1 flex items-start gap-1 text-[0.625rem]",
-        reading === "checked" ? "text-fg-muted" : "text-warning-bright",
-      )}
-    >
-      {reading !== "checked" && (
-        <TriangleAlert strokeWidth={1.5} className="mt-px w-3 h-3 shrink-0" aria-hidden="true" />
-      )}
+    <p className={cn("mt-1 flex items-start gap-1 text-[0.625rem]", marked ? "text-warning-bright" : "text-fg-muted")}>
+      {marked && <TriangleAlert strokeWidth={1.5} className="mt-px w-3 h-3 shrink-0" aria-hidden="true" />}
       {/* The testid is on the SENTENCE and not on the paragraph: the popover's own text
           is a node inside it, and a reader asserting this line must not be handed the
           line plus everything folded behind it. */}
@@ -356,7 +399,13 @@ function GuardLine({ draft }: { readonly draft: AgentPlanStatementView }) {
         {reading === "objected" ? guardObjectionNote(draft.guardViolation) : guardSummaryLine(draft)}
       </span>
       <InfoNote
-        title={reading === "unexamined" ? "Why nothing examined this draft" : "What the statement guard checked"}
+        title={
+          draft.requestCheck !== undefined
+            ? "What read this draft"
+            : reading === "unexamined"
+              ? "Why nothing examined this draft"
+              : "What the statement guard checked"
+        }
         testId="agent-answer-guard-note"
       >
         {notes.map((note) => (
@@ -550,10 +599,20 @@ function FailureNote({
         <TriangleAlert strokeWidth={1.5} className="w-3 h-3 shrink-0" aria-hidden="true" />
         Run failed
       </p>
-      {/* The same map the timeline entry reads, so the two cannot disagree. */}
+      {/* The same reader the timeline entry reads through, so the two cannot disagree. */}
       <p data-testid="agent-answer-failure" className="mt-1 text-[0.625rem] text-fg-tertiary">
         {describeRunFailure(timeline) ?? UNCLASSIFIED_FAILURE_NOTE}
       </p>
+      {/*
+        A provider package's own sentence for the profile refusal, quoted under Studio's label: the line above is
+        then the reason's heading, and the repair is the package's, in its words. Absent on every other ending.
+      */}
+      {timeline.packageRefusal !== null && (
+        <div data-testid="agent-answer-failure-package" className="mt-1">
+          <p className="text-[0.625rem] text-fg-tertiary">{PACKAGE_REFUSAL_LABEL}</p>
+          <QuotedBlock text={timeline.packageRefusal} testId="agent-answer-failure-package-copy" className="mt-0.5" />
+        </div>
+      )}
       {onRetry !== undefined && (
         <button
           type="button"
@@ -592,6 +651,8 @@ function PlanAnswer({
         guard never made, so an unexamined draft is neither `"true"` nor `"false"`.
       */
       data-read-only={!draft.guardApplicable ? "unexamined" : draft.readOnly ? "true" : "false"}
+      // What the engine's request check said of a draft the guard cannot read (#3379), absent where none read it.
+      data-request-check={draft.requestCheck?.verdict}
       className="mt-1.5"
     >
       <StatementBlock sql={draft.sql} language={language} />
@@ -610,7 +671,9 @@ function PlanAnswer({
             onClick={() => onApplyStatement(draft.sql)}
             className={cn(
               "flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.625rem] transition-colors hover:bg-fill",
-              draft.readOnly ? "bg-brand-tint/15 text-brand-bright" : "bg-warning-tint/15 text-warning-bright",
+              guardReadingMarked(guardReading(draft))
+                ? "bg-warning-tint/15 text-warning-bright"
+                : "bg-brand-tint/15 text-brand-bright",
             )}
           >
             <PencilLine strokeWidth={1.5} className="w-3 h-3" />
@@ -650,6 +713,16 @@ function PlanAnswer({
         </details>
       )}
       <GuardLine draft={draft} />
+      {/*
+        The request check's own sentence (#3379): content from the engine's provider package,
+        scrubbed of the connection's secrets when it was recorded, shown verbatim and never folded
+        away or spliced into a sentence of Studio's.
+      */}
+      {draft.requestCheck?.verdict === "refused" && (
+        <div data-testid="agent-answer-request-refusal" className="mt-1">
+          <QuotedBlock text={draft.requestCheck.sentence} testId="agent-answer-request-refusal-copy" />
+        </div>
+      )}
     </div>
   );
 }

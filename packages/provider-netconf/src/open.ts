@@ -8,6 +8,7 @@
  */
 import type { SocketEgress } from "@libredb/provider-sdk/calls";
 import type { NetconfConnection } from "./connection-options";
+import type { OpenedReader } from "./device-link";
 import { dialNetconf, type SocketPort, type SshPort } from "./dial";
 import { asPackageError } from "./failures";
 import { DeviceReaderImpl } from "./reader";
@@ -31,6 +32,11 @@ import type { CallTime } from "./time";
 export const NETCONF_SESSION_LIMITS: SessionLimits = Object.freeze({
   helloMs: 15_000,
   requestMs: 120_000,
+  // This side's close waits this long, at most, for the device to close the channel once it answered the
+  // close-session. RFC 6242 section 5 obliges a device to close it, and the fixture's server (libnetconf2 4.4.10)
+  // polls 100 ms for this side's EOF before it does. Unmeasured against a device across a management network, like
+  // the caps beside it; a device that never closes its channel adds this much to every close of a session.
+  closeMs: 1_000,
   maxMessageBytes: 16 * 1024 * 1024,
   maxBufferBytes: 32 * 1024 * 1024,
 });
@@ -83,10 +89,11 @@ export async function openNetconfSession(
 
 /**
  * The console's reader: one session, and the YANG library read on it once (`DeviceReaderImpl.open`), under the call's
- * time, every failure converted by `failures.ts` with the device named. From the moment the session exists a failure
- * closes it before it is raised, rather than leave the device holding a channel open until its own idle timer runs:
- * the device's session table is a shared resource, and a provider that leaks one entry per failed open is the provider
- * that exhausts it.
+ * time, every failure converted by `failures.ts` with the device named, answered with whether that session has ended,
+ * which is what tells the handle's link to open the next one (`device-link.ts`). From the moment the session exists a
+ * failure closes it before it is raised, rather than leave the device holding a channel open until its own idle timer
+ * runs: the device's session table is a shared resource, and a provider that leaks one entry per failed open is the
+ * provider that exhausts it.
  */
 export async function openNetconfReader(
   connection: NetconfConnection,
@@ -94,10 +101,11 @@ export async function openNetconfReader(
   ports: OpenPorts,
   xml: XmlReaderPort,
   limits: SessionLimits = NETCONF_SESSION_LIMITS,
-): Promise<DeviceReaderImpl> {
+): Promise<OpenedReader> {
   const { session, hello } = await openNetconfSession(connection, call, ports, limits);
   try {
-    return await DeviceReaderImpl.open(session, xml, hello, call.time);
+    const reader = await DeviceReaderImpl.open(session, xml, hello, call.time);
+    return { reader, ended: () => session.hasEnded };
   } catch (failure) {
     await session.close(call.time).catch(() => {});
     throw asPackageError(failure, connection.device);

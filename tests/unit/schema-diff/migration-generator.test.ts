@@ -840,6 +840,79 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
 // Qualified names and objects that are not tables (SF-047, backlog D150)
 // ============================================================================
 
+describe("generateMigrationSQL: a column is written with its declared type", () => {
+  // PostgreSQL's object detail answers the base name as `type` and the declaration as `declaredType`. A table re-created
+  // from the base name alone lost every length and precision: `character varying(50)` became `character varying` and
+  // `numeric(12,2)` became `numeric`.
+  const column = (name: string, type: string, declaredType?: string, nullable = true) => ({
+    name,
+    type,
+    ...(declaredType === undefined ? {} : { declaredType }),
+    nullable,
+    isPrimary: false,
+  });
+  const customers = (columns: ReturnType<typeof column>[]): StoredObject =>
+    ({
+      name: "customers",
+      path: ["app", "customers"],
+      kind: "table",
+      columns,
+      indexes: [],
+      foreignKeys: [],
+    }) as StoredObject;
+
+  test("a new table's columns keep their length, precision and scale", () => {
+    const target = [
+      customers([
+        column("name", "character varying", "character varying(50)", false),
+        column("balance", "numeric", "numeric(12,2)"),
+        column("seen", "timestamp without time zone", "timestamp(3) without time zone"),
+        column("note", "text", "text"),
+        column("tags", "text[]"),
+      ]),
+    ];
+
+    const sql = generateMigrationSQL(diffSchemas([], target), "postgres");
+
+    expect(sql).toContain(
+      [
+        'CREATE TABLE "customers" (',
+        '  "name" character varying(50) NOT NULL,',
+        '  "balance" numeric(12,2),',
+        '  "seen" timestamp(3) without time zone,',
+        '  "note" text,',
+        '  "tags" text[]',
+        ");",
+      ].join("\n"),
+    );
+  });
+
+  test("an added column and a changed modifier are written with the declaration", () => {
+    const source = [customers([column("name", "character varying", "character varying(30)")])];
+    const target = [
+      customers([
+        column("name", "character varying", "character varying(50)"),
+        column("balance", "numeric", "numeric(12,2)"),
+      ]),
+    ];
+
+    const sql = generateMigrationSQL(diffSchemas(source, target), "postgres");
+
+    expect(sql).toContain('ALTER TABLE "app"."customers" ADD COLUMN "balance" numeric(12,2);');
+    expect(sql).toContain('ALTER TABLE "app"."customers" ALTER COLUMN "name" TYPE character varying(50);');
+  });
+
+  test("a snapshot without declarations writes no type statement for a column whose base name did not change", () => {
+    const source = [customers([column("name", "character varying")])];
+    const target = [customers([column("name", "character varying", "character varying(50)", false)])];
+
+    const sql = generateMigrationSQL(diffSchemas(source, target), "postgres");
+
+    expect(sql).toContain('ALTER TABLE "app"."customers" ALTER COLUMN "name" SET NOT NULL;');
+    expect(sql).not.toContain("TYPE");
+  });
+});
+
 describe("generateMigrationSQL: qualified names and non-table objects", () => {
   const col = (name: string, type: string, nullable = true) => ({ name, type, nullable, isPrimary: false });
   const object = (

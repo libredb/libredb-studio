@@ -2,7 +2,8 @@
  * Rows out of a reply (issue #1724, requirement Y-S1).
  *
  * One row per entry of the selected list, key leaves first, leaves as cells, leaf-lists as array
- * cells, nested containers and lists as JSON cells, and every value as text.
+ * cells, nested containers and lists as JSON cells, and every value as text. A selected leaf or
+ * leaf-list is one row per value instead, under one column named after it.
  *
  * Text is not a style choice. MEASURED 2026-10-13 on Netopeer2: a `uint64` arrives as
  * 18446744073709551615 and an `int64` as -9223372036854775808, and the npm client
@@ -55,6 +56,23 @@ function isLeaf(element: XmlElement): boolean {
   return element.children.length === 0;
 }
 
+/** `value` cut to the cell bound. */
+function bounded(value: string, limits: RowLimits): string {
+  return value.length > limits.maxCellChars ? value.slice(0, limits.maxCellChars) : value;
+}
+
+/** The entries the row bound lets through, and the warning that says so when it cut them. */
+function underRowBound(
+  entries: readonly XmlElement[],
+  limits: RowLimits,
+): { taken: readonly XmlElement[]; warning?: string } {
+  if (entries.length <= limits.maxRows) return { taken: entries };
+  return {
+    taken: entries.slice(0, limits.maxRows),
+    warning: `This list holds more than ${limits.maxRows} entries, so the first ${limits.maxRows} are shown.`,
+  };
+}
+
 /**
  * Builds one cell.
  *
@@ -72,7 +90,7 @@ function cellFor(entry: XmlElement, name: string, limits: RowLimits): string {
       : isLeaf(matches[0] as XmlElement)
         ? ((matches[0] as XmlElement).text ?? "")
         : JSON.stringify(asJson(matches[0] as XmlElement));
-  return value.length > limits.maxCellChars ? value.slice(0, limits.maxCellChars) : value;
+  return bounded(value, limits);
 }
 
 function asJson(element: XmlElement): unknown {
@@ -102,9 +120,7 @@ export function buildRows(
   keyNames: readonly string[],
   limits: RowLimits = ROW_LIMITS,
 ): RowSet {
-  const entries = entriesOf(parent, listName);
-  const cut = entries.length > limits.maxRows;
-  const taken = cut ? entries.slice(0, limits.maxRows) : entries;
+  const { taken, warning } = underRowBound(entriesOf(parent, listName), limits);
 
   const seen = new Set<string>(keyNames);
   const columns: string[] = [...keyNames];
@@ -122,8 +138,27 @@ export function buildRows(
     return row;
   });
 
-  const warning = cut
-    ? `This list holds more than ${limits.maxRows} entries, so the first ${limits.maxRows} are shown.`
-    : undefined;
   return warning === undefined ? { columns, rows } : { columns, rows, warning };
+}
+
+/**
+ * Whether the node `name` below `parent` is a leaf or a leaf-list: `parent` holds at least one element of that name,
+ * and none of them holds an element. It is the rule the Keys panel and `cellFor` already read a leaf by. Zero elements
+ * is not a value, so a node the reply does not hold is read as before; and entries of one name where some hold
+ * elements stay a list, so a list entry is never read as a value because a sibling entry is empty.
+ */
+export function holdsValues(parent: XmlElement, name: string): boolean {
+  const entries = entriesOf(parent, name);
+  return entries.length > 0 && entries.every(isLeaf);
+}
+
+/**
+ * The rows of a leaf or a leaf-list: one row per element, in the device's order, under one column named `name`, each
+ * cell the element's text as sent, the empty text for an element that holds none. The row and cell bounds apply as
+ * they do to a list's rows.
+ */
+export function buildValueRows(parent: XmlElement, name: string, limits: RowLimits = ROW_LIMITS): RowSet {
+  const { taken, warning } = underRowBound(entriesOf(parent, name), limits);
+  const rows = taken.map((element) => ({ [name]: bounded(element.text ?? "", limits) }));
+  return warning === undefined ? { columns: [name], rows } : { columns: [name], rows, warning };
 }

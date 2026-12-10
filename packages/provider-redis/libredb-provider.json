@@ -36,11 +36,100 @@
       "location": "external",
       "connection": {
         "fields": [
+          "topology",
           "host",
           "port",
+          "masterName",
+          "sentinelNodes",
+          "sentinelUser",
+          "sentinelPassword",
           "user",
           "password",
           "database"
+        ],
+        "declaredFields": [
+          {
+            "name": "topology",
+            "class": "public",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "select",
+                "offerNone": false
+              },
+              "save": "always",
+              "icon": "server"
+            }
+          },
+          {
+            "name": "masterName",
+            "class": "identity",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": true,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "verbatim",
+                "monospace": true
+              },
+              "save": "trimmed",
+              "icon": "database"
+            }
+          },
+          {
+            "name": "sentinelNodes",
+            "class": "identity",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": true,
+            "agentIdentity": true,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unchecked",
+                "monospace": true
+              },
+              "save": "trimmed",
+              "icon": "server"
+            }
+          },
+          {
+            "name": "sentinelUser",
+            "class": "identity",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unfilled"
+              },
+              "save": "nonEmpty",
+              "advanced": true
+            }
+          },
+          {
+            "name": "sentinelPassword",
+            "class": "secret",
+            "cacheKey": true,
+            "resolvable": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "text",
+                "typing": "unfilled"
+              },
+              "save": "nonEmpty",
+              "icon": "shield"
+            }
+          }
         ],
         "defaults": {
           "port": 6379
@@ -86,7 +175,152 @@
         "opensLocalFile": false,
         "agentCredential": {
           "supersededBy": []
-        }
+        },
+        "dialog": {
+          "labels": [
+            {
+              "field": "topology",
+              "text": "Deployment"
+            },
+            {
+              "field": "masterName",
+              "text": "Master name"
+            },
+            {
+              "field": "sentinelNodes",
+              "text": "Sentinel nodes"
+            },
+            {
+              "field": "sentinelUser",
+              "text": "Sentinel user"
+            },
+            {
+              "field": "sentinelPassword",
+              "text": "Sentinel password"
+            }
+          ],
+          "hints": [
+            {
+              "field": "topology",
+              "text": "Standalone dials one server at Host and Port. Sentinel asks the sentinels where the master of a group is on every connect, so a failover is followed; Host and Port are then not used."
+            },
+            {
+              "field": "masterName",
+              "text": "The master group the sentinels monitor, as in their sentinel monitor line, for example mymaster."
+            },
+            {
+              "field": "sentinelNodes",
+              "text": "Every sentinel as host:port, separated by single commas without spaces, at most 16. Studio dials only these sentinels, and then the master address they report, which must be reachable from Studio's server: a pod IP outside its cluster is not."
+            },
+            {
+              "field": "sentinelUser",
+              "text": "The ACL user the sentinels sign in, if they use one; empty signs in as default."
+            },
+            {
+              "field": "sentinelPassword",
+              "text": "The sentinels' own password. Empty sends no password to the sentinels; the Password below is sent only to the master."
+            }
+          ],
+          "placeholders": [
+            {
+              "field": "masterName",
+              "text": "mymaster"
+            },
+            {
+              "field": "sentinelNodes",
+              "text": "sentinel-0:26379,sentinel-1:26379"
+            }
+          ],
+          "options": [
+            {
+              "field": "topology",
+              "choices": [
+                {
+                  "value": "standalone",
+                  "label": "Standalone"
+                },
+                {
+                  "value": "sentinel",
+                  "label": "Sentinel"
+                }
+              ]
+            }
+          ],
+          "shownWhen": [
+            {
+              "field": "host",
+              "when": {
+                "field": "topology",
+                "equals": "standalone"
+              }
+            },
+            {
+              "field": "port",
+              "when": {
+                "field": "topology",
+                "equals": "standalone"
+              }
+            },
+            {
+              "field": "masterName",
+              "when": {
+                "field": "topology",
+                "equals": "sentinel"
+              }
+            },
+            {
+              "field": "sentinelNodes",
+              "when": {
+                "field": "topology",
+                "equals": "sentinel"
+              }
+            },
+            {
+              "field": "sentinelUser",
+              "when": {
+                "field": "topology",
+                "equals": "sentinel"
+              }
+            },
+            {
+              "field": "sentinelPassword",
+              "when": {
+                "field": "topology",
+                "equals": "sentinel"
+              }
+            }
+          ],
+          "absentValues": [
+            {
+              "field": "topology",
+              "value": "standalone"
+            }
+          ]
+        },
+        "fieldRules": [
+          {
+            "field": "masterName",
+            "required": "Enter the master group name the sentinels monitor, for example mymaster. Nothing was sent.",
+            "format": {
+              "pattern": {
+                "source": "^\\S{1,256}$",
+                "flags": ""
+              },
+              "sentence": "Master name is one word of at most 256 characters, with no spaces. Nothing was sent."
+            }
+          },
+          {
+            "field": "sentinelNodes",
+            "required": "Enter the sentinels as host:port, for example sentinel-0:26379,sentinel-1:26379. Nothing was sent.",
+            "format": {
+              "pattern": {
+                "source": "^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]{2,45}\\]):[0-9]{1,5}(?:,(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]{2,45}\\]):[0-9]{1,5}){0,15}$",
+                "flags": ""
+              },
+              "sentence": "Sentinel nodes must be written as host:port entries separated by single commas without spaces, at most 16, for example sentinel-0:26379,sentinel-1:26379 or [::1]:26379. Nothing was sent."
+            }
+          }
+        ]
       },
       "facets": {
         "monitoring": {
@@ -880,13 +1114,32 @@
           },
           "readsSqlText": false,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "258f79cfe1192c44bba0cb19f2e2d5601be4fb25981d01ee24b6d1a99715ac70"
+          "languageSha256": "258f79cfe1192c44bba0cb19f2e2d5601be4fb25981d01ee24b6d1a99715ac70",
+          "connectionFieldClasses": [
+            {
+              "field": "topology",
+              "class": "public"
+            },
+            {
+              "field": "masterName",
+              "class": "identity"
+            },
+            {
+              "field": "sentinelNodes",
+              "class": "identity"
+            },
+            {
+              "field": "sentinelUser",
+              "class": "identity"
+            }
+          ]
         },
         "reasons": {
           "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (src/agent-read.ts, src/read-only-proof.ts, src/metadata-read.ts).",
           "redaction": "The package's redaction reader (src/redaction.ts) keeps the one command `readRedisCommandText()` (src/command-text.ts) reads: its name, and a ? per argument.",
           "readsSqlText": "A Redis command line is read by the provider's own command reader, and it never reaches the SQL readers on the query path (#297).",
-          "languageSha256": "Redis: the package's closed table of metadata reads (src/agent-statement.ts), DBSIZE and, for one key a command names, TYPE, EXISTS, TTL, PTTL, STRLEN, LLEN, HLEN, SCARD, ZCARD, XLEN, OBJECT ENCODING and MEMORY USAGE, which agent mode's request reader (src/language.ts) and the provider both read before anything is sent; before every agent command, on that command's own connection, the server must refuse the connection's ACL user the write, admin, dangerous, scripting and pubsub probes (src/read-only-proof.ts), and every answer is projected to counts, types and sizes (src/metadata-read.ts). The confirmation reader (src/confirmation.ts) is the legacy row's, read by the console's own command reader, and does not decide alone."
+          "languageSha256": "Redis: the package's closed table of metadata reads (src/agent-statement.ts), DBSIZE and, for one key a command names, TYPE, EXISTS, TTL, PTTL, STRLEN, LLEN, HLEN, SCARD, ZCARD, XLEN, OBJECT ENCODING and MEMORY USAGE, which agent mode's request reader (src/language.ts) and the provider both read before anything is sent; before every agent command, on that command's own connection, the server must refuse the connection's ACL user the write, admin, dangerous, scripting and pubsub probes (src/read-only-proof.ts), and every answer is projected to counts, types and sizes (src/metadata-read.ts). The confirmation reader (src/confirmation.ts) is the legacy row's, read by the console's own command reader, and does not decide alone.",
+          "connectionFieldClasses": "The Sentinel topology, master group, node list and ACL user choose which master is reached and as whom the sentinels are asked, never a credential: the topology grants nothing, and the other three are identity as host and user are, so a change of any of them re-binds the record's sealed values."
         }
       },
       "presentation": {

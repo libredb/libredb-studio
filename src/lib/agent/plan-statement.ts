@@ -15,7 +15,9 @@
  * markdown is a decision about TEXT and lives in `plan-draft.ts`; deciding whether that
  * block names tables this database has is a decision about a DATABASE and lives here.
  * Keeping them apart is what lets the verdict (work item 6) ask "did this run produce a
- * statement or an explicit refusal" without an inventory in its hands.
+ * statement or an explicit refusal" without an inventory in its hands. A draft in a language
+ * this half cannot read is handed to the engine's own request check where the engine states
+ * one (#3379); which check that is lives in `plan-draft-request-check.ts`, not here.
  *
  * They became two files rather than two functions when the rail had to reach the reader
  * (#396). This half imports the shared statement guard, which imports zod v4, which
@@ -309,6 +311,33 @@ export type PlanStatementIdentifiers =
   | { readonly kind: "no-inventory" }
   | { readonly kind: "not-applicable" };
 
+/**
+ * Which request check read a plan draft (#3379): the check this engine's editor runs before it sends a statement
+ * (`editor`), or the request rules its provider package states for agent mode (`agent`). Which one reads a draft is
+ * `planDraftRequestReader`'s decision (`./plan-draft-request-check.ts`).
+ */
+export type PlanDraftRequestRules = "editor" | "agent";
+
+/**
+ * What the engine's request check said of a plan draft: refused, in the check's own sentence, or not refused.
+ *
+ * Not refused is all `accepted` establishes. It says nothing of what the draft does, that it only reads, or that the
+ * engine will answer it: the check reads how a request is written, before it is sent.
+ */
+export type PlanDraftRequestCheck =
+  | { readonly rules: PlanDraftRequestRules; readonly verdict: "accepted" }
+  | {
+      readonly rules: PlanDraftRequestRules;
+      readonly verdict: "refused";
+      /** The check's own sentence, scrubbed of the connection's secrets before it is recorded. */
+      readonly sentence: string;
+      /** The declared refusal's code, where the rules are the agent's; the editor's reader states none. */
+      readonly code?: string;
+    };
+
+/** Reads one plan draft, as written, with the engine's request check. */
+export type PlanDraftRequestReader = (text: string) => PlanDraftRequestCheck;
+
 export interface PlanStatementValidation {
   /**
    * Whether the shared agent statement guard had no objection to this text.
@@ -346,6 +375,12 @@ export interface PlanStatementValidation {
   /** The guard's own reason, present exactly when `readOnly` is false AND the guard applied. */
   readonly guardViolation?: AgentStatementViolation;
   readonly identifiers: PlanStatementIdentifiers;
+  /**
+   * What the engine's request check said of a draft the guard cannot read (#3379), present exactly when the run handed
+   * a request reader and the guard did not apply. Absent means no request check read the draft: a SQL draft, an engine
+   * that states no check, or a ledger written before #3379. No reader may default it to anything else.
+   */
+  readonly requestCheck?: PlanDraftRequestCheck;
 }
 
 /** The last dot-separated part of a name, lower-cased. */
@@ -402,23 +437,40 @@ function unknownTables(sql: string, inventory: AgentInventory): readonly string[
  * this module a second language: what an unexamined draft costs is one honest sentence
  * on three surfaces, and what a half-taught reader costs is a wrong verdict on the one
  * statement a user is most likely to run.
+ *
+ * `requestReader` is the engine's own request check, where it states one (#3379). This
+ * module still reads no second language: on the two paths where the guard does not apply
+ * it hands the draft, as written, to the check the engine's provider package states, once,
+ * and records its answer as `requestCheck`. A SQL draft is never handed to it, and with no
+ * reader the validation is what it was.
  */
 export function validatePlanStatement(
   sql: string,
   inventory: AgentInventory | null,
   language: ProviderCapabilities["queryLanguage"],
   draftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers,
+  requestReader?: PlanDraftRequestReader,
 ): PlanStatementValidation {
   if (draftIdentifiers !== undefined) {
     // The run's statement language reads its own drafts' names (`planDraftIdentifiers` in `languages/pack.ts`).
     // The guard still reads only SQL, so it stays unapplied.
-    return { readOnly: false, guardApplicable: false, identifiers: draftIdentifiers(sql, inventory) };
+    return {
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: draftIdentifiers(sql, inventory),
+      ...(requestReader === undefined ? {} : { requestCheck: requestReader(sql) }),
+    };
   }
   if (language !== "sql") {
     // No `guardViolation`: there was no objection, only a reader that does not speak
     // this language, and recording one of the guard's own reason codes here would
     // attribute a finding to a check that never ran.
-    return { readOnly: false, guardApplicable: false, identifiers: { kind: "not-applicable" } };
+    return {
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "not-applicable" },
+      ...(requestReader === undefined ? {} : { requestCheck: requestReader(sql) }),
+    };
   }
   const violation = inspectAgentStatement(sql);
   return {

@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { openRedisClient, redisDriverOptions } from "../../src/client";
+import { connectFailure, openRedisClient, redisDriverOptions, redisError } from "../../src/client";
 import { buildRedisConnectionOptions, type RedisConnectionOptions } from "../../src/connection-options";
 import {
   AuthenticationError,
@@ -65,6 +65,118 @@ describe("the options every connection is handed", () => {
   test("the password travels only when the connection sets one", () => {
     expect("password" in redisDriverOptions(buildRedisConnectionOptions(redisInput()), 0)).toBe(false);
     expect("password" in redisDriverOptions(buildRedisConnectionOptions(redisInput({ password: "" })), 0)).toBe(false);
+  });
+});
+
+/** A Sentinel connection's options with `overrides`: the master group `mymaster` asked of two sentinels. */
+function sentinelOptions(overrides: RedisOverrides = {}): RedisConnectionOptions {
+  return buildRedisConnectionOptions(
+    redisInput({
+      host: undefined,
+      port: undefined,
+      topology: "sentinel",
+      masterName: "mymaster",
+      sentinelNodes: "sentinel-0:26379,[fd00::7]:26380",
+      ...overrides,
+    }),
+  );
+}
+
+describe("the options a Sentinel connection is handed (#2314)", () => {
+  test("the driver asks the listed sentinels for the master, never adds a sentinel they report, and dials no host of its own", () => {
+    const handed = redisDriverOptions(sentinelOptions(), 0) as Record<string, unknown>;
+    expect(handed).toMatchObject({
+      sentinels: [
+        { host: "sentinel-0", port: 26379 },
+        { host: "fd00::7", port: 26380 },
+      ],
+      name: "mymaster",
+      role: "master",
+      // ioredis's default adds every sentinel a sentinel reports, so the sentinels' password would reach a host the
+      // connection never listed.
+      updateSentinels: false,
+      db: 0,
+      lazyConnect: true,
+    });
+    expect("host" in handed).toBe(false);
+    expect("port" in handed).toBe(false);
+    // One pass over the list: every sentinel down is the connect's failure, never a retry for ever.
+    expect((handed.sentinelRetryStrategy as (attempt: number) => unknown)(1)).toBeNull();
+  });
+
+  test("each listed sentinel's dial and answer and the master's dial share the connect's wait, so a dead sentinel never holds the next", () => {
+    // Two sentinels and the master: five shares of the 10 s wait, one for each sentinel's dial, one for each
+    // sentinel's answer and one for the master's dial, so a whole pass over the list ends within the wait.
+    const handed = redisDriverOptions({ ...sentinelOptions(), connectTimeoutMs: 10_000 }, 0) as Record<string, unknown>;
+    expect(handed).toMatchObject({ connectTimeout: 2000, sentinelCommandTimeout: 2000 });
+    const sixteen = Array.from({ length: 16 }, (_, index) => `sentinel-${index}:26379`).join(",");
+    const crowded = redisDriverOptions(
+      { ...sentinelOptions({ sentinelNodes: sixteen }), connectTimeoutMs: 1000 },
+      0,
+    ) as Record<string, unknown>;
+    expect(crowded).toMatchObject({ connectTimeout: 30, sentinelCommandTimeout: 30 });
+    // A wait shorter than the shares still gives every dial a millisecond, never a zero ioredis reads as no timeout.
+    const tight = redisDriverOptions({ ...sentinelOptions(), connectTimeoutMs: 3 }, 0) as Record<string, unknown>;
+    expect(tight).toMatchObject({ connectTimeout: 1, sentinelCommandTimeout: 1 });
+  });
+
+  test("a standalone connection's dial keeps the whole wait and sets no sentinel timeout", () => {
+    const handed = redisDriverOptions({ ...buildRedisConnectionOptions(redisInput()), connectTimeoutMs: 10_000 }, 0);
+    expect(handed.connectTimeout).toBe(10_000);
+    expect("sentinelCommandTimeout" in handed).toBe(false);
+  });
+
+  test("the sentinels' credentials are their own: none is sent where none is set, and the master's never", () => {
+    const password = randomUUID();
+    const sentinelPassword = randomUUID();
+    const user = "app";
+    const sentinelUser = "watcher";
+    const own = redisDriverOptions(sentinelOptions({ user, password, sentinelUser, sentinelPassword }), 0) as Record<
+      string,
+      unknown
+    >;
+    expect(own).toMatchObject({ username: user, password, sentinelUsername: sentinelUser, sentinelPassword });
+    const none = redisDriverOptions(sentinelOptions({ user, password }), 0) as Record<string, unknown>;
+    expect("sentinelUsername" in none).toBe(false);
+    expect("sentinelPassword" in none).toBe(false);
+    expect(none.password).toBe(password);
+  });
+
+  test("the one TLS panel covers both hops, the sentinels and the master, and with TLS off neither", () => {
+    const handed = redisDriverOptions(sentinelOptions({ ssl: { mode: "verify-full" } }), 0) as Record<string, unknown>;
+    expect(handed).toMatchObject({
+      tls: { rejectUnauthorized: true },
+      sentinelTLS: { rejectUnauthorized: true },
+      // ioredis dials the master in plaintext without it, whatever `tls` says.
+      enableTLSForSentinelMode: true,
+    });
+    for (const off of [sentinelOptions(), sentinelOptions({ ssl: { mode: "disable" } })]) {
+      const plain = redisDriverOptions(off, 0) as Record<string, unknown>;
+      for (const option of ["tls", "sentinelTLS", "enableTLSForSentinelMode"]) expect(option in plain).toBe(false);
+    }
+  });
+
+  test("a one-command Sentinel connection keeps its one connection and its one pass over the sentinels", () => {
+    const handed = redisDriverOptions(sentinelOptions(), 0, 2_500) as Record<string, unknown>;
+    expect(handed).toMatchObject({ commandTimeout: 2_500, maxRetriesPerRequest: 0, enableOfflineQueue: false });
+    expect((handed.retryStrategy as () => unknown)()).toBeNull();
+    expect((handed.sentinelRetryStrategy as (attempt: number) => unknown)(1)).toBeNull();
+  });
+
+  test("a failed Sentinel connect names the master group asked for, and carries only the driver's message", () => {
+    const error = connectFailure(
+      new Error(
+        "All sentinels are unreachable and retry is disabled. Last error: connect ECONNREFUSED 127.0.0.1:26379",
+      ),
+      sentinelOptions().address,
+    );
+    expect(error).toBeInstanceOf(ConnectionError);
+    expect(error.message).toBe(
+      'Failed to connect to the Redis master "mymaster" through its sentinels: All sentinels are unreachable and retry is disabled. Last error: connect ECONNREFUSED 127.0.0.1:26379',
+    );
+    expect(connectFailure(new Error("connect ECONNREFUSED"), optionsOf().address).message).toBe(
+      "Failed to connect to Redis: connect ECONNREFUSED",
+    );
   });
 });
 
@@ -407,5 +519,29 @@ describe("the waits are each call's own", () => {
     expect(refused).toBeInstanceOf(AuthenticationError);
     expect(server.clients.every((client) => client.disconnected)).toBe(true);
     expect(server.calls.filter((call) => call.command !== "READONLY")).toEqual([]);
+  });
+});
+
+describe("a Sentinel session's lost master (#2314)", () => {
+  // Measured live on redis 8.10.2 (one master, one replica, three Sentinels): with the master stopped and the
+  // Sentinels up, the session's call failed with ioredis's bare "All sentinels are unreachable and retry is disabled."
+  test("a reconnect that found no master is worded by the master group, the driver's reason kept as its last error", async () => {
+    const session = await openRedisSession(server.driver, sentinelOptions(), false, testCall());
+    const lost = redisError(session.hold, new Error("All sentinels are unreachable and retry is disabled."));
+    expect(lost).toBeInstanceOf(QueryError);
+    expect(lost.message).toBe(
+      'Redis error: the connection to the Redis master "mymaster" was lost and its sentinels named no reachable master. Last error: All sentinels are unreachable and retry is disabled.',
+    );
+    // Any other failure on the same session keeps the editor's own wording.
+    expect(redisError(session.hold, new Error("Connection is closed.")).message).toBe(
+      "Redis error: Connection is closed.",
+    );
+  });
+
+  test("a standalone session's failure keeps its words, whatever the driver says", async () => {
+    const session = await openSession();
+    expect(redisError(session.hold, new Error("All sentinels are unreachable and retry is disabled.")).message).toBe(
+      "Redis error: All sentinels are unreachable and retry is disabled.",
+    );
   });
 });

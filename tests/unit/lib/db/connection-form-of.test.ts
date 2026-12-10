@@ -211,6 +211,34 @@ describe("connectionFormOf", () => {
     );
   });
 
+  test("Host and Port a condition hides leave the address row: the row and its Port box are drawn only while each is shown", () => {
+    const engine = plantedClientCatalog(["acmeform"], [], {
+      acmeform: (planted) => {
+        withDialogFacts(planted);
+        const dialog = planted.connection.dialog as { shownWhen: unknown[] };
+        dialog.shownWhen = [
+          ...dialog.shownWhen,
+          { field: "host", when: { field: "saslMechanism", equals: "secret" } },
+          { field: "port", when: { field: "saslMechanism", equals: "secret" } },
+        ];
+      },
+    }).client.engines.find(({ id }) => id === "acmeform");
+    if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
+    const form = composeServedForm(engine);
+    const hidden = connectionFormLayout(form, { saslMechanism: "keyfile" });
+    expect(hidden.body.some((slot) => slot.kind === "address")).toBe(false);
+    expect(hidden.takesPort).toBe(false);
+    const shown = connectionFormLayout(form, { saslMechanism: "secret" });
+    expect(shown.body.filter((slot) => slot.kind === "address")).toHaveLength(1);
+    expect(shown.takesPort).toBe(true);
+    // The absent value reads as the condition's value, so a new form draws the address row.
+    expect(connectionFormLayout(form, {}).body.some((slot) => slot.kind === "address")).toBe(true);
+    // The control: the same engine with no condition on its address draws it under either mechanism.
+    const unconditioned = composeServedForm(plantedEngine());
+    expect(connectionFormLayout(unconditioned, { saslMechanism: "keyfile" }).body[0]).toEqual({ kind: "address" });
+    expect(connectionFormLayout(unconditioned, { saslMechanism: "keyfile" }).takesPort).toBe(true);
+  });
+
   test("a dialog that leaves its order out draws the fields in the engine's own order", () => {
     // The member left out is the dialog's only spelling of keeping the engine's own order (#3252).
     const drawnUnder = (order: readonly string[] | undefined) => {

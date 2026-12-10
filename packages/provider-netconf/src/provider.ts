@@ -1,5 +1,6 @@
 /**
- * NETCONF's provider implementation: one device, read only, over one SSH session a handle holds.
+ * NETCONF's provider implementation: one device, read only, over the SSH session a handle's link holds, opened again
+ * when the session under it ended (`device-link.ts`).
  *
  * COMPOSITION AND DELEGATION ONLY. The dial, the host key pin and the egress rule live in `dial.ts`, the framing and the
  * message matching in `session.ts`, which request answers which question in `reader.ts`, the console's read request
@@ -12,6 +13,12 @@
  *
  * THE DRIVER IS REACHED LAZILY. The session is opened through one literal `import("./wire")`, the only way the record
  * reaches the dial, ssh2 and the socket, so importing the package's entry loads no driver (the build holds it).
+ *
+ * A HANDLE KEEPS ANSWERING. Studio's host holds a handle until its own idle sweep or a removal, and a device ends a
+ * session on its own idle timeout. So every call that reads the device resolves its reader through the handle's link
+ * first, which opens a new session through the call's own egress service when the one under it ended, and uses that
+ * reader to its end; a call in flight when its session ended fails with that ending and is never sent again. The
+ * tree's containers, health and the overview answer from the facts of the last open and send nothing.
  *
  * Three kinds of answer appear below and the difference is deliberate:
  *   a read this engine performs            the device is asked and rows come back
@@ -58,6 +65,7 @@ import { netconfAgentResult, runNetconfAgentReadWithin } from "./agent-read";
 import { readNetconfAgentStatement } from "./agent-statement";
 import { NETCONF_AGENT_WITHHELD } from "./agent-surface";
 import { type NetconfConnection, readConnection } from "./connection-options";
+import { DeviceLink, type OpenedReader } from "./device-link";
 import { keyScanPage } from "./key-scan";
 import { parseKeyPath, type LevelEntry, type PathNode } from "./keypath";
 import { QueryError, RefusedBeforeSendError, TimeoutError, toThrown } from "./kinds";
@@ -79,9 +87,12 @@ export interface DeviceReader {
   close(time: CallTime): Promise<void>;
 }
 
-/** What one open holds: the device's reader, the connection it was opened with, and whether it is agent-mode. */
+/**
+ * What one open holds: the link to the device's reader, which opens the next session when one ended, the connection
+ * it was opened with, and whether it is agent-mode.
+ */
 export interface NetconfHandle {
-  readonly reader: DeviceReader;
+  readonly link: DeviceLink;
   readonly connection: NetconfConnection;
   /** Opened under a read-only policy: the console, Source and the overview answer their reason. */
   readonly agentMode: boolean;
@@ -91,8 +102,11 @@ export interface NetconfHandle {
 export interface NetconfSeams {
   readonly now: Clock;
   readonly schedule: Schedule;
-  /** The console's reader over one session: through `wire.ts`'s node ports unless a test hands its own. */
-  readonly openReader: (connection: NetconfConnection, call: OpenCall) => Promise<DeviceReader>;
+  /**
+   * The console's reader over one session, and whether that session ended: through `wire.ts`'s node ports unless a
+   * test hands its own. The open, and every reopen of a session that ended.
+   */
+  readonly openReader: (connection: NetconfConnection, call: OpenCall) => Promise<OpenedReader>;
   /** One agent read's own session and client: through `wire.ts`'s node ports unless a test hands its own. */
   readonly openAgent: (connection: NetconfConnection, call: OpenCall) => Promise<NetconfAgentClient>;
 }
@@ -125,7 +139,7 @@ function looksLikeReadRequest(statement: string): boolean {
 }
 
 /** The console's reader through the driver chunk, opened by the one literal dynamic import of `wire.ts`. */
-async function openReaderThroughWire(connection: NetconfConnection, call: OpenCall): Promise<DeviceReader> {
+async function openReaderThroughWire(connection: NetconfConnection, call: OpenCall): Promise<OpenedReader> {
   const wire = await import("./wire");
   return wire.openReader(connection, call);
 }
@@ -139,6 +153,14 @@ async function openAgentThroughWire(connection: NetconfConnection, call: OpenCal
 /** One call's time on the implementation's clock and timer seam. */
 function timeOf(seams: NetconfSeams, ctx: CallContext): CallTime {
   return { deadline: ctx.deadline, signal: ctx.signal, now: seams.now, schedule: seams.schedule };
+}
+
+/**
+ * The reader one call reads through, resolved once at its start: the handle's current one, or a newly opened one
+ * when the session under it ended, opened through this call's egress service and on its time.
+ */
+function readerFor(seams: NetconfSeams, handle: NetconfHandle, ctx: CallContext): Promise<DeviceReader> {
+  return handle.link.reader({ egress: ctx.socketEgress, time: timeOf(seams, ctx) });
 }
 
 /** The datastore and module a container names, or the refusal of a container that names fewer. */
@@ -161,8 +183,14 @@ function requireKind(kind: string): "node" | "key" {
 async function open(seams: NetconfSeams, ctx: OpenContext): Promise<OpenAnswer<NetconfHandle>> {
   try {
     const connection = readConnection(ctx);
-    const reader = await seams.openReader(connection, { egress: ctx.socketEgress, time: timeOf(seams, ctx) });
-    return { handle: { reader, connection, agentMode: ctx.policy.readOnly } };
+    const opened = await seams.openReader(connection, { egress: ctx.socketEgress, time: timeOf(seams, ctx) });
+    return {
+      handle: {
+        link: new DeviceLink(opened, connection, seams.openReader),
+        connection,
+        agentMode: ctx.policy.readOnly,
+      },
+    };
   } catch (error) {
     throw toThrown(error);
   }
@@ -193,7 +221,8 @@ async function execute(
     }
     const read = parseReadRequest(request.statement);
     const started = seams.now();
-    const rows = await handle.reader.rows(read.datastore, read.path, read.limit, timeOf(seams, ctx));
+    const reader = await readerFor(seams, handle, ctx);
+    const rows = await reader.rows(read.datastore, read.path, read.limit, timeOf(seams, ctx));
     return {
       results: [
         rowsSource(
@@ -268,16 +297,18 @@ async function agentRead(
  * refused. Which failures answer here and which rise is decided by scope: a refusal of this one read, or its wait
  * running out, answers for this kind alone, while one that spoils the whole connection rises, or every module would
  * read "unavailable" while the connection itself still looked healthy, and a defect of this package rises as itself
- * rather than being drawn in the tree as the module's count.
+ * rather than being drawn in the tree as the module's count. A reader that cannot be opened again spoils the whole
+ * connection too, so it is resolved before the read and its failure rises.
  */
 async function count(
-  handle: NetconfHandle,
+  reader: () => Promise<DeviceReader>,
   container: readonly string[],
   time: CallTime,
 ): Promise<Record<string, KindCount>> {
   const [datastore, moduleName] = requireModule(container);
+  const device = await reader();
   try {
-    const nodes = await handle.reader.topLevelNodes(datastore, moduleName, time);
+    const nodes = await device.topLevelNodes(datastore, moduleName, time);
     return { node: { count: nodes.length } };
   } catch (failure) {
     const error = asReadError(failure);
@@ -286,10 +317,10 @@ async function count(
   }
 }
 
-async function list(handle: NetconfHandle, container: readonly string[], kind: string, time: CallTime) {
+async function list(reader: () => Promise<DeviceReader>, container: readonly string[], kind: string, time: CallTime) {
   const [datastore, moduleName] = requireModule(container);
   if (requireKind(kind) === "key") throw new QueryError(SENTENCES.keysPanel);
-  const nodes = await handle.reader.topLevelNodes(datastore, moduleName, time);
+  const nodes = await (await reader()).topLevelNodes(datastore, moduleName, time);
   return nodes.map((node) => ({ path: [datastore, moduleName, node.name], name: node.name, kind: "node" }));
 }
 
@@ -309,7 +340,8 @@ async function tree(
   ctx: CallContext,
 ): Promise<TreeAnswer> {
   const time = timeOf(seams, ctx);
-  const { facts } = handle.reader;
+  const reader = (): Promise<DeviceReader> => readerFor(seams, handle, ctx);
+  const { facts } = handle.link;
   switch (request.action) {
     case "containers": {
       const parent = request.parent ?? [];
@@ -324,13 +356,13 @@ async function tree(
       throw new QueryError(SENTENCES.twoLevels);
     }
     case "count":
-      return { counts: await count(handle, request.container, time) };
+      return { counts: await count(reader, request.container, time) };
     case "list":
-      return { objects: await list(handle, request.container, request.kind, time) };
+      return { objects: await list(reader, request.container, request.kind, time) };
     case "describe":
       return { detail: describe(request.path, request.kind) };
     case "describeMany": {
-      const objects = await list(handle, request.container, request.kind, time);
+      const objects = await list(reader, request.container, request.kind, time);
       const taken = request.limit === undefined ? objects : objects.slice(0, request.limit);
       const details = taken.map((object) => describe(object.path, request.kind));
       const batch: ObjectDetailBatch =
@@ -374,7 +406,7 @@ async function source(
     if (datastore === undefined || moduleName === undefined || node === undefined || path.length !== 3) {
       throw new QueryError(SENTENCES.sourceNodePath);
     }
-    const text = await handle.reader.moduleText(moduleName, time);
+    const text = await (await readerFor(seams, handle, ctx)).moduleText(moduleName, time);
     return { path: [...path], kind, parts: [part(`${moduleName}.yang`, text, "plaintext")] };
   }
   if (kind !== "key") throw new QueryError(`This engine publishes no source text for the kind ${kind}.`);
@@ -383,7 +415,7 @@ async function source(
   const [datastore, ...rest] = keyPath.split("/");
   if (datastore === undefined || datastore === "" || rest.length === 0) throw new QueryError(SENTENCES.sourceKeyPath);
   const below = rest.join("/");
-  const text = await handle.reader.sourceXml(datastore, parseKeyPath(below), time);
+  const text = await (await readerFor(seams, handle, ctx)).sourceXml(datastore, parseKeyPath(below), time);
   if (text.trim() === "") {
     const unavailable = `The ${datastore} datastore holds no data at ${below}.`;
     return { path: [...path], kind, parts: [{ id: keyPath, label: keyPath, unavailable, statement: true }] };
@@ -398,7 +430,7 @@ async function source(
  */
 function health(handle: NetconfHandle): HealthInfo {
   return {
-    databaseSize: `${handle.reader.facts.modules.length} modules in the YANG library`,
+    databaseSize: `${handle.link.facts.modules.length} modules in the YANG library`,
     cacheHitRatio: "unknown",
     slowQueries: [],
     activeSessions: [],
@@ -411,7 +443,7 @@ function health(handle: NetconfHandle): HealthInfo {
  * browser walks.
  */
 function overview(handle: NetconfHandle): DatabaseOverview {
-  const { facts } = handle.reader;
+  const { facts } = handle.link;
   return {
     version: facts.nmda ? "NETCONF with NMDA (get-data)" : "NETCONF without NMDA",
     uptime: "unknown",
@@ -452,13 +484,14 @@ export function netconfProviderImpl(seams: Partial<NetconfSeams> = {}): Provider
   };
   return {
     open: (ctx) => open(built, ctx),
-    close: (handle, ctx) => answered(() => handle.reader.close(timeOf(built, ctx))),
+    close: (handle, ctx) => answered(() => handle.link.close(timeOf(built, ctx))),
     health: (handle) => answered(() => health(handle)),
     console: { execute: (handle, request, ctx) => execute(built, handle, request, ctx) },
     objects: {
       tree: (handle, request, ctx) => answered(() => tree(built, handle, request, ctx)),
       source: (handle, request, ctx) => answered(() => source(built, handle, request, ctx)),
-      keyScan: (handle, request, ctx) => answered(() => keyScanPage(handle.reader, request, timeOf(built, ctx))),
+      keyScan: (handle, request, ctx) =>
+        answered(async () => keyScanPage(await readerFor(built, handle, ctx), request, timeOf(built, ctx))),
     },
     monitoring: { panel: (handle, request) => answered(() => panel(handle, request)) },
   };

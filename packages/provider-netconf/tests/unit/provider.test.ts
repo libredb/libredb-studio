@@ -15,6 +15,7 @@ import { buildRpc } from "../../src/requests";
 import { NetconfSessionError } from "../../src/session";
 import { fingerprintOf } from "../../src/hostkey";
 import { expectBe, expectEqual, expectMatch, expectTruthy } from "../helpers/assertions";
+import { openedReader } from "../helpers/opened-reader";
 import { answered, callContext, openContext, refusalOf, rejection } from "../helpers/served";
 
 const facts = {
@@ -55,7 +56,7 @@ const connection = () => ({
 
 /** An open record over `device`, and the surface a legacy test drove, one call each. */
 async function open(device: DeviceReader = reader()) {
-  const provider: ProviderImpl<NetconfHandle> = netconfProviderImpl({ openReader: async () => device });
+  const provider: ProviderImpl<NetconfHandle> = netconfProviderImpl({ openReader: async () => openedReader(device) });
   const { handle } = await provider.open(openContext({ connection: connection() }));
   const tree = provider.objects?.tree;
   const source = provider.objects?.source;

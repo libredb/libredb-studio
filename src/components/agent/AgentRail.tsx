@@ -69,7 +69,15 @@ import { ConsentCard } from "./ConsentCard";
   live here. Same components, same comments, same accessible names — see
   `rail-parts.tsx` for why a second copy was not the answer.
 */
-import { guardReading, guardSummaryLine, HydrationControls, InfoNote, OPEN_STATUSES, QuotedBlock } from "./rail-parts";
+import {
+  guardReading,
+  guardReadingMarked,
+  guardSummaryLine,
+  HydrationControls,
+  InfoNote,
+  OPEN_STATUSES,
+  QuotedBlock,
+} from "./rail-parts";
 import { SafetyStrip } from "./SafetyStrip";
 import {
   type AgentBudgetGauge,
@@ -365,7 +373,7 @@ function refusalActionText(planModeOffered: boolean, streamingDisproved: boolean
     // itself: the SERVER reads the catalog and the engine's estimated statistics before
     // the first turn. What is still true is the sentence the mode is actually sold on,
     // and it is the one the user is given here.
-    return "Plan mode needs no tools, so it may still work with this model: it reasons about your question and drafts a statement for you to run yourself. It runs no statement of yours and writes nothing. Try it, or configure a different model — one that passes the probe — for a run that investigates the database itself.";
+    return "Plan mode needs no tools, so it may still work with this model: it reasons about your question and drafts a statement for you to run yourself. It runs no statement of yours and writes nothing. Try it, or configure a different model, one that passes the probe, for a run that investigates the database itself.";
   }
   if (streamingDisproved) {
     return "This endpoint answered without streaming, and plan mode reads the same stream, so it would produce nothing here either. A different model, or an endpoint that streams, is what gets an answer.";
@@ -557,16 +565,19 @@ function ProseBlock({
  * `data-read-only` stays, carrying the guard's own verdict as data rather than as a class
  * name, so the distinction can be asserted in a test instead of inferred from styling —
  * three values since #414, because `"unexamined"` is a verdict the guard did not reach and
- * reads as neither `"true"` nor an objection.
+ * reads as neither `"true"` nor an objection. `data-request-check` carries, beside it, what
+ * the engine's own request check said of a draft the guard cannot read (#3379), and is
+ * absent where no request check read it.
  */
 function PlanStatementCard({ draft }: { readonly draft: AgentPlanStatementView }) {
   return (
     <section
       data-testid="agent-plan-statement"
       data-read-only={!draft.guardApplicable ? "unexamined" : draft.readOnly ? "true" : "false"}
+      data-request-check={draft.requestCheck?.verdict}
       className={cn(
         "mt-1 ml-3.5 rounded border p-1.5",
-        draft.readOnly ? "border-hairline-strong" : "border-warning/50 bg-warning-tint/5",
+        guardReadingMarked(guardReading(draft)) ? "border-warning/50 bg-warning-tint/5" : "border-hairline-strong",
       )}
     >
       {/*
@@ -576,7 +587,10 @@ function PlanStatementCard({ draft }: { readonly draft: AgentPlanStatementView }
       */}
       <p
         data-testid="agent-plan-statement-summary"
-        className={cn("text-[0.625rem]", guardReading(draft) === "checked" ? "text-fg-muted" : "text-warning-bright")}
+        className={cn(
+          "text-[0.625rem]",
+          guardReadingMarked(guardReading(draft)) ? "text-warning-bright" : "text-fg-muted",
+        )}
       >
         {guardSummaryLine(draft)} The statement, what the name check found and what applying it would and would not
         establish are in the answer at the top of this rail.
@@ -643,6 +657,9 @@ function TimelineEntryBody({
     Every other entry's detail is untouched — it is the only place its own fact is said.
   */
   const detail = planCarded && item.planStatement !== undefined ? undefined : item.detail;
+  // The request check's sentence a request-checked draft quotes (#3379) is printed once, by the answer card under its
+  // guard line, while the card shows the plan, for the reason the detail is withheld above.
+  const quoted = planCarded && item.planStatement !== undefined ? undefined : item.quoted;
 
   return (
     <>
@@ -745,7 +762,7 @@ function TimelineEntryBody({
           <p key={declined.id} data-testid="agent-handover-declined" className="mt-0.5 pl-3.5 text-xs text-warning/80">
             It was not run: this run was opened on {declined.openedOn ?? "another connection"} and your editor has moved
             to a different one since. The answer would have arrived in a tab that is connected somewhere else, so
-            nothing was executed. The statement is below — take it yourself if you want it on the connection you are on
+            nothing was executed. The statement is below: take it yourself if you want it on the connection you are on
             now.
           </p>
         ))}
@@ -754,9 +771,7 @@ function TimelineEntryBody({
       block rather than folded into a sentence: it is untrusted input, and the
       user should be able to see where the app stops speaking.
     */}
-      {item.quoted !== undefined && (
-        <QuotedBlock text={item.quoted} testId="agent-quoted-copy" className="mt-1 ml-3.5" />
-      )}
+      {quoted !== undefined && <QuotedBlock text={quoted} testId="agent-quoted-copy" className="mt-1 ml-3.5" />}
       {/*
         Withheld on the ONE entry the answer card is already offering these for (item 8
         of the redesign), and rendered here for every other entry exactly as before.
@@ -1957,7 +1972,9 @@ export const AgentRail = React.memo(function AgentRail({
     The run's scaffolding, folded away (item 7 of the redesign).
 
     Three entries of every run say only that it began: the header, the drive starting and
-    the schema capture that grounded it. On a plan run that is three of five lines, and
+    the schema capture that grounded it, unless that capture left a part of the inventory
+    unread, which the run's reader needs before the answer (#3377). On a plan run that is
+    three of five lines, and
     the two that matter — the statement and what the model said about it — start below
     the fold. They are collapsed into one dim summary that expands, and they are still
     rendered in full inside it: nothing is dropped, and the objective quoted under the
@@ -2325,7 +2342,7 @@ export const AgentRail = React.memo(function AgentRail({
           (connection?.reason === "seed-config-unreadable" ? (
             <p data-testid="agent-seed-config-unreadable" data-tone="warning" className="mt-2 text-xs text-warning/80">
               The server could not read its own connection configuration, so it cannot resolve a connection for a run.
-              This is not a problem with {connectionName ?? "this connection"} — the server log says what failed.
+              This is not a problem with {connectionName ?? "this connection"}: the server log says what failed.
             </p>
           ) : (
             <p data-testid="agent-unresolvable-connection" className="mt-2 text-xs text-warning/80">
@@ -2338,8 +2355,10 @@ export const AgentRail = React.memo(function AgentRail({
         {/*
           Next to the status rather than only in the timeline: the timeline scrolls
           and this is the one line that tells a user whether to fix something before
-          starting another run. The words come from the same map the timeline entry
-          uses, so the two can never disagree.
+          starting another run. The words come from the same reader the timeline entry
+          uses, so the two can never disagree: where a provider package stated its own
+          sentence, this line is the reason's heading, and the package's words are quoted
+          on the answer card and in the timeline entry, never here.
         */}
         {failureSentence !== null && (
           <p data-testid="agent-failure-reason" className="mt-2 text-[0.625rem] text-hue-rose-alt">
@@ -2894,7 +2913,7 @@ export const AgentRail = React.memo(function AgentRail({
             ) : (
               <p data-testid="agent-budget-unknown">
                 Every ceiling here is per workflow, and Automatic decides the workflow from your objective when the run
-                opens — so the figures are stated once the run has one, and by the run&apos;s own record.
+                opens, so the figures are stated once the run has one, and by the run&apos;s own record.
               </p>
             )}
             <span className="inline-flex items-center gap-0.5">

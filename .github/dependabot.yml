@@ -37,7 +37,7 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Istanbul"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 10
     labels:
       - "dependencies"
     commit-message:
@@ -97,12 +97,57 @@ updates:
         patterns: ["node-opcua-*"]
         update-types: ["minor", "patch"]
 
+      # Measured pins stay out of both groups below, so each arrives as a pull
+      # request of its own. These are the packages a provider package's
+      # build-steps.mjs checks at one exact version ("measured against X
+      # exactly"), the driver pins in packages/provider-*/package.json, the
+      # versions the root package.json //dependencies note says were measured
+      # (cytoscape and its fcose layout), and monaco-editor, whose version
+      # tests/isolated/monaco-language-ids.test.ts pins and whose language
+      # table is generated (bun run editor:languages). Inside a group, any one
+      # of them turns the whole batch red: #3305 bundled seven drivers,
+      # cytoscape and monaco with 37 safe updates, and the build refused all
+      # seven driver packs. On its own, each one is a measurement for its
+      # provider to make, while patch and minor updates of everything else
+      # still merge on green checks. node-opcua-* is listed first for the
+      # reason given above its own group. Both groups carry the same list, so
+      # change it in both. Each measured pin that waits for its measurement
+      # holds one open pull request, which is why the bun entry's
+      # open-pull-requests-limit is 10 rather than 5: the weekly groups still
+      # find a slot while a few driver bumps wait.
+
       # What ships. Kept separate from tooling because a reviewer weighs these
       # against "does the editor still work in a browser", not "does lint pass".
       production:
         applies-to: version-updates
         dependency-type: "production"
-        exclude-patterns: ["node-opcua-*"]
+        exclude-patterns:
+          - "node-opcua-*"
+          - "@platformatic/kafka"
+          - "mongodb"
+          - "mssql"
+          - "mysql2"
+          - "neo4j-driver-lite"
+          - "oracledb"
+          - "pg"
+          - "ioredis"
+          - "cassandra-driver"
+          - "node-firebird"
+          - "db2-node"
+          - "@duckdb/node-api"
+          - "hyparquet"
+          - "hyparquet-compressors"
+          - "apache-arrow"
+          - "mqtt-packet"
+          - "ssh2"
+          - "yaml"
+          - "@grpc/grpc-js"
+          - "@grpc/proto-loader"
+          - "protobufjs"
+          - "@libredb/libredb"
+          - "cytoscape"
+          - "cytoscape-fcose"
+          - "monaco-editor"
         update-types: ["minor", "patch"]
 
       # What never leaves CI or a developer's machine. Safe to batch wide: the
@@ -110,7 +155,34 @@ updates:
       development:
         applies-to: version-updates
         dependency-type: "development"
-        exclude-patterns: ["node-opcua-*"]
+        exclude-patterns:
+          - "node-opcua-*"
+          - "@platformatic/kafka"
+          - "mongodb"
+          - "mssql"
+          - "mysql2"
+          - "neo4j-driver-lite"
+          - "oracledb"
+          - "pg"
+          - "ioredis"
+          - "cassandra-driver"
+          - "node-firebird"
+          - "db2-node"
+          - "@duckdb/node-api"
+          - "hyparquet"
+          - "hyparquet-compressors"
+          - "apache-arrow"
+          - "mqtt-packet"
+          - "ssh2"
+          - "yaml"
+          - "@grpc/grpc-js"
+          - "@grpc/proto-loader"
+          - "protobufjs"
+          - "@libredb/libredb"
+          - "cytoscape"
+          - "cytoscape-fcose"
+          - "monaco-editor"
+        update-types: ["minor", "patch"]
         update-types: ["minor", "patch"]
 
     ignore:

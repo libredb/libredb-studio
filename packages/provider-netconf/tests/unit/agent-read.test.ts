@@ -164,6 +164,44 @@ describe("a read answers values, with every withheld node in its place and warne
       device.sent.filter((request) => request.operation === "get-schema" && request.identifier === "ex-if"),
     ).toHaveLength(1);
   });
+
+  test("a path ending at a leaf answers its value as one row and one column, as the console shapes it", async () => {
+    const { answer, device } = await run(
+      '{"datastore": "running", "path": "ex-if:interfaces/interface=ge-0/description"}',
+      {
+        data: `<interfaces xmlns="urn:example:ex-if"><interface><name>ge-0</name><description>port 0</description></interface></interfaces>`,
+      },
+    );
+    expect(answer).toEqual({ fields: ["description"], rows: [{ description: "port 0" }], withheld: [] });
+    expect(device.sent.at(-1)?.operation).toBe("get-config");
+    expect(netconfAgentResult(answer, BUDGET, 5)).toMatchObject({ rowCount: 1 });
+  });
+
+  test("a path ending at a leaf-list answers one row per entry, and more entries than the request's limit are refused rather than cut", async () => {
+    const options: FakeDeviceOptions = {
+      data: `<interfaces xmlns="urn:example:ex-if"><interface><name>ge-0</name><alias>a</alias><alias>b</alias></interface></interfaces>`,
+      texts: {
+        "ex-if":
+          "module ex-if { prefix exif; container interfaces { list interface { key name; leaf name { type string; } leaf-list alias { type string; } } } }",
+      },
+    };
+    const { answer } = await run('{"datastore": "running", "path": "ex-if:interfaces/interface=ge-0/alias"}', options);
+    expect(answer).toEqual({ fields: ["alias"], rows: [{ alias: "a" }, { alias: "b" }], withheld: [] });
+    // Characterization: a leaf-list's values are its entries, so the request's limit refuses them as it refuses a list's.
+    const over = await refused(
+      '{"datastore": "running", "path": "ex-if:interfaces/interface=ge-0/alias", "limit": 1}',
+      options,
+    );
+    expect(over.message).toBe(F.overLimit(1));
+  });
+
+  test("a leaf the device does not hold, in an entry it does, answers no rows and no fields", async () => {
+    // Characterization: green before the fix and after it.
+    const { answer } = await run('{"datastore": "running", "path": "ex-if:interfaces/interface=ge-0/description"}', {
+      data: `<interfaces xmlns="urn:example:ex-if"><interface><name>ge-0</name></interface></interfaces>`,
+    });
+    expect(answer).toEqual({ fields: [], rows: [], withheld: [] });
+  });
 });
 
 describe("refused after the check and before the read is sent", () => {
