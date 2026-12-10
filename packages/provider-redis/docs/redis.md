@@ -36,7 +36,18 @@ With `verify-full`, the master's certificate is checked against the address the 
 A planned failover (`SENTINEL FAILOVER`) is followed within a couple of seconds: the next call reaches the new master.
 After the master is lost, the first call fails, and once Sentinel has promoted a replica the next call reaches it.
 While no reachable master is named, a call fails naming the master group, with the driver's words as its last error.
-If every sentinel is down, opening a connection fails at once with the same form.
+A Master name that no listed sentinel monitors fails the open with a message that says so.
+
+### A sentinel that is down
+
+The listed sentinels are asked one after another until one names the master.
+A sentinel that refuses the connection is passed over at once.
+A sentinel that does not answer, because its host drops packets or it takes the connection and never replies, is given an equal share of the open's wait before the next one is asked.
+The shares are one for each sentinel's connection, one for each sentinel's answer and one for the master's connection, so a pass over the whole list ends within the open's wait.
+
+### Agent reads
+
+An agent read does not check that the server it reached is still the master, so during a failover it may be answered by the demoted node.
 
 ### What is refused
 
