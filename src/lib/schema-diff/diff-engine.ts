@@ -331,7 +331,12 @@ function keyedReadings(
   };
   const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : undefined;
   const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, drop) : undefined;
-  return { source: source.map(byPath), target: target.map(byPath), root, targetRoot };
+  return {
+    source: source.map((object) => byPath(object)),
+    target: target.map((object) => byPath(object)),
+    root,
+    targetRoot,
+  };
 }
 
 /** `path` below `root`, where it is under it, as `keyedReadings` takes an object's path below its reading's root. */
