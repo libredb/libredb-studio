@@ -186,19 +186,14 @@ describe("script", () => {
     });
   });
 
-  // PostgreSQL 14's SQL-standard routine body, BEGIN ATOMIC ... END, is code whose every `;` ends a body statement,
-  // not the CREATE; every other code `;` still ends a statement.
-  test("postgres holds a routine's atomic body and keeps the default otherwise", () => {
-    expect({ ...POSTGRES.script, blocks: DEFAULT_SQL_GRAMMAR.script.blocks }).toEqual(DEFAULT_SQL_GRAMMAR.script);
-    expect(POSTGRES.script.blocks).toEqual({
-      openers: [
-        ["CREATE", "FUNCTION"],
-        ["CREATE", "PROCEDURE"],
-        ["CREATE", "OR", "REPLACE", "FUNCTION"],
-        ["CREATE", "OR", "REPLACE", "PROCEDURE"],
-      ],
-    });
-  });
+  // LibreDB's legacy row left this table with its move into its provider package (#3182); a bundled engine's by-type
+  // grammar row goes with the legacy machinery (backlog PP398).
+  test.each<[string, SqlGrammar]>([["postgres", POSTGRES]])(
+    "%s keeps the default: every code `;` ends a statement",
+    (_type, grammar) => {
+      expect(grammar.script).toEqual(DEFAULT_SQL_GRAMMAR.script);
+    },
+  );
 });
 
 // Whether `\\` escapes inside every `'…'` and `"…"`. MySQL is the dialect that escapes by
