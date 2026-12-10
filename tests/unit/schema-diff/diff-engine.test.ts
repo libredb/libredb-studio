@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import type { StoredObject } from "@/lib/db/detailed-object";
-import type { ColumnSchema } from "@/lib/types";
+import type { ColumnSchema, ForeignKeySchema } from "@/lib/types";
 
 // ============================================================================
 // Helpers
@@ -472,6 +472,40 @@ describe("diffSchemas: foreign keys", () => {
     ];
     const result = diffSchemas(source, target);
     expect(result.tables[0].foreignKeys[0].action).toBe("removed");
+  });
+
+  const pathed = (path: string[], foreignKeys: ForeignKeySchema[] = []): StoredObject =>
+    makeTable({ name: path[path.length - 1], path, kind: "table", foreignKeys });
+  const toCustomers = (referencedTable: string, referencedPath?: string[]): ForeignKeySchema => ({
+    columnName: "customer_id",
+    referencedTable,
+    referencedColumn: "id",
+    ...(referencedPath === undefined ? {} : { referencedPath }),
+  });
+
+  // A snapshot of `app.orders` stored its key into `public.customers` bare; today's reading spells it qualified and
+  // carries its path. Compared by spelling, the key was dropped by a constraint name that names nothing and added
+  // again, which left the table with two foreign keys.
+  test("two spellings of one referenced table are the same foreign key", () => {
+    const customers = pathed(["public", "customers"]);
+    const stored = [customers, pathed(["app", "orders"], [toCustomers("customers")])];
+    const qualified = [customers, pathed(["app", "orders"], [toCustomers("public.customers")])];
+    const withPath = [customers, pathed(["app", "orders"], [toCustomers("public.customers", ["public", "customers"])])];
+
+    expect(diffSchemas(stored, qualified).hasChanges).toBe(false);
+    expect(diffSchemas(stored, withPath).hasChanges).toBe(false);
+    expect(diffSchemas(withPath, stored).hasChanges).toBe(false);
+  });
+
+  test("a key that now references another table is still a change", () => {
+    const here = pathed(["app", "customers"]);
+    const there = pathed(["public", "customers"]);
+    const before = [here, there, pathed(["app", "orders"], [toCustomers("customers")])];
+    const after = [here, there, pathed(["app", "orders"], [toCustomers("public.customers", ["public", "customers"])])];
+
+    const keys = diffSchemas(before, after).tables[0].foreignKeys;
+
+    expect(keys.map((key) => key.action).sort()).toEqual(["added", "removed"]);
   });
 });
 

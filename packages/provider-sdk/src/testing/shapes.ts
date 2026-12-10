@@ -594,6 +594,7 @@ const objectDetail = record<ObjectDetail>({
       record<ForeignKeySchema>({
         columnName: required(text),
         referencedTable: required(text),
+        referencedPath: optional(path),
         referencedColumn: required(text),
       }),
     ),

@@ -7681,8 +7681,18 @@ describe("PostgreSQL object listing and detail", () => {
     // A reader resolves a bare name in the referencing table's own schema, so `public` is implicit only for a table
     // that is in `public` itself: from `app.orders` a reference into `public` is qualified like any other.
     expect(detail.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "app.customers", referencedColumn: "id" },
-      { columnName: "owner_id", referencedTable: "public.users", referencedColumn: "id" },
+      {
+        columnName: "customer_id",
+        referencedTable: "app.customers",
+        referencedPath: ["app", "customers"],
+        referencedColumn: "id",
+      },
+      {
+        columnName: "owner_id",
+        referencedTable: "public.users",
+        referencedPath: ["public", "users"],
+        referencedColumn: "id",
+      },
     ]);
     await provider.disconnect();
   });
@@ -7707,6 +7717,11 @@ describe("PostgreSQL object listing and detail", () => {
 
     const fromPublic = await provider.describeObject(["public", "orders"], "table");
     expect(fromPublic.foreignKeys.map((key) => key.referencedTable)).toEqual(["customers", "ref.regions"]);
+    // The path names the table whatever the spelling leaves out.
+    expect(fromPublic.foreignKeys.map((key) => key.referencedPath)).toEqual([
+      ["public", "customers"],
+      ["ref", "regions"],
+    ]);
     await provider.disconnect();
   });
 
@@ -8451,7 +8466,12 @@ describe("PostgreSQL bulk column read", () => {
     ]);
     expect(orders.indexes).toEqual([{ name: "orders_pkey", columns: ["id"], unique: true }]);
     expect(orders.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "app.customers", referencedColumn: "id" },
+      {
+        columnName: "customer_id",
+        referencedTable: "app.customers",
+        referencedPath: ["app", "customers"],
+        referencedColumn: "id",
+      },
     ]);
     // An object the catalog answered nothing for still describes as three empty lists.
     expect(batch.details[0]).toEqual({
@@ -8794,9 +8814,24 @@ describe("PostgreSQL keys a SELECT-only role can see", () => {
       // A key outside `public` is schema-qualified, the one into another schema included, and
       // each column of the two-column key names its own referenced column.
       expect(detail.foreignKeys).toEqual([
-        { columnName: "country", referencedTable: "ref.countries", referencedColumn: "code" },
-        { columnName: "s_line", referencedTable: "app.order_lines", referencedColumn: "line_no" },
-        { columnName: "s_order", referencedTable: "app.order_lines", referencedColumn: "order_id" },
+        {
+          columnName: "country",
+          referencedTable: "ref.countries",
+          referencedPath: ["ref", "countries"],
+          referencedColumn: "code",
+        },
+        {
+          columnName: "s_line",
+          referencedTable: "app.order_lines",
+          referencedPath: ["app", "order_lines"],
+          referencedColumn: "line_no",
+        },
+        {
+          columnName: "s_order",
+          referencedTable: "app.order_lines",
+          referencedPath: ["app", "order_lines"],
+          referencedColumn: "order_id",
+        },
       ]);
     }
   });

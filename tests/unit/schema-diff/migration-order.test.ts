@@ -30,11 +30,22 @@ const table = (path: string[], columns: ColumnSchema[], foreignKeys: ForeignKeyS
   foreignKeys,
 });
 
-const fk = (columnName: string, referencedTable: string): ForeignKeySchema => ({
+const fk = (columnName: string, referencedTable: string, referencedPath?: string[]): ForeignKeySchema => ({
   columnName,
   referencedTable,
   referencedColumn: "id",
+  ...(referencedPath === undefined ? {} : { referencedPath }),
 });
+
+/** The tables a migration creates, in the order it creates them. */
+const created = (sql: string): string[] => [...sql.matchAll(/^CREATE TABLE (\S+)/gm)].map((match) => match[1]);
+
+/** The foreign keys a migration adds after every new table exists. */
+function deferredKeys(sql: string): string[] {
+  const at = sql.indexOf("-- Foreign keys between new tables");
+  if (at < 0) return [];
+  return [...sql.slice(at).matchAll(/ADD CONSTRAINT "(fk_[^"]+)"/g)].map((match) => match[1]);
+}
 
 /** Where `needle` first appears in `sql`, failing when it does not. */
 function at(sql: string, needle: string): number {
@@ -109,24 +120,21 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
   // `d` references `a`, and `a` and `b` reference each other. Broken at the first table in the reading's order, the
   // cycle was "broken" at `d`, which is not on it: `d` was created first and its key deferred under a heading that
   // says the tables reference each other.
-  test("a cycle is broken at a table on it, so a table that only references the cycle keeps its key", () => {
+  test("a cycle is created before a table that only references it, which keeps its key", () => {
     const d = table(["app", "d"], [column("a_id")], [fk("a_id", "a")]);
     const a = table(["app", "a"], [column("id"), column("b_id")], [fk("b_id", "b")]);
     const b = table(["app", "b"], [column("id"), column("a_id")], [fk("a_id", "a")]);
 
     const sql = generateMigrationSQL(diffSchemas([], [d, a, b]), "postgres");
 
-    // `a` is the first table on the cycle, so it is created first; `d` then keeps its place in the reading's order.
-    const order = ["a", "d", "b"].map((name) => at(sql, `CREATE TABLE "${name}"`));
-    expect([...order].sort((x, y) => x - y)).toEqual(order);
-    const section = at(sql, "-- Foreign keys between new tables that reference each other");
-    // Only the key that closes the cycle waits; `d`'s key is written with `d`, after `a` exists.
-    expect(at(sql, 'ALTER TABLE "a" ADD CONSTRAINT "fk_a_b_id"')).toBeGreaterThan(section);
-    expect(at(sql, 'ALTER TABLE "d" ADD CONSTRAINT "fk_d_a_id"')).toBeLessThan(section);
-    expect(at(sql, 'ALTER TABLE "b" ADD CONSTRAINT "fk_b_a_id"')).toBeLessThan(section);
+    expect(created(sql)).toEqual(['"a"', '"b"', '"d"']);
+    // Only the key that closes the cycle waits; `d`'s key is written with `d`, after both tables exist.
+    expect(deferredKeys(sql)).toEqual(["fk_a_b_id"]);
   });
 
-  test("two cycles are each broken at a table of their own", () => {
+  // `x` and `y` reference each other, `a` and `b` reference each other, and `x` references `a`. Breaking the first
+  // cycle in the reading's order created `x` before `a` existed, and `x`'s key to `a`, which closes no cycle, waited.
+  test("two cycles are each broken inside themselves, and a key from one to the other never waits", () => {
     const a = table(["app", "a"], [column("b_id")], [fk("b_id", "b")]);
     const b = table(["app", "b"], [column("a_id")], [fk("a_id", "a")]);
     const x = table(["app", "x"], [column("y_id"), column("a_id")], [fk("y_id", "y"), fk("a_id", "a")]);
@@ -134,14 +142,26 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
 
     const sql = generateMigrationSQL(diffSchemas([], [x, y, a, b]), "postgres");
 
-    const section = at(sql, "-- Foreign keys between new tables that reference each other");
-    const deferred = sql.slice(section);
-    expect(deferred).toContain('ALTER TABLE "x" ADD CONSTRAINT "fk_x_y_id"');
-    expect(deferred).toContain('ALTER TABLE "a" ADD CONSTRAINT "fk_a_b_id"');
-    // `x`'s key to `a` is no part of either cycle, but `x` is created before `a` exists, so it waits with them.
-    expect(deferred).toContain('ALTER TABLE "x" ADD CONSTRAINT "fk_x_a_id"');
-    expect(deferred).not.toContain("fk_y_x_id");
-    expect(deferred).not.toContain("fk_b_a_id");
+    expect(created(sql)).toEqual(['"a"', '"b"', '"x"', '"y"']);
+    expect(deferredKeys(sql)).toEqual(["fk_a_b_id", "fk_x_y_id"]);
+  });
+
+  // The shape the first break got wrong: `a` and `b` reference each other, `c` and `d` reference each other, and `a`
+  // references `d`. Broken at `a`, the first table on a cycle, `a` was created before `d` and its key to `d` waited.
+  test("a cycle that references another cycle is created after it", () => {
+    const a = table(["a"], [column("id"), column("b_id"), column("d_id")], [fk("b_id", "b"), fk("d_id", "d")]);
+    const b = table(["b"], [column("id"), column("a_id")], [fk("a_id", "a")]);
+    const c = table(["c"], [column("id"), column("d_id")], [fk("d_id", "d")]);
+    const d = table(["d"], [column("id"), column("c_id")], [fk("c_id", "c")]);
+
+    const sql = generateMigrationSQL(diffSchemas([], [a, b, c, d]), "postgres");
+
+    expect(created(sql)).toEqual(['"c"', '"d"', '"a"', '"b"']);
+    expect(deferredKeys(sql)).toEqual(["fk_c_d_id", "fk_a_b_id"]);
+
+    // An engine that keeps its keys inside CREATE TABLE names only the keys that close a cycle.
+    const inside = generateMigrationSQL(diffSchemas([], [a, b, c, d]), "duckdb");
+    expect([...inside.matchAll(/^-- The foreign key on "(\w+)"/gm)].map((match) => match[1])).toEqual(["d_id", "b_id"]);
   });
 
   test("an engine that declares its foreign keys inside CREATE TABLE is ordered too, and a cycle keeps them inside", () => {
@@ -171,7 +191,7 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
     const cyclic = generateMigrationSQL(diffSchemas([], [a, b]), "duckdb");
 
     const note =
-      '-- The foreign key on "b_id" references "b", which this script creates after "a": the two tables reference each other and this engine declares a foreign key only inside CREATE TABLE. An engine that resolves a reference when its table is created refuses the next statement.';
+      '-- The foreign key on "b_id" references "b", which this script creates after "a": the tables are on one cycle of foreign keys and this engine declares a foreign key only inside CREATE TABLE. An engine that resolves a reference when its table is created refuses the next statement.';
     expect(at(cyclic, note)).toBeLessThan(at(cyclic, 'CREATE TABLE "a"'));
     expect(cyclic.split(note)).toHaveLength(2);
     // The key that points back at a table already created needs no such line, and neither does an ordered script.
@@ -270,7 +290,52 @@ describe("generateMigrationSQL: a foreign key names the table it references by i
     );
   });
 
-  test("a reference the target reading does not hold, or holds twice, is written as the reading spelled it", () => {
+  // PostgreSQL's listings leave out an extension's tables, so PostGIS's `public.spatial_ref_sys` is in no reading.
+  // Quoted whole, the spelling was `"public.spatial_ref_sys"`, one name that is no table.
+  test("a reference the target reading does not hold is written by the path the package gave", () => {
+    const anchor = table(["app", "anchor"], [column("id")]);
+    const places = table(
+      ["app", "places"],
+      [column("srid")],
+      [fk("srid", "public.spatial_ref_sys", ["public", "spatial_ref_sys"])],
+    );
+
+    const diff = diffSchemas([anchor], [anchor, places]);
+
+    expect(diff.tables[0].foreignKeys[0].targetReferencedPath).toEqual(["public", "spatial_ref_sys"]);
+    const sql = generateMigrationSQL(diff, "postgres");
+    expect(sql).toContain('REFERENCES "public"."spatial_ref_sys"("id")');
+    expect(sql).not.toContain('"public.spatial_ref_sys"');
+  });
+
+  // Under the compared roots, an absent table is placed the way an added one is: under the source's root.
+  test("an absent reference under the target's root is placed under the source's root", () => {
+    const anchor = table(["prod", "anchor"], [column("id")]);
+    const target = table(["staging", "anchor"], [column("id")]);
+    const orders = table(["staging", "orders"], [column("id")], [fk("id", "staging.ghost", ["staging", "ghost"])]);
+
+    const diff = diffSchemas([anchor], [target, orders]);
+
+    expect(diff.tables[0].foreignKeys[0].targetReferencedPath).toEqual(["prod", "ghost"]);
+  });
+
+  // The package's path names the table, whatever a bare spelling would resolve to in the referencing table's schema.
+  test("a reference that carries a path is placed by it, not by its spelling", () => {
+    const here = table(["app", "customers"], [column("id")]);
+    const there = table(["public", "customers"], [column("id")]);
+    const orders = table(
+      ["app", "orders"],
+      [column("customer_id")],
+      [fk("customer_id", "customers", ["public", "customers"])],
+    );
+
+    const diff = diffSchemas([here, there], [here, there, orders]);
+
+    expect(diff.tables[0].foreignKeys[0].targetReferencedPath).toEqual(["public", "customers"]);
+    expect(generateMigrationSQL(diff, "postgres")).toContain('REFERENCES "public"."customers"("id")');
+  });
+
+  test("a reference with no path that the target reading does not hold, or holds twice, is written as the reading spelled it", () => {
     const orders = table(["app", "orders"], [column("customer_id")], [fk("customer_id", "elsewhere.customers")]);
     const absent = diffSchemas([], [orders]);
     expect(absent.tables[0].foreignKeys[0].targetReferencedPath).toBeUndefined();

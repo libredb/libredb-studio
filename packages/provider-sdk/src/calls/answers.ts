@@ -752,6 +752,7 @@ const detailForm = recordForm<ObjectDetail>({
       recordForm<ForeignKeySchema>({
         columnName: required(textForm),
         referencedTable: required(textForm),
+        referencedPath: optional(pathForm),
         referencedColumn: required(textForm),
       }),
       ANSWER_LIST_MAX.foreignKeys,

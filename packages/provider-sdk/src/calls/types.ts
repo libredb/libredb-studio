@@ -774,7 +774,14 @@ export interface IndexSchema {
 /** One foreign key of an object. */
 export interface ForeignKeySchema {
   readonly columnName: string;
+  /** The referenced table as the engine's dialect spells it, which a person reads. */
   readonly referencedTable: string;
+  /**
+   * The referenced table's path, segment by segment, in the form of `ObjectDetail.path`, where the package can say it.
+   * A spelling joined with dots cannot be split again, since a quoted name may hold a dot, so a reader that names the
+   * table in a statement takes this path. Absent where the package does not read it.
+   */
+  readonly referencedPath?: readonly string[];
   readonly referencedColumn: string;
 }
 

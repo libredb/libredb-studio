@@ -36,11 +36,14 @@ materialized view or any other object that is not a table is named in a `-- Skip
 than altered, created or dropped (SF-047).
 
 New tables are created in the order their foreign keys need, the table a key references first.
-Tables that reference each other are created starting from the first of them in the reading's order, and the key that closes the cycle is added after all of them exist.
+Tables on one cycle of foreign keys are created together, after every table they reference outside the cycle and in the reading's order among themselves, and a key into one of them created later is added after all of them exist.
+A key between tables that are not on one cycle never waits.
 An engine that declares a foreign key only inside `CREATE TABLE` keeps that key in its table, and a `--` line before the statement says it references a table created later, which an engine that resolves a reference when the table is created refuses.
 A foreign key names the table it references by that table's path (`"sales"."customers"`), leaving out the containers the two tables share above the innermost one.
-The path is the table the reading's spelling resolves to in the target reading: the one table that answers to the spelling, or, where several do, the one in the referencing table's own container.
+Where the provider package gives the referenced table's path, that path names the table, and a table the target reading does not hold, such as an extension's table the listing leaves out, is still written by its path.
+Without a path, the referenced table is the one the reading's spelling resolves to in the target reading: the one table that answers to the spelling, or, where several do, the one in the referencing table's own container, which is Studio's rule and not the engine's search path.
 A spelling no table answers to, or several with none of them in that container, is written as the reading spelled it.
+Two readings' foreign keys are compared by the table they reference, so a key spelled `customers` in a snapshot and `public.customers` in a reading is one key when both name the same table.
 
 Review each migration against its target: a diff does not carry original foreign-key constraint
 names, the order in which removed tables can be dropped, or a general type-conversion strategy.

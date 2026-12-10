@@ -2242,14 +2242,19 @@ function objectPath(container: readonly string[], row: ObjectRow): string[] {
 }
 
 /**
- * What `pg_total_relation_size()` answered, or nothing.
+ * A foreign key's referenced table as the detail spells it for a person: `schema.table`, and the bare name only for a
+ * reference into `public` from a table that is in `public` itself.
  *
- * Absence and 0 are different facts here for the same reason `estimatedRowCount()` keeps
- * them apart: a NULL means the size was not read - the fallback chain can replace the
- * call with a literal, and a fork may not have the function at all - while 0 is a real
- * measurement of a relation with no storage yet. `DatabaseObject.sizeBytes` is optional
- * so the badge is simply not drawn for the first.
+ * Studio's readers that place a spelling with no path (the diagram, and a schema diff of a snapshot stored before
+ * `referencedPath` existed) resolve a bare name in the referencing table's own schema first; PostgreSQL itself
+ * resolves an unqualified name through `search_path`. So `public` is left out only where both readings agree: spelled
+ * bare from `app.orders`, a reference to `public.customers` read as one to `app.customers` wherever the schema held a
+ * table of that name too. The key's `referencedPath` names the table whatever this spelling leaves out.
  */
+function referencedTableSpelling(ownSchema: string | undefined, schema: string, table: string): string {
+  return schema === "public" && ownSchema === "public" ? table : `${schema}.${table}`;
+}
+
 /**
  * One catalog row turned into one `ObjectDetail`, shared by the single and the bulk read.
  *
@@ -2257,25 +2262,9 @@ function objectPath(container: readonly string[], row: ObjectRow): string[] {
  * joins their results together: two copies of this mapping would be two chances for the
  * bulk read to spell a foreign key differently from the single read of the same table.
  *
- * `referencedTable` is spelled the way `getSchema()` spells it, public-qualified and
- * joined with a dot, because `ForeignKeySchema` carries one string and both surfaces are
- * live through Phase 1. The phase that removes `getSchema` is where that string becomes a
- * path.
+ * A foreign key carries its referenced table twice: spelled by `referencedTableSpelling` for a person, and as its
+ * path, `[schema, table]`, for a reader that names it in a statement.
  */
-
-/**
- * A foreign key's referenced table as the detail spells it: `schema.table`, and the bare name only for a reference
- * into `public` from a table that is in `public` itself.
- *
- * `ForeignKeySchema` carries one string, and every reader of it (the diagram, the detail, a schema diff's migration)
- * resolves a bare name in the referencing table's own schema first, as the engine resolves an unqualified name. So
- * `public` is implicit only where that is where the bare name points: spelled bare from `app.orders`, a reference to
- * `public.customers` read as one to `app.customers` wherever the schema held a table of that name too.
- */
-function referencedTableSpelling(ownSchema: string | undefined, schema: string, table: string): string {
-  return schema === "public" && ownSchema === "public" ? table : `${schema}.${table}`;
-}
-
 function objectDetailFromRow(path: readonly string[], row: ObjectDetailRow): ObjectDetail {
   // Only an array is a key list: a string here is an unparsed array literal, and a
   // substring test on it is how a column named `i` became a key of `{id}` (#1394).
@@ -2304,11 +2293,21 @@ function objectDetailFromRow(path: readonly string[], row: ObjectDetailRow): Obj
     foreignKeys: (row.foreign_keys || []).map((fk) => ({
       columnName: fk.columnName,
       referencedTable: referencedTableSpelling(path[0], fk.referencedSchema, fk.referencedTable),
+      referencedPath: [fk.referencedSchema, fk.referencedTable],
       referencedColumn: fk.referencedColumn,
     })),
   };
 }
 
+/**
+ * What `pg_total_relation_size()` answered, or nothing.
+ *
+ * Absence and 0 are different facts here for the same reason `estimatedRowCount()` keeps
+ * them apart: a NULL means the size was not read - the fallback chain can replace the
+ * call with a literal, and a fork may not have the function at all - while 0 is a real
+ * measurement of a relation with no storage yet. `DatabaseObject.sizeBytes` is optional
+ * so the badge is simply not drawn for the first.
+ */
 function measuredSizeBytes(raw: string | null | undefined): number | undefined {
   if (raw === null || raw === undefined) return undefined;
   const parsed = parseInt(raw);

@@ -616,7 +616,15 @@ function detailOf(over: Record<string, unknown> = {}): Record<string, unknown> {
       { name: marker(), type: marker(), nullable: false, isPrimary: true },
     ],
     indexes: [{ name: marker(), columns: [marker()], unique: true }],
-    foreignKeys: [{ columnName: marker(), referencedTable: marker(), referencedColumn: marker() }],
+    foreignKeys: [
+      {
+        columnName: marker(),
+        referencedTable: marker(),
+        referencedPath: [marker(), marker()],
+        referencedColumn: marker(),
+      },
+      { columnName: marker(), referencedTable: marker(), referencedColumn: marker() },
+    ],
     exclusionConstraints: [{ name: marker(), definition: marker() }],
     ...over,
   };
@@ -772,7 +780,7 @@ describe("checkTreeAnswer", () => {
             { name: planted, nullable: "no", isPrimary: false, provenance: "inferred", projectable: 1, [extra]: 1 },
           ],
           indexes: [{ name: planted, columns: planted, unique: true }],
-          foreignKeys: [{ columnName: planted, referencedTable: planted }],
+          foreignKeys: [{ columnName: planted, referencedTable: planted, referencedPath: [planted, 1] }],
           exclusionConstraints: [{ name: planted }],
           comment: planted,
         },
@@ -784,6 +792,7 @@ describe("checkTreeAnswer", () => {
       treeUnreadable(`/detail/columns/0/${extra}`, extra),
       treeUnreadable("/detail/columns/0/type"),
       treeUnreadable("/detail/indexes/0/columns"),
+      treeUnreadable("/detail/foreignKeys/0/referencedPath/1"),
       treeUnreadable("/detail/foreignKeys/0/referencedColumn"),
       treeUnreadable("/detail/exclusionConstraints/0/definition"),
       treeUnreadable("/detail/comment", "comment"),
