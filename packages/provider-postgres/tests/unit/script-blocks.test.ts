@@ -98,6 +98,8 @@ describe("a routine with a SQL-standard body", () => {
     ]);
   });
 
+  // Held whole, the text is one simple query, which PostgreSQL refuses unparsed ("syntax error at end of input"), so no
+  // statement after the start runs: measured on 18.6, the table behind a DELETE kept its row and no function was made.
   test("a body that never reaches its END holds the rest of the text, one statement too long rather than a fragment", () => {
     const text = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2;";
 
@@ -118,6 +120,15 @@ describe("a routine with a SQL-standard body", () => {
     for (const routine of [table, parameter, returned, procedure]) {
       expect(statements(`${routine};\nDELETE FROM t;\nCOMMIT;`)).toEqual([routine, "DELETE FROM t", "COMMIT"]);
     }
+  });
+
+  // `ATOMIC` is no reserved word either, so a parameter may be named `begin` and typed `atomic`: the body's two words,
+  // inside the parameter list. A body opens only outside parentheses, as psql's own reader counts BEGIN, so the
+  // routine ends at its own `;` and the COMMIT after it is a statement of its own.
+  test("a parameter named begin of a type named atomic opens no body", () => {
+    const routine = "CREATE FUNCTION f(begin atomic) RETURNS int LANGUAGE sql RETURN 1";
+
+    expect(statements(`${routine};\nDELETE FROM t;\nCOMMIT;`)).toEqual([routine, "DELETE FROM t", "COMMIT"]);
   });
 
   test("a body statement that names begin opens no second level", () => {

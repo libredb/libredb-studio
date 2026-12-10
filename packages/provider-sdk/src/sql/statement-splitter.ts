@@ -213,7 +213,9 @@ type Frame = "declare" | "body" | "case" | "section";
  * A unit whose frames never close - a construct this reader does not model - holds its
  * `;` to the end of the input or to the next separator line, which is a client tool's own rule for a PL/SQL
  * unit: it ends at `/`. That is the fail-safe direction, one statement too long rather than a
- * fragment the engine stores INVALID.
+ * fragment the engine stores INVALID. An unterminated body form's start likewise holds the rest
+ * of the text, and the engine then refuses the whole text unparsed, so no statement after the
+ * start runs (measured; the engine's package states the refusal).
  */
 class BodyReader {
   private state: "lead" | "unit" | "plain";
@@ -273,8 +275,10 @@ class BodyReader {
     }
     if (this.state !== "unit") return word.end;
 
-    // A body form opens a block where its whole body start is read, never at the first word of a longer one.
-    const started = typeof this.rule === "object" ? bodyStartEnd(this.rule.bodyStart, word, peek) : null;
+    // A body form opens a block where its whole body start is read outside parentheses, never at the first word of a
+    // longer one: inside a parameter list its words are names and types (`f(begin atomic)`).
+    const started =
+      typeof this.rule === "object" && this.parens === 0 ? bodyStartEnd(this.rule.bodyStart, word, peek) : null;
     if (started !== null || (typeof this.rule !== "object" && word.text === "BEGIN")) {
       if (this.frames.at(-1) === "declare") this.frames[this.frames.length - 1] = "body";
       else this.open("body");

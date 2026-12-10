@@ -2965,7 +2965,7 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a body form stating no opener, no body start, a keyword that is not one upper-case word or a member of its own is refused", () => {
+  test("a body form stating no opener, no body start, a keyword that is not one upper-case word, a body start holding END, CASE or a word twice, or a member of its own is refused", () => {
     const START = ["BEGIN"];
     for (const blocks of [
       "plpgsql",
@@ -2980,12 +2980,19 @@ describe("schema refusals", () => {
       { openers: [["EXECUTE", "BLOCK"]], bodyStart: [] },
       { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["begin"] },
       { openers: [["EXECUTE", "BLOCK"]], bodyStart: "BEGIN" },
+      // A word that opens or closes a level by itself cannot also start a body: the start is read before the END that
+      // would close it, so an END start opened levels nothing closes. A start is one sequence, so no word comes twice.
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["END"] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["CASE"] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["BEGIN", "END"] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["BEGIN", "CASE"] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["BEGIN", "BEGIN"] },
     ]) {
       const changed = manifest((m) => (grammarOf(m).script.blocks = blocks));
 
       expect(refusalsFor(changed)).toEqual([refusal("no-variant", `${SQL_TEXT}/grammar/script/blocks`)]);
     }
-    for (const bodyStart of [["BEGIN"], ["BEGIN", "ATOMIC"]]) {
+    for (const bodyStart of [["BEGIN"], ["BEGIN", "ATOMIC"], ["ENDING"], ["BEGIN", "CASES"]]) {
       const stated = manifest((m) => (grammarOf(m).script.blocks = { openers: [["EXECUTE", "BLOCK"]], bodyStart }));
 
       expect(refusalsFor(stated)).toEqual([]);

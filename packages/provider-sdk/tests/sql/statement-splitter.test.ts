@@ -1064,6 +1064,15 @@ describe("splitStatements: bodies a keyword sequence opens", () => {
     ]);
   });
 
+  // Neither word need be reserved, so a parameter may be named by the first word and typed by the second. A body opens
+  // only outside parentheses: read inside the parameter list, the start opened a level no END closes, and the rest of
+  // the text, a COMMIT among it, became one statement.
+  test("the start opens a body only outside parentheses: a parameter named by its first word and typed by its second", () => {
+    const fn = "CREATE FUNCTION f(begin atomic) RETURNS int LANGUAGE sql RETURN 1";
+
+    expect(sqlsOf(splitStatements(`${fn};\nDELETE FROM t;\nCOMMIT;`, ATOMIC))).toEqual([fn, "DELETE FROM t", "COMMIT"]);
+  });
+
   test("inside a body the first word alone opens no second level", () => {
     const fn = "CREATE FUNCTION h() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT begin FROM spans; SELECT 1; END";
 

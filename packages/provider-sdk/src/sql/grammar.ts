@@ -97,8 +97,10 @@ export type ProceduralBlockGrammar = "none" | "trigger-body" | "pl-sql" | Proced
  *   a dialect in which `BEGIN` is no reserved word lets a parameter, a column or a
  *   returned value carry that name (`RETURNS TABLE (begin timestamptz)`, `RETURN begin`),
  *   and read as an opener there it opened a level no `END` closes, so the rest of the
- *   text became one statement. The whole sequence is still read inside parentheses, so
- *   a parameter named by its first word and typed by its second would open a level.
+ *   text became one statement. The whole sequence is read only outside parentheses, so a
+ *   parameter named by its first word and typed by its second (`f(begin atomic)`) opens
+ *   nothing either. It holds neither `END` nor `CASE`, which
+ *   open or close a level by themselves, and no word twice.
  * - `declarationsAfter` - the word that opens a body's declarations
  *   (`AS DECLARE VARIABLE x INTEGER; BEGIN … END`), read only outside parentheses and
  *   before the first body start; left out where declarations hold no `;`. Read again

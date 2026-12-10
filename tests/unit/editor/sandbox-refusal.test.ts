@@ -127,13 +127,14 @@ describe("sandboxRefusal", () => {
   // routine's `BEGIN ATOMIC ... END` body as one statement, and `BEGIN` alone is a name there: read as the start of
   // a body wherever it stood, a routine that only named `begin` held every statement after it, and the COMMIT behind
   // it was a word inside that statement, so SANDBOX ran it.
-  test("a COMMIT after a PostgreSQL routine is refused, whether the routine has an atomic body or only names begin", () => {
+  test("a COMMIT after a PostgreSQL routine is refused, whether the routine has an atomic body or only names begin, typed atomic or not", () => {
     const refusal =
       "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.";
     const routines = [
       "CREATE FUNCTION spans() RETURNS TABLE (begin timestamptz, finish timestamptz) AS $$ SELECT now(), now() $$ LANGUAGE sql",
       "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN 1",
       "CREATE FUNCTION g(begin int) RETURNS int LANGUAGE sql RETURN begin",
+      "CREATE FUNCTION k(begin atomic) RETURNS int LANGUAGE sql RETURN 1",
       "CREATE FUNCTION h(x int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT x + 1; END",
     ];
     for (const routine of routines) {
