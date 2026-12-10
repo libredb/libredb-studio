@@ -4,6 +4,9 @@
  *
  * - A credential in the password field: a service-account key JSON, an authorized-user JSON or an access token,
  *   parsed and used; it needs no server setting.
+ * - An external-account JSON (Workload Identity Federation) in the password field: accepted only on a server-written
+ *   connection (the open's policy says `managed` and not `literalSeedFile`: an operator seed or a governed connection),
+ *   refused by name on any other before any of its other fields is read; it needs no server setting either.
  * - An empty field: refused for a connection a browser sent and for a row of a seed file read in literal mode (the
  *   open's policy says `literalSeedFile`); for an operator seed (the open's policy says `managed`, which Studio's host
  *   states false for every browser-sent connection) refused unless BIGQUERY_SERVER_CREDENTIALS is exactly "true", and
@@ -50,7 +53,12 @@ export const BIGQUERY_ENV_NAMES: readonly string[] = Object.freeze([
   ...GOOGLE_ADC_ENV_NAMES,
 ]);
 
-const BIGQUERY_KINDS = Object.freeze(["service_account", "authorized_user", "access_token"] as const);
+const BIGQUERY_KINDS = Object.freeze([
+  "service_account",
+  "authorized_user",
+  "external_account",
+  "access_token",
+] as const);
 type BigQueryKind = (typeof BIGQUERY_KINDS)[number];
 /** BigQuery's credentials: a kind another provider lists never reaches this type. */
 export type BigQueryCredentials = GoogleCredentialsOf<BigQueryKind | "metadata">;
