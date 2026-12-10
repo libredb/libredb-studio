@@ -58,9 +58,13 @@ export function redisDriverOptions(
   db: number,
   commandTimeoutMs?: number,
 ): RedisOptions {
+  const { address } = options;
+  if (address.kind === "sentinel") {
+    throw new ConnectionError("Sentinel connections are not dialled yet.");
+  }
   return {
-    host: options.host,
-    port: options.port,
+    host: address.host,
+    port: address.port,
     ...(options.username === undefined ? {} : { username: options.username }),
     ...(options.password === undefined ? {} : { password: options.password }),
     connectTimeout: options.connectTimeoutMs,

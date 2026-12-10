@@ -8,8 +8,11 @@
  * (`ctx.policy.readOnly` and `ctx.policy.sendsStatements`), and the call's deadline. A connection sent to Studio's API
  * arrives as the caller wrote it, so each field is checked for its type before it is read.
  *
- * - **The host and port.** A host is required, as the legacy provider required it; the port is 6379 where the
- *   connection names none.
+ * - **The address.** The connection's `topology` (Deployment) chooses it, a standalone server where it is absent. A
+ *   standalone connection requires a host, as the legacy provider did, and the port is 6379 where it names none. A
+ *   Sentinel connection (#2314) names a master group and the sentinels to ask for its master, in the one spelling
+ *   `SENTINEL_NODES_PATTERN` admits, with the sentinels' own ACL user and password where it sets them, and never runs
+ *   through a tunnel. A field the other topology reads is refused by name, never ignored.
  * - **The ACL user.** The connection form's Username is the Redis 6 ACL user, and it reaches the driver under
  *   ioredis's own name, `username`. Without it ioredis sends a one-argument `AUTH`, which Redis resolves against
  *   `default`: measured 2026-08-26 against `redis:latest` with `default` left `nopass +@all` and `probe` granted
@@ -75,11 +78,34 @@ export interface RedisTlsOptions extends Pick<TlsConnectOptions, "servername" | 
   readonly key?: string;
 }
 
-/** A connection's options, read and checked: what every connection of the session is dialled with. */
-export interface RedisConnectionOptions {
-  /** The host dialled: the local forward under a tunnel. */
+/** One sentinel a Sentinel connection lists: an IPv6 literal without its brackets, as ioredis dials it. */
+export interface SentinelNode {
   readonly host: string;
   readonly port: number;
+}
+
+/**
+ * Where a connection's server is: one host and port, or, in Sentinel mode, the master of a group the listed sentinels
+ * name on every connect, asked as the sentinels' own ACL user and password where the connection sets them.
+ */
+export type RedisAddress =
+  | {
+      readonly kind: "standalone";
+      /** The host dialled: the local forward under a tunnel. */
+      readonly host: string;
+      readonly port: number;
+    }
+  | {
+      readonly kind: "sentinel";
+      readonly masterName: string;
+      readonly nodes: readonly SentinelNode[];
+      readonly sentinelUser?: string;
+      readonly sentinelPassword?: string;
+    };
+
+/** A connection's options, read and checked: what every connection of the session is dialled with. */
+export interface RedisConnectionOptions {
+  readonly address: RedisAddress;
   readonly username?: string;
   readonly password?: string;
   /** The numbered database the session is in. */
@@ -99,12 +125,35 @@ const FAR_END_UNNAMED =
   "The SSH tunnel's far end names no host, so there is no name to check the server's certificate against.";
 const NO_TIME_LEFT = "The call reached its deadline before Redis was dialled, so nothing was sent.";
 
+/** The fields only a Sentinel connection reads, each refused by name on a standalone one. */
+const SENTINEL_FIELDS = ["masterName", "sentinelNodes", "sentinelUser", "sentinelPassword"] as const;
+
+/** The fields only a standalone connection reads, each refused by name on a Sentinel one. */
+const STANDALONE_FIELDS = ["host", "port"] as const;
+
+/** The longest master group name the field rule admits. */
+const MASTER_NAME = /^\S{1,256}$/;
+
+const SENTINEL_REFUSALS = Object.freeze({
+  topology: "The connection's topology must be standalone or sentinel; nothing was sent.",
+  sentinelOnly: (field: string) =>
+    `${field} is read only in Sentinel mode: clear it, or choose Sentinel under Deployment; nothing was sent.`,
+  standaloneOnly: (field: string) =>
+    `${field} is not used in Sentinel mode, where the sentinels name the master: clear it, or choose Standalone under Deployment; nothing was sent.`,
+  masterNameRequired: "Sentinel mode needs the master group name the sentinels monitor; nothing was sent.",
+  masterNameForm: "The master name is one word of at most 256 characters, with no spaces; nothing was sent.",
+  nodesRequired: "Sentinel mode needs at least one sentinel as host:port; nothing was sent.",
+  nodesForm:
+    "Sentinel nodes must be written as host:port entries separated by single commas without spaces, at most 16, for example sentinel-0:26379,sentinel-1:26379 or [::1]:26379; nothing was sent.",
+  nodePort: "Every sentinel's port must be from 1 to 65535; nothing was sent.",
+  tunnel:
+    "Sentinel mode does not run through an SSH tunnel: the sentinels report the master's address, which a tunnel to one address cannot follow. Turn the tunnel off; nothing was sent.",
+});
+
 /** Reads the open's context into a connection's options, or throws the refusal of the first field that cannot be used. */
 export function buildRedisConnectionOptions(input: RedisConnectionInput): RedisConnectionOptions {
   const config = input.connection;
-  const host = optionalText(config.host, "host");
-  if (host === undefined) throw new DatabaseConfigError(HOST_REQUIRED);
-  const port = config.port === undefined ? REDIS_DEFAULT_PORT : validatePort(config.port, refuse);
+  const address = redisAddress(input);
   const username = optionalText(config.user, "user");
   const password = optionalText(config.password, "password");
   const database = sessionDatabase(optionalText(config.database, "database"));
@@ -112,8 +161,7 @@ export function buildRedisConnectionOptions(input: RedisConnectionInput): RedisC
   const connectTimeoutMs = callTimeMs(input.deadline, input.now);
   if (connectTimeoutMs === 0) throw new TimeoutError(NO_TIME_LEFT);
   return {
-    host,
-    port,
+    address,
     ...(username === undefined ? {} : { username }),
     ...(password === undefined ? {} : { password }),
     database,
@@ -121,6 +169,60 @@ export function buildRedisConnectionOptions(input: RedisConnectionInput): RedisC
     readOnlyProfile: input.readOnlyProfile,
     connectTimeoutMs,
   };
+}
+
+/**
+ * Where the connection's server is, by its `topology`: absent or `standalone` reads the host, required, and the port,
+ * 6379 where it names none; `sentinel` reads the master group and the sentinel list (#2314). A field the other topology
+ * reads is refused by name rather than ignored, so a record never holds a value its mode does not use.
+ */
+function redisAddress(input: RedisConnectionInput): RedisAddress {
+  const config = input.connection;
+  const topology = optionalText(config.topology, "topology") ?? "standalone";
+  if (topology === "standalone") {
+    for (const field of SENTINEL_FIELDS) {
+      if (optionalText(config[field], field) !== undefined) {
+        throw new DatabaseConfigError(SENTINEL_REFUSALS.sentinelOnly(field));
+      }
+    }
+    const host = optionalText(config.host, "host");
+    if (host === undefined) throw new DatabaseConfigError(HOST_REQUIRED);
+    const port = config.port === undefined ? REDIS_DEFAULT_PORT : validatePort(config.port, refuse);
+    return { kind: "standalone", host, port };
+  }
+  if (topology !== "sentinel") throw new DatabaseConfigError(SENTINEL_REFUSALS.topology);
+  for (const field of STANDALONE_FIELDS) {
+    if (config[field] !== undefined && config[field] !== null && config[field] !== "") {
+      throw new DatabaseConfigError(SENTINEL_REFUSALS.standaloneOnly(field));
+    }
+  }
+  if (input.tunnelFarEnd !== undefined) throw new DatabaseConfigError(SENTINEL_REFUSALS.tunnel);
+  const masterName = optionalText(config.masterName, "masterName");
+  if (masterName === undefined) throw new DatabaseConfigError(SENTINEL_REFUSALS.masterNameRequired);
+  if (!MASTER_NAME.test(masterName)) throw new DatabaseConfigError(SENTINEL_REFUSALS.masterNameForm);
+  const list = optionalText(config.sentinelNodes, "sentinelNodes");
+  if (list === undefined) throw new DatabaseConfigError(SENTINEL_REFUSALS.nodesRequired);
+  const nodes = sentinelNodes(list);
+  const sentinelUser = optionalText(config.sentinelUser, "sentinelUser");
+  const sentinelPassword = optionalText(config.sentinelPassword, "sentinelPassword");
+  return {
+    kind: "sentinel",
+    masterName,
+    nodes,
+    ...(sentinelUser === undefined ? {} : { sentinelUser }),
+    ...(sentinelPassword === undefined ? {} : { sentinelPassword }),
+  };
+}
+
+/** The sentinels `list` names in the canonical form (`SENTINEL_NODES_PATTERN`), or the refusal that shows the form. */
+function sentinelNodes(list: string): SentinelNode[] {
+  if (!SENTINEL_NODES_PATTERN.test(list)) throw new DatabaseConfigError(SENTINEL_REFUSALS.nodesForm);
+  return list.split(",").map((entry) => {
+    const colon = entry.lastIndexOf(":");
+    const port = Number(entry.slice(colon + 1));
+    if (port < 1 || port > 65535) throw new DatabaseConfigError(SENTINEL_REFUSALS.nodePort);
+    return { host: unbracketed(entry.slice(0, colon)), port };
+  });
 }
 
 /** The numbered database `text` names: 0 when it names none, else its digits, or the legacy provider's refusal. */
