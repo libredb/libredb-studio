@@ -17,6 +17,7 @@ import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { SENTINEL_NODES_PATTERN } from "../../src/connection-options";
 import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyCompatibility from "../fixtures/legacy-compatibility.json" with { type: "json" };
@@ -68,9 +69,23 @@ describe("the manifest", () => {
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
     const digests = engineDigests(engine as NonNullable<typeof engine>);
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
+    // Sentinel (#2314) granted its declared fields their classes; the legacy row granted none.
+    expect(stated.grants).toEqual({
+      ...legacyRow.grants,
+      ...digests,
+      metadataEndpoint: false,
+      connectionFieldClasses: engine.grants?.grants.connectionFieldClasses,
+    } as never);
+    expect(legacyRow.grants.connectionFieldClasses).toEqual([]);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    const { languageSha256: reviewed, statementRead, redaction, ...reasons } = stated.reasons as Record<string, string>;
+    const {
+      languageSha256: reviewed,
+      statementRead,
+      redaction,
+      connectionFieldClasses: classesReason,
+      ...reasons
+    } = stated.reasons as Record<string, string>;
+    expect(classesReason).toStartWith("The Sentinel topology, master group, node list and ACL user");
     const {
       statementRead: legacyStatementRead,
       redaction: legacyRedaction,
@@ -189,6 +204,138 @@ describe("the manifest", () => {
     expect(engine?.connection.defaults).toEqual({ port: 6379 });
     expect(legacyCapabilities.capabilities.defaultPort).toBe(6379);
     expect(engine?.connection.tls.modes).toEqual(expect.arrayContaining(["disable", "require"]));
+  });
+
+  test("Sentinel is a topology select: standalone draws Host and Port, Sentinel its four fields, and an absent topology reads standalone", () => {
+    const connection = engine?.connection;
+    if (connection === undefined) throw new Error("The manifest states no connection.");
+    expect(connection.fields).toEqual([
+      "topology",
+      "host",
+      "port",
+      "masterName",
+      "sentinelNodes",
+      "sentinelUser",
+      "sentinelPassword",
+      "user",
+      "password",
+      "database",
+    ]);
+    expect(connection.declaredFields?.map(({ name, ...roles }) => [name, roles])).toEqual([
+      [
+        "topology",
+        {
+          class: "public",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "server" },
+        },
+      ],
+      [
+        "masterName",
+        {
+          class: "identity",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: true,
+          agentIdentity: true,
+          dialog: { control: { kind: "text", typing: "verbatim", monospace: true }, save: "trimmed", icon: "database" },
+        },
+      ],
+      [
+        "sentinelNodes",
+        {
+          class: "identity",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: true,
+          agentIdentity: true,
+          dialog: { control: { kind: "text", typing: "unchecked", monospace: true }, save: "trimmed", icon: "server" },
+        },
+      ],
+      [
+        "sentinelUser",
+        {
+          class: "identity",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: { control: { kind: "text", typing: "unfilled" }, save: "nonEmpty", advanced: true },
+        },
+      ],
+      [
+        "sentinelPassword",
+        {
+          class: "secret",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: { control: { kind: "text", typing: "unfilled" }, save: "nonEmpty", icon: "shield" },
+        },
+      ],
+    ]);
+    expect(connection.dialog?.options).toEqual([
+      {
+        field: "topology",
+        choices: [
+          { value: "standalone", label: "Standalone" },
+          { value: "sentinel", label: "Sentinel" },
+        ],
+      },
+    ]);
+    expect(connection.dialog?.absentValues).toEqual([{ field: "topology", value: "standalone" }]);
+    expect(connection.dialog?.shownWhen).toEqual([
+      ...["host", "port"].map((field) => ({ field, when: { field: "topology", equals: "standalone" } })),
+      ...["masterName", "sentinelNodes", "sentinelUser", "sentinelPassword"].map((field) => ({
+        field,
+        when: { field: "topology", equals: "sentinel" },
+      })),
+    ]);
+    // Required only where drawn: a hidden field is checked by no rule, so standalone connections need neither.
+    expect(connection.fieldRules?.map(({ field, required }) => [field, required !== undefined])).toEqual([
+      ["masterName", true],
+      ["sentinelNodes", true],
+    ]);
+    // The identity fields are granted their class; the password is stored secret, which needs no grant.
+    expect(engine?.grants?.grants.connectionFieldClasses).toEqual([
+      { field: "topology", class: "public" },
+      { field: "masterName", class: "identity" },
+      { field: "sentinelNodes", class: "identity" },
+      { field: "sentinelUser", class: "identity" },
+    ]);
+  });
+
+  test("the Sentinel node list rule is the package's own canonical form: single commas, no spaces, a port on every node", () => {
+    const rule = engine?.connection.fieldRules?.find(({ field }) => field === "sentinelNodes")?.format;
+    if (rule === undefined) throw new Error("The manifest states no Sentinel node list format.");
+    // One grammar: the dialog's rule and the provider's refusal read the same pattern.
+    expect(rule.pattern.source).toBe(SENTINEL_NODES_PATTERN.source);
+    expect(rule.pattern.flags).toBe("");
+    const pattern = new RegExp(rule.pattern.source);
+    for (const admitted of [
+      "sentinel-0:26379",
+      "s1.redis.svc:26379,s2.redis.svc:26379,10.0.0.7:26380",
+      "[::1]:26379,[fd00::7]:5000",
+    ]) {
+      expect(pattern.test(admitted)).toBe(true);
+    }
+    const seventeen = Array.from({ length: 17 }, (_, index) => `s${index}:26379`).join(",");
+    for (const refused of [
+      "s1:26379, s2:26379",
+      "s1:26379,,s2:26379",
+      "s1",
+      "s1:",
+      "s1:26379,",
+      " s1:26379",
+      seventeen,
+    ]) {
+      expect(pattern.test(refused)).toBe(false);
+    }
+    expect(rule.sentence).toContain("sentinel-0:26379,sentinel-1:26379");
   });
 
   test("states the command flag its container reads its password variable after", () => {

@@ -1079,7 +1079,7 @@ Notes on RabbitMQ:
 | Type id | `redis` |
 | Package | [`@libredb/provider-redis`](../packages/provider-redis) |
 | Location | `external` |
-| Connection fields | `host`, `port`, `user`, `password`, `database` |
+| Connection fields | `topology`, `host`, `port`, `masterName`, `sentinelNodes`, `sentinelUser`, `sentinelPassword`, `user`, `password`, `database` |
 | Default host | none |
 | Default port | 6379 |
 | TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |

@@ -6,7 +6,8 @@
  * placed by rule: the address row where the engine lists its host, and the login row where it lists its first
  * credential (first of all where it takes no address, and right after the address row, empty, where it takes no
  * credential). A field the engine shows only under a condition (`fieldShownWhen`) leaves its row and is drawn at its own place while the
- * condition holds. A field the engine declares for itself (`declaredFields` of its form) is drawn at its own place in
+ * condition holds; Host and Port under a condition are drawn in the address row only while it holds, the row itself
+ * only while one of them is. A field the engine declares for itself (`declaredFields` of its form) is drawn at its own place in
  * that order, never in a row of several fields, or behind the Advanced accordion where its declaration states
  * `dialog.advanced`, which its form composes as the accordion's compact box.
  *
@@ -46,7 +47,10 @@ export type ConnectionFormSlot =
   | { readonly kind: "field"; readonly field: DrawnField };
 
 export interface ConnectionFormLayout {
-  /** Whether the address row has a Port box: an engine whose whole address is one URL takes none. */
+  /**
+   * Whether the address row has a Port box: an engine whose whole address is one URL takes none, and an engine whose
+   * condition hides Port under the form's values draws none.
+   */
   readonly takesPort: boolean;
   /** Whether the SSL / TLS panel offers the consent to send a password without TLS. */
   readonly takesInsecureAuthConsent: boolean;
@@ -90,8 +94,10 @@ export function connectionFormLayout(config: ConnectionFormSpec, values: DialogF
     if (!isBodyConnectionField(field)) {
       // Neither declared nor drawn by the renderer: a field of the dialog's own layout, which the form's composer
       // admitted as one of core's fields (`dialogField` in ./connection-form).
+      // A field of the address row a condition hides draws no row; the row stands for the first one shown.
       if (
         CONNECTION_FIELD_DESCRIPTORS[field as ConnectionField].slot === "address" &&
+        connectionFieldShown(config, field, values) &&
         !body.some((slot) => slot.kind === "address")
       ) {
         body.push({ kind: "address" });
@@ -115,7 +121,7 @@ export function connectionFormLayout(config: ConnectionFormSpec, values: DialogF
     if (CONNECTION_FIELD_GROUPS[group].alwaysDrawn) placeAlwaysDrawn(body, group);
   }
   return {
-    takesPort: config.connectionFields.includes("port"),
+    takesPort: config.connectionFields.includes("port") && connectionFieldShown(config, "port", values),
     takesInsecureAuthConsent: config.connectionFields.includes("allowInsecureAuth"),
     body,
     advanced,

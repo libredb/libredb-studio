@@ -476,7 +476,7 @@ export function ConnectionModal({
                          * is cleared, so nothing a reader typed is lost, and it comes back when they pick
                          * an engine that is addressed by host and port.
                          */
-                        const addressIsOneUrl = !connectionFormLayout(cfg, {}).takesPort;
+                        const addressIsOneUrl = !cfg.connectionFields.includes("port");
                         if (addressIsOneUrl && host === CONNECTION_FORM_DEFAULTS.host) setHost("");
                         if (!addressIsOneUrl && host === "") setHost(CONNECTION_FORM_DEFAULTS.host);
                         setTestResult(null);

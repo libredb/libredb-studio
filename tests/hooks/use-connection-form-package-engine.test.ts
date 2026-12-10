@@ -90,6 +90,22 @@ function withConditionedSignIn(engine: EditableEngine): void {
   };
 }
 
+/** The planted engine drawing Host and Port only while its SASL mechanism is the shared secret. */
+function withConditionedAddress(engine: EditableEngine): void {
+  withDialogFacts(engine);
+  const dialog = engine.connection.dialog as PlantedDialog;
+  engine.connection.dialog = {
+    ...dialog,
+    shownWhen: [
+      ...dialog.shownWhen,
+      { field: "host", when: { field: "saslMechanism", equals: "secret" } },
+      { field: "port", when: { field: "saslMechanism", equals: "secret" } },
+    ],
+  };
+  // The planted Host rule would refuse the blank host the hidden box leaves; a hidden field is checked by no rule.
+  delete engine.connection.fieldRules;
+}
+
 /** The hook over the planted catalog, editing `editConnection` where one is given, its probe and its save recorded. */
 function renderForm(catalog = CATALOG, editConnection: DatabaseConnection | null = null) {
   const sent: DatabaseConnection[] = [];
@@ -160,6 +176,36 @@ describe("a provider package's engine in the connection form hook", () => {
     expect(result.current.declaredValues.authMethod).toBe("token");
     act(() => result.current.setFieldValue("saslMechanism", "secret"));
     expect(result.current.declaredValues.authMethod).toBe("password");
+  });
+
+  test("a stored Host and Port a condition now hides are neither sent nor saved after the controlling select switches", async () => {
+    const catalog = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: withConditionedAddress }).client;
+    const editTarget = {
+      id: `conn-${randomUUID()}`,
+      name: "Acme",
+      type: PACKAGE_ENGINE,
+      host: "stored.acme.example",
+      port: 7443,
+      saslMechanism: "secret",
+      createdAt: new Date(0),
+    } as unknown as DatabaseConnection;
+    const { result, sent, saved } = renderForm(catalog, editTarget);
+    expect(result.current.type).toBe(PACKAGE_ENGINE);
+    act(() => result.current.setFieldValue("saslMechanism", "keyfile"));
+    await act(async () => {
+      await result.current.handleTestConnection();
+    });
+    await act(async () => {
+      await result.current.handleConnect();
+    });
+    expect(sent).toHaveLength(2);
+    expect(saved).toHaveLength(1);
+    for (const record of [...sent, ...saved]) {
+      const fields: Record<string, unknown> = { ...record };
+      expect(fields.saslMechanism).toBe("keyfile");
+      expect(Object.hasOwn(fields, "host")).toBe(false);
+      expect(Object.hasOwn(fields, "port")).toBe(false);
+    }
   });
 
   // A pin, green before and after the seed load's stand-in: the dialog's evaluator is handed no stand-in, since Save
