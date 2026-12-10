@@ -13,7 +13,7 @@ import { type NetconfHandle, netconfProviderImpl } from "../../src/provider";
 import type { Transport } from "../../src/session";
 import { netconfXmlPort } from "../../src/xml";
 import { PASS_THROUGH_EGRESS } from "../helpers/egress";
-import { callContext, openContext, refusalOf, rejection } from "../helpers/served";
+import { answered, callContext, openContext, refusalOf, rejection } from "../helpers/served";
 import { untimed } from "../helpers/time";
 
 /**
@@ -25,7 +25,9 @@ import { untimed } from "../helpers/time";
  * the capture Studio's evidence script recorded from Netopeer2 2.8.7 (now the package's own writer,
  * `tests/live/netconf-evidence.ts`), chunk for chunk as the
  * transport received them - 13 of the 14 exchanges arrive in more than one chunk, up to nine, so
- * the framing is reached rather than stepped over.
+ * the framing is reached rather than stepped over. One exchange is not recorded: the leaf read of
+ * the describe "a path ending at a leaf, through the provider" has a reply written by hand, and its
+ * test says why.
  *
  * WHAT THE UNIT TESTS DO INSTEAD. The package's unit tests drive each module against
  * hand-written replies. That proves the rules and says nothing about what a device sends; this
@@ -107,6 +109,7 @@ function replay(capture: Capture = CAPTURE): Replay {
     },
     onClose: () => {},
     onError: () => {},
+    end: () => {},
     close: () => void (closes.count += 1),
   };
 
@@ -159,7 +162,7 @@ const MONITORING = "ietf-netconf-monitoring";
 describe("the session opens against what the device really said", () => {
   test("the hello is read, and its datastores and modules are the device's", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     // Netopeer2 2.8.7 with NMDA: the datastores are the ones its RFC 8525 datastore list names, which
     // holds no `intended`, and the device refuses `<get-data>` on it.
     expect(reader.facts.datastores).toEqual(["running", "candidate", "startup", "operational"]);
@@ -191,7 +194,7 @@ describe("the session opens against what the device really said", () => {
 describe("the reads, through the framing the device chunked", () => {
   test("the interface list is read, and the first row is the fixture's first interface", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     const result = await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -203,7 +206,7 @@ describe("the reads, through the framing the device chunked", () => {
 
   test("a limit is a limit: five rows asked for, five rows answered", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     const five = await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -212,7 +215,7 @@ describe("the reads, through the framing the device chunked", () => {
 
   test("the source tab gets XML the device sent, not a reconstruction", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -224,7 +227,7 @@ describe("the reads, through the framing the device chunked", () => {
 
   test("the monitoring module has no top-level nodes, which is the device's answer and not a miss", async () => {
     const { ports } = replay();
-    const reader = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
+    const { reader } = await openNetconfReader(connection(), call(), ports, netconfXmlPort);
     await reader.topLevelNodes("running", MODULE, untimed());
     await reader.children("running", [{ name: "interfaces", module: MODULE }], untimed());
     await reader.rows("running", [{ name: "interfaces", module: MODULE }], 5, untimed());
@@ -247,6 +250,57 @@ describe("the reads, through the framing the device chunked", () => {
      */
     const nodes = await reader.topLevelNodes("operational", MONITORING, untimed());
     expect(nodes.length).toBe(0);
+  });
+});
+
+describe("a path ending at a leaf, through the provider", () => {
+  /**
+   * Every reply but one is the capture's: the two hellos, the library, the datastore list and the `get-schema` of
+   * `ietf-interfaces` (its exchanges 0, 1, 2 and 4). The leaf read's reply is written by hand, in the shape a
+   * subtree filter with a content match node and a selection node is answered (the entry's key and the selected leaf,
+   * RFC 6241 section 6.2.5), with the value the fixture's `setup.sh` writes for `ge-0/0/7`, because a new recording
+   * needs the container. The device's own reply to this read is held by the live check.
+   */
+  test("the console answers the leaf's value as one row and one column, over the session's framing", async () => {
+    const base = 'xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"';
+    const interfaces = 'xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces"';
+    const chunked = (message: string): string => `\n#${Buffer.byteLength(message)}\n${message}\n##\n`;
+    // Written out, not built with the package's own request builder: a request compared with its own builder proves
+    // nothing.
+    const leafRpc = `<rpc message-id="3" ${base}><get-config><source><running/></source><filter type="subtree"><interfaces ${interfaces}><interface><name>ge-0/0/7</name><description></description></interface></interfaces></filter></get-config></rpc>`;
+    const value = "port 7 \u{1F600} uplink";
+    const leafReply = `<rpc-reply ${base} message-id="3"><data><interfaces ${interfaces}><interface><name>ge-0/0/7</name><description>${value}</description></interface></interfaces></data></rpc-reply>`;
+    const [hello, library, datastores, , schema] = CAPTURE.exchanges;
+    if (hello === undefined || library === undefined || datastores === undefined || schema === undefined) {
+      throw new Error("the capture holds fewer than five exchanges");
+    }
+    // A re-recorded capture that reorders its exchanges fails here by name rather than as a request that differs.
+    expect(schema.request).toContain(`<identifier>${MODULE}</identifier>`);
+    const replayer = replay({
+      ...CAPTURE,
+      exchanges: [
+        hello,
+        library,
+        datastores,
+        { request: withoutMessageId(chunked(leafRpc)), chunks: [chunked(leafReply)] },
+        schema,
+      ],
+    });
+    const provider = netconfProviderImpl({
+      openReader: (connection, opening) => openNetconfReader(connection, opening, replayer.ports, netconfXmlPort),
+    });
+    const { handle } = await provider.open(openContext({ connection: fields() }));
+    const statement = JSON.stringify({
+      datastore: "running",
+      path: `${MODULE}:interfaces/interface=ge-0%2F0%2F7/description`,
+    });
+    const read = await answered(
+      await provider.console.execute(handle, { statement, page: { unlimited: true } }, callContext()),
+    );
+    expect(read.fields).toEqual(["description"]);
+    expect(read.rows).toEqual([{ description: value }]);
+    expect(read.rowCount).toBe(1);
+    expect(replayer.wrote.length).toBe(5);
   });
 });
 
@@ -298,6 +352,7 @@ type DeviceMode =
   | "hello-then-close"
   | "framing-fault-after-open"
   | "channel-close-after-open"
+  | "error-stream-fails-on-a-read"
   | "error-stream-fails-before-hello"
   | "error-stream-fails-with-the-subsystem";
 
@@ -391,6 +446,9 @@ function serve(channel: ServerChannel): void {
         channel.write(`\n#${Buffer.byteLength(ok)}\n${ok}\n##\n`);
       } else if (mode === "framing-fault-after-open" && requests > 2) {
         channel.write("\n#zz\n");
+      } else if (mode === "error-stream-fails-on-a-read" && requests > 2) {
+        // The first read after the open meets a channel whose error stream fails, instead of its reply.
+        failErrorStream(channel);
       } else {
         // The open's two requests, answered with the device's recorded replies, ids and all.
         channel.write((CAPTURE.exchanges[requests]?.chunks ?? []).join(""));
@@ -546,19 +604,18 @@ describe("a session that ends closes its connection to the device", () => {
     expect(openConnections).toBe(0);
   }, 10_000);
 
+  // The read in flight meets the failure, so the ending is the read's answer: a session that ended while no call was
+  // reading is replaced by the next call instead (`session-reopen.test.ts`).
   test("an error stream that fails after the open ends the session by name, and its connection is closed with it", async () => {
-    mode = "normal";
+    mode = "error-stream-fails-on-a-read";
     const provider = deviceProvider();
     await provider.connect();
     expect(openConnections).toBe(1);
-    const channel = channels.at(-1);
-    if (channel === undefined) throw new Error("the device opened no channel");
-    failErrorStream(channel);
-    expect(await openAfter(2000)).toBe(0);
     const failure = await provider
       .query(JSON.stringify({ datastore: "running", path: "/ietf-interfaces:interfaces" }))
       .catch((e: unknown) => e);
     expect((failure as Error).message).toMatch(/the channel to the device failed \(stream\.push\(\) after EOF\)/);
+    expect(await openAfter(2000)).toBe(0);
     await provider.disconnect();
     expect(openConnections).toBe(0);
   }, 10_000);

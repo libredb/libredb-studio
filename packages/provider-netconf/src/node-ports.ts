@@ -122,6 +122,9 @@ export function transportOf(channel: ChannelLike, client: ClientLike): Transport
       const kept = early;
       if (kept !== null) queueMicrotask(() => handler(kept));
     },
+    // The channel's EOF alone: the client stays, so the device can still answer and close the channel itself.
+    end: () => void channel.end(),
+    // The channel's EOF, sent once whatever came before, and then the connection's disconnect, which ends the socket.
     close: () => {
       channel.end();
       client.end();

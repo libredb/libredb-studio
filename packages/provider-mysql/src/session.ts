@@ -277,8 +277,7 @@ type MySQLQueryable = Pick<PoolConnection, "query" | "execute">;
  * `typeof` and by `JSON.stringify`, every `FieldPacket` identical in `columnType`,
  * `flags`, `characterSet`, `columnLength` and `decimals` - so `columnTypes` names
  * the same types - and a non-result-set statement answers the same
- * `ResultSetHeader`, which is what `buildQueryResult` reads. See
- * `docs/providers/mysql.md` section 3.4.
+ * `ResultSetHeader`, which is what `buildQueryResult` reads.
  *
  * The one exception is a server that refuses COM_STMT_PREPARE itself, which
  * `probeClientSideBinding()` measures at connect: there a parameterised statement is
@@ -2164,8 +2163,8 @@ const MARIADB_VERSION = /mariadb/i;
  * Which server in this family this is.
  *
  * A type id cannot answer it: no engine id is `mariadb`, and choosing MySQL in
- * the connection dialog is the documented way to reach a MariaDB server
- * (docs/providers/mysql.md 1.1). Branching on the type id here would be both forbidden
+ * the connection dialog is the documented way to reach a MariaDB server.
+ * Branching on the type id here would be both forbidden
  * inside `src/lib/db` and unable to tell the two servers apart in the first place.
  */
 type MySQLFlavour = "mysql" | "mariadb";
@@ -3417,7 +3416,7 @@ export class MysqlSession {
       // thing standing between a MySQL BLOB and the same treatment: the grid showed
       // `0x0102ab` where Postgres showed `\x0102ab`, and the export wrote the eight
       // characters `'0x0102ab'` into a BLOB column rather than the three bytes.
-      // Measured against MySQL 26.7.0 on 2026-08-24; see docs/providers/mysql.md §3.3.
+      // Measured against MySQL 26.7.0 on 2026-08-24.
       ...mysqlResults(rows, fields),
       executionTime,
     };
@@ -4055,7 +4054,7 @@ export class MysqlSession {
   /**
    * Let go of a session the SERVER already ended. A ROLLBACK is still sent first, best effort:
    * the status flag is the evidence the transaction is gone, and it was measured on a few
-   * MySQL-wire servers, not on all of them (`docs/providers/mysql.md` section 6.0). If one
+   * MySQL-wire servers, not on all of them. If one
    * ever clears the flag with a transaction still open, the connection must not go back to
    * the pool holding it; where the transaction really is gone, MySQL answers the ROLLBACK
    * with an OK and nothing else.
@@ -4556,7 +4555,7 @@ export class MysqlSession {
    * the standalone tree today. That is a known and filed gap rather than an oversight in
    * this method: the manifest states one object model, the MySQL six, so the client's copy
    * of the declaration never draws those two folders. The declaration here is true about the ENGINE, and withholding it would be
-   * a second wrong declaration rather than a safer one. See docs/providers/mysql.md.
+   * a second wrong declaration rather than a safer one.
    *
    * A PACKAGE IS TWO STATEMENTS AND ONE NODE, spec first. The order is the engine's asymmetry
    * and not a preference: a body cannot exist without a specification and a specification can

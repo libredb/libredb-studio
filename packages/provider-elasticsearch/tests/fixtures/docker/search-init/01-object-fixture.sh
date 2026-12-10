@@ -18,8 +18,7 @@
 # It applies UNCHANGED to both products, and that is a measured claim rather than a
 # convenience: every endpoint below answered identically on Elasticsearch 9.1.4 and
 # OpenSearch 3.8.0 on 2026-09-11. The ONE difference the two products showed under
-# this fixture is not in what it creates, it is in what the cluster already holds:
-# see docs/providers/elasticsearch.md and docs/providers/opensearch.md.
+# this fixture is not in what it creates, it is in what the cluster already holds.
 #
 # Every object exists to make one claim about the ENGINE re-measurable:
 #

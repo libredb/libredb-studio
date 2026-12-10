@@ -1,6 +1,5 @@
 /**
- * Every failure of a manifest is a named refusal, and no refusal carries a value of the manifest
- * (docs/providers/CONTRACT.md, clauses M-4, M-5, M-7, M-11 and M-14).
+ * Every failure of a manifest is a named refusal, and no refusal carries a value of the manifest.
  *
  * Each case starts from the minimal fixture, changes one thing, and asserts the exact refusal list, so a change in how
  * ajv reports an error fails here rather than reaching a host as a different refusal.
@@ -215,6 +214,7 @@ function everyGrammarFact(m: Json): void {
     ],
     confirmFormsWhen: [{ form: ["CREATE", "STAGE"], when: "URL" }],
     confirmExemptForms: [["ALTER", "SESSION", "SET"]],
+    executingKeywords: ["ANALYZE"],
     formatterLanguage: "snowflake",
     completionWords: { keywords: ["ASOF JOIN", "QUALIFY"], functions: ["IFF", "TRY_CAST"] },
     confirmConfigKeys: ["spark.sql.defaultCatalog", "spark.sql.catalog."],
@@ -2907,10 +2907,12 @@ describe("schema refusals", () => {
     const many = manifest((m) => (grammarOf(m).confirmExemptForms = [Array.from({ length: 17 }, () => "SET")]));
     const opener = manifest((m) => (sqlTextOf(m).updateTarget.extraQueryOpeners = ["pivot"]));
     const terminated = manifest((m) => (grammarOf(m).script.terminatedStatements = ["Merge"]));
+    const executing = manifest((m) => (grammarOf(m).executingKeywords = ["analyze"]));
 
     expect(refusalsFor(empty)).toEqual([refusal("too-few", `${SQL_TEXT}/grammar/confirmForms/0`)]);
     expect(refusalsFor(many)).toEqual([refusal("too-many", `${SQL_TEXT}/grammar/confirmExemptForms/0`)]);
     expect(refusalsFor(opener)).toEqual([refusal("pattern-mismatch", `${SQL_TEXT}/updateTarget/extraQueryOpeners/0`)]);
+    expect(refusalsFor(executing)).toEqual([refusal("pattern-mismatch", `${SQL_TEXT}/grammar/executingKeywords/0`)]);
     expect(refusalsFor(terminated)).toEqual([
       refusal("pattern-mismatch", `${SQL_TEXT}/grammar/script/terminatedStatements/0`),
     ]);
@@ -9358,7 +9360,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(containing(["ab"], shortNames))).toEqual([]);
   });
 
-  test("each member a declared language adds after M-8's amendment may be absent, and where present is checked", () => {
+  test("each member added to a declared language later may be absent, and where present is checked", () => {
     const PLAN = `${TEXT}/posture/plan`;
     const plan = () => ({
       qualifier: "plans only",
@@ -9500,7 +9502,7 @@ describe("the calls segment", () => {
         else m.calls.console.execute.honours = [...honours];
         m.calls.console.execute.sessions = sessions;
       });
-    // The member is optional (M-8's amendment): the fixture, which writes none, is today's manifest.
+    // The member is optional, added to the schema later: the fixture, which writes none, is today's manifest.
     expect(refusalsFor(manifest())).toEqual([]);
     expect(refusalsFor(manifest((m) => (m.calls.console.execute.honours = ["readOnly"])))).toEqual([]);
     // Stated, it lists readOnly exactly where execute honours it.
@@ -9802,7 +9804,7 @@ describe("the object model", () => {
       });
     const SHAPE = `${OBJECTS}/keyScan`;
 
-    // Both members are optional (M-8's amendment): the fixture, which writes neither, is today's manifest.
+    // Both members are optional, added to the schema later: the fixture, which writes neither, is today's manifest.
     expect(refusalsFor(manifest())).toEqual([]);
     expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([]);
     expect(refusalsFor(walked())).toEqual([]);
@@ -13965,7 +13967,10 @@ describe("the optional facts of the digest-pinned segments", () => {
     m.engines[0].statementLanguageData.confirmation.safetyAnalysis = true;
     return m;
   };
-  /** The minimal fixture whose grammar states one form of each confirmation list and both completion word lists. */
+  /**
+   * The minimal fixture whose grammar states one form of each confirmation list, one executing keyword and both
+   * completion word lists.
+   */
   const grammarStating = (): Json =>
     manifest((m) =>
       Object.assign(grammarOf(m), {
@@ -13973,6 +13978,7 @@ describe("the optional facts of the digest-pinned segments", () => {
         confirmCodeForms: [["WIDGET_PURGE"]],
         confirmFormsWhen: [{ form: ["ALTER", "WIDGET"], when: "PURGE" }],
         confirmExemptForms: [["DROP", "SNAPSHOT"]],
+        executingKeywords: ["ANALYZE"],
         completionWords: { keywords: ["WIDGET"], functions: ["NOW"] },
       }),
     );
@@ -14127,7 +14133,9 @@ describe("the optional facts of the digest-pinned segments", () => {
       (engine) => delete consoleOf(engine).routes[0].query,
       (engine) => (consoleOf(engine).routes[0].query = []),
     ],
-    ...(["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms"] as const).map(
+    ...(
+      ["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms", "executingKeywords"] as const
+    ).map(
       (member) =>
         [
           `sqlText/grammar/${member}`,

@@ -30,7 +30,7 @@
  * 8. The packed command refuses a `--dir` naming a regular file with exit 1 and its sentence, and answers `providers`
  *    alone with the usage and exit 2.
  * 9. It writes a second probe providers directory holding one package whose entry calls `import()` with something
- *    other than a string, a runtime load C-114 refuses, and expects the packed command to exit 1, print nothing on
+ *    other than a string, a runtime load the lock refuses (`runtimeLoads` in scripts/providers-lock.ts), and expects the packed command to exit 1, print nothing on
  *    stdout, print the load's sentence and `providers:lock wrote nothing` on stderr, and write no lock.
  * 10. It makes an empty directory of mode 0o555 under the temporary root and expects the packed command over it to exit
  *    1, print nothing on stdout, and print the unwritable directory's sentence with `(EACCES)` and
@@ -68,7 +68,7 @@ const PROBE_PACKAGES = [
   { name: "@acme/scoped", version: "2.0.0", engine: "acmescoped" },
 ] as const;
 
-/** The package of the refusal probe, naming no engine: its entry makes one runtime load (C-114). */
+/** The package of the refusal probe, naming no engine: its entry makes one runtime load. */
 const LOAD_PROBE = { name: "acme-loads", version: "1.0.0", engine: "acmeloads" } as const;
 
 /** What the packed command prints on stderr for the empty directory of mode 0o555 `directory` (step 10). */

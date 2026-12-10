@@ -1,5 +1,5 @@
 /**
- * MQTT's presentation, as its manifest states it (docs/providers/CONTRACT.md, clause M-92): the labels, the icon and
+ * MQTT's presentation, as its manifest states it: the labels, the icon and
  * the identity colour Studio drew for it before it moved into this package, so the move took none of its display away.
  * The legacy values are copied here from Studio's tree at the parent of the move (73be42bd4): `MQTT_LABELS`
  * (src/lib/db/providers/keyvalue/mqtt/labels.ts), the `MqttIcon` component's shapes in element order

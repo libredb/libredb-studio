@@ -3727,7 +3727,7 @@ describe("object surface", () => {
   });
 
   test("reports a row that carried no definition rather than rendering an empty one", async () => {
-    // OUR sentence and not the server's, declared as such in docs/providers/mongodb.md: the
+    // OUR sentence and not the server's, declared as such: the
     // read SUCCEEDED and the row carried nothing, so MongoDB said nothing to carry. This is
     // the arm that makes a misspelt field name a visible refusal instead of `{}` in an editor.
     mongoDriver.collectionsByDb.app = [{ name: "active_customers", type: "view" }];

@@ -548,6 +548,7 @@
             "sourceLanguage": "sql",
             "hasColumns": true,
             "enumeratedBy": null,
+            "countIsListing": true,
             "machineNames": null
           },
           {

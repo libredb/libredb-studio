@@ -1,5 +1,5 @@
 /**
- * The vocabulary of Studio's shared SQL writing functions (docs/providers/CONTRACT.md, clause S-16): total over the
+ * The vocabulary of Studio's shared SQL writing functions: total over the
  * function slots of `sqlWriting`'s facts (`sqlWritingFacts`), which the schema states, each name once per slot in the schema's `functionName` form
  * and none of them a slot's own name.
  */

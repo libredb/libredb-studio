@@ -23,6 +23,7 @@ const limits = {
   maxBufferBytes: 4 * 1024 * 1024,
   helloMs: 500,
   requestMs: 500,
+  closeMs: 300,
 };
 
 class FakeTransport implements Transport {
@@ -33,9 +34,18 @@ class FakeTransport implements Transport {
   closedByUs = false;
   /** How many times the session closed its connection to the device. */
   closes = 0;
+  /** How many times the session ended its side of the channel. */
+  ends = 0;
+  /** What the session did to the transport, in order: each write, each end of its side and each close. */
+  events: ("write" | "end" | "close")[] = [];
 
   write(text: string): void {
     this.written.push(text);
+    this.events.push("write");
+  }
+  end(): void {
+    this.ends += 1;
+    this.events.push("end");
   }
   onData(handler: (chunk: string) => void): void {
     this.data = handler;
@@ -49,6 +59,7 @@ class FakeTransport implements Transport {
   close(): void {
     this.closedByUs = true;
     this.closes += 1;
+    this.events.push("close");
   }
   /** Pushes bytes as if the device had sent them. */
   send(chunk: string): void {
@@ -212,6 +223,8 @@ test("close sends close-session and then closes the transport, and never kill-se
   expectMatch(sent, /<close-session\/>/);
   expectBe(sent.includes("kill-session"), false);
   transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  // The device closes the channel after its reply, as RFC 6242 section 5 requires.
+  transport.drop();
   await closing;
   expectBe(transport.closedByUs, true);
 });
@@ -234,6 +247,7 @@ test("a request after this side closed the session is refused with the sentence 
   const { session } = await opening;
   const closing = session.close(untimed());
   transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  transport.drop();
   await closing;
   await expectRejects(session.request({ operation: "get" }, untimed()), /this session was closed/);
 });
@@ -502,6 +516,7 @@ test("close sends close-session and then closes the connection to the device exa
   const { session } = await opening;
   const closing = session.close(untimed());
   transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  transport.drop();
   await closing;
   expectBe(transport.closes, 1);
   await session.close(untimed());
@@ -722,4 +737,190 @@ test("a session that ends answers every request waiting its turn with its ending
     expectBe((answer as NetconfSessionError).end.reason, "closed-by-peer");
   }
   expectEqual(rpcs(transport).length, 1);
+});
+
+/**
+ * Studio's close on the wire, in the order RFC 4254 section 5.3 and RFC 6242 section 5 give it: the close-session, the
+ * channel's end as soon as its reply is read, the device's close of the channel, and only then the connection's close.
+ *
+ * MEASURED against ssh2's own server: the close sent the channel's end and the disconnect in the same millisecond, and
+ * when the device's reply and its close of the channel arrived in one burst it sent no end at all. libnetconf2 reads an
+ * end followed at once by a disconnect as an error, and logs "Timeout for receiving SSH channel EOF from the client
+ * elapsed." for every session Studio closed.
+ */
+const settledSoon = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** `closing` and whether it has resolved yet, read after the steps the test took. */
+function watched(closing: Promise<void>): { readonly closing: Promise<void>; done(): boolean } {
+  let done = false;
+  const watching = closing.then(() => {
+    done = true;
+  });
+  return { closing: watching, done: () => done };
+}
+
+test("close sends the channel's end as soon as the close-session reply is read, and before it closes the connection", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const closing = session.close(untimed());
+  expectEqual(transport.events, ["write", "write"]);
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  // In the step that read the reply, not in a later one.
+  expectEqual(transport.events, ["write", "write", "end"]);
+  transport.drop();
+  await closing;
+  expectEqual(transport.events, ["write", "write", "end", "close"]);
+});
+
+test("a reply and the device's close of the channel arriving in one burst still leave the channel's end sent first", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const closing = session.close(untimed());
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  transport.drop();
+  await closing;
+  expectEqual(transport.events, ["write", "write", "end", "close"]);
+});
+
+test("close keeps the connection until the device closes the channel, then closes it once", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const call = manualCall(10_000);
+  const closing = watched(session.close(call.time));
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  await settledSoon();
+  expectBe(closing.done(), false, "close resolved before the device closed the channel");
+  expectBe(transport.closes, 0, "the connection was closed before the device closed the channel");
+  transport.drop();
+  await closing.closing;
+  expectBe(transport.closes, 1);
+  expectBe(
+    call.timers.every((timer) => !timer.armed),
+    true,
+    "a wait was left armed",
+  );
+});
+
+test("a device that never closes the channel is waited for the shorter of the close cap and what the closing call has left, then the connection is closed", async () => {
+  // The cap: ten seconds left is longer than the 300 ms close cap.
+  const byCap = new FakeTransport();
+  const capped = await openedSession(byCap);
+  const long = manualCall(10_000);
+  const closingByCap = watched(capped.close(long.time));
+  byCap.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  await settledSoon();
+  const capWait = long.timers.filter((timer) => timer.armed);
+  expectEqual(
+    capWait.map((timer) => timer.ms),
+    [300],
+  );
+  expectBe(closingByCap.done(), false);
+  capWait[0]?.fire();
+  await closingByCap.closing;
+  expectBe(byCap.closes, 1);
+  expectEqual(byCap.events.slice(-2), ["end", "close"]);
+
+  // The call: 50 ms left after the reply is shorter than the cap.
+  const byCall = new FakeTransport();
+  const short = await openedSession(byCall);
+  const call = manualCall(1_000);
+  const closingByCall = watched(short.close(call.time));
+  call.setNow(1_000_000 + 950);
+  byCall.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  await settledSoon();
+  const callWait = call.timers.filter((timer) => timer.armed);
+  expectEqual(
+    callWait.map((timer) => timer.ms),
+    [50],
+  );
+  callWait[0]?.fire();
+  await closingByCall.closing;
+  expectBe(byCall.closes, 1);
+});
+
+test("the closing call's stop ends the wait for the device's close, and the connection is closed", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const call = manualCall(10_000);
+  const closing = watched(session.close(call.time));
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  await settledSoon();
+  expectBe(closing.done(), false);
+  call.stop();
+  await closing.closing;
+  expectBe(transport.closes, 1);
+  expectBe(
+    call.timers.every((timer) => !timer.armed),
+    true,
+    "the wait was left armed after the stop",
+  );
+});
+
+test("a close whose call has no time left after the reply closes the connection at once", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const call = manualCall(1_000);
+  const closing = session.close(call.time);
+  call.setNow(1_000_000 + 1_000);
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  await closing;
+  expectEqual(transport.events.slice(-2), ["end", "close"]);
+  // The close-session's own wait, and no wait for the device's close.
+  expectBe(call.timers.length, 1);
+});
+
+test("a close the device completes ends the session as closed by this side", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const closing = session.close(untimed());
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  await settledSoon();
+  transport.drop();
+  await closing;
+  await expectRejects(session.request({ operation: "get" }, untimed()), /^this session was closed$/);
+  expectBe(transport.closes, 1);
+});
+
+test("a request made after close began is refused as closed by this side, and nothing is written after the channel's end", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const closing = session.close(untimed());
+  const late = session.request({ operation: "get" }, untimed()).catch((e: unknown) => e);
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  const refused = await late;
+  expectTruthy(refused instanceof NetconfSessionError);
+  expectBe(refused.end.reason, "closed-by-us");
+  transport.drop();
+  await closing;
+  expectEqual(transport.events, ["write", "write", "end", "close"]);
+  expectBe(rpcs(transport).length, 1, "a request made after the close began was written");
+});
+
+test("a session says it ended once it ended, by either side, and not before", async () => {
+  const byDevice = new FakeTransport();
+  const dropped = await openedSession(byDevice);
+  expectBe(dropped.hasEnded, false);
+  byDevice.drop();
+  expectBe(dropped.hasEnded, true);
+
+  const byUs = new FakeTransport();
+  const closed = await openedSession(byUs);
+  const closing = closed.close(untimed());
+  expectBe(closed.hasEnded, false);
+  byUs.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  byUs.drop();
+  await closing;
+  expectBe(closed.hasEnded, true);
+});
+
+test("a second close while the first runs sends nothing more and resolves with it", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const first = session.close(untimed());
+  const second = session.close(untimed());
+  expectBe(rpcs(transport).length, 1, "the second close sent another close-session");
+  transport.send(`<rpc-reply message-id="1"><ok/></rpc-reply>${EOM}`);
+  transport.drop();
+  await Promise.all([first, second]);
+  expectEqual(transport.events, ["write", "write", "end", "close"]);
 });

@@ -76,7 +76,9 @@ function firstFigure(record: Record<string, unknown>, keys: readonly string[]): 
 /** A scalar, or an array of scalars, as one detail value; null for anything structured. */
 function scalarText(value: unknown): string | null {
   if (Array.isArray(value)) {
-    return value.every((item) => !isRecord(item) && !Array.isArray(item)) ? value.map(cellText).join(", ") : null;
+    return value.every((item) => !isRecord(item) && !Array.isArray(item))
+      ? value.map((item) => cellText(item)).join(", ")
+      : null;
   }
   return isRecord(value) ? null : cellText(value);
 }
@@ -122,7 +124,7 @@ function toNode(key: string, record: Record<string, unknown>, depth: number): Pl
       node.children.push(toNode(childKey, value, depth + 1));
       continue;
     }
-    if (Array.isArray(value) && value.some(isRecord)) {
+    if (Array.isArray(value) && value.some((item) => isRecord(item))) {
       for (const element of value.filter(isRecord)) {
         const entries = Object.entries(element);
         const [onlyKey, onlyValue] = entries[0] ?? [];

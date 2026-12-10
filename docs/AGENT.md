@@ -1,0 +1,237 @@
+# The agent
+
+The agent is the rail beside the editor that answers a question about a connected database.
+This page is for the operator who runs Studio: when the agent is there, what it may do, what bounds it, and where its runs are kept.
+How the rail looks and reads is in [AGENT_GUIDE.md](./AGENT_GUIDE.md), and what leaves the server for a model provider is in [AGENT_DATA_FLOW.md](./AGENT_DATA_FLOW.md).
+
+## Turning it on
+
+There is no switch to turn the agent on.
+Studio derives it from two facts at run time: a model is configured through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
+Configuring a model is the opt-in.
+
+`LIBREDB_AGENT_ENABLED` is the off-switch.
+`false`, `off` or `0` removes the agent even with a model configured.
+`true`, `on` or `1` are accepted and mean the default, which cannot conjure a model.
+Any other value is logged as a warning and ignored.
+
+Three settings hold the agent off whatever else is set, because a run cannot yet carry what each of them needs:
+
+- `GOVERNANCE_SOURCE` set (governance mode, see [GOVERNANCE.md](./GOVERNANCE.md)).
+- `KUBERNETES_ACCESS_REVIEW` on.
+- A sign-in mode other than `local` or `oidc` in `NEXT_PUBLIC_AUTH_PROVIDER`.
+
+The agent runs only in the standalone app.
+The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
+In the app, the browser loads the rail and asks only `GET /api/agent/config` until the user starts a run; the ledger, the run service, the tools and the model adapter are server-only, and the rail imports nothing from them but types.
+
+`GET /api/agent/config` is the diagnosis.
+It answers `{"enabled": true}` or `{"enabled": false, "reason": ...}` to every signed-in session, and an admin session also gets the detail sentence, the state of the model tuning file and the thread context setting.
+The reasons, one per operator action:
+
+| Reason | What to change |
+| --- | --- |
+| `GOVERNANCE_HOLD` | Governance mode is on; the agent does not run under it. |
+| `ACCESS_REVIEW_HOLD` | The Kubernetes access review or a sign-in mode other than `local` or `oidc` is on. |
+| `OPERATOR_DISABLED` | `LIBREDB_AGENT_ENABLED` is negative, or the runtime setting `agent.enabled` is false. |
+| `NO_MODEL_CONFIGURED` | No valid `LLM_*` configuration; the detail names the problem. |
+| `LEDGER_UNAVAILABLE` | The ledger directory cannot be created or written; point `WORKFLOW_LOCAL_DATA_DIR` at a writable one. |
+| `LEDGER_INCOMPATIBLE` | The ledger already there was written by a release this one cannot read; move it aside. |
+| `UNSANCTIONED_WORLD_TARGET` | `WORKFLOW_TARGET_WORLD` has a value outside the two accepted ones. |
+| `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
+
+## Plan mode and Agent mode
+
+A run is opened in one of two modes, and the mode is fixed for the run.
+
+Plan mode gives the model no tools.
+It opens on every connection, is grounded before its first turn by the server's own reads of the connection's catalog and statistics, runs no statement it drafts, writes nothing, and hands every statement it drafts to the user to run.
+
+Agent mode lets the model read the database through the agent's own tools.
+Each read goes through the audited operation pipeline (`executeAuditedOperation` in `src/lib/db/operations/execution.ts`): a policy decision, an audit event and budget accounting come before the provider is called.
+A statement runs under the engine's read-only execution profile, which the engine's provider package implements.
+Agent mode requires an engine whose record grants agent execution and whose provider implements the read-only execution profile; on any other engine a run that sends statements ends `engine-unsupported`.
+The `operations` workflow is the exception: it composes no statement, so it opens in both modes on every engine whose record grants at least one curated reading.
+The rail's posture strip says which mode applies on the connection in front of the user.
+
+Agent mode also needs a model that calls tools.
+Before a run opens, the model is asked once whether it can (`src/lib/agent/capability-gate.ts`), and a model that answers in prose is refused with that reason.
+Plan mode is never probed, so such a model still serves Plan mode.
+
+A run reads a seed connection only.
+A connection the user typed into the browser cannot be rebuilt on the server, and the rail disables Start on it.
+Where an engine's grant requires it, the seed connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md).
+
+## Workflows
+
+Every run belongs to one workflow, and the workflow decides the tools, the instructions and the budget.
+`POST /api/agent/classify` names the workflow an objective would open as, so the rail can ask what that workflow needs before the run exists.
+
+| Workflow | What it answers |
+| --- | --- |
+| `investigation` | A question about the data, answered with cited reads. |
+| `query-optimization` | Why a statement is slow, with plan evidence and a recommended change that is never run. |
+| `database-assessment` | What is wrong with a schema, from the inventory and profile counts. |
+| `operations` | The live state of the server, from the curated readings its engine declares. |
+| `data-analysis` | A question whose answer is a result set, which may be handed to the editor. |
+
+## What bounds a run
+
+Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/execution-policy.ts`):
+
+| Workflow | Model turns | Statements | Database time | Wall clock |
+| --- | --- | --- | --- | --- |
+| `investigation` | 36 | 30 | 90 s | 450 s |
+| `query-optimization` | 36 | 30 | 90 s | 450 s |
+| `database-assessment` | 48 | 45 | 135 s | 630 s |
+| `operations` | 20 | 18 | 80 s | 360 s |
+| `data-analysis` | 60 | 42 | 180 s | 900 s |
+
+Every statement in every workflow runs one at a time and is held to 10 seconds, 200 rows and 256 KiB.
+A read that would pass a bound is refused, never truncated, so a cited result is always the whole result.
+The turns and the wall clock are sized together: a turn ceiling without the wall clock to reach it would be decoration, so each row's wall clock pays for its turns at the slow end of measured model latency.
+The statement count covers the whole run across its drives, grounding reads and repairs included.
+A run keeps its last turns back for its report: when 2 turns or 20 seconds of the wall clock are left, the model is told to compose its report with what it has.
+A drive may try to repair 3 statements that failed at the database; a policy refusal spends none of them.
+The model turns and the repairs are counted per drive, so a resumed run counts both again; the statement count, the database time and the wall clock cover the whole run.
+An objective is at most 4,000 characters.
+
+One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default.
+Raise it for a local model; a value that is not a positive whole number is ignored, and the value is capped below half the smallest workflow deadline.
+`AGENT_MODEL_TUNING_PATH` points at a JSON file of per-model settings that replaces Studio's measured entry for each model it names; [llms/model-tuning.md](./llms/model-tuning.md) has the format.
+A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin which happened.
+
+On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.
+
+The grounding walk that builds a run's schema inventory reads at most 5,000 objects and issues at most 1,000 listings, one per container and object kind, the same bounds the object browser's inventory has (`src/lib/db/inventory-bounds.ts`).
+When it stops at one, the run is told so in the same words the object browser uses: "inventory limit reached" or "container and kind pair limit reached".
+An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
+
+Starting a run spends one slot of the per-user AI rate limit (`RATE_LIMIT_AI_MAX` and `RATE_LIMIT_AI_WINDOW_SEC`), shared with the `/api/ai/*` routes.
+That limit bounds how often runs start, not what one run costs; the rows above bound a run.
+
+## Handing the answer to the editor (auto-execute)
+
+A `data-analysis` run in Agent mode may hand its answer's statement to the editor.
+The user consents before the run opens, and only where the workflow's variant on that engine can auto-execute.
+
+The statement is run in the editor only when all three conditions of `src/lib/agent/auto-execute.ts` hold:
+
+1. The run executed this exact statement itself.
+2. The statement's plan reads as safe by the engine's verified plan reading; an unknown or partly read plan is risky.
+3. The run measured that execution as taking at most 2 seconds.
+
+Otherwise the statement is placed in the editor unrun, with a warning naming the condition that failed.
+No `LIMIT` is ever added to the statement: a read over a bound is refused, because a truncated result would be a different answer than the one the run cited.
+An engine with no verified plan reading never meets condition 2, so its statement is always placed unrun.
+
+`POST /api/agent/runs/<runId>/handover` replays the statement.
+It takes no statement from the request: it reads the one the run recorded, and runs it under the engine's read-only profile with the editor's row limit, a 64 MiB result bound and no practical time limit.
+
+## The conversation a run belongs to
+
+A follow-up asked on the same connection continues the previous run's conversation.
+The server reads the earlier objectives and the latest report's claims from those runs' own ledgers and gives them to the model, fenced and bounded to 4,000 characters and 20 steps.
+The browser sends none of it.
+`LIBREDB_AGENT_THREAD_CONTEXT=false` makes every run open on its own, and the rail says so when a follow-up is not read as one.
+
+## The run ledger
+
+Every run is a durable record: its events, its statements' results and its report.
+The routes and the rail read the ledger, not process memory, so a run started by a process that has since died reports the same state.
+
+`WORKFLOW_TARGET_WORLD` picks the backend, and only two values are accepted:
+
+- `local` (the default): run state on disk under `WORKFLOW_LOCAL_DATA_DIR`, behind file locks, so one instance only.
+- `@workflow/world-postgres`: run state in a PostgreSQL database of its own, which `WORKFLOW_POSTGRES_URL` names.
+  Unset, that backend connects to its own development default rather than refusing, so set it.
+  The backend is not in the container image or the npx package, so it runs only from an image that adds it.
+
+`WORKFLOW_LOCAL_DATA_DIR` defaults to `.workflow-data` under the working directory.
+The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
+The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
+
+A run whose process died is resumed by a sweep on the `local` backend.
+The sweep looks every `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` (60 seconds by default) for running runs with no ledger activity for `LIBREDB_AGENT_STALE_RUN_AFTER_MS` (by default longer than the longest run deadline plus its claim grace), and drives each again.
+A drive holds a durable claim, so two drives never run one run.
+Resume is eventual: an orphaned run is picked up only after its claim expires.
+
+## Deployment
+
+The `local` backend is single-instance.
+Mount a volume on `/app/data` in Docker, or keep `persistence.enabled` in the Helm chart, if run history should outlive the container.
+The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, mounts `/app/data` in every render, and refuses to render more than one replica while the agent can run; its README section "Agent Runtime" has the values (`agent.enabled`, `agent.threadContext`, `agent.modelTuning`).
+
+A reverse proxy in front of Studio must let the run stream stay open: `GET /api/agent/runs/<runId>/stream` is newline-delimited JSON that stays open until the run ends.
+A `data-analysis` run may last 900 seconds, far past a common proxy read timeout such as nginx's default of 60 seconds, so raise the proxy's timeout on that path.
+
+## HTTP surface
+
+Every route needs a signed-in session except the drive route.
+
+| Route | Method | What it does |
+| --- | --- | --- |
+| `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
+| `/api/agent/classify` | POST | The workflow an objective would open as. |
+| `/api/agent/runs` | GET | The finished conversations the caller's session can reopen, newest first. |
+| `/api/agent/runs` | POST | Opens a run and drives it. |
+| `/api/agent/runs/<runId>` | GET | The run's status, from the ledger. |
+| `/api/agent/runs/<runId>` | PATCH | Pauses a running run or resumes a paused one. |
+| `/api/agent/runs/<runId>` | DELETE | Asks the run to stop. |
+| `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends. |
+| `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
+| `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
+| `/api/agent/drive` | POST | Drives a run again; it takes a credential this server minted for that run, never a session. |
+
+## Operations and the audit stream
+
+Every read a run makes resolves to one registered operation, and its audit event's action is the operation's id.
+An operator filters or denies by that id.
+Risk class R0 is metadata, R1 a bounded data read; nothing above R1 can be registered.
+
+The operations Studio's own modules define:
+
+| Descriptor | Risk class | Access level | Cost | Needs approval |
+| --- | --- | --- | --- | --- |
+| `sql.query.read` | R1 | `data-read` | `heavy` | No |
+| `sql.explain.estimate` | R0 | `metadata-read` | `light` | No |
+| `sql.explain.analyze` | R1 | `data-read` | `heavy` | Yes |
+| `sql.table.profile` | R1 | `data-read` | `heavy` | No |
+| `db.operations.read` | R0 | `metadata-read` | `light` | No |
+| `db.schema.read` | R0 | `metadata-read` | `heavy` | No |
+
+A statement language a provider package declares adds its own operations: `<language>.query.read` for a statement the model writes in that language, and `<language>.<reading>.read` for each curated reading the language declares.
+Each is risk class R1, `data-read`, and needs no approval; the package's manifest names the language and its readings.
+
+`db.operations.read` is the curated reading of the `operations` workflow.
+A reading of the server's own sessions or slow statements returns other users' statement text and user names, which cannot be redacted without answering a different question.
+An operator who does not want that denies this one operation id, and every other agent read still runs.
+
+## What the removed AI panels did that a run does not
+
+Studio once had an NL2SQL panel and an AI Autopilot panel; the agent replaced both.
+`tests/evals/legacy-surface-coverage.test.ts` drives both panels' happy paths as agent runs and asserts them against the ledger.
+What a user lost:
+
+- An embedded user has no AI at all, because the agent is standalone-only (`tests/unit/agent-package-boundary.test.ts`).
+- A model that cannot call tools drove both panels; Agent mode refuses it (`src/lib/agent/capability-gate.ts`), and Plan mode is what it still serves.
+- One click ran the model's statement, writes and DDL included; a run reads only, and the editor runs a statement only under the auto-execute conditions above.
+- The Autopilot report carried a score and maintenance advice; a run's report is claims, each citing a result the run produced or the context it captured, and the server checks the citation, not the claim's text.
+
+## Variables
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
+| `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether a follow-up continues its conversation. |
+| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
+| `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
+| `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
+| `WORKFLOW_LOCAL_DATA_DIR` | `.workflow-data` | Where the `local` backend writes. |
+| `VERCEL_DEPLOYMENT_ID` | none | Read only to refuse an implicit hosted backend. |
+| `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` | 60000 | How often the resume sweep runs. |
+| `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
+
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are read on each use.
+`WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
+Each variable is described with an example in `.env.example`.

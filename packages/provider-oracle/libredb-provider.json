@@ -805,7 +805,7 @@
         },
         "reasons": {
           "connectionFieldClasses": "The service name names the database service the listener routes to, never a credential, and it was stored identity before Oracle declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
-          "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user set READ ONLY, checked before every statement on that statement's own session to reach nothing READ ONLY leaves open and to hold no grant on a schema Oracle maintains beyond the policy catalogs (docs/providers/oracle.md section 5.7).",
+          "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user set READ ONLY, checked before every statement on that statement's own session to reach nothing READ ONLY leaves open and to hold no grant on a schema Oracle maintains beyond the policy catalogs (packages/provider-oracle/src/agent-read.ts).",
           "agentExecution": "The boundary is the user's: one set READ ONLY, which the server refuses every write for, proven before every statement to reach no code, sequence, package, directory, system privilege or database link that runs outside it, with every statement in a read-only transaction the driver rolls back.",
           "redaction": "A double quote is a name under every session setting, the one quoted run a redacted statement keeps."
         }

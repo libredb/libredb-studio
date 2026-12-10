@@ -1,6 +1,6 @@
 /**
  * A Node child with a bounded heap and a timeout, for a case that must never run in the test process: one whose
- * regression would loop or allocate without bound (docs/providers/CONTRACT.md, clauses C-1 and C-24).
+ * regression would loop or allocate without bound.
  *
  * `boundedChild` writes a child module that imports what the case needs from the SDK's TypeScript source, states the
  * case function from its text, runs it with the case name and prints its report as one JSON line. Node loads neither a

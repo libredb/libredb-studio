@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 /**
- * Writes the lock of a providers directory, `providers.lock.json` (docs/providers/CONTRACT.md, clauses C-91 to C-94):
+ * Writes the lock of a providers directory, `providers.lock.json`:
  * one entry for every package the directory holds as `<name>/<version>/` or `@<scope>/<name>/<version>/`, each with
  * its name and version (from its path, checked against its package.json), its engine ids and entry (from its manifest,
  * libredb-provider.json), the digest of its files and its import record, its source, `local`, and the import record.
  *
- * The import record (clause C-102) holds every static import of every module file of the package: each regular file
+ * The import record holds every static import of every module file of the package: each regular file
  * whose name ends in `.js`, `.mjs` or `.cjs` in any letter case, reached by the entry or not. A file of any other
  * extension is listed and digested but not scanned; a TypeScript file among them is not scanned either, since
  * admission refuses a package holding one by its listing, whatever its imports. Each module file is read as strict
@@ -25,12 +25,12 @@
  * `import()` or `require()`, `require.resolve` or `import.meta.resolve`, which load nothing, and a `require` reached
  * through a member or another name. Each import is recorded with its kind: `require` for a `require()` call, `import`
  * for the rest. Of the forms not recorded, a module that loads at run time what the record cannot hold is refused by
- * C-114's rule (`runtimeLoads`): one that names `createRequire`, reads `require` other than to call it with a string
+ * the runtime load rule (`runtimeLoads`): one that names `createRequire`, reads `require` other than to call it with a string
  * (`require.resolve` and `require` through another name included), calls `import()` or `require()` with anything but a
  * string, or calls a member named `require`. Neither recorded nor refused: `import.meta.resolve`, a member named
  * `require` read without a call, `process.getBuiltinModule` and code built at run time by `new Function` or `eval`. The
- * command records and judges C-114; Studio's admission judges the record (src/lib/provider-host/admission.ts and
- * src/lib/provider-host/provider-closure.ts) and does not repeat C-114, since the lock's digest pins every file the
+ * command records and judges that rule; Studio's admission judges the record (src/lib/provider-host/admission.ts and
+ * src/lib/provider-host/provider-closure.ts) and does not repeat the rule, since the lock's digest pins every file the
  * command judged. The command runs the same under Node.js and Bun: it imports acorn, Node.js built-ins and the grant
  * register's reader and schema (`@libredb/grant-register/parse`), itself and through the lock's format, and `main` is
  * exported for a caller that runs it under Node.js.
@@ -51,7 +51,7 @@
  * the portable set, the limits, a package.json or manifest it cannot read, more engine ids than an entry holds among
  * them, a package.json naming another package, an entry that is not a file of the package), a module file the parser
  * cannot read or that is not UTF-8, a specifier or module path outside the lock's forms, more than 4,096 imports in a
- * package, every runtime load C-114 refuses, each named by its module, line and form, and a lock over the reader's byte
+ * package, every runtime load the rule refuses, each named by its module, line and form, and a lock over the reader's byte
  * cap. None is passed over, so an operator removes a stray entry once, and the command never writes a lock the reader
  * refuses for a cap. The directory's refusals come first, in walk order, then the entry cap, then each package's, by
  * name: every package is read even past the entry cap, so one run prints every refusal. Otherwise it writes the lock
@@ -68,7 +68,7 @@
  * named or raised, so a failed lock leaves no file of its own in the directory, and a failed removal is raised. On
  * Windows a read-only or in-use `providers.lock.json` fails the rename with `EPERM`, named the same way.
  *
- * `--grants <file>` writes the operator's grants into the lock (clause M-84): the file is a JSON list of grant register
+ * `--grants <file>` writes the operator's grants into the lock: the file is a JSON list of grant register
  * package rows, the register's own format, each keyed by a package's name, version and digest and an engine, and each
  * row becomes a grant of its package's entry. The file is read up to one byte past the lock's byte cap, as strict
  * UTF-8 JSON; a legacy row is refused by its index, and every other row is read by the register's own reader
@@ -294,7 +294,7 @@ export function parsedModule(bytes: Buffer): { text: string; programs: AnyNode[]
   return { text, programs: readings.map((read) => read.program) };
 }
 
-/** A runtime load C-114 refuses, by the words its sentence says of the module. */
+/** A runtime load the rule refuses, by the words its sentence says of the module. */
 const RUNTIME_LOAD_FORMS = [
   "names createRequire",
   "reads require other than to call it with a string",
@@ -433,7 +433,7 @@ export function runtimeLoads(text: string, programs: readonly AnyNode[]): { line
   );
 }
 
-/** A runtime load C-114 refuses, found in the module file `from`, a path of the artifact. */
+/** A runtime load the rule refuses, found in the module file `from`, a path of the artifact. */
 export interface RuntimeLoad {
   readonly from: string;
   readonly line: number;
@@ -586,7 +586,7 @@ export function artifactRecord(
   };
 }
 
-/** One sentence for each of `loads`, made by package `pkg`, after `command`: its module, line and form (C-114). */
+/** One sentence for each of `loads`, made by package `pkg`, after `command`: its module, line and form. */
 export function runtimeLoadRefusals(command: string, pkg: PackageName, loads: readonly RuntimeLoad[]): string[] {
   return loads.map(({ from, line, form }) => `${command}: ${pkg.name} ${pkg.version}: ${from} line ${line} ${form}`);
 }

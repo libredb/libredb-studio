@@ -25,11 +25,10 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
 import type { QueryResult } from "@/lib/types";
 
 /*
- * THE AGENT'S, THE HAND-OVER'S AND MCP'S STATEMENTS ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md,
- * clauses C-79, C-81 and C-85).
+ * THE AGENT'S, THE HAND-OVER'S AND MCP'S STATEMENTS ON THE PROVIDER HOST CORE.
  *
  * `runReadOnlyPage` is the caller facade of a read-only statement and the page it asks for: every MCP statement
- * tool's statement (`statementOnHost` in src/lib/mcp/tools/run-statement.ts, clause C-81), whose deadline is the MCP
+ * tool's statement (`statementOnHost` in src/lib/mcp/tools/run-statement.ts), whose deadline is the MCP
  * call's, and whose page run_read_query bounds. `runReadOnlyExecute` is the same facade with every row as its page:
  * every statement the agent's run sends, the model's and every composed grounding statement (`runStatement` in
  * src/lib/agent/tools.ts), and the editor's hand-over replay (src/app/api/agent/runs/[runId]/handover/route.ts). Each
@@ -38,28 +37,27 @@ import type { QueryResult } from "@/lib/types";
  *
  * In this order: the engine is refused by name when Studio's review record does not list it
  * (`assertStatementsReviewed`), then a budget that is not whole positive numbers (`assertReadOnlyBudget`), so neither
- * reads the host core or reaches the provider. Then the process's host core is read (`hostCore`, clause C-52), so a
+ * reads the host core or reaches the provider. Then the process's host core is read (`hostCore`), so a
  * call made before the install fails by name. The session is a read-only statement session because each caller opened
  * a provider package's read-only statement session (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); a
  * census holds the callers to that opener.
  *
  * The call is one host core execute on that session: a fresh request of the statement, the caller's page, and the
- * read-only execute of the budget's rows and bytes and the caller's mode (clause C-78), and a fresh context whose
+ * read-only execute of the budget's rows and bytes and the caller's mode, and a fresh context whose
  * deadline is the statement timeout from now and whose signal aborts at it or when the caller's does. The statement
  * timeout and the billed-read allowance reach the provider through the session's open, the allowance by reference.
  * The session applies a bounded page through the provider's own prepare, and refuses a non-zero offset the prepare did
- * not apply as `StudioOffsetRefusal` before the provider's read path is called, which passes here by reference
- * (clause C-85).
+ * not apply as `StudioOffsetRefusal` before the provider's read path is called, which passes here by reference.
  *
  * The answer is the provider's result by reference, with whether the session applied the page, `pageApplied` as the
  * host's page record carries it, held by `holdReadOnlyRows` to the row budget, except for an
  * estimating plan, whose rows are the optimizer's operators, and to the byte budget, in the providers' sentences, the
- * page record released in a `finally`. The host pumps the first result within its 32 MiB page (clause C-53), so a row
+ * page record released in a `finally`. The host pumps the first result within its 32 MiB page, so a row
  * larger than one page is refused as `StudioByteBudgetRefusal` with the page's sentence, outcome unknown, and a page of
  * more than one batch waits for the core's large-page slot within the deadline.
  *
  * A stop the deadline ended, at whatever wait of the run, is `StudioTimeBudgetRefusal` in today's time sentence,
- * outcome unknown, through the accessor's budget view (clause C-51); a refused start at the deadline is the same,
+ * outcome unknown, through the accessor's budget view; a refused start at the deadline is the same,
  * outcome not-sent. A caller that leaves is `QueryCancelledError`, outcome unknown once the call was made and not-sent
  * before. A stopped call's settlement is handed to the caller's `holdUntilSettled` before the refusal is thrown, so an
  * agent run counts the execution until the provider's call settles. The session offers no cancel, so a stopped
@@ -68,28 +66,28 @@ import type { QueryResult } from "@/lib/types";
  * same object.
  *
  * On a provider package's read-only statement session (`readOnlySessionPage`), which the provider factory opened through
- * the package under the read-only statement policy (clauses C-78 and C-109), the call is the same one host core
+ * the package under the read-only statement policy, the call is the same one host core
  * execute, with the session's declared environment, counted on its cache entry while it runs and until a stopped call
  * settles (`markedCall`). A call of every row asks for one row past the row budget from the first row, which makes an
  * answer past the budget a refusal, never a cut, except an estimating plan, which asks every row and is held to the
  * host's 32 MiB page alone, so a plan longer than the row budget is answered whole as the provider arm answers it; a
  * paged call sends the caller's page; the host core refuses a non-zero offset the package does not honour before the call, which the
- * accessor answers as `StudioOffsetRefusal`, not-sent (clause C-111). On an engine whose record states that Studio
- * writes its pages (`EngineRecord.paging`, clause S-25), a paged call of an executing statement is written by the host's
+ * accessor answers as `StudioOffsetRefusal`, not-sent. On an engine whose record states that Studio
+ * writes its pages (`EngineRecord.paging`), a paged call of an executing statement is written by the host's
  * page writer and sent as the arm's every-row call, `pageApplied` answered by Studio exactly where it wrote the bound,
  * and a non-zero offset on a statement it did not bound is refused as `StudioOffsetRefusal`, not-sent, before the call
  * (`hostPagedRequest`); an every-row call and an estimating plan are sent as written. The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
- * allowance (clause C-78): where the budget carries the run's or the call's ledger, the call's context carries the host's
+ * allowance: where the budget carries the run's or the call's ledger, the call's context carries the host's
  * service over it, `readAllowance` (`packageReadAllowance` in src/lib/provider-host/package-read-allowance.ts), whose
  * refusal of a package's charge is answered as Studio's own from the host's record of it (`studioFailureAnswer` in
  * ./package-errors), and a context of a budget without one carries none. The page is read into a result (`readOnlyPageResult` in
  * ./session-target), under the first result's columns, with their declared types and vector shapes, or the stated
- * operation's column names with no type and no vector shape for a page the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
+ * operation's column names with no type and no vector shape for a page the host held to a metadata-only operation, a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
  * again to the budget as the provider arm's, and its warnings answered by the engine record's words grant: as Studio's
  * one sentence naming their count, each logged once through core's scrub (`packageWarnings` in ./package-errors), where
  * the grant is code-only, and through the scrub where it is scrubbed. A failure the package raised, or a refusal of what
  * it answered, is a statement failure, a `QueryError`, in the words its
- * record grants (`packageStatementFailure` in ./package-errors, clause C-112), logged once and handed to the caller's
+ * record grants (`packageStatementFailure` in ./package-errors), logged once and handed to the caller's
  * `packageAnswered`; Studio's own failures pass as raised. A row budget past the largest whose one-row-past page is a safe integer, `Number.MAX_SAFE_INTEGER - 1`, is
  * refused as a not-sent `QueryError` before anything is sent, on every mode and page, since the arm asks for one row
  * past the budget and the host's pump takes no page limit past the largest safe integer.
@@ -119,7 +117,7 @@ export interface ReadOnlyExecuteCall {
   readonly packageAnswered?: (answer: unknown) => void;
 }
 
-/** One read-only statement for the host core with the page it asks for (clause C-85). */
+/** One read-only statement for the host core with the page it asks for. */
 export interface ReadOnlyPageCall extends ReadOnlyExecuteCall {
   readonly page: PageBound;
 }
@@ -165,7 +163,7 @@ function budgetViewOf(call: ReadOnlyExecuteCall): BudgetView {
 
 /**
  * Runs `call.statement` on `target`'s read-only statement session through the host core with `call.page` as its page,
- * holds the answer to `call.budget`, and answers whether the session applied the page (clause C-85).
+ * holds the answer to `call.budget`, and answers whether the session applied the page.
  *
  * @throws {StudioProfileRefusal} For an engine off the review record, or a provider without `queryReadOnly`.
  * @throws {QueryError} For a budget that is not whole positive numbers.
@@ -297,8 +295,8 @@ async function readOnlySessionPage(
 }
 
 /**
- * What the session arm sends for `statement` with the caller's `page` on an engine whose record states `paging`
- * (docs/providers/CONTRACT.md, clauses S-25 and C-85): every row as written, the page not applied; a bounded page
+ * What the session arm sends for `statement` with the caller's `page` on an engine whose record states `paging`:
+ * every row as written, the page not applied; a bounded page
  * written into the statement by the host's page writer (`prepareHostPage`) and sent as every row, the page applied
  * exactly where the writer bounded it; a statement the writer did not bound sent as written at offset 0, the page not
  * applied.

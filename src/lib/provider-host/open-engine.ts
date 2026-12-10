@@ -70,13 +70,13 @@ export interface OpenedPackageSession {
   /** The socket egress service the session's open was handed, the very object, which every later call is given. */
   readonly socketEgress: SocketEgress;
   /**
-   * The engine principal the package's open answered, a user name, never any part of a secret, read once at open
-   * (docs/providers/CONTRACT.md, clause C-67); absent where the open answered none. The maintenance audit names it.
+   * The engine principal the package's open answered, a user name, never any part of a secret, read once at open;
+   * absent where the open answered none. The maintenance audit names it.
    */
   readonly engineUser?: string;
   /**
-   * The cautions the package's open answered, checked against the engine's declared ones at open (docs/providers/
-   * CONTRACT.md, clause C-120): named, or the refusals; absent where the open answered none. Only Test Connection reads
+   * The cautions the package's open answered, checked against the engine's declared ones at open:
+   * named, or the refusals; absent where the open answered none. Only Test Connection reads
    * them.
    */
   readonly cautions?: OpenCautionsCheck;

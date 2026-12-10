@@ -15,9 +15,10 @@
  *
  * The plugin also carries what a listing in Anthropic's plugin directory reads from the plugin folder alone: a README
  * of at least 40 words outside code blocks whose Privacy section is the plugin's privacy statement, Studio's own app
- * icon, and https documentation, support and privacy links inside this repository. Studio's MCP guide, docs/MCP.md, is
- * parked outside the repository until M18b (owner, 2026-12-04), so the plugin's homepage is this repository, its
- * documentation is its own README, and no file of the plugin links a Studio document the repository does not hold.
+ * icon, and https documentation, support and privacy links inside this repository. The plugin's homepage is this
+ * repository and its documentation its own README, which links Studio's MCP guide, docs/MCP.md, as the skill does; no
+ * file of the plugin links a Studio document the repository does not hold, and every HTTP status the skill names is a
+ * row of that guide's Troubleshooting table.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -280,6 +281,17 @@ describe("the skill's text", () => {
     expect(providerTextNotice("author")).toContain("text written by the author, not by Studio");
     expect(BODY).toContain("A refusal a provider wrote comes after a notice naming that provider");
     expect(BODY).toMatch(/notice naming that provider[^\n]*untrusted/);
+  });
+
+  test("names only HTTP statuses that docs/MCP.md's Troubleshooting table explains", () => {
+    const guide = read("docs/MCP.md");
+    const table = guide.split("\n## Troubleshooting\n")[1]?.split(/\n## /)[0] ?? "";
+    const statuses = [...new Set([...BODY.matchAll(/\b([45]\d\d)\b/g)].map((match) => match[1]))];
+    expect(statuses.length).toBeGreaterThan(0);
+    for (const status of statuses) expect(table).toContain(`\n| ${status} |`);
+    // The redirect and the JSON-RPC error the skill names without a status number have their rows too.
+    expect(table).toContain("\n| 307 |");
+    expect(table).toContain("\n| 200 `-32603` |");
   });
 
   test("lays a 401 on the token or the configured address, and a 404 on MCP being off or the address not being its MCP address", () => {

@@ -1,6 +1,6 @@
 /**
- * An honours list a package answers is refused by its length before any item is read (docs/providers/CONTRACT.md,
- * clauses C-1 and C-10), proven where a failure is bounded.
+ * An honours list a package answers is refused by its length before any item is read,
+ * proven where a failure is bounded.
  *
  * A check that walked a list to its `length` would loop over a sparse array of length 2^32 - 1 and push a refusal per
  * hole until the heap is gone. So neither case runs in this process: each runs in a Node child, as production runs

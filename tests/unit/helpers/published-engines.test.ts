@@ -1,8 +1,8 @@
 /**
  * The published engine set of tests/helpers/published-engines.ts: the listed packages' external engines, their
  * relatives and the connectable product count, read over planted roots. Moved from
- * the catalog copy engine count gate, which left with the documents parked until M18b (owner, 2026-12-04); the
- * helpers still serve the tests that read their counts.
+ * the catalog copy engine count gate, which left when Studio's documents stopped counting engines; the helpers still
+ * serve the tests that read their counts.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";

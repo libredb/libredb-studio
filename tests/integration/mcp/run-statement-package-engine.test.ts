@@ -1,13 +1,12 @@
 /**
- * A provider package's engine served on MCP by the statement tool of its own declared statement language
- * (docs/providers/CONTRACT.md, clauses C-78, C-107, C-109, C-112, M-62, M-85, M-87 and M-88): where its register row grants it
- * that language, agent execution and every MCP claim, and its package honours `readOnly`, the tool sends each admitted
- * statement through the package's read-only statement session, opened once per key through the package's own `open` by
- * the provider factory's real profiled cache, under the host core's read-only execute; a request the language's form
- * refuses, and a connection whose agent credential the engine's grant does not take, are refused before any open, and a
- * connection that states one the grant takes is read as that agent credential; a
- * package arm names no next offset and reports no page limit; a failure of the package's open or execute is answered by
- * the record's grant of its own words and logged once, as is an answer outside the declaration's metadata-only
+ * A provider package's engine served on MCP by the statement tool of its own declared statement language:
+ * where its register row grants it that language, agent execution and every MCP claim, and its package honours
+ * `readOnly`, the tool sends each admitted statement through the package's read-only statement session, opened once per
+ * key through the package's own `open` by the provider factory's real profiled cache, under the host core's read-only
+ * execute; a request the language's form refuses, and a connection whose agent credential the engine's grant does not
+ * take, are refused before any open, and a connection that states one the grant takes is read as that agent credential;
+ * a package arm names no next offset and reports no page limit; a failure of the package's open or execute is answered
+ * by the record's grant of its own words and logged once, as is an answer outside the declaration's metadata-only
  * columns; Studio's own failures are answered as Studio's; and a stopped wait releases the call at its deadline while
  * the package's open runs on.
  *
@@ -20,7 +19,7 @@
  * Every password and marker is generated at run time.
  *
  * A package engine whose statements are SQL, the language Studio's own `run_read_query` serves, is served by that tool
- * where it states its read query forms and Studio writes its pages (clauses S-25, S-27 and C-85): each page is a
+ * where it states its read query forms and Studio writes its pages: each page is a
  * statement Studio wrote, sent through the package's read-only statement session, every refusal says the engine's
  * declared statements, and a database named on its connection is refused before its session opens.
  */
@@ -642,9 +641,9 @@ describe("a provider package's engine on its own language's MCP statement tool",
     const seen = hooksFor(ONE);
     const listed = listedOf(ONE);
     const arm = armOf(ONE);
-    // The tool lists the engine: its record's one session refuses it nothing (clause C-118).
+    // The tool lists the engine: its record's one session refuses it nothing.
     expect<readonly string[]>(arm.types).toEqual([ONE]);
-    // The editor's session of the connection is open first, as the editor's own tree read opens it (clause C-66).
+    // The editor's session of the connection is open first, as the editor's own tree read opens it.
     const editor = await getOrCreateEditorSession(listed as unknown as EngineConnection, servedEngineRecord(ONE), {
       allowExternalFileAccess: true,
     });

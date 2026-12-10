@@ -26,6 +26,12 @@ export interface CaptureDevice {
   readonly pin: string;
   /** Every request the device was sent over all its sessions, in order, its framing removed. */
   readonly requests: string[];
+  /** How many SSH connections the device accepted in all, and how many are open now. */
+  readonly connections: { total: number; open: number };
+  /** Closes every channel the device has open, as a device's idle timeout does. */
+  closeChannels(): void;
+  /** Resolves once the device has no open SSH connection. */
+  noneOpen(): Promise<void>;
   close(): void;
 }
 
@@ -66,12 +72,29 @@ export async function startCaptureDevice(): Promise<CaptureDevice> {
   const key = utils.generateKeyPairSync("ecdsa", { bits: 256 });
   const pin = fingerprintOf((utils.parseKey(key.public) as { getPublicSSH(): Buffer }).getPublicSSH());
   const requests: string[] = [];
+  const connections = { total: 0, open: 0 };
+  const channels = new Set<ServerChannel>();
+  let waiting: (() => void)[] = [];
   const server = new SshServer({ hostKeys: [key.private] }, (client) => {
+    connections.total += 1;
+    connections.open += 1;
+    client.on("close", () => {
+      connections.open -= 1;
+      if (connections.open > 0) return;
+      const woken = waiting;
+      waiting = [];
+      for (const wake of woken) wake();
+    });
     client.on("error", () => {});
     client.on("authentication", (ctx) => ctx.accept());
     client.on("ready", () => {
       client.on("session", (accept) => {
-        accept().on("subsystem", (acceptSubsystem) => serve(acceptSubsystem(), requests));
+        accept().on("subsystem", (acceptSubsystem) => {
+          const channel = acceptSubsystem();
+          channels.add(channel);
+          channel.on("close", () => channels.delete(channel));
+          serve(channel, requests);
+        });
       });
     });
   });
@@ -81,6 +104,15 @@ export async function startCaptureDevice(): Promise<CaptureDevice> {
     port,
     pin,
     requests,
+    connections,
+    closeChannels: () => {
+      for (const channel of channels) channel.close();
+    },
+    noneOpen: () =>
+      new Promise((resolve) => {
+        if (connections.open === 0) resolve();
+        else waiting.push(resolve);
+      }),
     close: () => {
       (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
       server.close();

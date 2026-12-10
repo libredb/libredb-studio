@@ -6,8 +6,7 @@
  * provider's: a provider that resolved a path against the working directory at connect, or read a setting of
  * Studio's, would answer by whatever the process's working directory and environment were then. A provider package's
  * open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) calls
- * `admittedFile`, `admittedHostPaths` and `packageStateDirectory` and hands the package's `open` their outcome
- * (docs/providers/CONTRACT.md, clause C-109).
+ * `admittedFile`, `admittedHostPaths` and `packageStateDirectory` and hands the package's `open` their outcome.
  *
  * `admittedFile`: the file a connection names where its engine record grants `opensLocalFile`, read from the record
  * alone, whichever source serves the engine (three embedded engines today; any package whose grant reads true),
@@ -134,7 +133,8 @@ export function admittedFile(engine: EngineRecord, connection: EngineConnection,
   const file = namedFile(engine, connection, form.provider);
   if (file === null || file === IN_MEMORY) return file;
   if (file.includes("\0")) throw new DatabaseConfigError(NUL_IN_DATABASE_PATH, form.provider);
-  const absolute = path.resolve(file);
+  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+  const absolute = path.resolve(/* turbopackIgnore: true */ file);
   const reserved = reservedOrUnchecked(absolute, form, "", "database-file");
   if (reserved !== null) throw new DatabaseConfigError(reserved, form.provider);
   return absolute;
@@ -167,7 +167,7 @@ export function namedFile(
  * Whether `connection` names an in-memory database: an engine whose record grants `opensLocalFile`, whose named file is
  * exactly `:memory:`, the one name `admittedFile` admits as `:memory:`. Every other spelling is a file, as
  * the admission resolves it. An in-memory database is one database per handle, so the host serves such a connection's
- * tree from the editor's session (`sessionCapacity` in `./session-capacity`, docs/providers/CONTRACT.md, clause C-66).
+ * tree from the editor's session (`sessionCapacity` in `./session-capacity`).
  * A name the admission refuses is refused here by the same sentence, naming `provider`: the connection's type where
  * the caller names one and none where a provider package's open asks, as the admission's two forms name it.
  *

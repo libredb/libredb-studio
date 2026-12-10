@@ -134,8 +134,9 @@ jobs:
           node scripts/sync-chart-version.mjs --check
 
       - name: Run the template tests
-        # The catalog validator's rules (description length, instructions, the
-        # logo) and this repository's own, over both templates.
+        # The rules of the catalog's validator and build (captainVersion 5,
+        # description length, instructions, the logo, the legacy startup map)
+        # and this repository's own, over both templates.
         run: bun tests/run-tests.ts --jobs=1 tests/unit/caprover-template.test.ts
 
       - name: Read update.fork from distribution/channels.yaml
@@ -339,7 +340,7 @@ jobs:
           set -euo pipefail
           TITLE=$(jq -rn --arg title "libredb-studio: bump default version to ${VERSION}" '$title | @uri')
           COMPARE="https://github.com/${UPSTREAM}/compare/${BASE}...${FORK%%/*}:${FORK##*/}:${BRANCH}?expand=1&title=${TITLE}"
-          RAW="https://raw.githubusercontent.com/${FORK}/${BRANCH}/public/v4/apps"
+          RAW="https://raw.githubusercontent.com/${FORK}/${BRANCH}/public/v5/apps"
           {
             if [ "$STAGED" = "existing" ]; then
               echo "## ${FORK} already had ${BRANCH} with these templates"

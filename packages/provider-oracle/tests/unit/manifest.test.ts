@@ -274,7 +274,7 @@ describe("the manifest", () => {
     expect(engine?.connection.dialog?.placeholders).toContainEqual({ field: "serviceName", text: "ORCL or XEPDB1" });
   });
 
-  test("the grants equal the legacy register row, its reasons byte for byte, beside the class of its own connection field", () => {
+  test("the grants equal the legacy register row, its reasons byte for byte but the read reason's citation of a Studio document, beside the class of its own connection field", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     // The digests are of the manifest's own text, restated when #3253 left its none members out. The field's class and
     // its reason came with its declaration (#3309).
@@ -285,7 +285,15 @@ describe("the manifest", () => {
       connectionFieldClasses: [{ field: "serviceName", class: "identity" }],
     } as never);
     const { connectionFieldClasses: classWhy, ...reasons } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons as never);
+    // The legacy read reason cited a section of Studio's document; the package's names its own module.
+    expect(reasons).toEqual({
+      ...legacyRow.reasons,
+      statementRead: legacyRow.reasons.statementRead.replace(
+        "(docs/providers/oracle.md section 5.7)",
+        "(packages/provider-oracle/src/agent-read.ts)",
+      ),
+    } as never);
+    expect(reasons.statementRead).not.toBe(legacyRow.reasons.statementRead);
     expect(classWhy).toContain("before Oracle declared it for itself");
   });
 

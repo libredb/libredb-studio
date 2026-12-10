@@ -1,6 +1,6 @@
 /**
  * A workspace package imports only what it declares, and core reaches a package only by its name
- * (packages/README.md, "Imports"; docs/providers/CONTRACT.md, clauses M-17 and C-42).
+ * (packages/README.md, "Imports").
  *
  * Every module a package holds, outside `node_modules` (its source, its tests and the build modules its `build` script
  * runs), imports its own files, Node built-ins, the names its `package.json` declares and `@libredb/provider-sdk`; a
@@ -52,10 +52,10 @@ import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/plan
 import { isSourcePath, moduleSpecifiers } from "./lib/db/provider-imports/scan";
 
 const SDK = "@libredb/provider-sdk";
-/** The provider kit, which a package's tests may import (docs/providers/CONTRACT.md, clause C-42). */
+/** The provider kit, which a package's tests may import. */
 const KIT = "@libredb/provider-kit";
 const CORE_ROOTS = ["src", "bin", "scripts", "tests", "e2e", "vscode-extension/src"];
-/** Studio's runtime source, which never imports the SDK's testing entry (docs/providers/CONTRACT.md, clause C-18). */
+/** Studio's runtime source, which never imports the SDK's testing entry. */
 const RUNTIME_ROOTS = ["src", "bin", "vscode-extension/src"];
 const SDK_TESTING = `${SDK}/testing`;
 
@@ -134,8 +134,8 @@ const PROVIDER_PACKAGE_PREFIX = "@libredb/provider-";
 const DEPENDENCY_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies", "devDependencies"];
 
 /**
- * Every way a workspace package under `root` depends on another provider package, sorted (docs/providers/CONTRACT.md,
- * clause C-42): a name starting `@libredb/provider-` that a module of the package imports, or that its `package.json`
+ * Every way a workspace package under `root` depends on another provider package, sorted:
+ * a name starting `@libredb/provider-` that a module of the package imports, or that its `package.json`
  * declares, other than the SDK and its own name. The modules read are those of {@link packageImportFailures}, every
  * module outside `node_modules`, a module under `tests/` as a test and every other, a build module among them, as
  * source. The kit is admitted in a package's tests and in its `devDependencies` only. The kit's own package is outside

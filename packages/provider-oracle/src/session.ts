@@ -442,7 +442,7 @@ const PACKAGE_BODY_OBJECT_TYPE = { dictionary: "PACKAGE BODY", metadata: "PACKAG
  * among the 89 language ids the bundle registers, and an unregistered id degrades to plain
  * text SILENTLY, with no throw and nothing observable. A PL/SQL body therefore renders under
  * the SQL grammar, which highlights the DML and misses `IS`/`BEGIN`/`EXCEPTION`. That is a
- * limitation this provider states rather than hides; `docs/providers/oracle.md` carries it.
+ * limitation this provider states rather than hides.
  *
  * One constant rather than nine copies, so a kind cannot be added with a different language
  * id by accident. It is spread into each declaration, so every kind still states it.
@@ -795,8 +795,8 @@ function quotedMetadataName(owner: string, name: string): string {
  * that shape is not forgeable from source text at all. It is not used because it costs a
  * second round trip on every PL/SQL read, it answers nothing for the five kinds that are not
  * PL/SQL, and the header predicate survived the three units built to break it. It is written
- * down in `docs/providers/oracle.md` so a future defect in this predicate has a measured
- * alternative rather than a research problem.
+ * down here so a future defect in this predicate has a measured alternative rather than a
+ * research problem.
  *
  * The MARKER is returned rather than a bare boolean, so the refusal sentence can quote
  * ORACLE'S OWN TOKEN back to the reader instead of this file's idea of what it should be. A
@@ -1531,7 +1531,7 @@ type IntervalColumn = readonly [name: string, format: (value: unknown) => string
 
 /**
  * Oracle's two interval types, normalised to their own literals at the driver
- * boundary - the decision `docs/providers/cassandra.md` 3.8 already took for a CQL
+ * boundary - the decision the Cassandra provider already took for a CQL
  * `duration`, for the same reason and with the same shape.
  *
  * Measured 2026-08-24 against Oracle AI Database 26ai Free (oracledb 6.10.0, Thin): the driver
@@ -2668,7 +2668,7 @@ export class OracleSession {
    *
    * NOTHING IS INTERPOLATED. The metadata type, the object name and the owner are all three
    * BINDS, so a caller-supplied name never reaches statement text here and no identifier
-   * escaper is involved. The security review asks; `docs/providers/oracle.md` records it.
+   * escaper is involved. The security review asks; this records it.
    *
    * Neither the owner nor the name is positional (standing ruling 5g). The owner is the
    * segment the DECLARATION assigns to the `schema` level and the name is the LAST segment,
@@ -3139,7 +3139,7 @@ export class OracleSession {
       // with the figure for the same reason: both monitoring tabs render that string
       // as the headline size, so a leftover "0 bytes" printed a confident zero beside
       // that message. "N/A" while the bytes are unknown is the shape merged for libSQL
-      // (#569) and the search provider (#517). See docs/providers/oracle.md section 7.3.
+      // (#569) and the search provider (#517).
       let databaseSize = "N/A";
       let databaseSizeBytes: number | undefined;
       let tableCount = 0;

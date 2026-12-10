@@ -7,7 +7,10 @@ import { evaluateChannel, parseChannels, renderTable, strictFailures } from "../
 import { missingPosixShell, resolveUnixTool, testIf } from "../helpers/posix-tools";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const expected = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+// The listing is a release-only channel: its extract reads x.y.z, and the release checklist runs
+// only for a version without a hyphen. So the test holds a release version of its own rather than
+// package.json's, which carries a release candidate such as 2.0.0-rc.1 while one is being prepared.
+const expected = "1.2.3";
 const channel = parseChannels(readFileSync(join(ROOT, "distribution/channels.yaml"), "utf8")).find(
   (entry: { id: string }) => entry.id === "digitalocean",
 )!;

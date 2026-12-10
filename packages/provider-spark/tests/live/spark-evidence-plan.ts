@@ -164,7 +164,7 @@ const WIDE_STRUCT_FIELDS = Array.from({ length: 30 }, (_, index) => `f${index + 
 
 /**
  * Idempotent statements that create the sample objects: run by `--setup <service>` after every start, because the
- * standalone server's catalog is in memory. `every_type` holds every type of the type table in docs/providers/spark.md
+ * standalone server's catalog is in memory. `every_type` holds every type the provider reads
  * that a table stores; the void column and the calendar interval are added by SPARK_EVERY_TYPE_SELECT, since no table
  * stores them.
  */

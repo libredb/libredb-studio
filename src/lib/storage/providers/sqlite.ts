@@ -570,7 +570,8 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       rewrite.beforeRetire();
       // Created first, empty, with the store file's own mode, so the copy of every credential is no more readable
       // than the store; `wx` refuses a target that already exists. VACUUM INTO accepts an empty target.
-      fs.closeSync(fs.openSync(backup, "wx", fs.statSync(this.dbPath).mode & 0o777));
+      // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+      fs.closeSync(fs.openSync(/* turbopackIgnore: true */ backup, "wx", fs.statSync(this.dbPath).mode & 0o777));
       const copier = new Database(this.dbPath) as BetterSqlite3.Database;
       try {
         copier.prepare("VACUUM INTO ?").run(backup);

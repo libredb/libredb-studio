@@ -40,7 +40,7 @@ test.describe("Connection Management", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
-    // A new connection names no engine until one is chosen (M-91): PostgreSQL's form
+    // A new connection names no engine until one is chosen: PostgreSQL's form
     // then has the host field with its localhost default.
     await dialog.getByRole("button", { name: "PostgreSQL", exact: true }).click();
     await expect(page.locator('input[value="localhost"]').first()).toBeVisible();

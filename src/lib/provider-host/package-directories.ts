@@ -1,6 +1,6 @@
 /**
  * The directories of the provider packages that passed their lock in this process, for the uncaught-exception line
- * (src/lib/uncaught-exception.ts; docs/providers/CONTRACT.md, clause C-108), which names the package whose code an
+ * (src/lib/uncaught-exception.ts), which names the package whose code an
  * uncaught error's stack runs through.
  *
  * Boot admission (./boot) records every package that passed its lock, since any of them may have been imported and a

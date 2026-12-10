@@ -198,7 +198,7 @@ describe("the lock command's module", () => {
     expect(fs.readFileSync(lockFile).equals(nodeBytes)).toBe(true);
   });
 
-  test("the built module refuses a package by the C-114 rule under Node.js", () => {
+  test("the built module refuses a package that names a runtime load under Node.js", () => {
     const providers = path.join(scratch, "refused-providers");
     writeArtifact(providers, { name: "acme-probe", version: "1.0.0", engines: ["acmeprobe"] });
     writeArtifact(providers, {

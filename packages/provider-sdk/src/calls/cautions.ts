@@ -1,5 +1,5 @@
 /**
- * An open's cautions (docs/providers/CONTRACT.md, clauses M-93 and C-120).
+ * An open's cautions.
  *
  * An engine declares its Test Connection cautions in its manifest, each a sentence in the package's own words with a
  * slot `{name}` for each count it carries (`cautions` of its declaration); its `open` names the ones that apply, with

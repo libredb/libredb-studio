@@ -135,47 +135,22 @@ You create a Postgres on a managed platform. It is ready in forty seconds. Then 
 
 LibreDB Studio goes the other way. It deploys next to the data: a container, a Helm chart, an operator, a one-click template on your PaaS, or `npm i @libredb/studio` inside your own product. Nothing has to face outward.
 
-Forty-two engines share one interface: PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Apache Cassandra, Prometheus, Apache Kafka, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B, with the same explorer everywhere, and ER diagrams, schema diff and monitoring wherever the engine has something to report. Three of the forty-two have no write in their own SQL: Druid, Elasticsearch and OpenSearch have no `UPDATE` and no `CREATE TABLE` in the grammar at all, so those controls are reported as unsupported instead of failing when used. That limit is the engine's, not Studio's: the editor sends the statement it holds, so Studio offers no read-only mode on them. Cassandra is the one that reports the least on purpose: it publishes no row count and no size that is true, so the object browser shows neither rather than showing a number that is wrong; the estimate it does publish counts partitions from flushed files, and it read 143 for a 500-row table. Trino is the other odd one: it is a query engine rather than a database, so it declares no keys and no indexes and reports the bytes as belonging to the systems behind its connectors.
-Weaviate is the newest: Weaviate's own REST requests typed in the editor read a Weaviate 1.37 or later server, the browser shows collections with their properties and vectors, and tenants and aliases sit in a collection's Source, read-only by construction, because the console runs seventeen read routes and refuses every request that would send text to a model. A search is written in the REST search shape on every server and runs over REST on 1.39.7 and later and over GraphQL before it, and no read ever wakes a cold tenant.
-
-Sparkplug B came before Weaviate: one broker read over MQTT, the metrics an edge node's birth certificate declares and the values the data messages after it carry, read-only by construction, because the encoder has no function that writes a PUBLISH and the CONNECT carries no will: 5.4 registers an edge node's death certificate as its will, so a reader that set one would publish a death when its own socket dropped. A group and an edge node are containers, a metric is a row whose value, timestamp and definition come from the certificate that declared it, and a sequence gap is read from two consecutive data messages rather than guessed.
-
-SNMP came before Sparkplug B: one agent read over UDP, the managed objects a numbered name points at, read-only by construction, because the outgoing valve refuses any PDU that is not a Get, GetNext or GetBulk, so a Set never reaches the socket. Four commands reach the agent, `get`, `next`, `walk` and `table`, and one file decides when a walk is over and nothing else does: the end of a subtree, a budget, an OID that did not move forward, or silence. An object group is a container, a walk over a subtree is the read, and a table is assembled from GetBulk answers. It speaks SNMPv2c today, and that is a fact about the connection form rather than a preference: the v3 security layer is written and measured byte for byte against its own captures, but the shared connection record carries no security level, privacy passphrase, context name or engine id pin, so there is nowhere for an operator to turn it on.
-
-NETCONF came before SNMP: one network device read over NETCONF on SSH, read-only by construction, because `requests.ts` builds five request bodies and four of them are the reads, `<get-config>`, `<get>`, `<get-data>` and `<get-schema>`, while the fifth is the `<close-session>` that ends the connection: no function in the provider builds an `<edit-config>`, a `<copy-config>`, a `<delete-config>`, a `<commit>` or a `<lock>`. A datastore is a container at the first level and a YANG module one at the second, a module's top level container or list is an object, and a list entry's key leaves are the object's columns.
-
-Modbus came before NETCONF: one device or gateway read over a raw socket, the registers and bits a map you supply names, and the device's own identification objects, read-only by construction, because the encoder names four read function codes and nothing else: there is no code in the provider that can build a write, and a valve re-checks every outbound byte before it reaches the socket. Modbus has NO DISCOVERY - no request lists what a device holds, and no register carries a name, a type or a unit - so the tree is built from that map rather than from the device, and a connection with no map says so instead of showing an empty one. A read is one JSON request: named points of the map, one range by address, or the identification objects.
-MTConnect came before Modbus: one agent read over HTTP, the device model from its probe document and the observations from `current` and `sample`, with each asset's own XML in a Source tab, read-only by construction, because the request table holds nine routes and every one of them is a GET: there is no PUT, no POST and no stream anywhere in the provider. A device is a container, a data item and a condition are relations whose rows are value, timestamp and sequence, and an empty value is a third state rather than a missing one. The agent itself is a device like any other, which is worth knowing before an MCP client reads one: it carries its adapters' own addresses.
-Apache Spark came before MTConnect: SQL typed in the editor runs on a self-hosted Spark 4.1 or later server over Spark Connect, gRPC with Arrow results, each request in a Spark session of its own; the tree shows catalogs and their namespaces with tables, views and functions, `EXPLAIN FORMATTED` plans a statement without running it, and a token travels only over TLS, on loopback or through an SSH tunnel.
-OPC UA came before Apache Spark: one `opc.tcp` session reads a plant's address space into the Keys panel, one level at a time, with a node's value, status and attributes in a Source tab and raw history in the console, read-only by construction, because the client seam names eight read services and none of them writes: there is no Write, no Call and no subscription anywhere in the provider. A node's value is read from the node itself, so no bound is taken from the server's word: two of the four servers measured publish an operation limit they do not enforce, and one publishes zero for eight of them, so the chunk sizes are Studio's own. A method is listed and never called, and a history read says why it stopped rather than implying the history ended.
-Snowflake came before OPC UA: SQL typed in the editor runs on a Snowflake account over its SQL API v2 with no driver, signed with a key pair or a programmatic access token, every statement as the one role the connection names; the tree shows databases and schemas with their tables, views, streams, tasks, stages and routines, `EXPLAIN USING JSON` compiles a statement without running it, and browsing the tree or testing the connection never starts a suspended warehouse.
-RabbitMQ came before Snowflake: the management API browses virtual hosts, streams, queues and exchanges, and a JSON read request typed in the editor reads a stream's messages over AMQP 0-9-1 with no driver, read-only by construction, because Studio's own read client can encode no publish, take or declare, so it reads streams and never takes a message from a queue.
-Firestore came before RabbitMQ: the Admin SDK query chain typed in the editor, such as `db.collection("users").where("age", ">=", 30)`, reads a Google Cloud Firestore database over its REST API with no SDK, parsed by Studio and never run as JavaScript; the tree shows top-level collections, the Keys panel walks documents and subcollections at any depth, a document opens in a Source tab, and nothing Studio can send writes.
-MQTT came before Firestore: one subscription reads a broker's topic tree into the Keys panel, with the server's own remaining lifetime beside each row and a topic's payload in a Source tab, read-only by construction, because the outbound path encodes only CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT, there is no function that writes a PUBLISH, and the CONNECT carries no Will. MQTT has no command that lists topics, so no read claims to be complete: each one reports what it saw, why it stopped and what it can prove it lost, and `$share/`, `$queue/` and `$exclusive/` filters are refused before SUBSCRIBE because each takes messages away from the devices subscribed beside Studio.
-Kubernetes came before MQTT: kubectl read commands typed in the editor read one cluster over the API server's REST API with no driver, the tree shows `Cluster` and the namespaces with their kinds and a YAML view of every object, a kubeconfig pastes into the connection dialog, and nothing Studio can send writes, runs a program or shows a Secret value.
-S3-compatible object storage came before Kubernetes: AWS CLI read commands typed in the editor, such as `aws s3api list-buckets`, `aws s3 ls`, `aws s3api head-object` and `aws s3api list-object-versions`, and Studio's own `preview` read buckets and objects over the S3 REST API with no SDK, signed by Studio's own code with only the keys typed into the connection; the tree shows buckets, the Keys panel walks folders one level at a time, and an object opens with its metadata and a capped preview of text, JSON, CSV or Parquet, read-only by construction, because Studio sends only GET and HEAD requests; it is verified on MinIO, Silo, Garage and RustFS, and not on AWS S3 or any hosted service.
-Databend came before S3-compatible object storage: SQL typed in the editor reads and writes a self-hosted Databend server or a Databend Cloud warehouse over Databend's own HTTP query API with no driver, the browser shows catalogs and databases with their tables, views, materialized views and dynamic tables, and each statement runs in a session of its own, so a transaction ends with the statement that opened it.
-Oxia came before Databend: `oxia client` read commands typed in the editor read an Oxia 0.16.10 or 0.17.1 server over its gRPC client API, the tree shows shards and the Keys panel every key, read-only by construction, because the client can call only the four read RPCs and the health check, and Studio dials a shard leader only when it is the address the connection names or a listed data server.
-InfluxDB came before Oxia, as two connection types, one per query language: InfluxDB (InfluxQL) sends InfluxQL over InfluxDB's v1 HTTP API to InfluxDB 1.x, 2.x and 3, and InfluxDB 3 (SQL) sends SQL to InfluxDB 3 Core and Enterprise over its SQL API; the browser shows databases with their measurements, or tables on InfluxDB 3, and both are read-only whatever the connection says, because every statement that is not a read is refused before any request and Studio calls no write endpoint.
-Milvus came before InfluxDB: Milvus's own REST v2 requests typed in the editor read a Milvus 3.0.2 server over its gRPC API, the browser shows databases and collections with their fields, partitions, indexes and load state, and vectors reach the grid as vector cells, read-only apart from an admin's Load and Release, because the console runs fifteen read routes and refuses every request that would make the server call another service.
-Qdrant came before Milvus: Qdrant's own REST requests typed in the editor read a Qdrant 1.19.1 server, the browser shows collections with their vectors, payload indexes and a sampled view of payload keys, and vectors reach the grid as vector cells, read-only by construction, because the console runs seventeen read routes and refuses every inference input except the local BM25 model.
-Neo4j came before Qdrant: Cypher typed in the editor reads a Neo4j 5.26 database over Bolt, the browser shows node labels, relationship types, indexes and constraints, and nodes, relationships and paths reach the grid as JSON cells, read-only by construction, because every statement passes a read policy, the server's own classification (which an allowlisted SHOW form skips) and a READ session before it runs.
-etcd is the one before it: an etcdctl subset over etcd's gRPC API reads and writes keys, the browser shows key-prefix groups and a key browser, a key's value is edited in one transaction guarded by its revision, and an admin can compact, defragment and disarm alarms, while every write under a Kubernetes prefix is refused and every Kubernetes secret withheld.
-Apache Kafka came before etcd: a JSON read request reads a topic's messages over the Kafka protocol, by partition, offset or timestamp, and the browser shows topics, consumer groups with their lag, and brokers, read-only by construction, because Studio never produces, commits an offset, joins a consumer group or creates a topic.
-None of OPC UA, Kubernetes, S3-compatible object storage, Oxia, InfluxDB (InfluxQL), Milvus, Qdrant, Weaviate, Neo4j, etcd, Apache Kafka, MQTT, RabbitMQ and Prometheus is SQL at all, as MongoDB and Redis are not: InfluxQL looks like SQL and is its own language, one `SELECT`, `SHOW` or `EXPLAIN` per run here, while InfluxDB 3 (SQL) is SQL; Prometheus speaks PromQL over the Prometheus HTTP API, browses metrics, rules and scrape targets, and is read-only because Studio calls none of the server's write or admin endpoints.
+Every engine comes from a provider package, and Studio itself holds no knowledge of any one of them.
+The same explorer, editor and results grid serve each engine, and ER diagrams, schema diff and monitoring appear wherever an engine has something to report.
+The engines, with each one's connection fields, TLS modes, tunnel support and tested versions, are the generated [provider list](docs/DATABASE_PROVIDERS.md); a developer who wants to add one starts from the [provider author's guide](packages/provider-sdk/README.md).
 
 And nothing is held back. Single sign-on, ER diagrams, the AI features and the NoSQL engines all ship in the MIT build. MIT is not generosity here, it is a requirement of the architecture: you cannot place a per-seat licensed, feature-gated tool into every environment you own.
 
 ### Why LibreDB Studio?
 - **Deploys next to the data**: container, Helm chart, Rancher, OpenShift operator, one-click PaaS template, or embedded via npm.
-- **Forty-two engines, one interface**: PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Cassandra, Prometheus, Apache Kafka, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, NETCONF, SNMP, Sparkplug B.
+- **One interface for every engine**: relational and analytical databases, document and key-value stores, search and vector engines, message brokers, object storage, clusters and industrial devices, each from its provider package ([the list](docs/DATABASE_PROVIDERS.md)).
 - **Runs where you are**: browser, phone, Windows, MacOS, Linux desktop.
 - **A read-only agent, with your own model**: state a question, and the run drafts SQL, reads the results, and writes a report whose claims cite them. Gemini, OpenAI, or a local Ollama with open-source models.
 - **Nothing behind a wall**: RBAC, OIDC single sign-on, the audit log, and ER diagrams all ship under MIT.
 
 <p align="center">
   <img src="public/screenshots/connection-modal.png" alt="Multi-Database Connection Manager" width="100%" />
-  <br/><em>Connect to PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, MongoDB, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Cassandra, Redis, SQLite, DuckDB, libSQL, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, MTConnect and Modbus with SSL/TLS and SSH Tunnel support (Kafka takes TLS and no tunnel, and OPC UA carries its own transport security instead of the shared panel, NETCONF Sparkplug B is reached over SSH with the device's own host key pinned rather than through either, and SNMP takes neither: its transport is UDP, which the shared tunnel cannot carry, and v3's security is inside the message).</em>
+  <br/><em>Connect with SSL/TLS and an SSH tunnel wherever the engine declares them.</em>
 </p>
 
 ---
@@ -195,7 +170,7 @@ And nothing is held back. Single sign-on, ER diagrams, the AI features and the N
 - **Duplicate Connections**: Open an independent `(copy)` of an editable saved connection in the connection editor, adjust its settings and save. Cancelling leaves the saved connections unchanged; administrator-managed connections cannot be duplicated.
 - **Visual EXPLAIN**: Graphical execution plans to identify performance bottlenecks.
 - **Interactive ER Diagrams**: Visual schema graph with real foreign key edges, cardinality labels, MiniMap navigation, table search/filter, compact mode, and PNG/SVG export. Automatic hierarchical layout powered by ELK.js.
-- **Schema Diff & Migration**: Compare schema snapshots or cross-connection schemas side-by-side. Color-coded diff view (added/removed/modified) with automatic migration SQL generation for PostgreSQL, MySQL, SQLite, Oracle, and SQL Server, plus ClickHouse column modifications.
+- **Schema Diff & Migration**: Compare schema snapshots or cross-connection schemas side-by-side. Color-coded diff view (added/removed/modified) with migration DDL wherever the engine declares it.
 - **Snapshot Timeline**: Visual horizontal timeline of schema snapshots. Click any two points to instantly compare and track schema evolution over time.
 
 <p align="center">
@@ -211,36 +186,22 @@ is this query slow?"*; and press Start. The run drafts SQL against the connected
 what comes back, and finishes by composing a report whose every claim cites the result it came from.
 
 - **Read-only, enforced by the database rather than by a parser.** Every statement the agent runs
-  goes through the agent's own audited pipeline — a policy decision, an audit event and budget
-  accounting before the driver is touched (`executeAuditedOperation`, `src/lib/db/operations/execution.ts`)
-  — under a read-only execution profile: a read-only transaction on PostgreSQL, `PRAGMA query_only`
-  re-asserted per statement on SQLite, a `READ_ONLY` engine handle on DuckDB paired with an
-  SQL-level guard, because that flag alone still lets `COPY … TO`, `EXPORT DATABASE` and the
-  local-file table functions through, and, on SQL Server, which has no read-only transaction of any
-  kind, a session principal verified at open to be unable to write, an optimizer admission that
-  compiles each statement without running it, a server-side row bound, and a transaction that is
-  always rolled back. Writes and DDL are refused before the database is reached,
-  and `EXPLAIN ANALYZE` is default-denied because it would run the statement. This pipeline is the
-  agent's alone: statements you run yourself in the editor call the provider directly
-  (`runEditorQuery` in `src/lib/api/editor-query.ts`) and are neither policy-checked nor audited this way.
-- **Agent mode reads PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino.** The read-only profile
-  exists only where a provider implements it: `queryReadOnly` on
-  `postgres.ts`, `sqlite.ts`, `duckdb/index.ts`, `mssql.ts`, `mysql.ts`, `kubernetes/index.ts`, `mongodb/index.ts`, `clickhouse/index.ts`, `libsql/index.ts`, `influxdb/sql-provider.ts`, `search/index.ts`, `oracle/index.ts`, `db2/index.ts`, `cassandra/index.ts`, `couchbase/index.ts`, `druid/index.ts`, `libredb.ts`, `influxdb/influxql-provider.ts`, `weaviate/index.ts`, `qdrant/index.ts`, `neo4j/index.ts`, `milvus/index.ts`, `redis.ts`, `etcd/index.ts`, `oxia/index.ts`, `rabbitmq/index.ts`, `kafka/index.ts`, `s3/index.ts`, `firestore/index.ts`, `snmp/index.ts`, `provider-netconf/src/provider.ts`, `modbus/index.ts`, `prometheus/index.ts`, `opcua/index.ts`, `mtconnect/index.ts`, `mqtt/index.ts`, `sparkplug/index.ts` and `trino/index.ts`, and nowhere else.
-  On Kubernetes the boundary is Studio's request allowlist plus the agent identity's RBAC.
-  On MongoDB it is the connection's user: before a run that sends commands reaches its first model turn, the server must show that the user holds only read privileges on the bound database and must refuse a write from it.
-  On any
-  other engine an Agent-mode run whose workflow sends statements is refused when it is started,
-  before a run is opened, and any that reaches the provider factory ends `engine-unsupported`.
-  **Plan** mode opens on
-  every connection — the model there is toolless, runs no statement of yours, writes nothing, and
-  drafts a statement for you to run yourself. Its GROUNDING reaches every engine: on PostgreSQL and
-  SQLite the server composes catalog statements itself, and on every other connection it asks that
-  connection's own provider to describe its
-  schema — the reading the sidebar already performs — which needs no read-only statement path. So the
-  two limits are separate: agent mode is the engines named above, grounding is all of them, and a run whose
+  goes through the agent's own audited pipeline (a policy decision, an audit event and budget
+  accounting before the driver is touched: `executeAuditedOperation`, `src/lib/db/operations/execution.ts`)
+  under the read-only session the engine's provider package implements. Writes and DDL are refused
+  before the database is reached, and `EXPLAIN ANALYZE` is default-denied because it would run the
+  statement. This pipeline is the agent's alone: statements you run yourself in the editor call the
+  provider directly (`runEditorQuery` in `src/lib/api/editor-query.ts`) and are neither policy-checked
+  nor audited this way.
+- **Agent mode runs statements only on engines Studio grants agent execution**, each through the
+  read-only session its provider package implements. On any other engine an Agent-mode run that sends
+  statements is refused when it is started, before a run is opened. **Plan** mode opens on every connection: the model there is toolless, runs
+  no statement of yours, writes nothing, and drafts a statement for you to run yourself. Its grounding
+  reaches every engine, through the schema reading the sidebar already performs, and a run whose
   reading fails says so plainly rather than inventing tables.
-- **Three workflows**: **Investigate** (answer a question), **Optimize** (compare estimated plans,
-  propose an index or a rewrite), **Assess** (profile tables — counts only, never values).
+- **Five workflows**: **Investigate** (answer a question), **Optimize** (compare estimated plans,
+  propose an index or a rewrite), **Assess** (profile tables, counts only, never values), **Operate**
+  and **Analyze**.
 - **Nothing runs itself.** The agent never starts a run for you, never writes to the editor, and
   never executes what it recommends. Applying a statement is your click.
 - **Evidence or nothing.** A claim with no citation cannot be composed, and the run states its own
@@ -271,7 +232,7 @@ Standalone application only: the embedded `@libredb/studio` package carries no a
 
 ### Pro Data Management
 - **Universal Data Grid**: Virtualized rendering (TanStack) for millions of rows.
-- **Inline Editing**: Double-click to update values directly in the grid, on engines whose SQL has a single-table row update (the control is hidden elsewhere).
+- **Inline Editing**: Double-click to update values directly in the grid, where the engine declares the row update it needs (the control is hidden elsewhere).
 - **Column Filtering**: Per-column text filters on query results for instant data exploration.
 - **Interactive Pivot Table**: Client-side pivoting with 5 aggregation functions (COUNT, SUM, AVG, MIN, MAX) and SQL generation.
 - **Expert Exporter**: Instant CSV and JSON exports for reporting. CSV import and result export offer comma (default), semicolon and tab separators. Every format the Export menu writes to a file it also copies straight to the clipboard.
@@ -293,7 +254,7 @@ Standalone application only: the embedded `@libredb/studio` package carries no a
 ### Analyst & Developer Tools
 - **AI Data Profiler**: One-click table profiling with column statistics (null %, cardinality, min/max, sample values) and AI-powered narrative summaries.
 - **ORM Code Generator**: Generate TypeScript interfaces, Zod schemas, Prisma models, Go structs, Python dataclasses, and Java POJOs from live table schemas.
-- **Test Data Generator**: Schema-aware fake data generation with 30+ semantic column inferences (email, phone, name, address, etc.). Produces INSERT statements or MongoDB insertMany JSON.
+- **Test Data Generator**: Fake rows inferred from column names and types (email, phone, name, address and more), written as the insert statement the engine declares.
 - **Database Documentation**: Auto-generated searchable data dictionary from live schema with AI-powered documentation and Markdown export.
 
 <p align="center">
@@ -322,65 +283,67 @@ Standalone application only: the embedded `@libredb/studio` package carries no a
 - **Configurable Auto-Refresh**: Polling intervals from 5s to 60s with play/pause control.
 - **Threshold Alerting**: Color-coded health indicators (healthy/warning/critical) for cache hit ratio, connection usage, deadlocks, and buffer pool utilization.
 - **Connection Pool Stats**: Live total/active/idle/waiting pool metrics with utilization progress bars.
-- **One-Click Maintenance**: Trigger `VACUUM`, `ANALYZE`, `REINDEX`, `UPDATE STATISTICS`, `DBCC CHECKDB`, and `ALTER INDEX REBUILD` per database engine.
+- **One-Click Maintenance**: Trigger the maintenance operations the engine declares, each confirmed before it runs.
 - **Audit Trail**: The admin Audit tab shows the server's recent audit events, such as sign-ins, permission denials, maintenance actions, object edits and agent and MCP operations, each with the user behind it, and the signed-in admin's own query history. Both export as CSV or JSON, respecting the current filters. Under [governance](docs/GOVERNANCE.md#query-events), Studio records a query event for each statement a person runs, and the control plane keeps that organization-wide record.
 
 ---
 
 ## Supported Databases
 
-| Database | Driver | Features |
-| :--- | :--- | :--- |
-| **PostgreSQL** | `pg` | Full SQL IDE, EXPLAIN plans, transactions, query cancellation (`pg_cancel_backend`) |
-| **MySQL** | `mysql2` | Full SQL IDE, EXPLAIN plans, transactions, query cancellation (`KILL QUERY`) |
-| **Oracle** | `oracledb` (Thin mode) | Full SQL IDE, `FETCH FIRST N ROWS` pagination, `V$` monitoring views, `ANALYZE TABLE`, `ALTER INDEX REBUILD`, transactions |
-| **Db2 LUW** | `db2-node` (a Rust DRDA client in a native N-API addon, no IBM client) | SQL IDE against Db2 for Linux, UNIX and Windows: schema browser with tables, views, materialized query tables, aliases, sequences, modules, routines and triggers, stored definitions, `FETCH FIRST` / `OFFSET` pagination, RUNSTATS and REORG per table, inline editing and import into existing tables. TLS is required unless you opt out, because without it the password crosses the network in cleartext. A value bound to a large CLOB, DBCLOB or BLOB column is not written and no error says so, so the table preview leaves those columns out and offers no edit of them; Create Table, EXPLAIN, transactions and cancel are off. |
-| **SQL Server** | `mssql` (tedious) | Full SQL IDE, `TOP N` / `OFFSET FETCH` pagination, `sys.dm_*` DMVs, `UPDATE STATISTICS`, `DBCC CHECKDB`, transactions, Azure SQL auto-detect |
-| **SQLite** | `bun:sqlite` / `node:sqlite` (runtime-selected) | Full SQL IDE, file-based or in-memory databases (server-local file) |
-| **libSQL** | none — HTTP (the Hrana protocol, `POST /v2/pipeline`, port 8080) | Full SQL IDE against a libSQL server or Turso Cloud — the same SQLite dialect as the row above, reached across a network instead of on disk. `EXPLAIN QUERY PLAN`, `sqlite_master` and `pragma_*` introspection, and real per-table bytes from `dbstat`, which the file-based driver above cannot read. The credential is an auth token rather than a password. Two maintenance operations only, `REINDEX` and `PRAGMA integrity_check`: the server refuses `VACUUM`, `ANALYZE`, `PRAGMA optimize` and `PRAGMA wal_checkpoint` outright, so no control is offered for them |
-| **DuckDB** | `@duckdb/node-api` (a native N-API addon, ~68 MB of platform bindings) | Full SQL IDE against a local DuckDB file or `:memory:`, on the server the app runs on. `EXPLAIN (FORMAT JSON)` physical plan trees, `duckdb_*` catalog introspection, real per-table bytes from `pragma_storage_info` block allocation, and query cancellation through the driver's own `interrupt()`. Three maintenance operations, `VACUUM`, `ANALYZE` and `CHECKPOINT`: `REINDEX` is a parser error here and neither `PRAGMA integrity_check` nor `PRAGMA optimize` exists, so no control is offered for them. No slow-query log and no session list: DuckDB publishes neither, so the dashboard draws no Queries or Sessions tab rather than showing a zero. The file admits exactly ONE operating-system process, refused in read-only mode too, so a second Studio instance cannot open a database this one holds |
-| **MongoDB** | `mongodb` | JSON query editor, collection operations (find, aggregate, insert, update, delete) |
-| **Couchbase** | none — HTTP (Query + management REST) | Full SQL++ IDE, EXPLAIN plans, bucket/scope/collection explorer, `INFER` column inference, read-your-writes consistency, `UPDATE STATISTICS` / `BUILD INDEX` / request kill |
-| **Firestore** | none, REST (the Firestore REST API v1) | Read-only: top-level collections in the tree, documents and subcollections at any depth in the Keys panel, a document's data in the Source tab, and the Admin SDK query chain parsed by Studio and never run as JavaScript, with `count()`, `sum()`, `average()`, `findNearest` and Query Explain |
-| **ClickHouse** | none — HTTP (SQL interface, port 8123) | Full SQL IDE, JSON EXPLAIN plan trees, system-table schema introspection, `OPTIMIZE TABLE` / table statistics / query kill maintenance |
-| **Apache Druid** | none — HTTP (`POST /druid/v2/sql`, Router port 8888 or Broker 8082) | SQL IDE, native-query EXPLAIN plan trees, `INFORMATION_SCHEMA` datasource introspection, `sys.*` monitoring (segments, servers, ingestion tasks). Druid SQL has no `UPDATE`, no `DELETE` and no `CREATE TABLE`, and nothing it can do counts as a maintenance operation — a datasource changes through ingestion, not from the editor |
-| **Elasticsearch** | none — HTTP (`POST /_sql?format=json`, port 9200) | SQL IDE, mapping-driven index/field explorer, cluster health plus per-index document counts and store sizes. No EXPLAIN, no maintenance operation, no slow-query or session panel: those live in log files and stats APIs the SQL surface does not reach. Elasticsearch SQL also has no `OFFSET`, so a second page of results cannot be requested — narrow the statement or raise the limit instead |
-| **OpenSearch** | none — HTTP (`POST /_plugins/_sql`, port 9200) | The same SQL IDE and explorer, from the same provider module. `LIMIT n OFFSET m` does work here, so paging does |
-| **Trino** | none — HTTP (the client protocol, `POST /v1/statement`, port 8080) | Full SQL IDE across every configured catalog, `EXPLAIN (FORMAT JSON)` plan trees, `information_schema` schema tree for the catalog the connection pins, `system.runtime` + `jmx` monitoring, real `SHOW STATS` row counts, query cancellation and `kill_query` maintenance. Trino is a query engine and stores nothing, so it declares no primary keys, no foreign keys and no indexes anywhere — the ER diagram draws boxes and no edges, inline row editing is switched off, and the size panels name the catalogs rather than inventing a footprint. A failed statement arrives as HTTP 200, and a password is refused over plain HTTP even on a cluster with authentication disabled |
-| **Databend** | none, HTTP (Databend's own query API, `POST /v1/query`, port 8000) | SQL IDE against a self-hosted Databend server or a Databend Cloud warehouse: catalogs and databases in the tree with tables, views, materialized views and dynamic tables, plain `EXPLAIN` text plans, `system.*` monitoring of the default catalog, and query cancellation with `KILL QUERY` from the Sessions panel. Each statement runs in a session of its own, so a transaction or a temporary table ends with the statement that opened it. Databend declares no keys, so inline row editing is off, and so is Create Table. A password over plain HTTP to a host that is neither loopback nor tunnelled is refused unless the connection consents. A Cloud connection names its warehouse, which resumes, and bills, on the first statement, opening the connection included, since it reads the object tree. TLS with a custom CA and client certificates; SSH tunnel |
-| **BigQuery** | none, HTTP (the BigQuery REST API, `jobs.query`) | SQL (GoogleSQL) IDE: projects, datasets, tables, views and materialized views in the tree, statements through `jobs.query`. `EXPLAIN` is a dry run that reports the bytes processed. Service-account key or access-token credentials; no driver |
-| **Snowflake** | none, HTTP (the Snowflake SQL API v2) | SQL IDE: databases, schemas, tables, views, streams, tasks, stages and more in the tree, one statement per request. `EXPLAIN USING JSON` compiles without running. Key-pair or programmatic-access-token sign-in, every statement as one role; no driver |
-| **Apache Spark** | `@grpc/grpc-js` and `apache-arrow`, gRPC (Spark Connect, Spark 4.1 and later) | SQL IDE: catalogs and namespaces with their tables, views and functions in the tree, one Spark session per request, `EXPLAIN FORMATTED` plans without running. Token over TLS, on loopback or through an SSH tunnel; agent plan mode |
-| **Apache Cassandra** | `cassandra-driver` (pure JS, no native module) | CQL IDE over the native protocol (port 9042), keyspace browser marking partition and clustering keys, `system_views` overview, uptime and running statements. No EXPLAIN (the keyword is not in CQL), no cancellation (the protocol has none), no maintenance (every operation is a `nodetool` action), and **no row counts or sizes**: the only figures Cassandra publishes are partition estimates from flushed files and whole mebibytes, so neither is shown rather than shown wrong |
-| **Prometheus** | none, HTTP (the Prometheus HTTP API, port 9090) | PromQL editor whose text reaches the server unchanged, results in the grid and the chart tab (a stepped subquery such as `rate(x[5m])[1h:1m]` charts as lines over its timestamps: the tab opens on the first series, more are added from the Y-Axis menu, one line each, and at most eight are drawn at once, past which it says "Showing first 8 of N series"; but the chart draws a missing sample, and a `NaN` or `Inf` among numbers, at 0, so a raw range over targets scraped at their own offsets charts false zeros), a metric browser with label names as columns and metadata as the source, rule groups with recording and alerting rules (a firing alert is marked in the tree), scrape pools and targets (a down target is marked), and health, version, uptime and TSDB statistics. Read-only by design: no admin API, no remote write, no EXPLAIN (the parse endpoint is experimental) and no maintenance. A credential over plain HTTP is sent rather than refused, so enable TLS across a network you do not control |
-| **Apache Kafka** | `@platformatic/kafka` (pure TypeScript, port 9092) | A JSON read request that reads a topic by partition, offset or timestamp, from its earliest offset or its latest messages, with keys, values and headers decoded as JSON, text or base64 and a Confluent-framed value labelled with its schema id; a topic browser with partitions and non-default configs (an offline or under-replicated topic is marked), consumer groups of both protocols with lag per partition, brokers with their configs, and health, topic counts and size on disk. Read-only by construction: no produce, no commit, no group membership and no topic creation. TLS with a custom CA and client certificates, and SASL PLAIN or SCRAM over TLS only; no SSH tunnel, because the brokers are reached at the addresses they advertise |
-| **etcd** | `@grpc/grpc-js` (pure JavaScript, gRPC, port 2379) | An etcdctl subset in the editor (`get`, `put`, `del`, `txn`, leases, a bounded `watch`, members, alarms, users and roles); key-prefix groups in the tree and every key in the Keys panel; a key's value edited in one transaction guarded by its revision; compaction, defragmentation and alarm disarm for admins, each confirmed by typing the connection's name. Every write under a Kubernetes prefix or to `compact_rev_key` is refused, and Kubernetes secrets and protobuf or encrypted values are never shown. TLS with a custom CA, client certificates (their Common Name as the etcd user) and password sign-in over TLS only; SSH tunnel; a seed-declared read-only mode |
-| **Neo4j** | `neo4j-driver-lite` (pure JavaScript, Bolt, port 7687) | Read-only Cypher in the editor, one statement per run, against Neo4j 5.26 LTS; node labels and relationship types with their properties as columns, indexes and constraints in the tree; nodes, relationships and paths as tagged JSON cells in the grid, with 64-bit integers and temporal values kept exact; the monitoring panels Community serves. Every statement passes a read policy over its tokens, then the server's own classification through `EXPLAIN`, which runs only a read or an allowlisted procedure call and which an allowlisted SHOW form skips, and runs in a READ session, so a write has to defeat all three. No EXPLAIN or PROFILE view and no maintenance; agent execution runs on Enterprise Edition for a user the server proves read-only, and MCP clients read it with `run_cypher_read`. TLS with a custom CA and SSH tunnel; no connection string |
-| **Milvus** | `@grpc/grpc-js` (pure JavaScript, gRPC, port 19530) | Milvus's own REST v2 requests in the editor (`POST /v2/vectordb/<route>` with one JSON body) for reads, exact counts and vector searches over every vector type, BM25 and hybrid search included; databases and collections in the tree with fields, partitions, indexes and load state; vector cells with their dimension and full-value copy; Load and Release for admins, previewed and confirmed. Studio writes no data, refuses requests that would make the server call another service, and warns about the default `root` password. TLS with a custom CA and client certificates; a password only over TLS, on loopback or through the SSH tunnel; a seed-declared read-only mode |
-| **Qdrant** | none, HTTP (Qdrant's REST API, port 6333) | Qdrant's own REST requests in the editor (`METHOD /path` with one JSON body), seventeen read routes: point reads, scrolls, exact counts, facets, and queries, batches and grouped queries over dense, sparse and multivector data, the local BM25 model included; collections in the tree with their vectors, payload indexes and a sampled view of payload keys; vector cells with their dimension and full-value copy. Studio writes nothing, refuses every inference input except local BM25, and warns about a JWT with no expiry or manage access. TLS with a custom CA and client certificates; a key only over TLS, on loopback or through the SSH tunnel; a seed-declared read-only mode |
-| **Weaviate** | none, HTTP (Weaviate's REST API, and GraphQL below 1.39.7, port 8080) | Weaviate's own REST requests in the editor (`METHOD /v1/path` with one JSON body), seventeen read routes: object lists and reads by id, BM25, hybrid at alpha 0, near-vector and near-object searches, filters and aggregate counts, written in the REST search shape on every server and run over GraphQL on a server older than 1.39.7; collections in the tree with their properties and vectors, tenants and aliases in a collection's Source, exact counts. Studio writes nothing, refuses every request that would send text to a model, and never wakes a cold tenant. TLS with a custom CA; an API key or OIDC access token only over TLS, on loopback or through the SSH tunnel; tested on Weaviate 1.40.2, 1.38.22 and 1.37.4. |
-| **InfluxDB (InfluxQL)** | none, HTTP (InfluxDB's v1 API, port 8086) | Read-only InfluxQL in the editor against InfluxDB 1.x, 2.x and 3 over the v1 `/query` API, one `SELECT`, `SHOW` or `EXPLAIN` per run; databases and measurements in the tree, a measurement's tags and fields as its columns, and integers beyond 2^53 and nanosecond timestamps kept exact in the grid. Read-only whatever the connection says: on 1.x and 2.x Studio's own read policy is the only boundary before `DROP DATABASE`, so every other statement is refused before any request, and no write endpoint is reached. A user and password, or a token in the password field; a credential over plain HTTP to a host that is neither loopback nor tunnelled is refused unless the connection consents; `_internal` is never read on an InfluxDB 3 server |
-| **InfluxDB 3 (SQL)** | none, HTTP (InfluxDB 3's SQL API, port 8181) | Read-only SQL in the editor against InfluxDB 3 Core and Enterprise; the tables of the connection's database in the tree with their columns. Read-only whatever the connection says: the route table reaches no write, token, cache or plugin endpoint, and of the configure endpoints only the database listing, a GET, every statement that does not lead with a read keyword is refused before any request, and the server's planner refuses every write besides. A token, and no user name; a token over plain HTTP to a host that is neither loopback nor tunnelled is refused unless the connection consents; pointed at a 1.x or 2.x server it says to pick InfluxDB (InfluxQL) instead |
-| **Oxia** | `@grpc/grpc-js` (pure JavaScript, gRPC, port 6648) | Read-only `oxia client` commands (`get`, `list`, `range-scan`), shards in the tree, every key in the Keys panel |
-| **S3-compatible object storage** | none, HTTP (the S3 REST API, path style, signed by Studio's own SigV4 code; `hyparquet` for Parquet previews) | Read-only AWS CLI read commands such as `aws s3api list-buckets`, `aws s3 ls`, `aws s3api head-object` and `aws s3api list-object-versions`, plus Studio's own `preview`; buckets in the tree and folders in the Keys panel, one level at a time; an object's metadata and a capped preview of text, JSON, NDJSON, CSV, TSV and Parquet, hex for anything else. Only the keys typed into the connection sign, never the server's own AWS identity, and the link-local networks, where AWS, Azure and Google Cloud serve instance metadata, are always refused, as is AWS's IPv6 metadata address. Verified on MinIO, Silo, Garage and RustFS; AWS S3 and hosted services are not verified |
-| **Kubernetes** | none, HTTP (the API server's REST API, port 6443) | Read-only: a kubectl subset in the editor (`get`, `describe`, `logs`, `top`, `events`, `explain`, `auth can-i`), namespaces and their kinds in the tree with a YAML view of every object, and a kubeconfig import in the connection dialog. Secret values are never shown. TLS with the cluster's CA and client certificates; SSH tunnel |
-| **MQTT** | `mqtt-packet` (its parser only; the five packets Studio sends, the connection manager and the one-way valve are Studio's own) | Read-only by construction: the outbound path encodes only CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT, there is no function that writes a PUBLISH, and the CONNECT carries no Will. The Keys panel builds a topic tree from one subscription, with the server's own remaining lifetime beside each row, and a topic opens with its payload and metadata. MQTT has no command that lists topics, so no read claims to be complete: each one reports what it saw, why it stopped and what it can prove it lost. `$share/`, `$queue/` and `$exclusive/` filters are refused before SUBSCRIBE, because each takes messages away from the devices subscribed beside Studio. Verified on Mosquitto, EMQX, HiveMQ CE, NanoMQ and RabbitMQ 4 |
-| **RabbitMQ** | none: the management HTTP API (port 15672) and Studio's own AMQP 0-9-1 read client (port 5672) | Read-only by construction: the read client encodes no publish, take or declare. Virtual hosts, streams, queues and exchanges in the tree; a JSON read request reads a stream's messages, never a queue's |
-| **OPC UA** | `node-opcua-client` (pure JavaScript, `opc.tcp`, port 4840) | Read-only by construction: the client seam names eight read services - GetEndpoints, CreateSession, ActivateSession, Browse, BrowseNext, Read, HistoryRead and CloseSession - and there is no Write, Call, HistoryUpdate or subscription in the provider at all. The Keys panel walks the address space one level at a time, one Browse a level, by an escaped browse path, because a browse name may contain the separator; a node opens with its value, status, both timestamps and its decoded AccessLevel, and the console reads current values or raw history as one JSON request. Every bound is Studio's own rather than the server's published limit: of the four servers measured, two serve requests well past the limit they publish and one publishes zero. A method node is listed and never called. Measured against Microsoft OPC PLC 2.15.10, open62541 1.5.9, Python asyncua 2.1.0 and the Eclipse Milo demo |
-| **MTConnect** | none: the package's own client over the SDK's text transport (port 5000) | Read-only by construction: the request table holds nine routes and every one of them is a GET, so there is no PUT, POST or stream to send. A device is a container, a data item and a condition are relations whose rows are value, timestamp and sequence, and each asset's own XML opens in a Source tab |
-| **Modbus** | none: the package's own client over a raw socket through the open's egress service (port 502, or 802 for MODBUS/TCP Security) | Read-only by construction: the encoder names four read function codes and device identification, and no function builds a write; a valve re-checks every outbound byte. Modbus has no discovery, so the tree is built from a register map kept with the connection, and a read is one JSON request against the points that map names |
-| **NETCONF** | `ssh2` (the SSH transport only, bundled by the package's build; the package opens the socket through the open's egress service and hands it over, and the NETCONF framing, requests and session are the package's own, port 830) | Read-only by construction: `requests.ts` builds five request bodies and four of them are the reads, `<get-config>`, `<get>`, `<get-data>` and `<get-schema>`, while the fifth closes the session, and no function builds an `<edit-config>`, a `<copy-config>`, a `<commit>` or a `<lock>`. A datastore is a container and a YANG module one below it, a module's top level container or list is an object, and a list entry's key leaves are the object's columns |
-| **SNMP** | none: the package's own client over UDP (port 161), through the open's egress service | Read-only by construction: the outgoing valve refuses any PDU that is not a Get, GetNext or GetBulk, so a Set never reaches the socket. An object group is a container, a walk over a subtree is the read, and a table is assembled from GetBulk answers |
-| **Sparkplug B** | none: Studio's own bounded MQTT session over the shared `node:net` and `node:tls` transports (port 1883, or 8883 through the SSL / TLS panel) | Read-only by construction: the encoder has no function that writes a PUBLISH, and the CONNECT carries no will, because 5.4 registers an edge node's death certificate as its will and a reader that set one would publish a death when its own socket dropped. A group and an edge node are containers, and a metric is a row whose value, timestamp and definition come from the birth certificate that declared it |
-| **Redis** | `ioredis` | Command editor, key browser, INFO-based monitoring |
+<!-- providers-start -->
+<!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
 
-> **Twenty-nine more engines have no driver of their own.** The forty-two above are the drivers this build ships. Twenty-nine further engines speak one of those wire protocols and connect through an existing driver unchanged, so forty-two drivers reach seventy-one named engines in all. They are MariaDB, Percona Server for MySQL, TiDB, Vitess, StarRocks, Apache Doris, OceanBase, SingleStore, Citus, Percona Distribution for PostgreSQL, [ParadeDB](https://www.paradedb.com/), OrioleDB, TimescaleDB, YugabyteDB, AlloyDB Omni, Apache Cloudberry (incubating), CockroachDB, Materialize and RisingWave (as PostgreSQL or MySQL), Valkey, DragonflyDB, KeyDB and Garnet (as Redis), FerretDB (as MongoDB), ScyllaDB (as Cassandra), VictoriaMetrics (as Prometheus), Redpanda (as Apache Kafka), and Eclipse Mosquitto and EMQX (as MQTT). Each was measured against a live instance, and how much of the product works differs per engine. MariaDB, both Percona distributions, TiDB, Vitess, AlloyDB Omni, Citus, TimescaleDB, YugabyteDB, ParadeDB, OrioleDB, Valkey, DragonflyDB, KeyDB and FerretDB behave as their driver's own engine, though three of them report statistics you should not trust: a Citus distributed table and a TimescaleDB hypertable report row counts and sizes that are wrong rather than missing, and YugabyteDB reports 0 until you run `ANALYZE`. Vitess is not one of those three, its row counts and sizes being exact to the byte, but a running query cannot be cancelled there: vtgate refuses `KILL QUERY` and the statement runs to completion. AlloyDB Omni is not one of them either, reporting 2000 rows for 2000 and 270336 bytes for 270336, but two things there surprise: `version()` names AlloyDB nowhere, so the version panel cannot be told apart from a stock PostgreSQL 17, and eight of AlloyDB's own `google_ml` tables list in the object browser, which any role that can connect at all may also read. StarRocks reports itself as MySQL 5.1 and loses its overview, health and session panels, its monitoring dashboard rendering six panels with the session one carrying the engine's own refusal; Apache Doris - the engine StarRocks is a fork of - loses only the overview and health panels, to one statement form its grammar rejects, and is the more trustworthy of the two where it counts: it reports 2000 rows and 10187 bytes for a table holding exactly that, where StarRocks reads zero at first too - its own background statistics collector is slower, measured 4.5 minutes against 3.3.22 where Doris's is about a minute - and, until a 2026-09-16 fix, read zero forever afterward for sizes specifically, because StarRocks' `INDEX_LENGTH` is NULL rather than Doris's real 0 and poisoned the sum the provider computed in SQL; no index is ever reported, and a foreign key is accepted, listed by `SHOW CONSTRAINTS`, invisible to the ER diagram and unenforced; Cloudberry loses the monitoring dashboard and its table and index statistics, all three to one MPP planner restriction, and reads a foreign key back as though it were enforced when it is not, though its row counts are correct; CockroachDB loses the object browser and the size panels; OceanBase answers fourteen of the fifteen surfaces but only twelve of them usefully, health failing outright because its tenant has no `performance_schema` database at all and every size reading 0 B, though its row counts are correct once `ANALYZE TABLE` has run; SingleStore lost five surfaces to a cause that was ours rather than its own - the provider sent every statement through the prepared-statement protocol, which SingleStore refuses for the `SHOW` and `EXPLAIN` statements four panels need - and four of those five are now recovered, its Explain panel being the one that is not, because there the grammar wants `EXPLAIN JSON` and the statement fails on either protocol; its numbers are still missing rather than wrong, a 2000-row table reading 0 rows and 0 B with no `ANALYZE` able to change it; ScyllaDB loses five surfaces and Test Connection with them, all six to one absent keyspace - the overview, health, performance-metrics, active-session and monitoring panels read Cassandra's `system_views` virtual tables and ScyllaDB has no `system_views` keyspace at all - those five now degrade to empty rather than throwing, so Test Connection passes and the dialog saves the connection, which it could not do at all until that change - while the editor and the object browser work in full, every one of 18 CQL types reading back byte-identically to the Cassandra 5.0.9 probed in the same pass; ParadeDB and OrioleDB are both full and their costs are opposites: ParadeDB's nine extensions put 41 objects in the object browser for 2 user tables, though agent plan mode works there under a least-privilege role and is refused only as the `postgres` superuser, as on any PostgreSQL, while OrioleDB's browser is clean and its own storage is invisible to PostgreSQL's size functions, so every index reads 0 bytes and the cache hit ratio reads N/A. Materialize and RisingWave are partial: the object browser shows their tables, views and materialized views with their columns, while row counts, sizes and the monitoring statistics stay blank. Garnet behaves as Redis and is one of three relatives here (with Valkey and DragonflyDB) whose own version `INFO` carries beside the Redis compat level and the overview now labels ahead of it - `Garnet 2.1.5 (Redis 7.4.3)` - and two of its readings are absences wearing a value, every size showing 0 B because it publishes no `used_memory` and the cache hit ratio showing 100% because it publishes no keyspace counters.
-> VictoriaMetrics runs PromQL through the Prometheus driver and lists its metrics with their label columns, its targets, and up to fifty of its metrics with the most series, but its rule folders are empty, because a single-node server evaluates no rules; the overview, the storage statistics and the scrape pool folder fail, because it does not serve three of the Prometheus endpoints they read; a metric's source shows no unit and a target's no scrape interval or timeout, because it sends none, and a target it has not scraped yet reads as down; and a string expression returns no rows, a subquery's points are counted back from its evaluation time, and no PromQL info or warning appears beside any result.
-> Redpanda answers every Kafka surface through the Apache Kafka driver, its topics, consumer groups with their lag, brokers and reads alike, but its overview reads max connections as 0 and its broker source lists nine configs, because a broker's config answer holds only those, its storage statistics carry no usage percentage, and every group reads as classic, which is right there, since Redpanda has no other group protocol.
+| Engine | Other compatible products |
+| :--- | :--- |
+| Apache Cassandra | ScyllaDB |
+| Apache Druid |  |
+| Apache Kafka | Redpanda |
+| Apache Spark |  |
+| BigQuery |  |
+| ClickHouse |  |
+| Couchbase |  |
+| Databend |  |
+| Db2 LUW |  |
+| DuckDB |  |
+| Elasticsearch |  |
+| etcd |  |
+| Firebird |  |
+| Firestore |  |
+| InfluxDB (InfluxQL) |  |
+| InfluxDB 3 (SQL) |  |
+| Kubernetes |  |
+| LibreDB |  |
+| libSQL |  |
+| Milvus |  |
+| Modbus |  |
+| MongoDB | FerretDB |
+| MQTT | Eclipse Mosquitto, EMQX |
+| MTConnect |  |
+| MySQL | MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore |
+| Neo4j |  |
+| NETCONF |  |
+| OPC UA |  |
+| OpenSearch |  |
+| Oracle |  |
+| Oxia |  |
+| PostgreSQL | Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL |
+| Prometheus | VictoriaMetrics |
+| Qdrant |  |
+| RabbitMQ |  |
+| Redis | Valkey, DragonflyDB, KeyDB, Garnet |
+| S3-compatible object storage |  |
+| SNMP |  |
+| Snowflake |  |
+| Sparkplug B |  |
+| SQL Server |  |
+| SQLite |  |
+| Trino |  |
+| Weaviate |  |
 
-> **Transport security is cross-cutting, not per engine.** The SSH tunnel is opened before the provider connects and the connection is rewritten to the local endpoint, so it is provider-independent: it applies to any connection configured with a host and a port, except a Kafka connection, which refuses one because a Kafka client reaches every broker at the address the broker advertises, which a tunnel to one address does not carry. A connection entered as a connection string instead (an option for MongoDB, Couchbase, ClickHouse and libSQL) carries neither, so it is not tunnelled; SQLite and DuckDB have neither either. The SSL/TLS panel is honoured by every engine that shows it, which is every engine except the three file-based ones, SQLite, DuckDB and the embedded LibreDB, where no transport exists to secure and no panel is offered. On Trino it is load-bearing rather than optional, because the coordinator refuses a password over plain HTTP. Oracle is the one engine whose mapping carries a caveat worth stating up front: its Thin driver always verifies the certificate chain, so `require` needs the server's CA supplied when that certificate is self-signed, and a connect string pasted whole keeps whatever protocol it names. Db2 LUW goes further and refuses a connection without TLS unless the connection opts out on purpose, because its driver otherwise sends the password in cleartext.
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+<!-- providers-end -->
 
-> All SQL databases share: schema explorer, ER diagrams, schema diff & migration, display masking (preview), monitoring dashboard, and connection string import. Druid, Elasticsearch, OpenSearch and Trino are each the exception twice over: their HTTP SQL APIs have no URI convention this build can parse, so they are configured by host and port only, and a generated migration names the limitation instead of emitting column-modification DDL against an engine whose SQL contains none — as it also does for Couchbase's schemaless collections. An ER diagram over a search cluster draws boxes and no edges: an index declares no foreign keys and the engine's model has none to declare, which the provider states as `declaresForeignKeys: false` rather than leaving to be guessed from an empty list.
+> **Transport security is Studio's, not each engine's.** The SSH tunnel is opened before the provider connects and the connection is rewritten to the local endpoint, and the SSL/TLS panel offers the modes the engine declares. The provider list says, for each engine, whether it runs through a tunnel and which TLS modes it takes.
 
 ---
 
@@ -394,7 +357,7 @@ Standalone application only: the embedded `@libredb/studio` package carries no a
 | **Editor** | Monaco Editor (VS Code Engine) | Web |
 | **AI** | Multi-Model (Gemini, OpenAI, Ollama, Custom) | Web, Mobile |
 | **Auth** | JWT (`jose`) + OIDC (`openid-client`), PKCE, Role Mapping | Web, Mobile |
-| **Database** | PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Apache Cassandra, Redis, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP, Sparkplug B | Web, Mobile |
+| **Database** | Provider packages, one per engine ([list](docs/DATABASE_PROVIDERS.md)) | Web, Mobile |
 | **Charts** | Recharts (Bar, Line, Pie, Area, Scatter, Histogram, Stacked) | Web, Mobile |
 | **ERD** | React Flow, ELK.js (auto-layout) | Web |
 | **State/Grid** | TanStack Table & Virtual | Web, Mobile |
@@ -439,7 +402,7 @@ docker run \
 
   > **Registry**: `ghcr.io/libredb/libredb-studio` is the primary image (no pull rate limits — preferred for Kubernetes/CI). The same image is also mirrored to Docker Hub as [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest) for convenience.
 
-  > **Variants**: every tag also ships on Alpine. `:latest-alpine` is the same product on a musl base with a much smaller OS attack surface, and `:latest-alpine-slim` is smaller still in exchange for the DuckDB driver. The default tag stays Debian and is the only one where Oracle Thick mode can be layered on — [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model) has the table.
+  > **Variants**: every tag also ships on Alpine. `:latest-alpine` is the same product on a musl base with a much smaller OS attack surface, and `:latest-alpine-slim` is smaller still and leaves out what it must to be; [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model) has the table.
 
   > **IPv6**: the container picks its own bind address at startup and prefers `::`, which serves IPv4 and IPv6 through one socket — so an IPv6-only host needs no flags. It falls back to `0.0.0.0` where the namespace has no usable IPv6, and logs which it chose. Add `-e HOSTNAME=0.0.0.0` to pin it to IPv4 — details, and the Kubernetes equivalent, in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address).
 
@@ -487,7 +450,7 @@ journalctl -u libredb-studio
 
   ### Prerequisites
   - [Bun](https://bun.sh/) (Recommended) or Node.js 24+
-  - A target database to query (PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Apache Cassandra, Redis, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Oxia, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP, or Sparkplug B)
+  - A database or service to connect to, of an engine in the [provider list](docs/DATABASE_PROVIDERS.md)
 
   ### Quick Start (Local)
   1. **Clone & Install**
@@ -575,74 +538,23 @@ journalctl -u libredb-studio
 
 ## Development Databases
 
-Need databases to test with? We provide ready-to-use containers for all supported engines:
+Need databases to test with? [`database-compose.yml`](database-compose.yml) runs one container per engine the repository tests against:
 
 ```bash
-# Start every default-profile database (PostgreSQL, MySQL, MongoDB, SQL Server, Oracle, ...)
+# Start every default-profile database
 docker compose -f database-compose.yml up -d
 
-# Or start a specific database
+# Or start one service
 docker compose -f database-compose.yml up -d postgres
-docker compose -f database-compose.yml up -d mssql
-docker compose -f database-compose.yml up -d oracle
-
-# Apache Druid: profile-gated, so a bare `up -d` does NOT start it. Druid is a distributed
-# system with no single-container mode - five Druid processes plus ZooKeeper plus its own
-# metadata database is the minimum that can answer a SQL query, so all seven services carry
-# `profiles: [druid]` rather than doubling the default stack. Connect to the Router on 8888
-# (or the Broker on 8082 - the same endpoint, no different configuration).
-docker compose -f database-compose.yml --profile druid up -d
 
 # Start PostgreSQL with sample e-commerce data
 docker compose -f docker/postgres.yml up -d
 
-# Stop (keeps data)
-docker compose -f database-compose.yml down
-
 # Stop and remove all data
 docker compose -f database-compose.yml down -v
-
-# The Druid containers need the profile flag here too - without it `down` leaves them running
-docker compose -f database-compose.yml --profile druid down -v
 ```
 
-### Connection Details
-
-| Database | Host | Port | User | Password | Database/Service |
-|----------|------|------|------|----------|-----------------|
-| **PostgreSQL** | localhost | 5432 | postgres | postgres | postgres |
-| **MySQL** | localhost | 3306 | root | root | mysql |
-| **SQL Server** | localhost | 1433 | sa | Password123! | master |
-| **Oracle** | localhost | 1521 | system | Password123! | freepdb1 |
-| **Db2 LUW** | localhost | 50000 | db2inst1 | Password123 | TESTDB |
-| **MongoDB** | localhost | 27017 | admin | admin | — |
-| **Apache Druid** | localhost | 8888 (Router) or 8082 (Broker) | — | — | — (one catalog, always `druid`) |
-| **Trino** | localhost | 8080 | — | — | `tpch` (a *catalog*; `tpcds`, `memory`, `system` and `jmx` are configured too) |
-| **Databend** | localhost | 8000 | libredb | Probe123pass! | `libredb_demo` (`studio_demo` takes the writes) |
-| **Prometheus** | localhost | 9090 | none | none | none (one server is one TSDB) |
-| **Prometheus** with basic auth (profile `prometheus-auth`) | localhost | 9091 | studio | studio-probe | none |
-| **Apache Kafka** | localhost | 9092 | none | none | none (one connection is one cluster) |
-| **Apache Kafka**, three nodes (profile `kafka-cluster`) | localhost | 9192 | none | none | none |
-| **Apache Kafka** with TLS and SCRAM-SHA-512 (profile `kafka-auth`) | localhost | 19094 | reader | the password you gave it | none; SASL mechanism SCRAM-SHA-512, TLS `verify-full` with the broker's CA |
-| **etcd** | localhost | 2379 | none | none | none (one connection is one cluster) |
-| **etcd**, three members (profile `etcd-cluster`) | 127.0.0.2, 127.0.0.3 or 127.0.0.4 | 2379 | none | none | none |
-| **etcd** with TLS and client certificates (profile `etcd-auth`) | localhost | 12379 | none | none | none; TLS `verify-full` with the fixture's CA and a client certificate as the engine's fixture README says |
-| **etcd** with TLS and a password (profile `etcd-auth`) | localhost | 12479 | reader | the password in `reader.password` | none; TLS `verify-full` with the fixture's CA |
-| **Neo4j** | localhost | 7687 | neo4j | password123 | `neo4j` (the default database); load the fixture's seed as the engine's fixture README says |
-| **Milvus** | localhost | 19530 | root | the documented default, see the engine's provider document | `default` |
-| **Qdrant** | localhost | 6333 | none | none, or the read-only key from the engine's fixture README for `qdrant-auth` on 6343 | none (one connection is one server) |
-| **Weaviate** | localhost | 18280 | none | none, or the `viewer` key from the engine's fixture README for `weaviate-auth` on 18283 | none (one connection is one server) |
-| **InfluxDB (InfluxQL)**, 1.13.1 | localhost | 8087 | reader (READ on `home`), or admin | readonly123, or password123 for admin | `home` |
-| **InfluxDB (InfluxQL)**, 2.9.1 | localhost | 8086 | none | the read-only token for bucket `home` (the engine's fixture README says how to read it), or the all-access token `libredb-influxdb2-operator-token` | `home` (org `libredb`) |
-| **InfluxDB 3 (SQL)**, 3.12.0 Core | localhost | 8181 | none | the admin token `apiv3_libredb-influxdb3-admin-token` | `home`; the same server answers an InfluxDB (InfluxQL) connection, and the file-limit fixture `influxdb3-filelimit` (profile `influxdb-filelimit`) listens on 8182 |
-| **Oxia** | localhost | 6648 | none | none | `default` (namespace) |
-| **S3-compatible object storage**, MinIO (profile `s3-minio`) | localhost | 9000 | studio-browse | Browse123pass! | none (every bucket the key may list), or a bucket such as `studio-demo` to pin it; Region empty, which signs for `us-east-1` |
-| **S3-compatible object storage**, MinIO with a site region (profile `s3-region`) | localhost | 9030 | studio-browse | Browse123pass! | none; Region `eu-central-1`, which this server enforces |
-| **S3-compatible object storage**, Silo | localhost | 9010 | studio-browse | Browse123pass! | none, or a bucket such as `studio-demo`; Region empty |
-| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | none; SSL mode `verify-full` with the fixture's CA, which the engine's fixture README says how to copy out |
-| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | the `browse` key's secret, which the engine's fixture README says how to read | none; Region `garage`, which Garage enforces |
-| **S3-compatible object storage**, RustFS | localhost | 9020 | studio-browse | Browse123pass! | none, or a bucket such as `studio-demo`; Region empty |
-| **Kubernetes**, k3s 1.35.5 (see the engine's fixture README) | 127.0.0.1 | 26443 | none | a ServiceAccount token from the fixture's seed script | `shop` (the Default namespace) |
+Some services sit behind a compose profile, so a bare `up -d` does not start them; the file names each service's profile, port and credentials.
 
 ### PostgreSQL Sample Data
 
@@ -664,7 +576,7 @@ Sample tables: `app.customers`, `app.products`, `app.orders`, `app.order_items`,
 
 ## Testing
 
-LibreDB Studio has a comprehensive test suite: 549 test files and 17,692 tests across seven layers, plus 93 browser tests, with **100% line coverage** enforced by CI (`bun run coverage:check`).
+Every change lands with its tests in the same pull request, and CI holds line coverage at 99% of the merged report and 90% of each workspace package and of `src/` (`bun run coverage:check`).
 
 ### Quick Commands
 
@@ -673,21 +585,21 @@ LibreDB Studio has a comprehensive test suite: 549 test files and 17,692 tests a
 bun run test
 
 # Run by layer
-bun run test:unit          # Pure function tests (328 files)
-bun run test:api           # API route handler tests (35 files)
-bun run test:integration   # Database provider tests (24 files)
-bun run test:hooks         # React hook tests (21 files)
-bun run test:security      # Security posture tests (21 files)
-bun run test:evals         # LLM prompt evaluation tests (13 files)
-bun run test:components    # Component tests (107 files: tests/components and tests/isolated)
+bun run test:unit          # Pure function tests
+bun run test:api           # API route handler tests
+bun run test:integration   # Integration tests: MCP server, seed, storage
+bun run test:hooks         # React hook tests
+bun run test:security      # Security posture tests
+bun run test:evals         # LLM prompt evaluation tests
+bun run test:components    # Component tests (tests/components and tests/isolated)
 
 # Any subset, and what the runner would run
-bun tests/run-tests.ts tests/integration/db/duckdb-provider.test.ts
+bun tests/run-tests.ts tests/unit/keyboard-shortcuts.test.ts
 bun tests/run-tests.ts --list
 bun tests/run-tests.ts --jobs=4          # bound the concurrency
 
 # E2E tests (requires build)
-bun run test:e2e           # Playwright browser tests (93 cases across chromium and webkit)
+bun run test:e2e           # Playwright browser tests
 
 # Coverage report (lcov)
 bun run test:coverage
@@ -695,28 +607,25 @@ bun run test:coverage
 
 ### Test Architecture
 
-| Layer | Directory | Files | Tests | What it covers |
-|-------|-----------|-------|-------|----------------|
-| **Unit** | `tests/unit/` | 328 | 9,645 | Pure functions: SQL parser, connection strings, data masking, query limiter, schema diff, error classes, DB icons, showcase queries, and the packaging and chart manifests |
-| **API** | `tests/api/` | 35 | 602 | Route handlers: auth, query, transaction, maintenance, AI endpoints, middleware |
-| **Integration** | `tests/integration/` | 24 | 2,768 | Database providers, one test file per provider in `tests/integration/db/`, plus the MCP server, seed and storage layers |
-| **Hooks** | `tests/hooks/` | 21 | 566 | React hooks: auth, connections, tabs, query execution, transactions, inline editing, monitoring |
-| **Security** | `tests/security/` | 21 | 322 | The posture `docs/SECURITY.md` claims: route exposure, headers, audit channels, credential handling |
-| **Evals** | `tests/evals/` | 13 | 198 | LLM prompt behaviour against recorded models |
-| **Components** | `tests/components/`, `tests/isolated/` | 107 | 3,376 | UI components with `happy-dom`: Studio, Sidebar, QueryEditor, ResultsGrid, Admin Dashboard, Charts, ERD |
-| **E2E** | `e2e/` | 20 | 93 | Full browser flows: login, connections, query execution, tabs, export, admin |
-
-The Files column was counted on 2026-09-15 with `bun tests/run-tests.ts --list` for the first seven rows, and both columns of the last on 2026-09-26 with `playwright test --list`, which counts a test once for each project that runs it.
-The Tests column of the first seven rows comes from an earlier full run on 2026-09-15, over the 542 files the tree held then, so the per-layer numbers are a little below the 17,692 above: they do not yet count the seven test files this branch and the merge from main add under `tests/unit/`, nor the cases this branch adds to the runner's own test files.
-The twenty-first spec in `e2e/`, `base-path.spec.ts`, is not in that 20: it needs its own server configuration and runs as `bun run test:e2e:base-path`.
+| Layer | Directory | What it covers |
+|-------|-----------|----------------|
+| **Unit** | `tests/unit/` | Pure functions: SQL reading, connection strings, data masking, query limiter, schema diff, error classes, and the packaging and chart manifests |
+| **API** | `tests/api/` | Route handlers: auth, query, transaction, maintenance, AI endpoints, middleware |
+| **Integration** | `tests/integration/` | The MCP server, seed, storage and packaging layers |
+| **Providers** | `packages/<name>/tests/` | Each provider package's own tests, one integration file per engine |
+| **Hooks** | `tests/hooks/` | React hooks: auth, connections, tabs, query execution, transactions, inline editing, monitoring |
+| **Security** | `tests/security/` | The posture `docs/SECURITY.md` claims: route exposure, headers, audit channels, credential handling |
+| **Evals** | `tests/evals/` | LLM prompt behaviour against recorded models |
+| **Components** | `tests/components/`, `tests/isolated/` | UI components with `happy-dom`: Studio, Sidebar, QueryEditor, ResultsGrid, Admin Dashboard, Charts, ERD |
+| **E2E** | `e2e/` | Full browser flows: login, connections, query execution, tabs, export, admin |
 
 ### Key Details
 
-- **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts) over `bun:test`. It discovers every `*.test.ts` and `*.test.tsx` file under `tests/` except `tests/live/`, so a new test file runs the moment it is added, and it runs each file in its own bun process, several at a time (one per CPU by default, `--jobs=N` to change it).
-- **Why a process per file**: bun's `mock.module()` is process-wide with no undo, and whole-module mocks are the standard pattern in `tests/api/`, so files that share a process contaminate each other. On Linux with 20 cores and bun 1.4.2, the suite took 211 seconds one file at a time, 61 seconds 4 at a time and 36 seconds 20 at a time, measured on 2026-09-15 over the 538 files the tree held then; backlog D86 carries the same three timings and the same basis.
-- **One command everywhere**: the runner is TypeScript rather than shell so that the command a contributor is told to run works on Linux, macOS and Windows from the platform's own shell. The bash scripts it replaced did not: one used `mapfile`, a bash 4 builtin that macOS's bash 3.2 does not have.
+- **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts) over `bun:test`. It discovers every `*.test.ts` and `*.test.tsx` file under `tests/` and under each workspace package's `tests/`, except their `live/` directories, so a new test file runs the moment it is added, and it runs each file in its own bun process, several at a time (one per CPU by default, `--jobs=N` to change it).
+- **Why a process per file**: bun's `mock.module()` is process-wide with no undo, and whole-module mocks are the standard pattern in `tests/api/`, so files that share a process contaminate each other.
+- **One command everywhere**: the runner is TypeScript rather than shell so that the command a contributor is told to run works on Linux, macOS and Windows from the platform's own shell.
 - **E2E**: Playwright runs the full suite on Chromium and the `security-headers` spec on WebKit (`webkit-security`), against a production build (`bun run build && bun start`)
-- **CI**: GitHub Actions runs lint + typecheck + build, the required `Unit & Integration Tests` job (four `bun run test --coverage --shard=I/4` shards, merged, then `bun run coverage:check`) on ubuntu, a non-required `Cross-platform Tests` job running `bun run test` on windows-latest and macos-latest, E2E tests, and SonarCloud analysis
+- **CI**: GitHub Actions runs lint + typecheck + build, the required `Unit & Integration Tests` job (four `bun run test --coverage --shard=I/4` shards, merged, then `bun run coverage:check`) on ubuntu, a non-required `Cross-platform Tests` job running `bun run test` on windows-latest on every push to main and on macos-latest daily, E2E tests, and SonarCloud analysis
 - **Coverage**: `bun run test:coverage` is the same runner with `--coverage`, which writes one lcov per test file; `scripts/merge-lcov.mjs` merges them into `coverage/lcov.info` for the gate and for SonarCloud
 
 > **Important**: Always use `bun run test`, never bare `bun test` over a directory. `bun test tests/api` puts every file in one process, where one file's module mock becomes every file's. To run a single file, name it to the runner: `bun tests/run-tests.ts tests/api/proxy.test.ts`.
@@ -762,30 +671,30 @@ Deploy your own instance of LibreDB Studio with a single click on DigitalOcean, 
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ADMIN_EMAIL` | ❌ | Admin email (default: `admin@libredb.org`) |
-| `ADMIN_PASSWORD` | ✅(autogenerated) | Admin password; auto-generated on first run unless `AUTH_BOOTSTRAP=off` |
-| `USER_EMAIL` | ❌ | Optional user account email (default: `user@libredb.org`) |
-| `USER_PASSWORD` | ❌ | Optional; the lower-privilege user account exists only when set |
-| `JWT_SECRET` | ✅(autogenerated) | JWT secret (min 32 chars); auto-generated on first run unless `AUTH_BOOTSTRAP=off`. A shorter value is fatal: the server refuses to start rather than serve a deployment where every login fails |
-| `AUTH_BOOTSTRAP` | ❌ | `off` disables zero-config generation (strict mode; recommended for production) |
-| `AUTH_COOKIE_SECURE` | ❌ | `false` drops the `Secure` flag from auth cookies — needed only when the browser reaches the app over plain HTTP (LAN/home server); not for TLS terminated at an ingress |
-| `NEXT_PUBLIC_AUTH_PROVIDER` | ❌ | `local` (default) or `oidc` for SSO |
-| `OIDC_ISSUER` | ❌ | OIDC issuer URL (required when `oidc`) |
-| `OIDC_CLIENT_ID` | ❌ | OIDC client ID (required when `oidc`) |
-| `OIDC_CLIENT_SECRET` | ❌ | OIDC client secret (required when `oidc`) |
-| `OIDC_ADMIN_ROLES` | ❌ | Comma-separated admin role values (default: `admin`) |
-| `OIDC_ROLE_CLAIM` | ❌ | Claim path for role (e.g. `realm_access.roles`) |
-| `OIDC_SCOPE` | ❌ | OIDC scope (default: `openid profile email`) |
-| `LLM_PROVIDER` | ❌ | AI: `gemini`, `openai`, `ollama`, `custom` (self-hosted OpenAI-compatible endpoint) |
-| `LLM_API_KEY` | ❌ | API key for AI features |
-| `LLM_MODEL` | ❌ | Model name (e.g., `gemini-2.5-flash`) |
-| `LLM_API_URL` | ❌ | API URL for `ollama` and `custom`; required for `custom`, defaults to `http://localhost:11434/v1` for `ollama` |
+| `ADMIN_EMAIL` | No | Admin email (default: `admin@libredb.org`) |
+| `ADMIN_PASSWORD` | Yes (generated) | Admin password; auto-generated on first run unless `AUTH_BOOTSTRAP=off` |
+| `USER_EMAIL` | No | Optional user account email (default: `user@libredb.org`) |
+| `USER_PASSWORD` | No | Optional; the lower-privilege user account exists only when set |
+| `JWT_SECRET` | Yes (generated) | JWT secret (min 32 chars); auto-generated on first run unless `AUTH_BOOTSTRAP=off`. A shorter value is fatal: the server refuses to start rather than serve a deployment where every login fails |
+| `AUTH_BOOTSTRAP` | No | `off` disables zero-config generation (strict mode; recommended for production) |
+| `AUTH_COOKIE_SECURE` | No | `false` drops the `Secure` flag from auth cookies. It is needed only when the browser reaches the app over plain HTTP (LAN/home server); not for TLS terminated at an ingress |
+| `NEXT_PUBLIC_AUTH_PROVIDER` | No | `local` (default) or `oidc` for SSO |
+| `OIDC_ISSUER` | No | OIDC issuer URL (required when `oidc`) |
+| `OIDC_CLIENT_ID` | No | OIDC client ID (required when `oidc`) |
+| `OIDC_CLIENT_SECRET` | No | OIDC client secret (required when `oidc`) |
+| `OIDC_ADMIN_ROLES` | No | Comma-separated admin role values (default: `admin`) |
+| `OIDC_ROLE_CLAIM` | No | Claim path for role (e.g. `realm_access.roles`) |
+| `OIDC_SCOPE` | No | OIDC scope (default: `openid profile email`) |
+| `LLM_PROVIDER` | No | AI: `gemini`, `openai`, `ollama`, `custom` (self-hosted OpenAI-compatible endpoint) |
+| `LLM_API_KEY` | No | API key for AI features |
+| `LLM_MODEL` | No | Model name (e.g., `gemini-2.5-flash`) |
+| `LLM_API_URL` | No | API URL for `ollama` and `custom`; required for `custom`, defaults to `http://localhost:11434/v1` for `ollama` |
 | `LLM_MODEL_EFFORT` | No | Reasoning effort, `openai` only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; unset leaves the model's default, and any other provider refuses it |
-| `STORAGE_PROVIDER` | ❌ | Storage provider: `local` (default), `sqlite`, or `postgres` |
-| `STORAGE_SQLITE_PATH` | ❌ | SQLite file path (e.g. `/app/data/libredb-storage.db`) |
-| `STORAGE_POSTGRES_URL` | ❌ | PostgreSQL connection URL (required when `STORAGE_PROVIDER=postgres`) |
-| `SEED_CONFIG_PATH` | ❌ | Path to seed connections YAML config (see [Seed Connections](#seed-connections-pre-configured-databases)) |
-| `SEED_CACHE_TTL_MS` | ❌ | Seed config cache TTL in ms (default: `60000`) |
+| `STORAGE_PROVIDER` | No | Storage provider: `local` (default), `sqlite`, or `postgres` |
+| `STORAGE_SQLITE_PATH` | No | SQLite file path (e.g. `/app/data/libredb-storage.db`) |
+| `STORAGE_POSTGRES_URL` | No | PostgreSQL connection URL (required when `STORAGE_PROVIDER=postgres`) |
+| `SEED_CONFIG_PATH` | No | Path to seed connections YAML config (see [Seed Connections](#seed-connections-pre-configured-databases)) |
+| `SEED_CACHE_TTL_MS` | No | Seed config cache TTL in ms (default: `60000`) |
 
 > **Tip**: Copy `.env.example` to `.env.local` for local development.
 
@@ -830,7 +739,7 @@ LibreDB Studio is published in the official [CapRover One-Click Apps](https://gi
 The app runs the prebuilt `ghcr.io/libredb/libredb-studio` image. As with Railway, Docker-image templates require a manual version bump on each release.
 
 The same search also lists **LibreDB Studio (auto-connect)**, from a second template, [`deploy/caprover/libredb-studio-autoconnect.yml`](deploy/caprover/libredb-studio-autoconnect.yml).
-It adds a discovery app that reads the Docker socket so Studio connects itself to the PostgreSQL, MySQL, MariaDB, Percona, MongoDB, Redis, Valkey, KeyDB and Dragonfly databases CapRover runs; read [Platform discovery (CapRover)](docs/SEED_CONNECTIONS.md#platform-discovery-caprover) before choosing it.
+It adds a discovery app that reads the Docker socket so Studio connects itself to the databases CapRover runs whose provider package declares container discovery; read [Platform discovery (CapRover)](docs/SEED_CONNECTIONS.md#platform-discovery-caprover) before choosing it.
 
 ### Kubero
 
@@ -1016,10 +925,10 @@ extraEnvFrom:
 | `defaults` | No | Default values merged into all connections |
 | `connections[].id` | Yes | Unique slug (`[a-z0-9-]+`, max 64 chars) |
 | `connections[].name` | Yes | Display name in UI |
-| `connections[].type` | Yes | `postgres`, `mysql`, `sqlite`, `libsql`, `duckdb`, `oracle`, `db2`, `mssql`, `clickhouse`, `druid`, `trino`, `bigquery`, `databend`, `snowflake`, `spark`, `cassandra`, `elasticsearch`, `opensearch`, `mongodb`, `couchbase`, `firestore`, `redis`, `prometheus`, `kafka`, `mqtt`, `rabbitmq`, `etcd`, `neo4j`, `milvus`, `qdrant`, `weaviate`, `influxdb`, `influxdb3`, `oxia`, `s3`, `kubernetes`, `opcua`, `mtconnect`, `modbus`, `netconf`, `snmp`, `sparkplug`, `libredb` |
+| `connections[].type` | Yes | The type id of an engine in the [provider list](docs/DATABASE_PROVIDERS.md), such as `postgres` |
 | `connections[].roles` | Yes | `["*"]` (everyone), `["admin"]`, `["user"]`, or `["admin", "user"]` |
 | `connections[].managed` | No | `true` = admin-controlled, not editable in the UI (default), `false` = editable copy for user |
-| `connections[].readOnly` | No | `true` refuses every write on an engine that enforces it (etcd); refused on an unmanaged connection |
+| `connections[].readOnly` | No | `true` refuses every write on an engine that enforces it; refused on an unmanaged connection |
 | `connections[].password` | No | Use `${ENV_VAR}` syntax for secrets |
 | `connections[].environment` | No | `production`, `staging`, `development`, `local`, `other` |
 | `connections[].group` | No | Group label in sidebar |
@@ -1067,8 +976,9 @@ Open **http://localhost:3000** and log in with the admin credentials the first r
 - [ ] **Phase 17**: Enterprise Collaboration (User Identity, Shared Workspaces, SAML 2.0).
 - [ ] **Phase 18**: Server-Enforced Data Masking (SQL output-lineage, deployment-global policy, fail-closed API masking, alias/aggregate coverage).
 - [x] **Phase 19**: Driver-Free Providers — Couchbase (SQL++ over the Query REST API), the first provider that adds no runtime dependency.
-- [x] **Phase 20**: Analytics Databases — ClickHouse ([#264](https://github.com/libredb/libredb-studio/issues/264)) and Apache Druid ([#265](https://github.com/libredb/libredb-studio/issues/265)), both driver-free over HTTP. Druid is read-only by nature — no `UPDATE`, no `DELETE`, no `CREATE TABLE` — so it also demonstrates a provider that reports absent capabilities honestly instead of offering controls that can only fail.
-- [x] **Phase 21**: Federated Query — Trino ([#424](https://github.com/libredb/libredb-studio/issues/424), Phase 2), driver-free over Trino's own client protocol. The product question that held it up is answered: a connection pins **one catalog**, exactly as a PostgreSQL connection pins one database, and the tree stays two levels — fanning `information_schema` across every catalog is unbounded, since `jmx.current` alone publishes one table per MBean. Cross-catalog queries still work in the editor by qualifying names in full. PrestoDB is a separate future type-id; the transport already builds its headers from a dialect prefix so that is a descriptor, not a rewrite.
+- [x] **Phase 20**: Analytics Databases: ClickHouse ([#264](https://github.com/libredb/libredb-studio/issues/264)) and Apache Druid ([#265](https://github.com/libredb/libredb-studio/issues/265)), both driver-free over HTTP.
+- [x] **Phase 21**: Federated Query: Trino ([#424](https://github.com/libredb/libredb-studio/issues/424)), driver-free over Trino's own client protocol.
+- [x] **Phase 22**: Provider packages: every engine in a provider package of its own, written against the provider SDK and admitted by Studio's provider host.
 
 ---
 
@@ -1152,8 +1062,8 @@ We welcome contributions from the community! Whether it's a bug fix, a new featu
 4. Push to the Branch (`git push origin feature/AmazingFeature`).
 5. Open a Pull Request.
 
-Every change here lands with its tests in the same pull request, under a hard 100% line-coverage
-gate. Clearing that bar is worth something, so the people who have are named in
+Every change here lands with its tests in the same pull request, under the line coverage gate CI
+holds: 99% of the merged report, and 90% of each workspace package and of `src/`. Clearing that bar is worth something, so the people who have are named in
 [`CONTRIBUTORS.md`](CONTRIBUTORS.md) with a link to the change they made. Nothing on that page is
 counted — no merge totals, no line counts — and
 [`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder) says why. Start with a

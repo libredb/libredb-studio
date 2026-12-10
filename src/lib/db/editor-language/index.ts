@@ -107,7 +107,7 @@ function statedFactsOf(
 
 /**
  * Each language of Studio's `code`, in the code's order, composed with the accent the admitted declarations state for
- * it in `facts` (docs/providers/CONTRACT.md, clause M-77), each row frozen, the code's own functions and console as
+ * it in `facts`, each row frozen, the code's own functions and console as
  * they are; then, in the order of `facts`, each console a declaration states as data
  * (`editor.language.consoleData`), composed by `declaredConsoleLanguage` under its Monaco id with its accent. There is
  * no default: every language must have its stated facts and either its code or its console data.

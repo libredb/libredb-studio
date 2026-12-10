@@ -190,7 +190,7 @@ export interface MaintenanceTarget extends SessionTarget<Omit<MaintenanceSession
   maintenance(): EngineMaintenance;
   /**
    * The engine principal the session acts as, read when asked: a user name, never any part of a secret, which the
-   * maintenance audit names (docs/providers/CONTRACT.md, clause C-67); undefined where the session names none.
+   * maintenance audit names; undefined where the session names none.
    */
   engineUser(): string | undefined;
 }
@@ -365,7 +365,7 @@ function packageStatement(entry: TargetEntry, session: ConsoleSession, run: Stat
 }
 
 /**
- * A statement Studio composed on a provider package's session (docs/providers/CONTRACT.md, clause C-85), the query
+ * A statement Studio composed on a provider package's session, the query
  * route's plan statement first: sent exactly as composed, as an every-row call, `{ unlimited: true }`, so the package
  * applies no page, with the pump taking every row within the page's 32 MiB. The body is `packagePageBody`'s: every row
  * the host pumped, no next page, and the limit and offset the request named; a page the host cut by bytes is answered
@@ -428,8 +428,8 @@ function sessionPagedStatement(entry: TargetEntry, session: ConsoleSession, run:
 }
 
 /**
- * The statement Studio writes on a provider package's session whose record states `paging` (docs/providers/CONTRACT.md,
- * clauses S-25 and C-85): the host's page writer (`prepareHostPage`) prepares the run's statement under the record's
+ * The statement Studio writes on a provider package's session whose record states `paging`:
+ * the host's page writer (`prepareHostPage`) prepares the run's statement under the record's
  * grammar, and the statement it bounded is sent one row past the page (`probePastPage`, #1440), a statement it did not
  * bound as written. Either is sent as an every-row call, `{ unlimited: true }`, and never with an offset, so the package
  * applies no page; the pump takes one row past the page for a bound Studio wrote, and every row within the page's 32 MiB
@@ -517,8 +517,8 @@ function packagePageResult(record: PageRecord, columns: readonly Column[], overP
 /**
  * The result of a read-only statement's page on a provider package's read-only statement session (`packagePageResult`),
  * read by the read-only execute's session arm (src/lib/api/read-only-execute.ts); it carries no warnings, which the
- * facade answers by the engine's record. A page the host held to a metadata-only operation (`metadataColumns`, clause
- * M-62) is answered under that operation's column names, with no column type and no vector column, never under
+ * facade answers by the engine's record. A page the host held to a metadata-only operation (`metadataColumns`)
+ * is answered under that operation's column names, with no column type and no vector column, never under
  * `columns`, the package's own.
  *
  * @throws {StudioByteBudgetRefusal} For a page the host cut by bytes, in Studio's sentence for a read-only statement.
@@ -699,8 +699,8 @@ declare const COMPOSED_STATEMENTS_BRAND: unique symbol;
 
 /**
  * The target a statement Studio composed for the agent is sent to on a provider package's engine
- * (`runComposedSessionStatement` in src/lib/api/composed-statement.ts, docs/providers/CONTRACT.md, clauses M-69 and
- * C-66): the console target of its read-only metadata session, the session opened under the read-only policy that does
+ * (`runComposedSessionStatement` in src/lib/api/composed-statement.ts):
+ * the console target of its read-only metadata session, the session opened under the read-only policy that does
  * not send the model's statements, with its engine's record and core's scrub of its connection. Branded, and built only
  * by `entryComposedStatementsTarget` over that session's entry, so an editor's console target is not one.
  */
@@ -909,7 +909,7 @@ const EDIT_READS: Readonly<Record<EditAction, ObjectRead>> = Object.freeze({
  * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
  * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
  * offers its call, as `ObjectsSession` states, and `withholdsInventory` exactly where the session states it, so
- * `treeCall` holds the tree answers read through it to the inventory the engine withholds (clause C-62). Where `target`
+ * `treeCall` holds the tree answers read through it to the inventory the engine withholds. Where `target`
  * routes catalogs, each catalog's target is read the same way, and a catalog session's failed open is recorded as the
  * open.
  */

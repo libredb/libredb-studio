@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:libredb:grant-register:0.1",
   "title": "GrantRegister",
-  "description": "LibreDB's reviewed rows that grant an engine's claims (docs/providers/CONTRACT.md, clauses M-54 and M-84): a list of rows, each keyed by the engine and either a package's name, version and digest or the legacy key of an engine Studio still serves through its legacy adapter.",
+  "description": "LibreDB's reviewed rows that grant an engine's claims: a list of rows, each keyed by the engine and either a package's name, version and digest or the legacy key of an engine Studio still serves through its legacy adapter.",
   "type": "array",
   "items": {
     "$ref": "#/$defs/row"
@@ -62,7 +62,7 @@
           "maxLength": 64
         },
         "digest": {
-          "description": "The digest the providers lock admits for the package (docs/providers/CONTRACT.md, clause C-93), over its files as the host walks them, not over its tarball, one digest per package version on every platform: sha256: and 64 lower-case hex characters.",
+          "description": "The digest the providers lock admits for the package, over its files as the host walks them, not over its tarball, one digest per package version on every platform: sha256: and 64 lower-case hex characters.",
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$",
           "maxLength": 71

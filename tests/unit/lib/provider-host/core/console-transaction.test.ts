@@ -1,10 +1,9 @@
 /**
- * The host core's transaction call and a statement sent inside a transaction (src/lib/provider-host/core/console.ts;
- * docs/providers/CONTRACT.md, clauses C-48, C-57 and C-58): a transaction call is checked before it is made and refused
- * as a record, runs on a context and request frozen in place, is waited for until the call's signal, and answers the
- * session state its session answered, read by `checkTransactionAnswer`, never a state the core kept. A statement sent
- * with `transaction` answers its page with the session state the execute answered, read by `checkTransactionStatement`
- * before the page is pumped.
+ * The host core's transaction call and a statement sent inside a transaction (src/lib/provider-host/core/console.ts):
+ * a transaction call is checked before it is made and refused as a record, runs on a context and request frozen in
+ * place, is waited for until the call's signal, and answers the session state its session answered, read by
+ * `checkTransactionAnswer`, never a state the core kept. A statement sent with `transaction` answers its page with the
+ * session state the execute answered, read by `checkTransactionStatement` before the page is pumped.
  *
  * Every session here is a fake whose functions the test drives through promises it settles itself; no assertion
  * follows a timer. `console-bounds.test.ts` holds a transaction call that never settles, with a real deadline, in a

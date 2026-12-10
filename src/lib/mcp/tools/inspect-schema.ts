@@ -75,12 +75,12 @@ import {
  * On an engine whose record offers execution profiles, it acquires under agent-operations, which
  * sends no statement and so is served on every such engine; an engine's granted agent readings decide only which
  * readings agent mode's `inspect_operations` offers, never this acquisition. On a provider package's engine, whose
- * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`, clause
- * C-66), opened through the package's own `open` under the read-only policy that sends no statement, so the package may
- * answer it less than it answers the editor, signed in as the seed's agent credential where the seed sets one (C-109);
+ * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`),
+ * opened through the package's own `open` under the read-only policy that sends no statement, so the package may
+ * answer it less than it answers the editor, signed in as the seed's agent credential where the seed sets one;
  * a database named on the call is refused before that open (`packageDatabaseChoice`), since MCP opens no catalog
  * session. A failure the package's open raised, and one a tree read of the package's session raised
- * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`, clause C-112), logged
+ * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`), logged
  * once: behind the notice naming the package where its register row grants the package its own words, and in Studio's
  * sentence naming its code otherwise, a refused execution profile behind that notice in this tool's sentence. Every
  * other failure on a package's engine is Studio's own, a session that offers
@@ -92,14 +92,14 @@ import {
  * caps count what they leave out instead of adding fake entries.
  *
  * The host core is read before anything else, so a call made before its install throws `HostCoreBootOrderError` by name,
- * with no record written and nothing opened (docs/providers/CONTRACT.md, clause C-82).
+ * with no record written and nothing opened.
  *
  * One deadline, the call's start plus timeout_ms, covers every provider call, and none starts after it, while one
  * already started runs on. The open's scrub and the read-only metadata session's open each run through
  * `raceDeadline`; the session's open also hands the open the call's wait (`metadataTargetWithinCall`), so the host's
- * open releases the call at its deadline or when its request leaves (clause C-81). The database choice is made before
+ * open releases the call at its deadline or when its request leaves. The database choice is made before
  * any open and calls no provider (`packageDatabaseChoice`). Each container listing, each relation kind's listing and
- * each table's description is a host core tree call on the call's tree (`mcpTargetTree`, clause C-82), under the
+ * each table's description is a host core tree call on the call's tree (`mcpTargetTree`), under the
  * call's deadline and the request's signal; a read the call stopped waiting for that fails afterwards is logged under
  * `/api/mcp` by its action, kind and code.
  * Foreign keys come from the description the call makes for columns or indexes anyway, so asking for them alone adds
@@ -286,7 +286,7 @@ async function chooseContainer(tree: ObjectTree, schema: string | undefined, ste
 /**
  * One table of the page. `declaresForeignKeys` is the provider's editor gate (`ProviderCapabilities.declaresForeignKeys`),
  * read off the provider the call holds, and on a provider package's engine its declared object model's
- * `declaresForeignKeys` (clause M-89), read off its record: false only where the model states false, as the editor gate
+ * `declaresForeignKeys`, read off its record: false only where the model states false, as the editor gate
  * reads an absent claim. `words` is how a provider's sentence in the
  * answer reaches the client (`providerSentence`).
  */

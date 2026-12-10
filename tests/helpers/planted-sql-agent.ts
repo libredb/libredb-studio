@@ -1,9 +1,9 @@
 /**
- * The agent segment of a planted provider package SQL engine (docs/providers/CONTRACT.md, clauses M-67 and M-68): it
- * requests the SQL language and states a dialect of eight function names, an estimating prefix no bundled engine
- * states, a statistics probe and a limit note, and a catalog capture built by a ninth, `captureBuild`, where one is
- * stated. Data only, so a test that writes a package through boot admission
- * (tests/helpers/package-session-fixture.ts) states the dialect the in-memory plant (./planted-sql-overlay) states.
+ * The agent segment of a planted provider package SQL engine: it requests the SQL language and states a dialect of
+ * eight function names, an estimating prefix no bundled engine states, a statistics probe and a limit note, and a
+ * catalog capture built by a ninth, `captureBuild`, where one is stated. Data only, so a test that writes a package
+ * through boot admission (tests/helpers/package-session-fixture.ts) states the dialect the in-memory plant
+ * (./planted-sql-overlay) states.
  */
 
 /** The estimating prefix the plant declares: a prefix no bundled engine states. */

@@ -6,8 +6,7 @@
 # database-compose.yml, which runs this script after cluster-init, bucket-create
 # and the bucket-level CREATE PRIMARY INDEX. The sidecar mounts this directory,
 # so an edit here takes effect on the next `docker compose up couchbase-init`
-# without recreating the data node. The commands for applying it to a container
-# that is already running by hand are in docs/providers/couchbase.md.
+# without recreating the data node.
 #
 # It is re-runnable: every statement is IF NOT EXISTS or tolerates "already
 # exists", because the sidecar runs on every `up`.
@@ -75,8 +74,8 @@
 # measured against: system:all_keyspaces answers THREE rows more than
 # system:keyspaces for this bucket, that scope's two collections plus a duplicate
 # scoped row for `_default`.`_default`. The excess is three whatever this script
-# creates; the totals move every time it gains a collection, so they are counted
-# in docs/providers/couchbase.md section 6a.8 and not restated here.
+# creates; the totals move every time it gains a collection, so they are not
+# restated here.
 set -eu
 
 HOST="${COUCHBASE_HOST:-couchbase}"

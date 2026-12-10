@@ -48,9 +48,8 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
 /*
   This gate was "planning mode performs zero database operations" until 2026-08-15,
   and its assertions are unchanged — but its NAME was a wider claim than they ever
-  checked, and the plan-mode grounding design
-  (`docs/superpowers/specs/2026-08-15-plan-mode-sql-generator-design.md`) made the
-  wider claim false: the SERVER now reads this connection's catalog before a planning
+  checked, and the plan-mode grounding design of 2026-08-15 made the wider claim
+  false: the SERVER now reads this connection's catalog before a planning
   run's first turn.
 
   What these two tests actually pin is the half that did not move and must not: the

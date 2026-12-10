@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
+import { logger } from "@/lib/logger";
+import { RETIRED_IN_STORE_WARNING, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import type { StoredAccount, StoredCredentialRewrite } from "@/lib/storage/types";
 
@@ -92,6 +94,30 @@ describe("SQLiteStorageProvider credential envelope", () => {
       expect(await reopened.readEnvelopeState()).toBe("v1-retired");
     } finally {
       await reopened.close();
+    }
+  });
+
+  test("a store initialize creates from nothing, opened with neither envelope setting, logs one warning that names no re-seal step", async () => {
+    const settings = ["STORAGE_ENCRYPTION_REQUIRE_V2", "STORAGE_ENCRYPTION_RESEAL"] as const;
+    const saved = settings.map((name) => process.env[name]);
+    for (const name of settings) delete process.env[name];
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const info = spyOn(logger, "info").mockImplementation(() => {});
+    const created = withCredentialEncryption(new SQLiteStorageProvider(join(dir, "fresh.db")));
+    try {
+      await created.initialize();
+      // The operator of a new store never ran a re-seal, so no line may tell them to remove its setting.
+      expect(warn.mock.calls.map((call) => call[0])).toEqual([RETIRED_IN_STORE_WARNING]);
+      const logged = [...warn.mock.calls, ...info.mock.calls].map((call) => call[0]);
+      expect(logged.filter((line) => line.includes("STORAGE_ENCRYPTION_RESEAL"))).toEqual([]);
+    } finally {
+      await created.close();
+      warn.mockRestore();
+      info.mockRestore();
+      settings.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
     }
   });
 

@@ -1,6 +1,6 @@
 # Weaviate captures
 
-What the Weaviate provider sent to the fixture servers of [`docker/README.md`](docker/README.md), what each server answered, and what each provider call returned or threw, one scenario per file.
+What the Weaviate provider sent to the fixture servers of [`tests/fixtures/docker/README.md`](./docker/README.md), what each server answered, and what each provider call returned or threw, one scenario per file.
 The integration test `tests/integration/weaviate-provider.test.ts` replays these files through the record over a transport that answers from them; no test here reaches a live server.
 
 ## Where they come from

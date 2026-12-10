@@ -1,5 +1,5 @@
 /**
- * The SDK keeps no process-global state and reads nothing from the process (docs/providers/CONTRACT.md, clause M-19).
+ * The SDK keeps no process-global state and reads nothing from the process.
  *
  * The SDK is loaded into Studio's process once and shared by every provider, so a module-level variable, a
  * module-level collection or a read of `process` would be state one provider leaves for the next, or a setting no
@@ -136,7 +136,7 @@ describe("the SDK keeps no process-global state", () => {
   test("SDK source's module-level typed arrays are the codec's lookup tables and its encode buffer", () => {
     // Each is listed by file and name, so a new one fails here by name. The two lookup tables are written once, at
     // load, and never again. The encode buffer is overwritten by every call before that call reads it, synchronously,
-    // so no call reads what another left: it holds nothing between calls (clause M-19).
+    // so no call reads what another left: it holds nothing between calls.
     expect(impurities(files).filter((item) => item.kind === "top-level typed array")).toEqual([
       { file: "src/values/codec.ts", kind: "top-level typed array", name: "BASE64_VALUES" },
       { file: "src/values/codec.ts", kind: "top-level typed array", name: "BASE64_CODES" },

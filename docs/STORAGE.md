@@ -1,19 +1,19 @@
-# Storage — LibreDB Studio
+# Storage
 
 LibreDB Studio uses a **pluggable storage abstraction layer** that lets it operate in two modes:
 
 - **Local mode** (default): Zero-config, all data lives in the browser's `localStorage`. Ideal for single-user / open-source usage.
 - **Server mode**: Data is persisted to a server-side database (SQLite or PostgreSQL) with per-user scoping. Ideal for teams and enterprise deployments.
 
-Switching between modes requires **only one environment variable** — no code changes, no rebuild.
+Switching between modes requires **only one environment variable**: no code changes, no rebuild.
 
-This document is split into two parts. Most readers want **[Part 1 — Setup & Configuration](#part-1--setup--configuration)**. For internals, see **[Part 2 — Architecture & Internals](#part-2--architecture--internals)**.
+This document is split into two parts. Most readers want **[Part 1: Setup & Configuration](#part-1-setup--configuration)**. For internals, see **[Part 2: Architecture & Internals](#part-2-architecture--internals)**.
 
 ---
 
 ## Table of Contents
 
-**[Part 1 — Setup & Configuration](#part-1--setup--configuration)**
+**[Part 1: Setup & Configuration](#part-1-setup--configuration)**
 - [Which Mode Should I Use?](#which-mode-should-i-use)
 - [1. Local Mode (Default)](#1-local-mode-default)
 - [2. SQLite Mode](#2-sqlite-mode)
@@ -27,7 +27,7 @@ This document is split into two parts. Most readers want **[Part 1 — Setup & C
 - [Troubleshooting](#troubleshooting)
 - [Database Schema Reference](#database-schema-reference)
 
-**[Part 2 — Architecture & Internals](#part-2--architecture--internals)**
+**[Part 2: Architecture & Internals](#part-2-architecture--internals)**
 - [1. Design Goals](#1-design-goals)
 - [2. Architecture Overview](#2-architecture-overview)
 - [3. Data Model](#3-data-model)
@@ -45,7 +45,7 @@ This document is split into two parts. Most readers want **[Part 1 — Setup & C
 
 ---
 
-# Part 1 — Setup & Configuration
+# Part 1: Setup & Configuration
 
 LibreDB Studio supports three storage modes. Pick the one that fits your use case and follow the steps below.
 
@@ -70,7 +70,7 @@ In `local` mode the next account to sign in on that browser profile sees, and ca
 No configuration needed. All data stays in the browser's `localStorage`.
 
 ```bash
-# Just start the app — that's it
+# Just start the app; that's it
 bun dev
 ```
 
@@ -104,9 +104,9 @@ That's it. When `STORAGE_SQLITE_PATH` is not provided, the default path is `./da
 
 On the first API request, the SQLite provider:
 
-1. **Creates the directory** — `./data/` (or whatever parent directory the path points to) is created recursively if it doesn't exist
-2. **Creates the database file** — `libredb-storage.db` is created by `better-sqlite3`
-3. **Enables WAL mode** — Write-Ahead Logging for better concurrent read performance
+1. **Creates the directory**: `./data/` (or whatever parent directory the path points to) is created recursively if it doesn't exist
+2. **Creates the database file**: `libredb-storage.db` is created by `better-sqlite3`
+3. **Enables WAL mode**: Write-Ahead Logging for better concurrent read performance
 4. **Turns foreign keys on**: `PRAGMA foreign_keys = ON`, read back, so passkeys follow their account; the start fails if the engine does not enable it
 5. **Creates the tables**: `storage_meta`, `user_storage`, `accounts` and the three passkey tables, with the schema below
 
@@ -259,19 +259,18 @@ bun dev
 
 On the first API request, the PostgreSQL provider:
 
-1. **Creates a connection pool** — max 5 connections, 30s idle timeout
-2. **Handles idle-client failures** — the pool gets an `error` listener immediately (see below)
+1. **Creates a connection pool**: max 5 connections, 30s idle timeout
+2. **Handles idle-client failures**: the pool gets an `error` listener immediately (see below)
 3. **Creates the tables**: `storage_meta`, `user_storage`, `accounts` and the three passkey tables, with the schema below, via `CREATE TABLE IF NOT EXISTS` on every start
 
 The database itself must already exist. The **tables** are auto-created, but the **database** is not.
 
 This pool is long-lived: once created it serves every storage request for the life of the process. A
-pooled client that fails while **idle** — the server dropped it, the network went away, the DBA
-restarted the database — has no query to reject, so `pg` destroys it and emits `error` on the pool.
+pooled client that fails while **idle** (the server dropped it, the network went away, the DBA
+restarted the database) has no query to reject, so `pg` destroys it and emits `error` on the pool.
 Node treats an `error` event with no listener as an uncaught exception, so the provider attaches one
 that logs through the storage logger (`provider=postgres`) and lets the pool open a fresh client on
 the next request. A dropped idle connection therefore costs one log line, never the server process.
-The PostgreSQL *database* provider carries the same guard for the same reason.
 
 ### Required Privileges
 
@@ -355,7 +354,7 @@ docker-compose up -d
 
 ### Using an Existing PostgreSQL
 
-Just set the connection string — the table is auto-created:
+Just set the connection string; the table is auto-created:
 
 ```bash
 STORAGE_PROVIDER=postgres
@@ -375,11 +374,11 @@ STORAGE_POSTGRES_URL=postgresql://user:pass@your-pg-host:5432/your_db?sslmode=re
 STORAGE_POSTGRES_URL=postgresql://user:pass@your-pg-host:5432/your_db?sslmode=verify-system
 ```
 
-> **`sslmode=require` here encrypts but does not verify** (`rejectUnauthorized: false`) — this pool
+> **`sslmode=require` here encrypts but does not verify** (`rejectUnauthorized: false`): this pool
 > has no channel for a CA certificate, so a verifying default would break every deployment whose
 > storage database presents a self-signed certificate. `sslmode=verify-system` is the connection
 > form's own mode name (`SSLMode` in [`src/lib/types.ts`](../src/lib/types.ts)), not a libpq one, and
-> it is the one value this reader treats as "verify the chain against the runtime's trust store" —
+> it is the one value this reader treats as "verify the chain against the runtime's trust store",
 > which is what a managed provider's publicly-signed certificate needs. Before D26 it fell through
 > every branch and landed on the non-local default, `rejectUnauthorized: false`: the opposite of what
 > it says.
@@ -393,7 +392,7 @@ curl http://localhost:3000/api/storage/config
 
 ### Manual Table Creation (Optional)
 
-The table is auto-created on first request. However, if you prefer to create it yourself — for example, in environments where the app user doesn't have `CREATE TABLE` privileges, or you want to track schema changes in version control:
+The table is auto-created on first request. However, if you prefer to create it yourself, for example, in environments where the app user doesn't have `CREATE TABLE` privileges, or you want to track schema changes in version control:
 
 ```sql
 -- PostgreSQL
@@ -484,7 +483,7 @@ When you switch from local mode to SQLite or PostgreSQL, **existing browser data
 1. User opens the app in server mode
 2. The sync hook detects it's the first time (no `libredb_server_migrated` flag)
 3. All existing localStorage data is sent to the server via `POST /api/storage/migrate` (a fresh browser with no `libredb_*` data simply sets the flag and skips the upload)
-4. Server upserts each collection as a whole JSON blob — one row per user per collection, replacing any existing row
+4. Server upserts each collection as a whole JSON blob: one row per user per collection, replacing any existing row
 5. A flag is set in localStorage to prevent re-migration
 6. From this point on, the server is the source of truth
 
@@ -536,6 +535,8 @@ A statement confirmed in the safety dialog runs only on the connection it was co
 A Save Query dialog saves the text it was opened on, under the type of the connection it was opened for.
 An import run while no connection is open imports nothing, and the import dialog stays open and says why.
 A statement the Test Data dialog sends while no connection is open is not run, and the tab says why.
+A statement an Import or Test Data dialog sends runs only while the connection the dialog was opened on is the open one: otherwise nothing is run, the tab says why, and the Import dialog stays open and says why too, while the Test Data dialog closes on Execute as it always does.
+An Import the host fails keeps its dialog open with the host's words, so the file and its mapping are kept.
 The published `ConnectionModal`, handed such a connection to edit, shows the same notice in place of its form when it opens and offers only Close, so nothing is tested or saved under another type.
 Handed such a connection while closed, it draws nothing and does not fail.
 The published `QuerySafetyDialog` and `TestDataGenerator` take the connection's type as a plain `databaseType` string.
@@ -575,15 +576,14 @@ nothing to switch on and nothing to configure.
 
 ### What is encrypted
 
-Eleven fields on a saved connection, and an account's two second-factor fields (`src/lib/storage/secret-fields.ts` is the authority for the connection fields):
+Nine fields on a saved connection, and an account's two second-factor fields (`src/lib/storage/secret-fields.ts` is the authority for the connection fields):
 
 | Field | What it is |
 |-------|------------|
-| `password` | The database password, or the token an engine takes in its place (a Snowflake programmatic access token among them) |
+| `password` | The database password, or the token an engine takes in its place |
 | `connectionString` | A URL that can embed `user:password@` |
 | `agentPassword` | The optional least-privilege agent-profile password (#328) |
-| `apiKeyId`, `apiKeySecret` | Elasticsearch's API key pair |
-| `privateKey` | Snowflake's key-pair private key, as pasted |
+| `privateKey` | A key-pair private key, as pasted |
 | `privateKeyPassphrase` | The passphrase that unlocks the key above |
 | `ssl.clientKey` | The TLS client private key |
 | `sshTunnel.password` | The SSH password |
@@ -596,10 +596,10 @@ Such a field is sealed unless Studio's grant of the engine lists it as readable 
 The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding any field core does not name (an editable seed copy's `roles` and `mcp` aside), whatever its value's type, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
 
 Everything else stays readable, deliberately: `host`, `port`, `user`, `agentUser`, `database`,
-`name` and the TLS certificates (`ssl.caCert`, `ssl.clientCert` — certificates are public by
+`name` and the TLS certificates (`ssl.caCert`, `ssl.clientCert`, certificates are public by
 construction). An
 operator holding a dump has to be able to answer "which of my databases is in here"; that is
-incident response, not a leak. No other collection is touched — `history` and `saved_queries` hold
+incident response, not a leak. No other collection is touched: `history` and `saved_queries` hold
 SQL text, which is the product's data rather than its secrets.
 
 Each value is stored as `v2:<iv>:<ciphertext>` using AES-256-GCM with a fresh random IV, so two
@@ -610,19 +610,22 @@ The previous release wrote `v1:<iv>:<ciphertext>`; this one reads that form unti
 ### Where a sealed value opens
 
 Each sealed value opens only in the place it was sealed for: the row owner, the connection (or the account), the field, and the connection's identity fields.
-Anywhere else it is omitted and named in the server log, exactly as a value the key cannot open is, and it is never returned raw.
+Anywhere else it is omitted and named in the server log, exactly as a value the key cannot open is, and it is never returned raw, except in a connection whose engine the server does not serve, which a read returns exactly as stored (the fifth rule below).
 
-Five more rules hold for every connection, on read, on write and in the re-seal (`src/lib/storage/connection-secrets.ts`):
+Five more rules hold for every connection, on read, on write and in the re-seal, and a sixth on write (`src/lib/storage/connection-secrets.ts`):
 
 - A list element that is not an object is not a connection, and is left exactly as it is.
 - A secret field holding a value that is neither text nor null, such as a number, a list or an object, is omitted on read as `not-text`, refused on write with a `400` that names the list index and the field, and left and named by the re-seal.
 - This version seals every secret of a connection on every write, so a version 1 or unsealed value beside a `v2` value of the same connection was put there outside Studio.
   It is omitted as `mixed`, whatever the store's envelope state, and the re-seal leaves and names it.
 - A connection whose `id` or identity fields nest deeper than 32 levels has no binding, since no connection does: its secrets are omitted as `unbindable`, a write of it is refused with a `400` that names the list index, and the re-seal leaves and names it.
-- A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, and the re-seal leaves and names it.
-  A write of it is kept exactly as given when each of core's secret fields is empty or sealed, and each of those other fields holding text holds an empty value, a sealed value, or the value the store already holds in that field of the connection with the same `id`; otherwise it is refused with a `400` that names the list index.
+- A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, and the re-seal leaves and names it, and refuses to retire version 1 while it holds a version 1 value or unsealed text, in one of core's secret fields or in a field only its engine classifies ([Re-sealing the store](#re-sealing-the-store)).
+  A write of it is kept exactly as given when each of core's secret fields is empty, a `v2` value, or the value the store already holds in that field of the connection with the same `id`, and each of those other fields holding text holds an empty value, a `v2` value, or the value the store already holds in that field of the connection with the same `id`; otherwise it is refused with a `400` that names the list index.
   The server cannot tell which of those fields are secret while the engine is away, so no new plaintext value is stored in any of them: the connection is written back as it was read, and a change to such a field waits until its engine is served again.
   The stored list is read in the same transaction as the write, holding the store's write lock on the user's connections row, so no other write to that row lands between the check and the write; a user with no stored row yet is checked against no list, the strictest reading.
+- A well-formed version 1 or `v2` value that a write holds in a secret field, and that does not open for the connection as written, is a sealed value a client hands back: a browser holds one after a read returned a connection of an unserved engine as stored.
+  It is kept only when the store already holds exactly that value in that field of the connection with the same `id`: then the credential it seals is opened as a read of that stored connection opens it, in the store's envelope state, and sealed for the connection as written, or the value is kept exactly as stored when that read does not open it.
+  Any other such value refuses the whole write with a `400` that names the list index and the field, and nothing is written, so a value sealed for another place, another connection or an older copy of the list is never stored as its own ciphertext.
 
 The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of the RFC 8785 canonical JSON of `{d, f, o, r, s, t}` (`src/lib/storage/envelope-binding.ts`):
 
@@ -632,15 +635,15 @@ The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of
 | `t` | `"connections"` or `"accounts"`, where the value is stored |
 | `o` | The owner: the `user_id` of the `user_storage` row for a connection, the account's email for a factor |
 | `r` | The record: the connection's `id` as the store holds it (`null` when absent), the account's email for a factor |
-| `f` | The field path: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `apiKeyId`, `apiKeySecret`, `ssl.clientKey`, `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase`, the name of another sealed field of the connection, `totpSecret` or `totpPending` |
+| `f` | The field path: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `ssl.clientKey`, `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase`, the name of another sealed field of the connection, `totpSecret` or `totpPending` |
 | `d` | The unpadded base64url SHA-256 of the UTF-8 canonical JSON of the connection's identity fields as the store holds them; for an account, of `{}` |
 
 The identity fields are the readable fields `src/lib/storage/secret-fields.ts` classifies `identity`: the ones that decide where a connection's credentials are sent, as whom they authenticate, and how safely they travel.
-Core names twenty-one, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`, as RabbitMQ's `amqpPort`, NETCONF's `hostKeyFingerprint`, OPC UA's `securityMode`, `serverCertificateThumbprint`, `securityPolicyUri`, `clientCertificatePath` and `clientPrivateKeyPath`, and Oxia's `dataServers` are:
+Core names seventeen, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`:
 
 | Where | Identity fields |
 |-------|-----------------|
-| The connection | `type`, `host`, `port`, `user`, `database`, `serviceName`, `instanceName`, `authSource`, `allowInsecureAuth`, `apiPath`, `tlsServerName`, `agentUser` |
+| The connection | `type`, `host`, `port`, `user`, `database`, `allowInsecureAuth`, `apiPath`, `agentUser` |
 | `ssl` | `mode`, `rejectUnauthorized`, `caCert`, `clientCert` |
 | `sshTunnel` | `enabled`, `host`, `port`, `username`, `hostKeyFingerprint` |
 
@@ -663,7 +666,7 @@ Deriving from `JWT_SECRET` is what keeps the zero-config promise: no new require
 you never set `JWT_SECRET` either, the first-run bootstrap generates and persists one
 (`<data dir>/auth-bootstrap.json`), so the key is stable across restarts.
 
-Set a dedicated `STORAGE_ENCRYPTION_KEY` where key separation matters — most usefully so that
+Set a dedicated `STORAGE_ENCRYPTION_KEY` where key separation matters, most usefully so that
 rotating your session-signing secret does not also invalidate every saved connection password.
 
 ### Rotating a key invalidates stored credentials
@@ -671,7 +674,7 @@ rotating your session-signing secret does not also invalidate every saved connec
 **This is the trade-off, stated plainly: rotating whichever key is in use makes every stored
 credential unreadable.** That applies to rotating `JWT_SECRET` when `STORAGE_ENCRYPTION_KEY` is
 unset, and to rotating `STORAGE_ENCRYPTION_KEY` when it is set. It also applies if you lose the
-bootstrap file — a container without a persistent volume for its data directory regenerates
+bootstrap file, a container without a persistent volume for its data directory regenerates
 `JWT_SECRET` on every start.
 
 What happens is bounded and recoverable:
@@ -690,7 +693,7 @@ A re-seal refuses to run over a version 1 value the key in use does not open; af
 
 ### Existing deployments migrate themselves
 
-Until the store is re-sealed, reads accept version 1 envelopes and values stored before encryption existed, and every write produces a `v2` envelope for the record as written.
+Until the store is re-sealed, reads accept version 1 envelopes and values stored before encryption existed, and every write produces a `v2` envelope for the record as written, except for a sealed value the write hands back that the store holds and cannot open, which is kept as stored ([Where a sealed value opens](#where-a-sealed-value-opens)).
 An existing store therefore moves to `v2` as it is used, with no downtime.
 A value that is never written again keeps its old form until the operator re-seal converts it.
 While the store still accepts version 1, each server logs one warning at its first use of the store that names the state and the steps below.
@@ -710,7 +713,7 @@ At its start, before it serves, the first server:
 1. Takes the store's write lock for one transaction.
 2. Writes a complete backup of the store as it is.
 3. Seals every version 1 envelope and every unsealed value as `v2` for the place it is stored in, keeps every `v2` value that already opens there, and leaves a malformed value, or a `v2` value that opens nowhere, exactly as it is, naming it in the log.
-   A version 1 envelope that does not open under the key in use stops the run here, as described below.
+   A version 1 envelope that does not open under the key in use stops the run here, as described below, and so does a connection of an engine the server does not serve that holds a value only its engine can seal.
 4. Records in `storage_meta` (`credential_envelope = v2`) that version 1 is retired, and commits.
 
 From then on a version 1 or unsealed value is refused by name, as `retired`, and omitted like any value that does not open.
@@ -737,6 +740,12 @@ Such a value comes back only in one of two ways:
   Deleting the row accepts every version 1 value in the store again on a server without `STORAGE_ENCRYPTION_REQUIRE_V2`, so make the re-sealing start the next one; a server with it refuses to start until the store records the re-seal again.
 - Or restore the re-seal's backup ([Downgrading](#downgrading) gives the steps), start once with that key, `STORAGE_ENCRYPTION_RESEAL` set and `STORAGE_ENCRYPTION_REQUIRE_V2` not set, then set `STORAGE_ENCRYPTION_REQUIRE_V2` again; every change made since the backup is lost.
 
+A connection whose engine the server does not serve, because its provider package is missing or refused, is left as it is, since only its engine says which of its fields are credentials and what its sealed values are bound to.
+When it holds a version 1 value or unsealed text, in one of core's secret fields or in a field only its engine classifies, the re-seal refuses as well: once version 1 is retired, that value would be refused as `retired` even after its engine is served again, and the next save of that connection list would drop it.
+The banner names each such connection by its owner, id and stored type, and each such value by its field and shape, never the value.
+Start again with `STORAGE_ENCRYPTION_RESEAL` still set once every engine named is served, or once those connections are deleted; `leave-unopened` does not lift this refusal.
+To start without re-sealing, remove `STORAGE_ENCRYPTION_RESEAL`: version 1 stays accepted and nothing is lost.
+
 A malformed value and a `v2` value that opens nowhere are not changed by retirement, so they never stop the run: they are always left as they are and named.
 
 The backup:
@@ -755,6 +764,7 @@ The start refuses, with a banner and exit status 1, when:
 - the server has no usable key material;
 - the backup cannot be written (a target that already exists, a directory the process cannot write, or an in-memory SQLite store);
 - a version 1 value does not open under the key in use, unless the value is `leave-unopened`;
+- a connection of an engine the server does not serve holds a version 1 value or unsealed text, in one of core's secret fields or in a field only its engine classifies, whatever the value is;
 - an element of a `connections` row cannot be re-sealed, or a row the re-seal must write back cannot be serialized, for example because an element nests deeper than the serializer goes: the banner names the owner and the element, so remove or repair that element and start again;
 - anything else fails during the re-seal.
 
@@ -769,7 +779,7 @@ The log lines, at warning level:
 STORAGE_ENCRYPTION_RESEAL: backed up the store to <backup>, re-sealed N value(s) and kept M already sealed for their place; version 1 is retired.
 STORAGE_ENCRYPTION_RESEAL: left N value(s) as they were, because they open nowhere here: <entry>, ... They are malformed, or sealed as v2 for another place or under another key, which retiring version 1 does not change.
 STORAGE_ENCRYPTION_RESEAL: left N version 1 value(s) as they were, because they do not open under the key in use and STORAGE_ENCRYPTION_RESEAL is leave-unopened: <entry>, ... <what to do>
-STORAGE_ENCRYPTION_RESEAL: left N value(s) as they were, because they are not text or sit beside a value sealed as v2: <entry> (<reason>), ...
+STORAGE_ENCRYPTION_RESEAL: left N value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: <entry> (<reason>), ...
 STORAGE_ENCRYPTION_RESEAL: left N row(s) or element(s) unread, because they are not connections or nest too deep to bind: <entry>, ...
 STORAGE_ENCRYPTION_RESEAL: remove it now, and start with STORAGE_ENCRYPTION_REQUIRE_V2=true from now on; while STORAGE_ENCRYPTION_RESEAL is set without STORAGE_ENCRYPTION_REQUIRE_V2, every start that finds no credential_envelope row re-seals the store as it is then.
 ```
@@ -777,7 +787,7 @@ STORAGE_ENCRYPTION_RESEAL: remove it now, and start with STORAGE_ENCRYPTION_REQU
 The second to fifth lines appear only when they have something to name, and the third only with `leave-unopened`.
 On a store that records the re-seal already, `STORAGE_ENCRYPTION_RESEAL: this store retired version 1 already, so no stored credential was read or re-sealed and nothing was backed up.` takes the place of the first five, and the last line follows it.
 On the second and third lines an entry is `<owner> <connection id> <field>` for a connection value, or `<email> <field>` for an account's second factor (`totpSecret` or `totpPending`).
-On the fourth an entry is always a connection value, `<owner> <connection id> <field>`, and its reason is `not-text` or `mixed`.
+On the fourth an entry is always a connection value, `<owner> <connection id> <field>`, and its reason is `not-text`, `mixed` or `engine-unserved`.
 On the fifth an entry is `<owner> connections` for a row whose data is not a JSON list, or `<owner> connections[<index>]` for one element of the list.
 
 How to set it:
@@ -822,7 +832,7 @@ To re-seal a store whose contents you know, such as one you restored on purpose,
 A process that opens the store without that start step refuses a store with no row by name as well, whatever `STORAGE_ENCRYPTION_RESEAL` says.
 
 Unset, empty, `false`, `0` and `off` leave it unset, and then the store's row decides, as before.
-A server that finds the row but not the setting logs one warning at its first use of the store: the retirement is recorded only in the store, so remove `STORAGE_ENCRYPTION_RESEAL` if it is set, set `STORAGE_ENCRYPTION_REQUIRE_V2=true`, and start again.
+A server that finds the row but not the setting logs one warning at its first use of the store: the retirement is recorded only in that row, so set `STORAGE_ENCRYPTION_REQUIRE_V2=true` and start again.
 Any other value refuses the start by name, and so does setting it with `STORAGE_PROVIDER=local`, which has no server store.
 It is set on each channel the way `STORAGE_ENCRYPTION_RESEAL` is, above.
 
@@ -836,6 +846,7 @@ In this order:
 2. Upgrade every server, stopping the old servers before new ones start (see below).
 3. Once no older server runs, start every server with `STORAGE_ENCRYPTION_RESEAL=true`, without `STORAGE_ENCRYPTION_REQUIRE_V2`.
    The first start backs up, re-seals and retires version 1; the others wait on the lock and find nothing to do.
+   Start it with every provider package the stored connections need served: a connection of an engine the server does not serve that holds a version 1 or unsealed value refuses the re-seal ([Re-sealing the store](#re-sealing-the-store)).
 4. Remove `STORAGE_ENCRYPTION_RESEAL`, set `STORAGE_ENCRYPTION_REQUIRE_V2=true`, and start every server again.
    Every start then checks that the store records version 1 as retired, and refuses the start if it does not.
    `STORAGE_ENCRYPTION_RESEAL` must not stay set: while it is set without `STORAGE_ENCRYPTION_REQUIRE_V2`, every start that finds no `credential_envelope` row re-seals the store as it is then.
@@ -920,7 +931,7 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
 
 | Path | Seals again | Why |
 |------|-------------|-----|
-| `PUT /api/storage/connections`: the connection dialog's save and edit, duplicate, import, client-side migrations, editable seed copies | Yes | The browser holds the plaintext `GET /api/storage` returned and sends whole records; each value is sealed for the record as written |
+| `PUT /api/storage/connections`: the connection dialog's save and edit, duplicate, import, client-side migrations, editable seed copies | Yes | The browser holds the plaintext `GET /api/storage` returned and sends whole records; each value is sealed for the record as written. A connection whose engine was not served when it was read reached the browser as stored, and its sealed values come back sealed: the server opens each one it holds at that place and seals it for the record as written ([Where a sealed value opens](#where-a-sealed-value-opens)) |
 | `POST /api/storage/migrate` | Yes | The same, for a whole localStorage dump |
 | The re-seal | Yes | Each value is sealed for the record as stored |
 | Account insert and update | Yes | Each factor is sealed for the account's email; an account's email never changes |
@@ -933,10 +944,10 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
 ### What this does not protect
 
 - **Browser `localStorage` is not encrypted.** It is the rendering source and it holds the same
-  credentials in the clear. That is a deliberate product decision — it is what lets Studio work
-  without a master password — and it is why cross-site scripting is treated as a top-severity
+  credentials in the clear. That is a deliberate product decision (it is what lets Studio work
+  without a master password), and it is why cross-site scripting is treated as a top-severity
   issue in this project rather than a session-theft issue. It applies to every field above alike:
-  a Snowflake private key and its passphrase sit in the same connection object, so for anyone who
+  a key-pair private key and its passphrase sit in the same connection object, so for anyone who
   can read this browser's storage an encrypted key is no better protected than an unencrypted one,
   exactly as an SSH key and its passphrase are. The connection dialog does not draw a saved key
   again (it shows that one is entered, with Show key and Replace key), which keeps it off a screen
@@ -945,11 +956,11 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
   This protects a stolen database file or dump on its own; it is not a vault.
 - **For `STORAGE_PROVIDER=sqlite` with no `STORAGE_ENCRYPTION_KEY` set, a backup or volume snapshot
   is NOT protected.** The fallback key derives from `JWT_SECRET`, persisted in
-  `<data dir>/auth-bootstrap.json` — the same directory `STORAGE_SQLITE_PATH` puts the database
+  `<data dir>/auth-bootstrap.json`, the same directory `STORAGE_SQLITE_PATH` puts the database
   file in, and the one directory the Helm chart mounts as a single `/app/data` volume. A snapshot
   of that volume carries the ciphertext and the key that opens it side by side. Set
-  `STORAGE_ENCRYPTION_KEY` from outside that volume — a Kubernetes Secret, an environment variable
-  your orchestrator supplies — to close this: once the key is not itself part of the backup, a
+  `STORAGE_ENCRYPTION_KEY` from outside that volume (a Kubernetes Secret, an environment variable
+  your orchestrator supplies) to close this: once the key is not itself part of the backup, a
   snapshot is genuinely useless without it. `STORAGE_PROVIDER=postgres` does not share this
   exposure by default, because the key material lives in the app's own filesystem, a volume
   separate from the database that gets backed up.
@@ -966,9 +977,9 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
 |----------|----------|---------|-------------|
 | `STORAGE_PROVIDER` | No | `local` | `local`, `sqlite`, or `postgres` |
 | `STORAGE_SQLITE_PATH` | No | `./data/libredb-storage.db` | Path to SQLite file. Directory and file are auto-created. |
-| `STORAGE_POSTGRES_URL` | **Yes** (postgres mode) | — | PostgreSQL connection string. **No default — app will error without it.** |
+| `STORAGE_POSTGRES_URL` | **Yes** (postgres mode) | none | PostgreSQL connection string. **No default: the app will error without it.** |
 | `STORAGE_POSTGRES_SCHEMA` | No | unset | Schema that holds the storage tables, such as `studio`. The schema must exist. Unset keeps the tables unqualified. See [A Named Schema](#a-named-schema-storage_postgres_schema). |
-| `STORAGE_ENCRYPTION_RESEAL` | No | unset | `true`, `1` or `on` re-seals every stored credential at start, after a complete backup, and retires version 1 envelopes, refusing over a version 1 value the key in use does not open; `leave-unopened` retires version 1 over such values. Set it for one start without `STORAGE_ENCRYPTION_REQUIRE_V2`, then remove it. See [Re-sealing the store](#re-sealing-the-store). |
+| `STORAGE_ENCRYPTION_RESEAL` | No | unset | `true`, `1` or `on` re-seals every stored credential at start, after a complete backup, and retires version 1 envelopes, refusing over a version 1 value the key in use does not open and over a version 1 or unsealed value of a connection whose engine the server does not serve; `leave-unopened` retires version 1 over the first kind only. Set it for one start without `STORAGE_ENCRYPTION_REQUIRE_V2`, then remove it. See [Re-sealing the store](#re-sealing-the-store). |
 | `STORAGE_ENCRYPTION_REQUIRE_V2` | No | unset | `true`, `1` or `on` reads no version 1 or unsealed value whatever the store records, and refuses the start unless the store records version 1 as retired, checked before any re-seal step, so the re-seal runs only on a store that records it; the re-seal stays the one step that converts such values. Set it for every start after the re-sealing one. See [Requiring version 2](#requiring-version-2-storage_encryption_require_v2). |
 
 > These are **server-side only** variables (no `NEXT_PUBLIC_` prefix). The client discovers the mode at runtime via `GET /api/storage/config`. This means one Docker image works for all modes. See [Why Not `NEXT_PUBLIC_*`?](#why-not-next_public_) for the rationale.
@@ -1009,10 +1020,10 @@ curl -b cookies.txt http://localhost:3000/api/storage
 
 When `STORAGE_PROVIDER=sqlite` or `postgres`, each authenticated request checks that the session's account remains active and permitted in the account store. If the store suffers an outage (e.g. PostgreSQL is unreachable or SQLite is locked):
 
-- **Three surfaces answer 503** — they call `readSession()` and return `{ "error": "Account store unavailable", "code": "ACCOUNT_STORE_UNAVAILABLE" }` with no permission-denial audit and without touching the cookie:
-  1. `guardRoute` (`src/lib/api/require-session.ts`) — protects all database, query, admin, and AI routes.
-  2. `GET /api/auth/me` (`src/app/api/auth/me/route.ts`) — the browser polls this to establish session state.
-  3. `/api/mcp` (`src/app/api/mcp/route.ts` via `mcpTokenOwnerAllowed`) — the MCP bearer-token route.
+- **Three surfaces answer 503**: they call `readSession()` and return `{ "error": "Account store unavailable", "code": "ACCOUNT_STORE_UNAVAILABLE" }` with no permission-denial audit and without touching the cookie:
+  1. `guardRoute` (`src/lib/api/require-session.ts`): protects all database, query, admin, and AI routes.
+  2. `GET /api/auth/me` (`src/app/api/auth/me/route.ts`): the browser polls this to establish session state.
+  3. `/api/mcp` (`src/app/api/mcp/route.ts` via `mcpTokenOwnerAllowed`): the MCP bearer-token route.
 
 - **Other routes that call `getSession()` directly** still receive `null` under its non-throwing contract and answer `401`. These are routes that bypass `guardRoute` and check the session themselves (e.g. `GET /api/connections/managed`, which the editor calls on load).
 
@@ -1028,7 +1039,7 @@ When `STORAGE_PROVIDER=sqlite` or `postgres`, each authenticated request checks 
 ### PostgreSQL: "STORAGE_POSTGRES_URL is required"
 
 - You set `STORAGE_PROVIDER=postgres` but didn't provide `STORAGE_POSTGRES_URL`
-- Unlike SQLite, PostgreSQL has **no default** — a connection string is always required
+- Unlike SQLite, PostgreSQL has **no default**: a connection string is always required
 - Fix: add `STORAGE_POSTGRES_URL=postgresql://user:pass@host:5432/dbname` to your env
 
 ### PostgreSQL: "schema studio does not exist"
@@ -1225,7 +1236,7 @@ CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_chal
 | `data` | TEXT | JSON-serialized collection data |
 | `updated_at` | TEXT / TIMESTAMPTZ | Last modification timestamp |
 
-Each row stores **one user's one collection** as a JSON blob. Adding a new collection type requires no schema changes — just a new row.
+Each row stores **one user's one collection** as a JSON blob. Adding a new collection type requires no schema changes: just a new row.
 
 `storage_meta` holds one row per fact about the store itself:
 
@@ -1252,7 +1263,7 @@ None of these columns is secret, so they are not sealed with the storage encrypt
 
 ---
 
-# Part 2 — Architecture & Internals
+# Part 2: Architecture & Internals
 
 This part describes the internals of the storage abstraction layer: design goals, module structure, the storage facade API, provider interface, the write-through cache, the `useStorageSync` hook lifecycle, migration flows, and the security model.
 
@@ -1261,9 +1272,9 @@ This part describes the internals of the storage abstraction layer: design goals
 | Goal | Approach |
 |------|----------|
 | **Zero breaking changes** | All 16+ consumer components keep the same synchronous `storage.*` API |
-| **Zero-config default** | `localStorage` works out of the box — no database, no env vars needed |
+| **Zero-config default** | `localStorage` works out of the box, no database, no env vars needed |
 | **Single image, all modes** | Runtime config via env var, not build-time `NEXT_PUBLIC_*` |
-| **Per-user isolation** | Server storage scoped by JWT `username` — no cross-user leaks |
+| **Per-user isolation** | Server storage scoped by JWT `username`, no cross-user leaks |
 | **Graceful degradation** | If server is unreachable, `localStorage` continues to work |
 | **Extensible** | Adding a new backend (e.g., MySQL, DynamoDB) requires one file implementing `ServerStorageProvider` |
 
@@ -1315,19 +1326,19 @@ All application state is organized into **13 collections**, each stored as a JSO
 
 | Collection | Type | Description | Max Items |
 |-----------|------|-------------|-----------|
-| `connections` | `DatabaseConnection[]` | Saved database connections | — |
+| `connections` | `DatabaseConnection[]` | Saved database connections | none |
 | `history` | `QueryHistoryItem[]` | Query execution history | 500 |
-| `saved_queries` | `SavedQuery[]` | User-saved SQL/JSON queries | — |
+| `saved_queries` | `SavedQuery[]` | User-saved SQL/JSON queries | none |
 | `schema_snapshots` | `SchemaSnapshot[]` | Schema diff snapshots | 50 |
-| `saved_charts` | `SavedChartConfig[]` | Saved chart configurations | — |
-| `active_connection_id` | `string \| null` | Currently active connection | — |
+| `saved_charts` | `SavedChartConfig[]` | Saved chart configurations | none |
+| `active_connection_id` | `string \| null` | Currently active connection | none |
 | `audit_log` | `AuditEvent[]` | Audit trail events | 1000 |
-| `masking_config` | `MaskingConfig` | Data masking rules and RBAC | — |
-| `threshold_config` | `ThresholdConfig[]` | Monitoring alert thresholds | — |
-| `dismissed_seeds` | `string[]` | Seed IDs the user dismissed (deleted a `managed: false` seed copy) so it is not re-added | — |
-| `favorite_connections` | `string[]` | Connection ids the user has starred | — |
-| `connection_order` | `string[]` | Connection ids in the user's custom drag order | — |
-| `connection_groups` | `ConnectionGroup[]` | The user's own sections in the Connections panel, in display order: `{ id, name, collapsed, connectionIds }` | — |
+| `masking_config` | `MaskingConfig` | Data masking rules and RBAC | none |
+| `threshold_config` | `ThresholdConfig[]` | Monitoring alert thresholds | none |
+| `dismissed_seeds` | `string[]` | Seed IDs the user dismissed (deleted a `managed: false` seed copy) so it is not re-added | none |
+| `favorite_connections` | `string[]` | Connection ids the user has starred | none |
+| `connection_order` | `string[]` | Connection ids in the user's custom drag order | none |
+| `connection_groups` | `ConnectionGroup[]` | The user's own sections in the Connections panel, in display order: `{ id, name, collapsed, connectionIds }` | none |
 
 **A snapshot taken before the object model has no kind and no path.** `schema_snapshots` holds what
 the schema list held when the snapshot was taken, and a live reading now always carries an object's
@@ -1340,7 +1351,7 @@ this product does not rewrite it in place.
 
 ### 3.2 Server Database Schema
 
-Both SQLite and PostgreSQL use the same logical schema — `user_storage` holds collection-based JSON blobs, and `accounts` holds the local identity registry:
+Both SQLite and PostgreSQL use the same logical schema: `user_storage` holds collection-based JSON blobs, and `accounts` holds the local identity registry:
 
 ```sql
 CREATE TABLE IF NOT EXISTS storage_meta (
@@ -1391,7 +1402,7 @@ CREATE TABLE IF NOT EXISTS passkey_spent_challenges ( -- challenges of successfu
 
 `user_storage` is intentionally simple:
 - **No schema migrations** needed when adding new collections
-- **One row per user per collection** — efficient upsert
+- **One row per user per collection**: efficient upsert
 - **JSON blobs** keep the server storage schema-agnostic
 
 > The full per-dialect DDL (with defaults and the recommended index) is in [Database Schema Reference](#database-schema-reference) in Part 1.
@@ -1422,7 +1433,7 @@ connection_groups → libredb_connection_groups
 
 ```
 src/lib/storage/
-├── index.ts              # Barrel export — preserves @/lib/storage import path
+├── index.ts              # Barrel export, preserves @/lib/storage import path
 ├── types.ts              # StorageData, StorageCollection, ServerStorageProvider, PasskeyStore
 ├── local-storage.ts      # Pure localStorage CRUD (SSR-safe)
 ├── storage-facade.ts     # Public storage object with domain methods
@@ -1471,7 +1482,7 @@ export function remove(collection: string): void;
 export function getKey(collection: string): string;  // → 'libredb_' + collection
 ```
 
-- Every function is guarded by `isClient()` — safe to call during SSR (returns `null` / no-op)
+- Every function is guarded by `isClient()`, safe to call during SSR (returns `null` / no-op)
 - JSON parse failures return `null` instead of throwing
 
 ---
@@ -1508,7 +1519,7 @@ storage.saveConnection(conn);
 | **Masking Config** | `getMaskingConfig()`, `saveMaskingConfig(config)` |
 | **Threshold Config** | `getThresholdConfig()`, `saveThresholdConfig(thresholds)` |
 
-All read methods are **synchronous** — they read from `localStorage` only. No network calls.
+All read methods are **synchronous**: they read from `localStorage` only. No network calls.
 
 ---
 
@@ -1620,7 +1631,7 @@ STORAGE_POSTGRES_URL=postgresql://user:pass@localhost:5432/libredb?sslmode=disab
 
 **File:** `src/lib/storage/factory.ts`
 
-The factory uses the **Singleton pattern** — one provider instance per process, lazy-initialized on first access:
+The factory uses the **Singleton pattern**: one provider instance per process, lazy-initialized on first access:
 
 ```typescript
 isServerStorageEnabled()     // → true if not 'local'
@@ -1629,7 +1640,7 @@ getStorageProvider()         // → ServerStorageProvider | null (singleton)
 closeStorageProvider()       // → cleanup for testing
 ```
 
-Provider classes are **dynamically imported** — SQLite and PostgreSQL dependencies are only loaded when their provider is selected.
+Provider classes are **dynamically imported**: SQLite and PostgreSQL dependencies are only loaded when their provider is selected.
 
 `getStorageProviderType()` (→ `'local' | 'sqlite' | 'postgres'`) lives in `src/lib/storage/provider-type.ts`, which imports nothing, so `src/proxy.ts` can read the storage type for its `Permissions-Policy` without loading storage.
 
@@ -1796,8 +1807,10 @@ In local mode none of this runs: the browser copy is the only copy, it stays on 
 ### Graceful Degradation
 
 - If `/api/storage/config` fails → stays in localStorage-only mode, unless the browser copy carries `libredb_workspace_owner` or `libredb_server_migrated`: then the pages that read the copy show a message instead of it, because the copy may belong to a different account
-- If push fails → logs warning, sets `syncError`, does **not** block the UI
-- Components always read from `localStorage` — no loading states for storage
+- If push fails → logs a warning in the browser console, sets `syncError`, does **not** block the UI.
+  No component renders `syncError`, so the user sees nothing: the change stays in this browser's `localStorage`, and the hook pushes it again after 1 second, doubling up to 30 seconds, while the page is open, a refused write (`400`) included.
+  The operator reads the server log: a refused connections write logs `Connection write refused` with the list index and the field, and any other failure logs as its error does.
+- Components always read from `localStorage`, no loading states for storage
 
 ---
 
@@ -1812,7 +1825,7 @@ When a user first enables server mode (or a new user logs in for the first time)
 4. If not migrated:
    a. Reads whichever of the 13 collections exist in localStorage (a fresh browser with none simply sets the flag and skips)
    b. POST /api/storage/migrate with the collected payload
-   c. Server calls provider.mergeData() — upserts each collection as a whole blob in one transaction
+   c. Server calls provider.mergeData(): upserts each collection as a whole blob in one transaction
    d. Sets 'libredb_server_migrated' flag in localStorage
 5. Pull: GET /api/storage → overwrite localStorage with server data, unless a sign-out cleared the copy while the pull was out
 6. Subsequent mutations sync normally via push
@@ -1834,7 +1847,7 @@ This ensures existing localStorage data is preserved when transitioning to serve
 |----------|---------|----------|-------------|
 | `STORAGE_PROVIDER` | `local` | No | Storage backend: `local`, `sqlite`, or `postgres` |
 | `STORAGE_SQLITE_PATH` | `./data/libredb-storage.db` | No | Path to SQLite database file |
-| `STORAGE_POSTGRES_URL` | — | If `postgres` | PostgreSQL connection string (`sslmode=disable` local, `sslmode=require` cloud) |
+| `STORAGE_POSTGRES_URL` | none | If `postgres` | PostgreSQL connection string (`sslmode=disable` local, `sslmode=require` cloud) |
 
 ### Why Not `NEXT_PUBLIC_*`?
 
@@ -1859,12 +1872,12 @@ Every row in `user_storage` is scoped by `user_id`:
 ```
 
 - `user_id` = JWT session `username` (email address), or under governance `sub:` followed by the identity provider's subject ([Governance Mode](#governance-mode))
-- **Client never sends `user_id`** — server always extracts from JWT cookie
-- Every query includes `WHERE user_id = $username` — no cross-user access possible
+- **Client never sends `user_id`**: server always extracts from JWT cookie
+- Every query includes `WHERE user_id = $username`, no cross-user access possible
 
 ### Authentication
 
-- `/api/storage/config` is **public** — returns only `{ provider, serverMode }`, no sensitive data
+- `/api/storage/config` is **public**: returns only `{ provider, serverMode }`, no sensitive data
 - All other `/api/storage/*` routes require a valid JWT session via `getSession()`
 - Unauthorized requests receive `401 Unauthorized`
 
@@ -1972,7 +1985,7 @@ services:
       POSTGRES_PASSWORD: pass
 ```
 
-No volume needed on the app container — data lives in PostgreSQL.
+No volume needed on the app container: data lives in PostgreSQL.
 
 > For step-by-step operator instructions (including healthchecks and verification), see [Docker](#docker) under SQLite and [Docker Compose (App + PostgreSQL)](#docker-compose-app--postgresql) in Part 1.
 
@@ -2030,10 +2043,10 @@ case 'your-provider': {
 
 Create `tests/unit/lib/storage/providers/your-provider.test.ts` with mocked driver.
 
-That's it — no changes needed to the facade, API routes, sync hook, or any consumer components.
+That's it: no changes needed to the facade, API routes, sync hook, or any consumer components.
 
 ---
 
 ## Related Documentation
 
-- [OIDC.md](./OIDC.md) — SSO configuration (pairs well with server storage for team deployments)
+- [OIDC.md](./OIDC.md): SSO configuration (pairs well with server storage for team deployments)

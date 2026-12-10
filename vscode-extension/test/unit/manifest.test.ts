@@ -67,7 +67,7 @@ const atLeast = (a: number[], b: number[]): boolean =>
 describe("the manifest", () => {
   it("asks for VS Code ^1.123.0, the minor of the pinned floor build", () => {
     assert.equal(manifest.engines.vscode, "^1.123.0");
-    assert.deepEqual(versions, { floor: "1.123.2", stable: "1.142.0" });
+    assert.deepEqual(versions, { floor: "1.123.2", stable: "1.149.1" });
     assert.equal(versions.floor.split(".").slice(0, 2).join("."), "1.123");
   });
 
@@ -80,7 +80,7 @@ describe("the manifest", () => {
   it("pins the stable build that STABLE_RUNTIME in test/vscode-floor.ts describes, whose Node meets engines.node", () => {
     // The integration leg's vscode run checks the child's runtime against STABLE_RUNTIME, so a bump of the pin
     // updates both.
-    assert.equal(versions.stable, "1.142.0");
+    assert.equal(versions.stable, "1.149.1");
     const floor = /^>=(\d+\.\d+\.\d+)$/.exec(rootManifest.engines.node);
     assert.ok(floor, `engines.node is ${rootManifest.engines.node}, not a >= floor this test can read`);
     assert.ok(atLeast(triple(STABLE_RUNTIME.node), triple(floor[1])), `${STABLE_RUNTIME.node} is below ${floor[1]}`);

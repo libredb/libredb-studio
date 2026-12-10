@@ -9,6 +9,15 @@
 # builds, with ms-mssql.mssql installed beside LibreDB (part 3 criterion 21).
 # It downloads mssql from the Marketplace, so it runs here, daily and on manual
 # dispatch, and never in ci.yml's job.
+#
+# The upgrade job installs the published VSIX test/upgrade-from.json names,
+# downloaded from the Marketplace, into a scratch VS Code profile, seeds it
+# through that version's own Add Connection, installs a VSIX packed from this
+# tree over it, and reads every stored item back
+# (vscode-extension/scripts/upgrade-check.mjs). It then compares
+# upgrade-from.json with the Marketplace's newest release, so a version step
+# that forgets to move it fails the next day. Its profile stays in the run's
+# workspace and is never cached or uploaded: only its report is.
 name: VS Code Extension Insiders
 
 on:
@@ -33,7 +42,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -77,7 +86,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -110,3 +119,57 @@ jobs:
         run: xvfb-run -a npm run test:e2e
         env:
           LIBREDB_E2E_SUBSET: coexistence
+
+  upgrade:
+    name: VS Code Extension upgrade from the published version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vscode-extension
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install the root's dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Install the extension's dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Restore the pinned VS Code builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # The builds only: the leg keeps its seeded profile under
+          # .vscode-test/upgrade/, which is never restored into a later run.
+          path: vscode-extension/.vscode-test/vscode-*
+          key: vscode-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vscode-extension/test/vscode-versions.json') }}
+
+      - name: Upgrade leg from the published version on the stable build
+        run: xvfb-run -a npm run test:upgrade
+
+      - name: Compare test/upgrade-from.json with the Marketplace's newest release
+        if: ${{ !cancelled() }}
+        run: node scripts/upgrade-check.mjs --published
+
+      - name: Upload the upgrade leg's report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vscode-extension-upgrade
+          path: vscode-extension/.vscode-test/upgrade/report/
+          retention-days: 7
+          if-no-files-found: error

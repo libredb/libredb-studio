@@ -14,12 +14,25 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   "caprover-fork.yml": { validate: 15, push: 15 },
   "claude-plugin-mirror.yml": { sync: 10 },
   "codeql.yml": { analyze: 30 },
+  "cross-platform-tests.yml": { "test-cross-platform": 45 },
   "do-packer-build.yml": { build: 30 },
   "flatpak-smoke.yml": { appimage: 30, flatpak: 20 },
   "integration-check.yml": { "integration-rules": 10 },
-  "npm-publish.yml": { validate: 25, publish: 15, "dispatch-smoke": 5 },
-  "npx-engine-smoke.yml": { "npx-smoke": 30 },
+  // Both jobs call reusable workflows, whose own jobs carry their timeouts.
+  "macos-daily.yml": {},
+  "npm-publish.yml": { validate: 25, publish: 15, "tag-next": 5, "dispatch-smoke": 5 },
+  "npx-engine-smoke.yml": { "npx-smoke": 55 },
   "operator-release.yml": { "build-and-push": 30, "submit-catalogs": 30 },
+  "package-rehearsal.yml": {
+    version: 5,
+    build: 20,
+    "windows-package": 30,
+    sbom: 15,
+    "linux-packages": 20,
+    "desktop-appimage": 30,
+    snap: 30,
+    chart: 30,
+  },
   "payload-rehearsal.yml": { build: 20, windows: 30 },
   "release-artifacts.yml": {
     guard: 5,
@@ -40,7 +53,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   },
   "update-sponsors.yml": { "update-sponsors": 5 },
   "vscode-extension.yml": { "vscode-extension": 35, "vscode-extension-smoke": 25 },
-  "vscode-extension-insiders.yml": { insiders: 30, coexistence: 20 },
+  "vscode-extension-insiders.yml": { insiders: 30, coexistence: 20, upgrade: 30 },
   // Its gates job calls vscode-extension.yml, whose own jobs carry their timeouts.
   "vscode-extension-release.yml": { verify: 5, publish: 10 },
 };

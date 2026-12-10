@@ -1,7 +1,7 @@
 /**
- * A paste read from a served engine's declared URL form (docs/providers/CONTRACT.md, clauses M-40, M-41 and M-95):
- * Studio's URL reader reads the form as data, so a provider package's engine reads a pasted URL with no package
- * code, and the served walk offers each paste to the declared forms, then to every catch-all.
+ * A paste read from a served engine's declared URL form: Studio's URL reader reads the form as data, so a provider
+ * package's engine reads a pasted URL with no package code, and the served walk offers each paste to the declared
+ * forms, then to every catch-all.
  *
  * Every engine here is a planted `acme<case>` engine whose manifest the SDK's validator admitted, every host a reserved
  * example name, and every password or marker generated at run time.

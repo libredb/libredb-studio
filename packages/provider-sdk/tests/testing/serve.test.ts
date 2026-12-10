@@ -1,6 +1,5 @@
 /**
- * `serve` puts a provider module record behind the memory test transport (docs/providers/CONTRACT.md, clauses C-19 and
- * C-22 to C-24): every call crosses as one request frame and one answer frame through the value codec, the provider
+ * `serve` puts a provider module record behind the memory test transport: every call crosses as one request frame and one answer frame through the value codec, the provider
  * receives decoded, frozen copies, the host receives decoded copies, and a session handle or a result source never
  * crosses.
  *
@@ -799,7 +798,7 @@ describe("serve", () => {
       impl.close(opened.handle, { ...callContext(), extra: 1 } as unknown as CallContext),
     );
 
-    // The codec leaves an undefined member out (V-9), so the round trip refuses the member it dropped.
+    // The codec leaves an undefined member out, so the round trip refuses the member it dropped.
     expect(optionalUndefined).toBeInstanceOf(FrameRefusalError);
     expect((optionalUndefined as FrameRefusalError).refusals).toEqual([
       { rule: "round-trip-changed", call: "console.execute", part: "request", pointer: "/runId" },

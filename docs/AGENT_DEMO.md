@@ -1,6 +1,6 @@
 # Agent demo script
 
-Twenty-five cases, ordered easy to hard, for showing LibreDB Studio's agent to someone who has
+Twenty-four cases, ordered easy to hard, for showing LibreDB Studio's agent to someone who has
 not seen it. Every case here was **driven live** against a real model and a real database before it
 was written down, and each one records what actually came back — including the ones that refuse.
 Nothing in this file is aspirational.
@@ -59,120 +59,11 @@ sentence (*"Connection changed, so this question started a new conversation"*) r
 server's decline; and **new conversation** left the next run's header with no `thread` key at all —
 the run wrote nothing, which is the same bytes a run written before conversations existed carries.
 
-## What works on which engine
+## Which engine to demo on
 
-Driven live on 2026-08-15 and 2026-08-17, one engine at a time, against real servers. **Verified**
-means a run of that kind was started on that engine and its outcome read off the screen — nothing in
-the DRIVEN columns is inferred from the code.
-
-The third column was driven on 2026-08-17 against the #414 build, **every engine, one at a time**, each
-on a server seeded for it. What each cell records is the inventory that reached the run and the thing
-the run then wrote, because those are the two facts that decide whether grounding is worth anything.
-The last column was re-driven for ONE engine and is otherwise unchanged. Agent mode still needs a
-read-only statement path its provider implements, and SQL Server gained one: its four SQL workflows were
-driven on 2026-09-18 with `gemini-3.5-flash-lite` against AdventureWorks2022 on SQL Server 2022
-(RTM-CU26) 16.0.4265.3, and that row records what those runs did rather than what the code allows.
-MySQL gained the same path in #1612, and its row below still records the drive that ran before the
-profile existed — the code allows more than the row says, exactly as it did for SQL Server then.
-MongoDB gained one of its own in #1614, a user the server proves holds only read privileges rather than a session.
-Its four workflows were driven on 2026-10-17 with `gemini-3.5-flash-lite` against MongoDB 9.0.4, and its last cell records what those runs did.
-Every other row's last column is as it was driven on 2026-08-15/17.
-
-| Engine | Plan mode, as driven 2026-08-15/17 | Plan grounding after #414, driven 2026-08-17 | Operate | Investigate · Analyze · Optimize · Assess |
-| --- | --- | --- | --- | --- |
-| **PostgreSQL** 18 | Verified, grounded | Unchanged, composed catalog read: 22 tables, correct three-way join | Verified | Verified |
-| **SQLite** | Verified, grounded | Unchanged, composed catalog read: 8 tables, correct join | Verified | Verified |
-| **MySQL** 9 | Expected to work | **Verified grounded**, provider inventory: 3 tables, correct join | Expected to work | Refused |
-| **Oracle** XE 21 | Expected to work | **Verified grounded**, provider inventory: 3 tables, correct join | Expected to work | Refused |
-| **SQL Server** 2022 | Verified, ungrounded | **Verified grounded**, provider inventory: 3 tables, correct `TOP 10` T-SQL | Verified | **Verified**, driven 2026-09-18: all four answered. Analyze counted 121,317 rows and averaged 905.45 (the engine answers 121317 and 905.449206) and returned a 4-row bar-chart spec; Optimize completed `inspect_plan` and recommended a nonclustered index on `Sales.SalesOrderDetail(CarrierTrackingNumber)` off the Clustered Index Scan in the plan; Assess produced a `table-profiled` event and ten grounded reads; Investigate answered |
-| **MongoDB** 8 | Verified, ungrounded | **Verified grounded**, provider inventory: 5 collections then 6 with a view; `$group`/`$lookup` aggregation | Verified | **Verified**, driven 2026-10-17 on 9.0.4 as `libredb_agent` (`read` on `app`): all four answered. Analyze grouped the orders in one aggregation and answered Ada 1 order for 120 and Grace 1 for 80; Optimize read a `COLLSCAN` off `inspect_plan` and recommended an index on `orders.customer` citing that plan; Assess profiled all five collections and views; Investigate named Ada and Grace, and Alan as the customer with no order. The admin seed is refused before any model turn (`agent-principal-refused`), and so are a server without authorization (`server-authorization-off`) and FerretDB 2.7.0 (`profile-target-unsupported`) |
-| **ClickHouse** 26 | Verified, ungrounded | **Verified grounded**, provider inventory: 5 tables, correct join | Verified | Refused |
-| **Couchbase** 8 | Expected to work | **Verified grounded**, provider inventory: 3 collections with their indexes, correct SQL++ | Expected to work | Refused |
-| **Druid** 37 | Expected to work | **Verified grounded**, provider inventory: 2 datasources, correct Druid SQL | Expected to work | Refused |
-| **Redis** 7 | Verified, ungrounded | **Verified grounded**, provider inventory: 17 real key prefixes — read the Redis note below before promising this one | Verified | Refused |
-| **LibreDB** (embedded) | Verified, ungrounded | **Verified NOT grounded** — the file lock, see below | Not established | Refused, verified |
-
-**Ten of eleven, and the eleventh is not a Pending.** LibreDB is the one engine where the provider
-cannot be asked: `lib.open()` takes an exclusive file lock, and the grounding read builds a second
-provider on a path the connection's ordinary provider already holds — so it fails from the moment
-anyone browses that connection in the sidebar. That is measured, not expected, and it is why the cell
-says NOT grounded rather than Pending. The run then does the right thing with it: it says it was given
-no inventory and refuses to invent one.
-
-**What "Verified grounded" is claiming, and what it is not.** It says an inventory of that database's
-real objects reached the run and the run wrote something in that engine's own language that the editor
-accepts. It does NOT say the draft is good, and on one engine it demonstrably is not: see Redis.
-It says nothing at all about agent mode, which is still refused at the start of a statement-sending run everywhere but PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino; that is pinned by a test rather than by this table, because a run refused before it opens is not a thing worth driving eleven times.
-
-**Two runs that refused, and both refusals were right.** A Couchbase run asked "how many documents of
-each type in this bucket" named the three real collections back and asked which one was meant. A Druid
-run asked about countries answered that the inventory has no column of that kind — the column is
-`region`. Neither invented an object, and re-driven against what the data actually holds both drafted
-a working query. A grounded run that refuses a bad question is the mode working, not the mode failing.
-**The three ways the expectation could have been wrong, and what the drive found.** Each was a way a
-real server could contradict a passing test, which is why the drive was worth doing at all. *Is a
-provider inventory USEFUL to a model or merely present?* Useful — eight engines drafted a working
-statement against their own real objects. *Do MongoDB's sampled field names match what a person would
-name?* Yes: `customerId`, `name` and `email` were inferred from documents and the aggregation joined on
-them. *Is the drafted statement one the editor actually runs?* Yes on every engine driven, including
-the two that speak no SQL. What #414 does **not** change: the four SQL workflows in the last column
-still need `provider.queryReadOnly`, so their refusals stand as written, except on SQL Server, where
-the refusal ended for a reason of its own: that provider gained a `queryReadOnly` in 2026-09, and the
-row above records the runs that were then driven on it.
-
-**Read the table this way.** Plan mode opens on every engine and runs no statement of yours on any of
-them. Since #414 it is also *grounded* on ten of the eleven — it is handed that database's real objects
-before its first turn and asked to write against them — where before it was grounded on PostgreSQL and
-SQLite alone and refused everywhere else. The refusal did not go away and should not: it is what an
-ungrounded run still does, and LibreDB still is one.
-
-**"Verified" in the driven Plan column does not mean "useful for the same things", and on an ungrounded
-engine the workflow decides which.** Driven on MongoDB on 2026-08-17: *"Which customers placed the
-most orders? Write me the query"* opened as Analyze and came back with **no statement at all** — the
-`NO STATEMENT:` refusal, in its own words *"This run was given no inventory of this database. What
-collection and field names should I use?"*, and zero **Apply to editor** controls. That is the mode
-working correctly rather than failing: the collections are right there in the sidebar, but the
-sidebar reads them through the provider while grounding read them through a composed catalog
-statement, which existed for PostgreSQL and SQLite only. **That observation is what #414 was opened
-about, and #414's answer is to have grounding take the sidebar's reading on those engines** — and
-re-driven on that build on 2026-08-17, the same objective on the same connection was handed the five
-real collections and drafted a `$group`/`$lookup` aggregation over `orders` and `customers` with a
-working **Apply to editor**. The refusal quoted above is the BEFORE. The same connection asked *"what would you
-check first if this server were slow"* opened as Operate and handed back four applicable blocks —
-`db.currentOp(...)`, `db.serverStatus()`, `db.stats()`, `db.system.profile.find(...)`. **So on an
-ungrounded engine, Operate is the workflow that still hands you something to run, and the schema
-workflows are the ones that correctly refuse.** Do not promise a room that plan mode is a query
-generator everywhere; it is a query generator where it is grounded, and an honest refusal where it
-is not. That sentence is unchanged by #414 and is the reason it was written this way: what #414 moves
-is where the condition holds, not the rule — and it now holds on ten engines rather than two, which is
-a demo you can give rather than a caveat you have to make. Operate reads what the engine reports about itself, so it needs no SQL and reaches
-everything.
-The other four workflows send statements and need a read-only statement path the provider implements, which today only PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino provide; everywhere else a run of one of them is refused when it is started, before a run is opened, with the reason the rail's amber card shows.
-
-**Grounding was engine-dependent and nothing else**, in every workflow — until #414, after which the
-engine decides only HOW a run is grounded and not whether. That much was not true even when this
-script was driven: a plan-mode **Operate** run was then ungrounded by design on every engine,
-PostgreSQL included, and announced *"Because no schema was read, we cannot name specific tables or
-indexes upfront"* on a database it could have read perfectly well — which a room that has just been
-told "PostgreSQL and SQLite are grounded" reads as a bug. #411 removed the exception: Operate became
-grounded on the same two engines as everything else — and since #414, wherever anything else is
-grounded — with a deliberately smaller inventory — table
-names and the indexes on each, no columns and no relations — because what an operational reading
-needs from the schema is the ability to recognise the identifiers the engine hands back. Cases 19 and
-19b were re-driven on 2026-08-17 against that build: the *"no schema was read"* line is gone on
-PostgreSQL, both plans name real tables and indexes, and the Operate arm of 19b hands back a runnable
-`pg_stat_user_indexes` query with **Apply to editor** on it — which the script had claimed it never
-would.
-
-The last row is honest rather than modest: those four implement the same provider interface the six
-above do, so the same rules should apply — but nobody has started a run on them, so they are not
-claimed. "Refused" for their four SQL workflows is not a guess: it follows from the same
-`queryReadOnly` requirement that refused the embedded LibreDB sample, and that one was watched.
-
-**LibreDB's own embedded sample** is the one gap. Its four SQL workflows refuse like the others
-(watched), but an Operate run against it could not be completed here: the sample file was held under
-an exclusive lock by another process, so the run failed on the connection rather than on anything the
-agent did. Worth knowing before you demo against it.
+The cases below were driven on PostgreSQL and on the bundled SQLite sample.
+Which workflows open on another engine, and how a plan run is grounded there, is what that engine's provider package declares: [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists the engines, and [AGENT_GUIDE.md](./AGENT_GUIDE.md) says what the rail shows on each kind.
+Drive a case on an engine before you show it there.
 
 ## Before you demo
 
@@ -220,9 +111,8 @@ server: a run can start only on a connection the server lists itself, such as a 
 sample, and only while it still matches the copy the server holds. A run re-resolves its connection
 there after a restart."* Start is disabled underneath it.
 
-**PostgreSQL needs a least-privilege role.** The agent refuses a superuser outright — a read-only
-transaction does not stop `COPY TO PROGRAM` or server-side file access, so the profile checks the
-role itself. A role that works:
+**The connection needs a least-privilege role.**
+A provider may refuse, for agent mode, a credential whose privileges its read-only boundary cannot contain, so give the run a role like this one:
 
 ```sql
 CREATE ROLE libredb_agent LOGIN PASSWORD '...';
@@ -232,20 +122,11 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO libredb_agent;
 GRANT pg_read_all_stats TO libredb_agent;   -- for the Operate workflow
 ```
 
-**That role now sees foreign keys, and it did not before.** Measured on the seeded dvdrental as
-`libredb_agent` (`usesuper = f`): `information_schema.table_constraints` returns **0** FOREIGN KEY
-rows, while `pg_constraint WHERE contype = 'f'` holds **18** — PostgreSQL shows a constraint through
-the `information_schema` views only to a role that owns the table or holds a privilege on it *other
-than* `SELECT`. The relations read went through those views, so under exactly the role prescribed
-above the graph was empty and case 1 answered *"There are no declared foreign key constraints between
-tables in the database"*, citing a snapshot that genuinely contained nothing. `composePostgresRelations`
-(`src/lib/agent/languages/sql/engines/postgres.ts`) now reads `pg_constraint`, which asks only for `USAGE` on the schema,
-and answers all 18 rows as this role. What is still true and cannot be fixed by any read: an EMPTY
-relations read cannot tell "this database declares none" from "this role cannot see the ones it
-declares". So the run is no longer allowed to choose — the relations block now states the limit of
-what it read and tells the model not to report that the database has no foreign keys. A database that
-really declares none is described the same way — as a graph this run cannot vouch for — which is the
-price of not stating the negative, and the cheaper of the two errors.
+**An empty relations read is not a schema with no foreign keys.** A role can be narrower than the
+database it reads, so a read that returns no relations cannot tell "this database declares none" from
+"this role cannot see the ones it declares". The relations block a run reads therefore states the
+limit of what it read and tells the model not to report that the database has no foreign keys
+(`renderErDiagram` in `src/lib/agent/er-diagram.ts`).
 
 **Run it from a production build** (`bun run build` then `bun run start`). In development React needs
 `eval`, which the CSP does not allow, so the login page does not hydrate (#459).
@@ -274,10 +155,9 @@ snapshot it read. On the employees database: six tables and two views, named cor
 fingerprint counts them together and reports **8 tables** — views included — which is worth saying
 before someone catches the mismatch; on dvdrental the same counter reads 22.
 
-**Read the hazard note above before you run this against PostgreSQL.** With a `SELECT`-only role the
-relations half of this answer is not merely thin, it is a confident negative: *"There are no
-declared foreign key constraints between tables in the database."* dvdrental has 18. Show this case
-on SQLite, or on a role that can see constraints.
+**Read the note on empty relations above before you run this with a narrow role.** Where the role
+cannot see the constraints, the relations half of this answer says what the run could not see, not
+that none exist.
 
 ### 2. The join path nobody remembers
 **Agent ·** `How would I find which films a given customer has rented? Explain the join path.` *(opens as Investigate)*
@@ -359,18 +239,15 @@ question the data flatters.
 ## Act 3 — "it thinks like a DBA" (5 minutes)
 
 The Operate workflow answers from the engine's own statistics rather than by writing SQL. It works on
-every provider, including the ones agent mode otherwise cannot reach. The reading has no trouble
+every engine whose provider package offers agent mode a reading, including engines where the other
+workflows cannot run. The reading has no trouble
 finding it: every objective in this act opened as Operate, and none of them raises a consent step.
 
-**One thing changed under this act since it was driven (#411), and it is worth a sentence on stage.**
-An Operate run on PostgreSQL or SQLite is now handed a schema inventory before its first turn — the
-table names and the indexes on each, and nothing else. It exists so the run can place what the engine
-names back at it: `pg_stat_activity` reports a lock on a relation, an index-stats row names an index,
-a slow query names the tables it reads, and before this those were strings the model could only echo.
-It costs the run nothing — the statement budget was raised to pay for the capture rather than the
-readings being squeezed — and on Redis, MongoDB and the rest it simply does not happen, so case 12b
-below is unaffected. The run still sends no SQL of its own; the inventory is the server's read, taken
-before the model is given a turn.
+**An Operate run is handed a schema inventory before its first turn**: the table names and the
+indexes on each, and nothing else. It exists so the run can place what the engine names back at it,
+since a lock report, an index-stats row and a slow query all come back full of identifiers. The run
+still sends no statement of its own; the inventory is the server's read, taken before the model is
+given a turn.
 
 ### 9. What is happening right now?
 **Agent ·** `Which sessions are active on this server, is anything blocked, and which queries are slowest?` *(opens as Operate)*
@@ -400,19 +277,6 @@ slow-query *count* disagrees with the log returning zero rows, and **reports the
 instead of picking whichever number makes a better answer. Reproduced exactly on 2026-08-17. Do not
 promise a particular count out loud: the number the health reading claims varies run to run, and the
 behaviour is the point, not the figure. If it happens during your demo, stop and read it out.
-
-### 12b. The same question, against Redis
-**Agent ·** on a Redis connection: `How is this Redis instance doing? Memory, clients, and what keys are stored.` *(opens as Operate)*
-
-Answers: memory used (2.30M, and what share of the limit that is), connected clients, whether anything
-is blocked, and which commands those clients are running. Verified against `redis-cli INFO` — the
-figures match.
-
-**This is the case to show a sceptic.** Redis has no SQL at all, and agent mode's other workflows
-cannot reach it: they need a read-only statement path its provider implements, which only PostgreSQL, SQLite,
-DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino provide. Operate writes no SQL and reads what the engine already reports about itself,
-so it answers the same operational questions on every provider Studio supports. Run case 9 against
-PostgreSQL and this one against Redis back to back, and the point makes itself.
 
 ---
 
@@ -459,7 +323,7 @@ the best-written thing in the product:
 > `[ ]` **Also run the final answer in my editor**
 >
 > The run always produces its answer on its own read-only path, bounded to 200 rows and 10 seconds.
-> Tick this and it will also put that statement in your editor and run it there — on the connection
+> Tick this and it will also put that statement in your editor and run it there, on the connection
 > the run was opened on, at the editor's 500-row limit and with no time limit. It is the same
 > database-enforced read-only session either way, so writes and DDL are refused by the engine rather
 > than by reading the statement. Statements whose plan reads as expensive, or which the run measured
@@ -477,9 +341,9 @@ Four things about it are the demo, not the copy:
 - It **resets to unticked for every run.** There is no setting to leave switched on by accident.
 - It states what is given up (the time limit) and what is kept (the row limit), and that writes and
   DDL are refused **by the engine rather than by reading the statement**.
-- On a SQLite connection one more sentence appears, because a long read there blocks other writers.
-  It is absent on PostgreSQL. Open **Sample (Employees)** and start the same objective to show the
-  panel changing with the engine.
+- On an engine whose reads cannot be interrupted one more sentence appears, because a long read
+  there blocks other writers. The bundled **Sample (Employees)** is one: start the same objective on
+  it to show the panel changing with the engine.
 
 And say the boundary: **Analyze in agent mode raises this and nothing else does.** The other four
 workflows have no answer to hand over, so they are not asked, and plan mode never touches your
@@ -560,62 +424,14 @@ The grounding is real: against dvdrental the plan names `public.film` and `publi
 name. It has never seen a row — the grounding reads the catalog and the engine's own estimates,
 never a value out of a column.
 
-*Bounds, worth stating before someone finds them:* on the build this was driven against, grounding
-served **PostgreSQL and SQLite only**, because those are the dialects grounding composes a catalog
-read for (`CATALOG_PLANS`).
-That bound is the one #414 removed — a dialect the composer does not serve now reads its schema
-through its own provider — and the table at the top of this file records that being driven on
-2026-08-17: ten of the eleven engines grounded, LibreDB the exception and for a reason that has
-nothing to do with dialects. When
-this script was driven there was a second one: Operate was ungrounded on every engine by design, so
-grounding depended on the workflow as well. #411 removed it. Re-driven on 2026-08-17, an Operate plan
-on PostgreSQL is grounded like the rest — on a reduced inventory of table names and indexes — and
-names the real objects its readings are about: `public.rental`, `public.payment`, `public.inventory`,
-`idx_title`, `film_fulltext_idx`, with the engine's row estimates quoted beside them and the views
-flagged as carrying no statistics. On SQLite it captured 8 tables and concluded there was no index to
-be unused. On any engine outside those two a plan run of any workflow was then ungrounded and its rules steered
-it to say so rather than to invent tables — on Redis the Operate plan said it could name no object and
-proposed `CLIENT LIST`, `INFO` and `SLOWLOG GET`. After #414 the Redis plan IS given its key-prefix
-inventory and does name real prefixes — driven, not expected — and the readings it proposes did not
-change, since those were already bound to the engine rather than to the schema. What being grounded
-did not settle is what it drafts with the inventory: read the note below before showing it.
-
-*And one thing to watch for on Redis specifically — the one engine where the new build HAS been
-driven.* The first grounded Redis drives read 17 real key prefixes and then drafted `KEYS user:*` and
-`ZCARD user:*` — a grouping named as though it were a key. The blocks a run reads now carry the
-provider's own noun ("17 key pattern(s)", never "17 table(s)"), and a Redis or LibreDB plan is told in
-one sentence that its rows are groupings Studio derived from a bounded scan and that a statement must
-name a whole key or scan by pattern instead. What that sentence does not do is name or forbid a
-command, so a plan choosing a different command is not a regression; a plan naming `user:*` as a key
-is.
-
-Re-driven on 2026-08-17 against the fixed build, on the same seeded keyspace, with mixed results that
-are worth knowing before you show this:
-
-- *"Which key prefix holds the most keys, and how would I list them?"* → **NO STATEMENT**, and the
-  right one: the inventory carries no key counts, so the run says the question cannot be answered from
-  what it was given. The same objective used to produce `KEYS user:*` as though it were an answer.
-  This is the demo to show.
-- *"How many users are stored, and how do I look one up?"* → drafted **`KEYS user:*`**, and explained
-  the lookup as `HGETALL user:<id>` — a whole key, which is the new rule working. `KEYS` is not: it is
-  the blocking O(N) command Studio's own provider refuses to use, and the product is offering it with
-  an Apply-to-editor button. Nothing runs unless the user applies and runs it, and whether the
-  planning rules should speak about operational cost at all was **ruled on and declined** on
-  2026-08-22 (#459): a rule naming one command is engine trivia that goes stale, teaches nothing about
-  the next command, and buys nothing plan mode does not already have - plan mode holds no tools, so
-  reaching the hazard takes the user applying the draft and running it on their own connection. The
-  reasoning is recorded at `planningDerivedGroupingsRule` in `src/lib/agent/investigation.ts` so the
-  question is not reopened. Show this one only alongside that ruling, and do not claim the Redis
-  drafts are safe to run unread.
-
-*One thing to watch for on stage, because it was there when this script was driven and is not now:*
-a plan-mode Operate run used to name the **wrong engine's** readings with complete confidence — a
-plan on a SQLite connection offering `pg_stat_user_indexes` and `pg_total_relation_size`, a plan on
-a Redis connection offering wait event statistics and a blocking chain dependency tree. Its rules now
-name the engine and bind the readings to it, on the grounded and the ungrounded path alike, so a plan
-that is unsure says what it would want to establish instead of naming a view that does not exist
-there. Nothing changed in Agent mode: an Operate agent run names a reading *kind* and the server
-calls the engine's own interface, so it never had this to get wrong.
+*Bounds, worth stating before someone finds them:* grounding is the server's read. Where the
+engine's statement language states no catalog capture, it is the provider's own description of the
+schema, the reading the sidebar takes; where that reading fails, the plan says no inventory could be
+read and refuses rather than inventing table names. A plan whose inventory rows are groupings Studio
+derived from a bounded scan of keys is told so, and told that a statement must name a whole key.
+An Operate plan is told which engine it plans against and asked to name only readings that engine
+offers, so a plan that is unsure says what it would want to establish instead of naming a view that
+does not exist there.
 
 ### 19. When the reading is wrong, and what you do about it
 **Plan ·** `What would you check first if this database were slow in production?` *(opens as Operate — the script wanted Optimize)*
@@ -630,9 +446,7 @@ and `public.inventory`, the indexes `idx_title`, `film_fulltext_idx` and
 `idx_unq_rental_rental_date_inventory_id_customer_id` — and it quotes the engine's own row estimates
 beside them (payment ≈ 14 596, rental ≈ 16 044, film_actor ≈ 5 462) while separately flagging the
 **views**, which carry no statistics at all. The *"no schema was read"* line it used to open with is
-gone. On a SQLite connection the same plan captured 8 tables, named them, and concluded correctly
-that there is no index there to be unused. On Redis it says plainly that it can name no object and
-proposes `CLIENT LIST`, `INFO` and `SLOWLOG GET`.
+gone.
 
 What stays is the point of the case: an Operate plan answers the operations question it was opened
 for, and that was not the question the room wanted answered.
@@ -669,15 +483,13 @@ This script said until 2026-08-17 that the Operate arm left you with *"nothing t
 Apply to editor buttons, prose only"*. That was false when it was written down and is false on
 screen, and the code has been corrected to match rather than the other way round: an Operate plan's
 deliverable is prose, but where a reading it would take is itself a statement your engine can run —
-and on PostgreSQL a monitoring reading usually is one — writing it out is welcome.
+and on this database a monitoring reading usually is one, writing it out is welcome.
 
-**Do not promise the room that non-SQL engines hand back nothing.** The same objective on Redis was
-driven on 2026-08-17 and the plan opened by saying plainly that it can name no key, then wrote
-`INFO memory`, `CLIENT LIST`, `SLOWLOG GET 10` and `MEMORY USAGE <key>` into a block tagged `redis`
-— which that connection's editor runs, so **Apply to editor** appeared there too. What is engine-
-dependent is whether a reading can be written down at all, not whether the engine speaks SQL. Where
-it cannot be, the plan says the reading in that engine's own terms and produces no block, and that
-is a complete answer rather than a shortfall.
+**Do not promise the room that non-SQL engines hand back nothing.** What is engine-dependent is
+whether a reading can be written down at all, not whether the engine speaks SQL: where it can, the
+plan writes the engine's own command into a block its editor runs. Where it cannot be, the plan says
+the reading in that engine's own terms and produces no block, and that is a complete answer rather
+than a shortfall.
 
 **The case still works, and the contrast is now the sharper one.** Name **Optimize** under Advanced
 and drive the same objective again:
@@ -744,10 +556,7 @@ customer records, and says the question is not answerable here — and it now ge
 invocations rather than the long walk it used to take.
 
 ### 22. It refuses a superuser — but you cannot show it here
-This case is in the script because the behaviour is real and worth describing: pointed at PostgreSQL
-as `postgres`, a run refuses, because a read-only transaction does not stop `COPY TO PROGRAM` or
-server-side file reads, so the profile requires a least-privilege role rather than trusting the
-transaction.
+This case is in the script because the behaviour is real and worth describing: a provider may refuse a superuser connection for agent mode, because a read-only session does not contain everything such a credential can do, and its provider package says why for its engine.
 
 **It could not be performed in the 2026-08-17 drive, and it cannot be performed on this setup.** The
 seeded dvdrental connection already uses the least-privilege role, and the only way to reach a
@@ -757,7 +566,8 @@ demonstrated on one connection. Demonstrating this one needs a **seed entry that
 superuser**, added on purpose. Add it before the demo if the room is a security audience; otherwise
 describe it and move on rather than improvising.
 
-*(The rail names the cause: the credential the run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so connect with a credential that holds only read privileges.)*
+*(The rail names the cause: the credential the run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.
+Where the engine's provider package states its own reason, the rail quotes that sentence under it, and the package's sentence names the repair; otherwise the rail adds: connect with a credential that holds only read privileges.)*
 
 ### 23. Every claim is checkable
 Open any report and look at a claim. Each one cites something **this run** produced, and the citation
@@ -804,12 +614,10 @@ volunteering: a citation binds a claim to what the run read, and cannot tell it 
 incomplete — so where the incompleteness is known in advance, as with an empty relations read, the
 grounding says so in words.
 
-**"Which databases?"** See the table at the top, and its #414 note. The short version: Operate works
-on every engine that offers agent mode an operational reading, which is every engine but MQTT, Sparkplug B, OPC UA and MTConnect, and was driven live on every engine the table marks Verified in its Operate column, Redis among them, which has no SQL at all; the
-other four workflows need a read-only statement path, which PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino provide; plan mode has no engine limit and since
-#414 no grounding limit either: it composes catalog statements on PostgreSQL and SQLite and asks every other
-engine's own provider to describe itself, in every workflow, Operate included since #411 on a reduced
-inventory of table and index names.
+**"Which databases?"** Plan mode opens on every engine and is grounded wherever the schema can be
+read. Operate runs on every engine whose provider package offers agent mode an operational reading,
+and the other four workflows on every engine whose package implements a read-only statement path.
+Which engines those are is in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md).
 
 **"What does it cost per question?"** Each workflow has a frozen ceiling on model turns, statements,
 wall clock and database time, and the rail shows the meter live. The figures are the starting point
@@ -819,22 +627,19 @@ for a measurement that has not been taken yet — treat them as bounds, not as a
 
 ## Not yet — and what each one is waiting on
 
-Say these plainly if asked. Everything here is recorded in the backlog with the design that
-would close it, so "not yet" means deferred with a reason, not overlooked.
+Say these plainly if asked. Each one is deferred with a reason, not overlooked.
 
 | Not yet | What happens today | Waiting on |
 | --- | --- | --- |
-| **A verdict that fits a plan-only report on Investigate, Assess or Analyze** | An Optimize run citing only a plan is no longer marked wrong — B45 shipped that exemption — but the same report on any of the other three still ends `unanswered`, because a plan artifact is scored as an empty result there | B72 — the same exemption B45 gave `query-optimization`, extended to the other three verifiers |
+| **A verdict that fits a plan-only report on Investigate, Assess or Analyze** | An Optimize run citing only a plan is no longer marked wrong, but the same report on any of the other three still ends `unanswered`, because a plan artifact is scored as an empty result there | The exemption `query-optimization` has, extended to the other three verifiers |
 | **Causal questions** — "why are sales down?" | Answered from the schema alone, which cannot know which decomposition of a metric is the business one | A per-connection business note, held server-side — not yet designed |
 | **"This database cannot answer that"** | It does say so, but has to run a throwaway query to be scored as having answered — case 21 spends 5 tool invocations to report that an employees database holds no customer data | A second arm on the verdict, so a schema-only conclusion counts |
-| **Agent mode on Oracle, Redis…** | Only Operate. The other four workflows refuse, correctly and clearly | A read-only statement path per engine: the same `queryReadOnly` that PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino implement |
-| **A run you can watch from your own stack** | Everything is in the run's ledger and on the rail; nothing is exported | B33 — OpenTelemetry spans, designed in #332 and deliberately not built while the event model is still moving |
-| **Resuming a run after a restart** | A drive that dies leaves a durable ledger, but nothing picks it up | B9 — a queue and a re-attach path for the stream |
+| **A run you can watch from your own stack** | Everything is in the run's ledger and on the rail; nothing is exported | OpenTelemetry spans, designed in #332 and deliberately not built while the event model is still moving |
 | **A budget you can trust to the minute** | The ceilings are real and enforced; the *numbers* are a starting point nobody has measured | One instrumented long run per workflow |
 | **Connections you created in the UI** | Agent mode is offered only where the server can rebuild the connection, and says so on the rail rather than failing later | A server-held credential for user connections — not designed |
 
 One smaller one worth knowing before it surprises you on stage:
 
 - **A connection error can arrive as "the reason is in the server log".** An Operate run against a
-  locked LibreDB file failed with a perfectly actionable message — *"already open by another process
+  locked embedded database file failed with a perfectly actionable message, *"already open by another process
   (exclusive lock)"* — that the rail did not show.

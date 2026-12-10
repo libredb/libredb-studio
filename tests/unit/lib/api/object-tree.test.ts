@@ -1,8 +1,8 @@
 /**
- * The object tree's caller facade (src/lib/api/object-tree.ts; docs/providers/CONTRACT.md, clause C-65): each tree read
- * of the object routes and the VS Code backend is one host core tree call on the session of the target its caller hands
- * it, a provider package's session (`entryTreeTarget` in src/lib/api/session-target.ts), under a deadline of its own, the statement timeout plus ten seconds from that read's start, and the
- * caller's signal, and answers the session's own answer by reference.
+ * The object tree's caller facade (src/lib/api/object-tree.ts): each tree read of the object routes and the VS Code
+ * backend is one host core tree call on the session of the target its caller hands it, a provider package's session
+ * (`entryTreeTarget` in src/lib/api/session-target.ts), under a deadline of its own, the statement timeout plus ten
+ * seconds from that read's start, and the caller's signal, and answers the session's own answer by reference.
  *
  * The real host core is installed for the file; a case that needs a record the real core would answer only at a real
  * deadline installs a core of its own around the real one and restores it. Every double signals when the read reaches
@@ -414,7 +414,7 @@ describe("objectTree", () => {
         treeCall: async (): Promise<RefusedRecord> => ({
           kind: "refused",
           called: false,
-          // A rule none of the accessor's rows for a refusing package session reads (clause C-111).
+          // A rule none of the accessor's rows for a refusing package session reads.
           refusals: [{ rule: "request-field-empty", pointer: "/objects/tree", name: "objects.tree" }],
         }),
       }),

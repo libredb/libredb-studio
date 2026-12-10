@@ -2539,8 +2539,8 @@ describe("SchemaDiff", () => {
       await waitFor(() => expect(getByTestId("schema-diff-migration-copy").textContent).toContain("Copied"));
     });
 
-    // A provider package's engine is written from its served entry as a bundled engine is
-    // (docs/providers/CONTRACT.md, S-19): the generator receives the catalog's served engine and its text is shown.
+    // A provider package's engine is written from its served entry as a bundled engine is:
+    // the generator receives the catalog's served engine and its text is shown.
     test("a package engine's migration is generated from its served entry", () => {
       const packageId = "acmediff";
       const connection = { ...mockPostgresConnection, id: "pkg-1", type: packageId } as unknown as DatabaseConnection;

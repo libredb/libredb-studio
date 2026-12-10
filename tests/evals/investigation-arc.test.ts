@@ -125,8 +125,7 @@ describe("an investigation that answers, on both reference engines", () => {
   WHAT A PLAN RUN SENDS CHANGED ON 2026-08-15, deliberately.
 
   These tests asserted `drive.statements).toEqual([])` — a plan run reaches no
-  database at all. The plan-mode grounding design
-  (`docs/superpowers/specs/2026-08-15-plan-mode-sql-generator-design.md`, item 1)
+  database at all. Item 1 of the plan-mode grounding design of 2026-08-15
   moved that on the owner's decision, because it made the safe mode's usefulness
   conditional on having already used the unsafe one: a plan run knew this database
   only when an agent run had read it in this same process.

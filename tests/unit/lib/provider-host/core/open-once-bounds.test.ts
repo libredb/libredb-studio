@@ -1,11 +1,11 @@
 /**
  * A caller's own wait on an open that never settles, with a real timer, in a bounded Node child
- * (src/lib/provider-host/core/open-once.ts; docs/providers/CONTRACT.md, clause C-44): the caller's signal ends its wait
- * with the signal's reason, so the child answers within its spawn timeout. Without the per-caller wait the child waits
- * until the spawn timeout kills it, and the case fails within seconds; the child holds a referenced interval, so Node
- * cannot exit early on the unsettled wait (tests/helpers/bounded-node-child.ts).
+ * (src/lib/provider-host/core/open-once.ts): the caller's signal ends its wait with the signal's reason, so the child
+ * answers within its spawn timeout. Without the per-caller wait the child waits until the spawn timeout kills it, and
+ * the case fails within seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled wait
+ * (tests/helpers/bounded-node-child.ts).
  *
- * An open's own deadline (clause C-55) is held the same way: a table whose deadline aborts after 50 ms ends an open that
+ * An open's own deadline is held the same way: a table whose deadline aborts after 50 ms ends an open that
  * never settles for a caller with no wait of its own, who otherwise waits until the spawn timeout kills the child.
  *
  * `open-once.test.ts` holds the same rules with caller-driven aborts in the test process.

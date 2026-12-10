@@ -89,8 +89,7 @@ export async function POST(request: Request) {
            * one path in the product that opened a caller's connection without passing that gate. A
            * refused item is reported as that item's error, beside the health of the rest. The resolve
            * answers the record of the connection's engine too, so any engine the server serves is
-           * health-checked, a provider package's through its package (docs/providers/CONTRACT.md,
-           * clause C-107).
+           * health-checked, a provider package's through its package.
            */
           const { connection: resolved, engine } = await resolveServedConnection(
             buildConnectionPayload(conn),
@@ -115,11 +114,11 @@ export async function POST(request: Request) {
               latencyMs: 0,
             };
           }
-          // Health and the overview are read on the record's metadata session (docs/providers/CONTRACT.md, clause
-          // C-66), so a row never waits for a connection the
-          // editor's statements hold; each read goes through the monitoring facade and the host core (clause C-75)
+          // Health and the overview are read on the record's metadata session,
+          // so a row never waits for a connection the
+          // editor's statements hold; each read goes through the monitoring facade and the host core
           // under its own deadline, the statement timeout plus 10 s, and the request's signal. A package's failure, of
-          // its open or of a read, is answered and logged once through the item's `PackageAnswers` (clause C-112).
+          // its open or of a read, is answered and logged once through the item's `PackageAnswers`.
           const target = await metadataMonitoringTarget(guard.session, resolved, engine, undefined).catch(
             (error: unknown) => {
               throw answers.answer("open", error);

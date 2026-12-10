@@ -1,9 +1,8 @@
 /**
- * The host core's endScope call (src/lib/provider-host/core/console.ts; docs/providers/CONTRACT.md, clauses C-48 and
- * C-60): an endScope call is checked before it is made and refused as a record, runs on a context and request frozen
- * in place, is waited for until the call's signal, and answers the outcome its session answered, by reference, as a
- * cancel's answer is read. The caller that minted the scope makes this call after the run; core's execute never ends a
- * scope.
+ * The host core's endScope call (src/lib/provider-host/core/console.ts): an endScope call is checked before it is made
+ * and refused as a record, runs on a context and request frozen in place, is waited for until the call's signal, and
+ * answers the outcome its session answered, by reference, as a cancel's answer is read. The caller that minted the
+ * scope makes this call after the run; core's execute never ends a scope.
  *
  * Every session here is a fake whose functions the test drives through promises it settles itself; no assertion
  * follows a timer. `console-bounds.test.ts` holds an endScope call that never settles, with a real deadline, in a

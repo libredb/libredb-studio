@@ -17,11 +17,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createVerify, generateKeyPairSync, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TextRequest, TextResponse, TextTransport, TextTransportOptions } from "@libredb/provider-sdk/net";
+import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import {
+  createTextTransport,
+  type TextRequest,
+  type TextResponse,
+  type TextTransport,
+  type TextTransportOptions,
+} from "@libredb/provider-sdk/net";
 import { BIGQUERY_CREDENTIAL_SENTENCES } from "../../src/credential-policy";
 import { AuthenticationError, DatabaseConfigError, QueryError, TimeoutError } from "../../src/errors";
+import { GOOGLE_EXTERNAL_ACCOUNT_SENTENCES, GOOGLE_STS_URL } from "../../src/external-account";
 import { bigqueryProviderImpl } from "../../src/provider";
 import { type BigQueryLane, createBigQueryTransport } from "../../src/transport";
 import { BigQueryTransportFailure } from "../../src/transport-failures";
@@ -91,6 +101,12 @@ class FakeGoogle {
   built: { options: TextTransportOptions; lane: BigQueryLane }[] = [];
   /** The protected header of each service-account assertion. */
   assertionHeaders: Wire[] = [];
+  /** What the subject URL of an external account answers, as text. */
+  subjectText = "";
+  /** Every request the subject URL was sent, with the headers it carried. */
+  subjectRequests: { url: string; headers: Readonly<Record<string, string>> }[] = [];
+  /** Every form posted to Google's STS. */
+  exchanges: Record<string, string>[] = [];
   /** A test's own answer for a jobs.query / GET getQueryResults; return undefined to fall through. */
   onQuery: (sql: string, body: Wire) => Reply | undefined = () => undefined;
   onPoll: (jobId: string, params: URLSearchParams) => Reply | undefined = () => undefined;
@@ -103,6 +119,10 @@ class FakeGoogle {
     return {
       request: async (request: TextRequest): Promise<TextResponse> => {
         const url = new URL(request.url);
+        if (url.host === "tokens.example") {
+          this.subjectRequests.push({ url: request.url, headers });
+          return { status: 200, contentType: "text/plain", retryAfter: null, text: this.subjectText };
+        }
         const reply = this.route(request, url, authorization, userProject);
         return {
           status: reply.status,
@@ -124,6 +144,7 @@ class FakeGoogle {
     userProject: string | undefined,
   ): Reply {
     if (url.host === "oauth2.googleapis.com") return this.token(request);
+    if (url.host === "sts.googleapis.com") return this.exchange(request);
     const path = url.pathname.replace("/bigquery/v2/projects/demo-project", "");
     const body = request.body ? (JSON.parse(request.body) as Wire) : null;
     this.requests.push({ method: request.method, path, params: url.searchParams, body, authorization, userProject });
@@ -148,6 +169,13 @@ class FakeGoogle {
       return capturedGet("tables-get", path) ?? missing;
     }
     return apiError(404, `no route for ${request.method} ${path}`, "notFound");
+  }
+
+  private exchange(request: TextRequest): Reply {
+    expect(request.url).toBe(GOOGLE_STS_URL);
+    this.exchanges.push({ ...request.form! });
+    this.tokensIssued += 1;
+    return ok({ access_token: `ya29.federated-token-${this.tokensIssued}`, expires_in: 3600 });
   }
 
   private token(request: TextRequest): Reply {
@@ -382,6 +410,172 @@ describe("the server's own identity on a seed-file row read in literal mode", ()
     const provider = await open({ password: "" }, { policy: { managed: true }, env });
     expect(provider.isConnected()).toBe(true);
     expect(google.tokensIssued).toBe(1);
+  });
+});
+
+describe("an external-account credential (workload identity federation)", () => {
+  const AUDIENCE = "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/acme/providers/people";
+  const jwt = `eyJhbGciOiJSUzI1NiJ9.${randomUUID()}.signature`;
+  const POOL_HEADER = randomUUID();
+  const federation = (url = "https://tokens.example/subject/alice") =>
+    JSON.stringify({
+      type: "external_account",
+      audience: AUDIENCE,
+      subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+      token_url: GOOGLE_STS_URL,
+      credential_source: { url, headers: { "X-Pool": POOL_HEADER } },
+    });
+  /** A governed connection's open: managed, not a literal seed-file row, and no server-identity opt-in. */
+  const GOVERNED = { policy: { managed: true, literalSeedFile: false }, env: {} } as const;
+
+  test("a governed-shape connection reads its subject token, exchanges it at STS and queries with the result", async () => {
+    google.subjectText = `${jwt}\n`;
+    const provider = await open({ password: federation() }, GOVERNED);
+    expect(provider.isConnected()).toBe(true);
+    expect(google.subjectRequests).toEqual([
+      { url: "https://tokens.example/subject/alice", headers: { "x-pool": POOL_HEADER } },
+    ]);
+    expect(google.exchanges).toEqual([
+      {
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        audience: AUDIENCE,
+        scope: "https://www.googleapis.com/auth/bigquery",
+        requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+        subject_token: jwt,
+      },
+    ]);
+    expect(queriesWith(/^SELECT 1$/)[0].authorization).toBe("Bearer ya29.federated-token-1");
+    expect(google.built.map(({ lane }) => lane)).toEqual(["subject", "sts", "api"]);
+    for (const { options } of google.built) expect(typeof options.lookup).toBe("function");
+  });
+
+  test("a token service's own bearer and a query written by hand reach the subject request as written", async () => {
+    google.subjectText = jwt;
+    const bearer = `Bearer ${randomUUID()}`;
+    const password = JSON.stringify({
+      ...(JSON.parse(federation("https://tokens.example/id?audience=api%3A%2F%2Fstudio&a=b+c&flag")) as Wire),
+      credential_source: {
+        url: "https://tokens.example/id?audience=api%3A%2F%2Fstudio&a=b+c&flag",
+        headers: { Authorization: bearer },
+      },
+    });
+    await open({ password }, GOVERNED);
+    expect(google.subjectRequests).toEqual([
+      { url: "https://tokens.example/id?audience=api%3A%2F%2Fstudio&a=b+c&flag", headers: { authorization: bearer } },
+    ]);
+    expect(google.exchanges).toHaveLength(1);
+  });
+
+  test("a connection a browser sent, and a seed-file row read in literal mode, send nothing, opt-in or not", async () => {
+    const openings: readonly Omit<Opening, "connection">[] = [
+      { policy: { managed: false, literalSeedFile: false }, env: {} },
+      { policy: { managed: true, literalSeedFile: true }, env: {} },
+      { policy: { managed: false, literalSeedFile: false }, env: { BIGQUERY_SERVER_CREDENTIALS: "true" } },
+      { policy: { managed: true, literalSeedFile: true }, env: { BIGQUERY_SERVER_CREDENTIALS: "true" } },
+    ];
+    for (const opening of openings) {
+      // oxlint-disable-next-line no-await-in-loop -- one opening at a time, so a failure names it.
+      const failure = await view({ password: federation() }, opening)
+        .connect()
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(DatabaseConfigError);
+      expect((failure as Error).message).toBe(GOOGLE_EXTERNAL_ACCOUNT_SENTENCES.serverWrittenOnly);
+    }
+    expect(google.built).toHaveLength(0);
+    expect(google.subjectRequests).toHaveLength(0);
+    expect(google.tokensIssued).toBe(0);
+  });
+
+  test("under BIGQUERY_EMULATOR_HOST no subject token is read and nothing is exchanged", async () => {
+    await view({ password: federation() }, { ...GOVERNED, env: { BIGQUERY_EMULATOR_HOST: "127.0.0.1:9050" } })
+      .connect()
+      .catch(() => undefined);
+    expect(google.built.map(({ lane }) => lane).filter((lane) => lane !== "api")).toEqual([]);
+    expect(google.subjectRequests).toHaveLength(0);
+    expect(google.exchanges).toHaveLength(0);
+  });
+
+  test("a link-local subject host is refused by the call's egress service as the very object, and STS is never asked", async () => {
+    const refusal = new Error("refused: a link-local address");
+    const asked: string[] = [];
+    const egress: SocketEgress = {
+      lookup(host) {
+        asked.push(host);
+        if (host === "169.254.169.254") throw refusal;
+        return ((_hostname: string, _options: unknown, callback: (error: Error | null) => void) =>
+          callback(new Error("no socket in this test"))) as ReturnType<SocketEgress["lookup"]>;
+      },
+    };
+    const realSubject = served(
+      bigqueryProviderImpl((project, creds, socketEgress, metadataEgress, env) =>
+        createBigQueryTransport(project, creds, socketEgress, metadataEgress, env, (options, lane) =>
+          lane === "subject" ? createTextTransport(options) : google.create(options, lane),
+        ),
+      ),
+    );
+    const provider = legacyView(realSubject, {
+      connection: connection({ password: federation("https://169.254.169.254/token") }),
+      ...GOVERNED,
+      socketEgress: egress,
+    });
+    opened.push(provider);
+    const failure = await provider.connect().catch((error: unknown) => error);
+    expect(failure).toBe(refusal);
+    // No socket was opened: the service refused the host itself, before any lane could dial it, every time it was asked.
+    expect(asked.length).toBeGreaterThan(0);
+    expect(new Set(asked)).toEqual(new Set(["169.254.169.254"]));
+    expect(google.exchanges).toHaveLength(0);
+  });
+
+  describe("a redirect from the subject URL", () => {
+    let target: Server;
+    let subject: Server;
+    let targetHits = 0;
+    const listen = (server: Server) =>
+      new Promise<number>((resolve) =>
+        server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)),
+      );
+
+    afterEach(async () => {
+      await Promise.all(
+        [subject, target].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+      );
+    });
+
+    test("is refused naming only the target's origin, its target is never contacted, and STS is never asked", async () => {
+      targetHits = 0;
+      target = createServer((_request, response) => {
+        targetHits += 1;
+        response.end(jwt);
+      });
+      const targetPort = await listen(target);
+      subject = createServer((_request, response) => {
+        response.writeHead(302, { location: `http://127.0.0.1:${targetPort}/stolen?token=secret-path` });
+        response.end();
+      });
+      const subjectPort = await listen(subject);
+      const realSubject = served(
+        bigqueryProviderImpl((project, creds, socketEgress, metadataEgress, env) =>
+          createBigQueryTransport(project, creds, socketEgress, metadataEgress, env, (options, lane) =>
+            lane === "subject" ? createTextTransport(options) : google.create(options, lane),
+          ),
+        ),
+      );
+      const provider = legacyView(realSubject, {
+        connection: connection({ password: federation(`http://127.0.0.1:${subjectPort}/subject`) }),
+        ...GOVERNED,
+      });
+      opened.push(provider);
+      const failure = await provider.connect().catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      const message = (failure as Error).message;
+      expect(message).toContain("302");
+      expect(message).toContain(`http://127.0.0.1:${targetPort}`);
+      expect(message).not.toContain("secret-path");
+      expect(targetHits).toBe(0);
+      expect(google.exchanges).toHaveLength(0);
+    });
   });
 });
 

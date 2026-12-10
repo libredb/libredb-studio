@@ -92,7 +92,7 @@ describe("a connection that sends no credential", () => {
     const error = answerFailure(GET_POD, json(401, "Unauthorized"), true);
     expect(error).toBeInstanceOf(AuthenticationError);
     expect(error.message).toBe(
-      "The API server rejected an anonymous request (401 Unauthorized): this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field, as docs/providers/kubernetes.md shows.",
+      "The API server rejected an anonymous request (401 Unauthorized): this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field.",
     );
     expect(error.message).toBe(ANONYMOUS_UNAUTHORIZED_SENTENCE);
   });
@@ -101,7 +101,7 @@ describe("a connection that sends no credential", () => {
     const error = answerFailure(discovery, json(403, "Forbidden"), true) as KubernetesRequestError;
     expect(error).toBeInstanceOf(KubernetesRequestError);
     expect(error.message).toBe(
-      "The API server saw an anonymous request, which may not read the API's discovery at /api (403 Forbidden): this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field, as docs/providers/kubernetes.md shows.",
+      "The API server saw an anonymous request, which may not read the API's discovery at /api (403 Forbidden): this connection sends no token and no client certificate. Create a ServiceAccount token and paste it in the connection's Token field.",
     );
     expect(error.message).toBe(anonymousForbiddenSentence(discovery));
     expect(error.message).toBe(forbiddenSentence(discovery, true));

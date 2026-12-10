@@ -1,21 +1,20 @@
 /**
- * The host refuses, before the call, a request field the session does not honour (docs/providers/CONTRACT.md, clause
- * C-9).
+ * The host refuses, before the call, a request field the session does not honour.
  *
  * Each case holds a request to the session's calls, the manifest's `calls` or the narrowed ones a refinement leaves,
  * and asserts the exact refusal list: a pointer into the request, the field's name, and never a value of the request.
  * A statement sent inside a transaction goes only to a session that offers `console.transaction`, and never with a
  * scope. A read-only execute goes only to a session opened under the read-only policy to be sent statements, and such
- * a session takes no other execute (clause C-78). A console facet call goes only to a session that offers the facet,
+ * a session takes no other execute. A console facet call goes only to a session that offers the facet,
  * and an object facet call only to one that offers the object facet, a maintenance facet call only to one that offers
- * the maintenance facet, and a monitoring facet call only to one that offers the monitoring facet (clause C-17).
+ * the maintenance facet, and a monitoring facet call only to one that offers the monitoring facet.
  * A maintenance run or preview request is held to the session's maintenance: an operation it lists, a placement its
  * spec offers, a preview its spec declares on a row, and no empty text where the request names something. A monitoring
- * panel request is held to the panels the session's engine offers (clause C-71). A tree request is held to the
- * session's object model: a container path its levels and path shapes admit, and a kind it states (clause M-89). A
+ * panel request is held to the panels the session's engine offers. A tree request is held to the
+ * session's object model: a container path its levels and path shapes admit, and a kind it states. A
  * source request is held to it too: a kind it states with source, and a path of at least one segment no deeper than
- * its levels admit for the kind (clauses C-17 and C-115). A key scan request is held to the engine's declared key scan
- * shape: a cursor in its spelling, a count from 1 to its maxCount and no empty pattern (clauses C-17 and C-117).
+ * its levels admit for the kind. A key scan request is held to the engine's declared key scan
+ * shape: a cursor in its spelling, a count from 1 to its maxCount and no empty pattern.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

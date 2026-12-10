@@ -2,7 +2,7 @@
  * The live captures of MCP's `run_s3_read` under a seed's agent read key, `mcp.json` beside each of the package's
  * tests/fixtures/s3/agent-scope/<set>/run.sh, written through Studio's real /api/mcp route by a live script Studio's
  * tests/live held until S3 moved into its package; they stay frozen here, and stage 4 of S3's move reads MCP's
- * run_s3_read over a running Studio again. This holds what docs/providers/s3.md section 15.7 says of them: the connection's own key lists every bucket,
+ * run_s3_read over a running Studio again. This holds what they show: the connection's own key lists every bucket,
  * the agent key without s3:ListAllMyBuckets is answered its granted buckets alone, so MCP signed with it, the agent key
  * holding it is answered only the listed buckets whose HeadBucket the server answers it 200, the rest counted in a note
  * that names none, every named read of a bucket it is granted nothing on answers as one that does not exist, and no

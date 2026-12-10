@@ -7,14 +7,18 @@ name: Release Artifacts
 # The linux-packages job additionally turns the linux tarballs into .deb and
 # .rpm packages (nfpm + bundled Node runtime, issue #112) and attaches them.
 # The publish job also renders the Homebrew formula from SHA256SUMS and pushes
-# it to libredb/homebrew-tap when TAP_GITHUB_TOKEN is configured (issue #111).
+# it to libredb/homebrew-tap when TAP_GITHUB_TOKEN is configured (issue #111),
+# for a release only: a release candidate is not pushed to the tap.
 # The snap job builds the server snap from the linux tarballs and publishes it
-# to the Snap Store when SNAPCRAFT_STORE_CREDENTIALS is configured (issue #113).
+# to the Snap Store when SNAPCRAFT_STORE_CREDENTIALS is configured (issue #113),
+# to the channels scripts/release-track.mjs names: a release to stable and
+# candidate, a release candidate to candidate only.
 # The windows-package job builds the win32-x64 standalone zip (bundled Node
 # runtime + Go launcher exe, issue #114); after the release is published the
 # chocolatey job pushes the package to the Chocolatey community repository
 # when CHOCO_API_KEY is configured, and the winget job submits an update PR
-# to microsoft/winget-pkgs when WINGETCREATE_GITHUB_TOKEN is configured.
+# to microsoft/winget-pkgs when WINGETCREATE_GITHUB_TOKEN is configured; both
+# run for a release only.
 # The aur job renders packaging/aur/PKGBUILD for the tag and pushes it to the
 # AUR (issue #971) when AUR_SSH_PRIVATE_KEY is configured and the aur channel
 # is live in distribution/channels.yaml.
@@ -42,6 +46,12 @@ name: Release Artifacts
 # triggers; npm-publish and docker-build-push are chained explicitly by the
 # dispatch-downstream job instead. A hand-written draft release for the tag
 # is reused if one exists; otherwise a draft is created with generated notes.
+#
+# RELEASE CANDIDATES: the guard asks scripts/release-track.mjs whether the tag
+# is a release (x.y.z) or a release candidate (x.y.z-rc.N) and refuses any
+# other shape. A candidate is published as a GitHub prerelease that is never
+# Latest, whatever the hand-written draft says, and the image workflow is
+# dispatched without the latest tags.
 
 on:
   push:
@@ -76,6 +86,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      # scripts/release-track.mjs decides whether the version is a release or
+      # a release candidate, and what each channel does with it.
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      snap_channels: ${{ steps.version.outputs.snap_channels }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -95,10 +109,10 @@ jobs:
           else
             VERSION="$PUSHED_TAG"
           fi
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
-            echo "Version '$VERSION' is not a valid semver (no v prefix) - refusing to build release artifacts" >&2
-            exit 1
-          fi
+          # The chain publishes a release (x.y.z) or a release candidate
+          # (x.y.z-rc.N) and nothing else: the module refuses any other shape
+          # with its reason, and the step stops here before writing an output.
+          TRACK=$(node scripts/release-track.mjs "$VERSION")
           # Tarball names always derive from package.json (see the build
           # script), so a dispatched version must match it too.
           if [ "$VERSION" != "$PKG_VERSION" ]; then
@@ -117,7 +131,9 @@ jobs:
             fi
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$TRACK" >> "$GITHUB_OUTPUT"
           echo "Version: ${VERSION}"
+          echo "$TRACK"
 
   channels:
     # Reads update.ci_enabled out of distribution/channels.yaml so the optional
@@ -176,6 +192,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
           set -euo pipefail
           if IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
@@ -183,10 +200,19 @@ jobs:
               echo "::error::Release '$TAG' is already published; immutable releases cannot receive assets. Delete it (if policy allows) or bump the version. See #154."
               exit 1
             fi
+            # A reused draft keeps its checkboxes: the publish step below sets
+            # the prerelease and Latest fields for both tracks.
             echo "Reusing existing draft release for '$TAG'."
           else
-            gh release create "$TAG" --draft --title "$TAG" --generate-notes
-            echo "Created draft release for '$TAG'."
+            case "$PRERELEASE" in
+              true) gh release create "$TAG" --draft --prerelease --title "$TAG" --generate-notes ;;
+              false) gh release create "$TAG" --draft --title "$TAG" --generate-notes ;;
+              *)
+                echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to create the draft release."
+                exit 1
+                ;;
+            esac
+            echo "Created draft release for '$TAG' (prerelease: $PRERELEASE)."
           fi
 
   build:
@@ -216,7 +242,7 @@ jobs:
       - name: Setup Node.js
         # Node runs the standalone server (and the smoke test); pin the major
         # to match the Dockerfile runner image and package.json engines.
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -269,7 +295,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -443,7 +469,9 @@ jobs:
       # The Homebrew tap update is optional: it only runs when TAP_GITHUB_TOKEN
       # (a token with write access to libredb/homebrew-tap) is configured, so
       # forks without the secret still publish artifacts cleanly - mirroring
-      # the DOCKER_HUB_TOKEN gate in docker-build-push.yml.
+      # the DOCKER_HUB_TOKEN gate in docker-build-push.yml. A release
+      # candidate is never pushed: the tap has no channel a person opts into,
+      # so every `brew upgrade` would move to it.
       - name: Check Homebrew tap availability
         id: tap
         env:
@@ -452,7 +480,21 @@ jobs:
           # inventory flag says it *should*. Secrets cannot be read in a
           # job-level if, which is why this stays a step gate.
           CI_ENABLED: ${{ needs.channels.outputs.homebrew }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
+          VERSION: ${{ needs.guard.outputs.version }}
         run: |
+          case "$PRERELEASE" in
+            true)
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::${VERSION} is a release candidate - the Homebrew tap gets releases only, so it is not pushed"
+              exit 0
+              ;;
+            false) ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to decide the Homebrew tap update."
+              exit 1
+              ;;
+          esac
           if [ "$CI_ENABLED" != "true" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::notice::homebrew update.ci_enabled is '${CI_ENABLED:-<unresolved>}' in distribution/channels.yaml - skipping the Homebrew tap update"
@@ -914,7 +956,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -985,8 +1027,9 @@ jobs:
     # Builds the server snap (issue #113): unpack the linux standalone
     # tarball into snap-payload/ (the directory snap/snapcraft.yaml stages;
     # the recipe also bundles the pinned Node runtime via fetch-node.sh),
-    # build with snapcraft, publish to the Snap Store stable channel, and
-    # attach the .snap to the GitHub release. The whole job is gated on
+    # build with snapcraft, publish to the Snap Store channels the guard's
+    # release track names (stable and candidate for a release, candidate only
+    # for a release candidate), and attach the .snap to the GitHub release. The whole job is gated on
     # SNAPCRAFT_STORE_CREDENTIALS with the same pattern as Docker Hub in
     # docker-build-push.yml: without the secret every step is skipped and
     # the job succeeds cleanly (secrets are unavailable in job-level if).
@@ -1071,7 +1114,7 @@ jobs:
 
       # Browser E2E of the embedded samples from the locally installed snap
       # (scripts/channel-embedded-sample-e2e.sh) - runs strictly BEFORE the
-      # store publish so a broken snap never reaches the stable channel.
+      # store publish so a broken snap never reaches a store channel.
       # amd64 only for now: the arm64 leg keeps its existing behaviour and
       # can adopt the gate once the amd64 one has proven stable.
       - name: Setup Bun (channel E2E)
@@ -1098,14 +1141,19 @@ jobs:
           SNAP_FILE: ${{ steps.snapcraft.outputs.snap }}
         run: bash scripts/channel-embedded-sample-e2e.sh snap "$SNAP_FILE"
 
-      - name: Publish to the Snap Store (stable)
+      # The channels come from scripts/release-track.mjs through the guard:
+      # a release goes to stable and candidate, so a person who installed a
+      # candidate with --candidate moves on to the release, and a release
+      # candidate goes to candidate only. The action takes a comma separated
+      # list of channels.
+      - name: Publish to the Snap Store
         if: steps.snapstore.outputs.enabled == 'true'
         uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
           snap: ${{ steps.snapcraft.outputs.snap }}
-          release: stable
+          release: ${{ needs.guard.outputs.snap_channels }}
 
       # Same gate as the upload below: with no store credentials nothing is
       # built or attached, so there is nothing to attest.
@@ -1197,10 +1245,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false --latest
-          echo "Release '$TAG' published with the verified asset set."
+          # The draft may be hand-written with either checkbox, so this edit
+          # sets both fields for both tracks: a release candidate is a
+          # prerelease and never Latest, so releases/latest stays on the last
+          # release; a release is not a prerelease and becomes Latest.
+          case "$PRERELEASE" in
+            true) gh release edit "$TAG" --draft=false --prerelease --latest=false ;;
+            false) gh release edit "$TAG" --draft=false --prerelease=false --latest ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to publish the release."
+              exit 1
+              ;;
+          esac
+          echo "Release '$TAG' published with the verified asset set (prerelease: $PRERELEASE)."
 
       # Building a snapshot consumes DO resources and still needs a tested image
       # and a Vendor Portal submission. Keep it manual, with a handoff on every
@@ -1251,8 +1311,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
         run: |
           set -euo pipefail
+          # A release candidate never moves the latest image tags; a release
+          # does. npm and the operator are dispatched for both tracks.
+          case "$PRERELEASE" in
+            true) PUBLISH_LATEST=false ;;
+            false) PUBLISH_LATEST=true ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to dispatch the downstream channels."
+              exit 1
+              ;;
+          esac
           # --ref pins both runs to the tagged commit: a default-branch
           # dispatch would build whatever main has moved to in the meantime.
           # npm-publish gets NO version input: its "Set version" step runs
@@ -1262,7 +1333,7 @@ jobs:
           # version at the tag, which is the released version by definition.
           gh workflow run npm-publish.yml --ref "refs/tags/$TAG"
           gh workflow run docker-build-push.yml --ref "refs/tags/$TAG" \
-            -f "version=$TAG" -f "publish_latest=true"
+            -f "version=$TAG" -f "publish_latest=$PUBLISH_LATEST"
           # The operator image wraps the chart at the tagged commit; its
           # release trigger never fires for GITHUB_TOKEN-published releases,
           # so it joins the same explicit chain.
@@ -1280,8 +1351,11 @@ jobs:
     # pattern as the snap job, and on update.ci_enabled - push.chocolatey.org
     # answers 403 for every version while the first submission sits in human
     # moderation, which failed the 0.9.60 and 0.9.61 runs after both releases
-    # had published fine. See docs/DISTRIBUTION.md ("Windows").
+    # had published fine. See docs/DISTRIBUTION.md ("Windows (winget / Chocolatey / Scoop / portable zip)").
+    # A release only: every version waits in that moderation queue, so a
+    # release candidate there could hold up the release after it.
     needs: [guard, publish-release, channels]
+    if: needs.guard.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1411,8 +1485,10 @@ jobs:
     # Skips cleanly when the package has no listing yet (the FIRST
     # submission is manual, see docs/DISTRIBUTION.md) or when this version
     # is already in the community repo (wingetcreate has no duplicate-PR
-    # detection of its own).
+    # detection of its own). A release only: winget has no prerelease
+    # channel, so a release candidate there would be what every user gets.
     needs: [guard, publish-release, channels]
+    if: needs.guard.outputs.prerelease == 'false'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

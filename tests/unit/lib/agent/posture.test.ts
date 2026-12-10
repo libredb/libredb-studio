@@ -138,7 +138,7 @@ describe("agentPosture in plan mode", () => {
     expect(posture.title).toBe("Plan mode drafts, and never runs what it drafted");
     // The closed catalog serves no package engine that captures its catalog, so the body names none.
     expect(posture.body).toBe(
-      "Plan mode never executes the statement it wrote, on any engine \u2014 production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On every engine it asks the provider to describe its own schema.",
+      "Plan mode never executes the statement it wrote, on any engine, production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On every engine it asks the provider to describe its own schema.",
     );
   });
 

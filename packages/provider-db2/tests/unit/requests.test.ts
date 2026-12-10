@@ -92,11 +92,11 @@ describe("Db2's tree click", () => {
   test("the notes are the legacy projection's, a left-out name is quoted as JSON and a line break in a type is a space", () => {
     expect(DB2_PREVIEW_OMITTED_NOTE).toBe(
       "db2-node writes nothing, and reports no error, for an inline edit of a CLOB, DBCLOB or BLOB column, so this " +
-        "preview does not offer one; select such a column in a query of your own to read it (docs/providers/db2.md, K24).",
+        "preview does not offer one; select such a column in a query of your own to read it.",
     );
     expect(DB2_PREVIEW_UNPROJECTED_NOTE).toBe(
       "The column list is not loaded, so this reads every column; the grid does not edit a CLOB, DBCLOB or BLOB column " +
-        "inline (docs/providers/db2.md, K24).",
+        "inline.",
     );
     expect(click(["APP", "T"], [{ name: "a\nb", type: "CLOB(1)\r\n" }])).toBe(
       `-- Not read by this preview: "a\\nb" CLOB(1)  . ${DB2_PREVIEW_OMITTED_NOTE}`,

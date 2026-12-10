@@ -33,7 +33,7 @@ export function readEngineIndex(text: string): EngineIndex {
 
 /**
  * The codicon of a type the VSIX's logo index does not hold: an engine of a package the VSIX does not bundle, or of a
- * bundled package that declares no icon (docs/providers/CONTRACT.md, clause M-92). One for every such type, so the icon
+ * bundled package that declares no icon. One for every such type, so the icon
  * tells nothing about the engine.
  */
 export const NEUTRAL_ENGINE_ICON = "database";

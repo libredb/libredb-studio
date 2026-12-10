@@ -1,12 +1,12 @@
 /**
- * A provider package engine's composed statements (docs/providers/CONTRACT.md, clauses M-69, C-66 and C-118): the
- * statistics availability probe its declaration states and the statistics read its composer writes meet the statement
- * guard as a bundled engine's do, are audited under `db.schema.read`, and are sent exactly as composed, as plain
- * executes, on the console target of its read-only metadata session (`AgentEngineSessions.composedStatements`), in plan
- * mode and in agent mode: no `readOnly` member, no page written into the statement, every row asked for and held to the
- * run's budget after. An engine whose execute serves no editor statement is refused its composed statement by name
- * before anything opens, and the run goes on with its statistics unavailable. An engine whose dialect states a catalog
- * capture is grounded under the read-only profile, so its statistics read goes on its read-only statement session.
+ * A provider package engine's composed statements: the statistics availability probe its declaration states and the
+ * statistics read its composer writes meet the statement guard as a bundled engine's do, are audited under
+ * `db.schema.read`, and are sent exactly as composed, as plain executes, on the console target of its read-only
+ * metadata session (`AgentEngineSessions.composedStatements`), in plan mode and in agent mode: no `readOnly` member, no
+ * page written into the statement, every row asked for and held to the run's budget after. An engine whose execute
+ * serves no editor statement is refused its composed statement by name before anything opens, and the run goes on with
+ * its statistics unavailable. An engine whose dialect states a catalog capture is grounded under the read-only profile,
+ * so its statistics read goes on its read-only statement session.
  *
  * The engine is planted (tests/helpers/planted-sql-overlay.ts); its session is a fake whose execute records each request
  * and answers the planted catalog's rows (`plantedOverlayRun`).

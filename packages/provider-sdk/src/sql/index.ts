@@ -1,10 +1,10 @@
 /**
  * The SQL grammar facts: the `SqlGrammar` type and its member types, the compatibility default
- * `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous` (docs/providers/CONTRACT.md, "SQL grammar"); the vocabulary of
- * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types (clause S-16);
+ * `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous`; the vocabulary of
+ * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types;
  * and the functions themselves, one under each name the vocabulary lists, with `binaryText`; and the vocabulary of
  * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
- * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19), and the fills of a dropped default a column
+ * `MIGRATION_DECLINE_FILLS`, and their slot and name types, and the fills of a dropped default a column
  * restatement does not remove, `MIGRATION_REMOVAL_FILLS`; and the slots of each at which a package's engine may name a
  * function of its own, `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`, with the parts a migration
  * function is handed, `MigrationColumn` and `MigrationIndex`.
@@ -15,8 +15,9 @@
  * a `SqlGrammar`, and the canonical JSON text it compares a fact by, `canonicalJsonText`.
  * Studio's statement splitter, `splitStatements` with `splitExecutionUnits`, `unitIsModuleBody`, `splitCursorTargets`,
  * `isMultiStatement` and `countCodeStatements`; its leading keyword reader, `readLeadingKeyword`; its operative keyword
- * readers, `readOperativeKeyword`, `readOperativeKeywordAt`, `cteListRuns` and `readCteBodyWrite`; and the
- * parenthesised run reader they cross a run with, `ParenthesisedRuns`.
+ * readers, `readOperativeKeyword`, `readOperativeKeywordAt`, `cteListRuns` and `readCteBodyWrite`; the reader of
+ * the statement a grammar's executing keyword runs, `readExecutedStatement`; and the parenthesised run reader they
+ * cross a run with, `ParenthesisedRuns`.
  * The query prefix reader, `classifySelectPrefix` with its answer type `SelectPrefix`, which of SELECT and WITH a
  * statement leads with before a plan reader wraps it, and `hasDataModifyingStatement`, the write screen of a plan
  * statement that executes what it plans.
@@ -69,6 +70,7 @@ export {
   type CteListRuns,
   cteListRuns,
   readCteBodyWrite,
+  readExecutedStatement,
   readOperativeKeyword,
   readOperativeKeywordAt,
 } from "./operative-keyword";

@@ -122,8 +122,7 @@ let protocolCalls: ProtocolCall[] = [];
  * answers is the same defect with its sign flipped. `sql_text` is not a column of
  * `events_statements_summary_by_digest` on any build - 1054 / ER_BAD_FIELD_ERROR /
  * 42S22 on MySQL 26.7.0, Percona Server 8.4.11-11 and MariaDB 12.3.2, with
- * `@@performance_schema` 1 and 0 alike (see `sqlTextRefusal()` below and
- * `docs/providers/mysql.md`).
+ * `@@performance_schema` 1 and 0 alike (see `sqlTextRefusal()` below).
  *
  * The MATCH is wider than that measurement, on purpose and worth knowing: it is a
  * co-occurrence over the whole statement, so any statement naming the digest table and
@@ -1375,7 +1374,7 @@ describe("MySQLProvider", () => {
      * the grid showed `0x0102ab` where Postgres showed `\x0102ab` and the SQL export
      * wrote `'0x0102ab'` - eight characters of text into a BLOB column, which is the
      * defect #469 fixed for every other engine, entered one layer earlier. Measured
-     * against MySQL 26.7.0 before the change; see docs/providers/mysql.md §3.3.
+     * against MySQL 26.7.0 before the change.
      */
     describe("a binary value", () => {
       async function queryBinary(value: unknown): Promise<unknown> {
@@ -1416,7 +1415,7 @@ describe("MySQLProvider", () => {
 
     /**
      * A grant the account lacks, told from a refused credential by the error number mysql2 carries. The agent
-     * read-only profile met both shapes on MySQL 26.7.0 and MariaDB 12.3.2 (`docs/providers/mysql.md` section 12.1):
+     * read-only profile met both shapes on MySQL 26.7.0 and MariaDB 12.3.2:
      * 1142 `…command denied to user` and 1227 `Access denied; you need…`, the second answered as an authentication
      * failure because its words begin like a refused login's.
      */
@@ -4931,7 +4930,7 @@ describe("MySQLProvider EXPLAIN grammar probe", () => {
 // ----------------------------------------------------------------------------
 // This provider is the one whose `objectKinds` is NOT a constant. It serves MariaDB as
 // well - there is no `mariadb` type id and choosing MySQL in the dialog is the documented
-// way to reach it (docs/providers/mysql.md 1.1) - and MariaDB has two kinds MySQL does not
+// way to reach it - and MariaDB has two kinds MySQL does not
 // have at all. So the declaration is resolved from the server's own `VERSION()` string,
 // never from the type id, and BOTH branches are driven below against the rows the two live
 // fixtures answered.
@@ -5935,7 +5934,7 @@ describe("object surface", () => {
     // today, and that is deliberate rather than an oversight: Studio's client reads the
     // manifest, which never connects, so its copy of the declaration is the MySQL six (#789). The
     // declaration is true about the ENGINE, and withholding it would be a second wrong
-    // declaration rather than a safer one. docs/providers/mysql.md says the same.
+    // declaration rather than a safer one.
     expect(declared(mariadb)).toEqual([
       ["event", "mysql"],
       ["function", "mysql"],

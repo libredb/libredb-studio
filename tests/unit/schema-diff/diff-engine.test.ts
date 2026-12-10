@@ -610,6 +610,141 @@ describe("diffSchemas: a column's default carries both readings", () => {
 });
 
 // ============================================================================
+// A column's declared type
+// ============================================================================
+
+describe("diffSchemas: a column's type is its declaration where the provider read one", () => {
+  // A provider that records the base name and the declaration apart answers `type: "character varying"` beside
+  // `declaredType: "character varying(50)"`. A migration written from the base name alone drops every length and
+  // precision, so the diff carries the declaration as the column's type wherever the reading holds one.
+  const declared = (name: string, type: string, declaredType?: string): ColumnSchema => ({
+    name,
+    type,
+    ...(declaredType === undefined ? {} : { declaredType }),
+    nullable: true,
+    isPrimary: false,
+  });
+  const name50 = declared("name", "character varying", "character varying(50)");
+  const name30 = declared("name", "character varying", "character varying(30)");
+  const nameBare = declared("name", "character varying");
+
+  test("an added table's columns carry the declaration, and a column with none its type", () => {
+    const diff = diffSchemas(
+      [],
+      [
+        makeTable({
+          name: "customers",
+          columns: [name50, declared("balance", "numeric", "numeric(12,2)"), declared("note", "text")],
+        }),
+      ],
+    );
+
+    expect(diff.tables[0].columns.map((column) => [column.columnName, column.targetType, column.changes])).toEqual([
+      ["name", "character varying(50)", ['Added column "name" (character varying(50))']],
+      ["balance", "numeric(12,2)", ['Added column "balance" (numeric(12,2))']],
+      ["note", "text", ['Added column "note" (text)']],
+    ]);
+  });
+
+  test("a column added to an existing table carries the declaration", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [] })],
+      [makeTable({ name: "customers", columns: [name50] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "added",
+      targetType: "character varying(50)",
+      changes: ['Added column "name" (character varying(50))'],
+    });
+  });
+
+  test("a removed column and a removed table's columns carry the declaration", () => {
+    const removedColumn = diffSchemas(
+      [makeTable({ name: "customers", columns: [name50] })],
+      [makeTable({ name: "customers", columns: [] })],
+    );
+    expect(removedColumn.tables[0].columns[0]).toMatchObject({
+      action: "removed",
+      sourceType: "character varying(50)",
+      changes: ['Removed column "name" (character varying(50))'],
+    });
+
+    const removedTable = diffSchemas([makeTable({ name: "customers", columns: [name50] })], []);
+    expect(removedTable.tables[0].columns[0]).toMatchObject({ action: "removed", sourceType: "character varying(50)" });
+  });
+
+  test("a changed modifier is a type change, though the base name is the same", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [name30] })],
+      [makeTable({ name: "customers", columns: [name50] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "modified",
+      sourceType: "character varying(30)",
+      targetType: "character varying(50)",
+      changes: ["Type changed: character varying(30) \u2192 character varying(50)"],
+    });
+  });
+
+  test("the same declaration on both sides is no change", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [name50] })],
+      [makeTable({ name: "customers", columns: [{ ...name50 }] })],
+    );
+
+    expect(diff.hasChanges).toBe(false);
+  });
+
+  // A snapshot taken before a provider read declarations holds the base name alone, and cannot say its modifier.
+  // Compared with today's declaration it would report every column with a modifier as changed, so such a pair is
+  // compared by base name, as it always was.
+  test("a snapshot without declarations compares by base name, in either direction", () => {
+    expect(
+      diffSchemas(
+        [makeTable({ name: "customers", columns: [nameBare] })],
+        [makeTable({ name: "customers", columns: [name50] })],
+      ).hasChanges,
+    ).toBe(false);
+    expect(
+      diffSchemas(
+        [makeTable({ name: "customers", columns: [name50] })],
+        [makeTable({ name: "customers", columns: [nameBare] })],
+      ).hasChanges,
+    ).toBe(false);
+  });
+
+  test("such a pair modified for another reason carries one type on both sides, so no type statement is written", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [nameBare] })],
+      [makeTable({ name: "customers", columns: [{ ...name50, nullable: false }] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "modified",
+      sourceType: "character varying(50)",
+      targetType: "character varying(50)",
+      changes: ["Nullable changed: true \u2192 false"],
+    });
+  });
+
+  test("such a pair whose base name changed carries each side's own type, the target's with its modifier", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [declared("name", "text")] })],
+      [makeTable({ name: "customers", columns: [name50] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "modified",
+      sourceType: "text",
+      targetType: "character varying(50)",
+      changes: ["Type changed: text \u2192 character varying(50)"],
+    });
+  });
+});
+
+// ============================================================================
 // Identity by path below the roots (SF-047, backlog D150)
 // ============================================================================
 

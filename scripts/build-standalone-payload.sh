@@ -30,6 +30,15 @@
 #                                      as each package's manifest declares
 #                                      them under runtime.native
 #   - data/                         -> default SQLite storage directory
+#   - LICENSE, README.md            -> the license and the README, copied by
+#                                      name: the MIT notice travels with every
+#                                      copy, and packaging/aur/PKGBUILD
+#                                      installs LICENSE from the tarball
+#
+# So the payload root holds .next, data, LICENSE, node_modules, package.json,
+# providers, public, README.md, server.js and THIRD_PARTY_NOTICES.txt, and
+# nothing else: scripts/lib/check-standalone-payload-root.sh holds it to that
+# list before the archive is packed.
 #
 # Usage: scripts/build-standalone-payload.sh <output-dir> [--smoke]
 #
@@ -147,10 +156,11 @@ PAYLOAD_DIR="$STAGE_DIR/payload"
 mkdir -p "$PAYLOAD_DIR"
 
 cp -R .next/standalone/. "$PAYLOAD_DIR/"
-# Output file tracing sweeps the repo root, dragging non-runtime extras
-# (docs/, charts/, e2e/, tests/, CLAUDE.md, bun.lock, deploy manifests) into
-# .next/standalone (issue #124) - prune them before anything downstream
-# consumes the payload.
+# Output file tracing copies into .next/standalone the project files whose
+# path matches a file read of the server (src/, packages/, bin/ and the other
+# entries scripts/lib/prune-standalone-payload.sh names, issue #124): the
+# prune removes those it lists, and the root check before packing stops the
+# build on anything else.
 "$ROOT_DIR/scripts/lib/prune-standalone-payload.sh" "$PAYLOAD_DIR"
 # Ship an empty data/ dir (the default SQLite storage location). Output file
 # tracing can pull git-ignored local dev databases (data/*.libredb, *.db)
@@ -203,10 +213,14 @@ rm -rf "${PAYLOAD_DIR:?}/node_modules/better-sqlite3"
 cp -R "node_modules/better-sqlite3" "$PAYLOAD_DIR/node_modules/better-sqlite3"
 
 # The web client's chunks bundle third-party code whose files carry no license
-# header, so the generated notices travel at the payload root, next to LICENSE
-# (prune-standalone-payload.sh keeps both); a package under providers/ carries
-# its own notices at its root.
+# header, so the generated notices travel at the payload root, next to LICENSE;
+# a package under providers/ carries its own notices at its root.
 cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
+# LICENSE and README.md are payload entries by decision: the MIT notice
+# travels with every copy, and packaging/aur/PKGBUILD installs LICENSE from
+# the tarball. Nothing traces them into .next/standalone, so they are copied
+# by name.
+cp LICENSE README.md "$PAYLOAD_DIR/"
 
 # Studio's bundled providers directory (providers/): the provider packages
 # distribution/bundled-providers.json lists, packed and locked by the bundled
@@ -240,6 +254,11 @@ bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR" "${NATIVE_TA
 # refuses a payload whose commit is not its checkout's HEAD. Run outside a git
 # checkout, the script stops here with git's own message.
 git rev-parse HEAD > "$PAYLOAD_DIR/.next/SOURCE_COMMIT"
+
+# The payload root is held to the list in the header here, for the tarball and
+# the zip alike: a name that is not a payload entry, or a payload entry that is
+# missing, stops the build before anything is packed, naming each one.
+"$ROOT_DIR/scripts/lib/check-standalone-payload-root.sh" "$PAYLOAD_DIR"
 
 echo "==> Packing $ARCHIVE"
 if [ "$OS" = "win32" ]; then

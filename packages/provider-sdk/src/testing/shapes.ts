@@ -1,6 +1,5 @@
 /**
- * The closed shape of every part of every frame the memory test transport carries (docs/providers/CONTRACT.md, clause
- * C-20).
+ * The closed shape of every part of every frame the memory test transport carries.
  *
  * Each part of a call's frame is read as the call type it carries: a record names every member of its type, required
  * or optional as the type has it, and refuses any other key; a value is read by type, and a vocabulary the types state

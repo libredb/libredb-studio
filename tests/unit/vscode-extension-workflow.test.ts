@@ -98,6 +98,60 @@ describe("the coexistence leg", () => {
   });
 });
 
+describe("the upgrade leg", () => {
+  // It downloads the published VSIX from the Marketplace, so it runs in the daily workflow and never in ci.yml's job.
+  const UPGRADE = "xvfb-run -a npm run test:upgrade";
+  const job = () => steps(daily, "upgrade");
+
+  test("never runs in ci.yml or the reusable workflow", () => {
+    for (const workflow of [extension, read("ci.yml")]) {
+      for (const name of Object.keys(workflow.jobs)) {
+        expect(steps(workflow, name).some((step) => step.run?.includes("test:upgrade"))).toBe(false);
+      }
+    }
+  });
+
+  test("runs daily and on manual dispatch, under xvfb-run, in a job of its own", () => {
+    expect(Object.keys(daily.on ?? {}).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(
+      job()
+        .filter((step) => step.run?.includes("test:upgrade"))
+        .map((step) => step.run),
+    ).toEqual([UPGRADE]);
+    for (const name of ["insiders", "coexistence"]) {
+      expect(steps(daily, name).some((step) => step.run?.includes("test:upgrade"))).toBe(false);
+    }
+  });
+
+  test("names no secret and widens no permission", () => {
+    const text = readFileSync(join(WORKFLOWS, "vscode-extension-insiders.yml"), "utf8");
+    expect(text).not.toMatch(/secrets\./);
+    expect(daily.permissions).toEqual({ contents: "read" });
+    expect(daily.jobs.upgrade?.permissions).toBeUndefined();
+    expect(daily.jobs.upgrade?.environment).toBeUndefined();
+  });
+
+  test("caches the pinned VS Code builds and never the profile the leg seeds", () => {
+    const caches = job().filter((step) => step.uses?.startsWith("actions/cache@"));
+    expect(caches.map((step) => step.with?.path)).toEqual(["vscode-extension/.vscode-test/vscode-*"]);
+  });
+
+  test("compares test/upgrade-from.json with the Marketplace's newest release, after the leg", () => {
+    const leg = job().findIndex((step) => step.run === UPGRADE);
+    const compare = job().findIndex((step) => step.run === "node scripts/upgrade-check.mjs --published");
+    expect(leg).toBeGreaterThan(-1);
+    expect(compare).toBeGreaterThan(leg);
+  });
+
+  test("uploads its report, never the profile, as a short-lived artifact even when the leg failed", () => {
+    const uploads = job().filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    expect(uploads.map((step) => step.with?.path)).toEqual(["vscode-extension/.vscode-test/upgrade/report/"]);
+    expect(Number(uploads[0]?.with?.["retention-days"])).toBeLessThanOrEqual(7);
+    expect(uploads[0]?.with?.["if-no-files-found"]).toBe("error");
+    expect((uploads[0] as Step & { if?: string }).if).toBe("${{ !cancelled() }}");
+  });
+});
+
 describe("vscode-extension-release.yml", () => {
   const release = () => read(RELEASE_FILE);
   const allSteps = (workflow: Workflow) => Object.keys(workflow.jobs).flatMap((job) => steps(workflow, job));

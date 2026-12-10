@@ -79,7 +79,7 @@ export interface McpStatementArm {
   readonly inputSchema: z.ZodObject;
   /**
    * Offset paging, one row past max_rows from the offset, applied by the read-only statement session through the
-   * provider's own paging (clause C-85), or none: every row, the statement sent as written.
+   * provider's own paging, or none: every row, the statement sent as written.
    */
   readonly paging: "offset" | "none";
   /**

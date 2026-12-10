@@ -11,8 +11,8 @@ import { logger } from "@/lib/logger";
 // `lib/client.js` - so an ssh2 upgrade that changes any of them leaves this suite green
 // while the product regresses. The live arm exists but does not stand: the three arms
 // (no pin, correct pin, wrong pin) were driven once by hand on 2026-08-26 against a real
-// `openssh-server` on port 2226, recorded in `docs/providers/README.md`; there is no sshd
-// container fixture, so that is a one-time observation rather than a property the suite holds.
+// `openssh-server` on port 2226; there is no sshd container fixture, so that is a one-time observation rather than a
+// property the suite holds.
 class MockSSHClient extends EventEmitter {
   connectOptions: Record<string, unknown> | null = null;
   forwardOutCalls: Array<{ bindAddr: string; bindPort: number; host: string; port: number }> = [];

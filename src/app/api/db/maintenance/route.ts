@@ -34,30 +34,30 @@ const RUN: MaintenanceRouteForm<string | undefined> = {
 };
 
 /**
- * Runs one maintenance operation, for an admin, on any engine the server serves, on its provider package's session
- * (docs/providers/CONTRACT.md, clause C-107). The request is checked in this order, and
+ * Runs one maintenance operation, for an admin, on any engine the server serves, on its provider package's session.
+ * The request is checked in this order, and
  * nothing is run or recorded for a request refused on the way: the guard and the admin check; the checks the preview
  * shares, in `handleMaintenanceRequest` (src/lib/api/maintenance-route.ts): a JSON object body; the connection and the
  * record of its engine (`resolveServedConnection`); `type` present and text; `container` and `target` text or absent;
  * the operation listed in the record's maintenance, before any session opens (`400 FACET_NOT_OFFERED`, outcome
- * not-sent); a catalog on a connection that serves no catalog session, refused by name before any open (clause C-111),
+ * not-sent); a catalog on a connection that serves no catalog session, refused by name before any open,
  * while on one that does the operation runs in that catalog's session; then, on the opened
  * session, the operation its server accepts (the same code and outcome, before any call); and the placement its spec
  * declares.
  *
- * The run goes through the host core (docs/providers/CONTRACT.md, clause C-70): after those checks the route builds the
+ * The run goes through the host core: after those checks the route builds the
  * opening's target and runs the
  * operation through `providerMaintenance` on the session's maintenance, the package's narrowed maintenance, until the
  * statement timeout plus ten
  * seconds and until the request leaves. A run the host refused before the call, or failed before it by an error the
  * host raised, reached no provider and writes no audit row; a run Studio stopped waiting for is audited as an unknown
  * outcome, since the engine may still complete it, and answers 499 or 504 with outcome unknown. Each row names the
- * engine user the session acts as, where it names one (clause C-67).
+ * engine user the session acts as, where it names one.
  *
- * A kill runs on the record's metadata session (clause C-66), in the request's catalog, opened under the same editor
+ * A kill runs on the record's metadata session, in the request's catalog, opened under the same editor
  * posture and checks, so it never waits behind the editor's statements; every other operation runs on the editor's
  * session. A package's failure, of its open or of the run, is answered and logged once through the request's
- * `PackageAnswers` (clause C-112), and the run's sentence reaches the client under the record's grant of its words.
+ * `PackageAnswers`, and the run's sentence reaches the client under the record's grant of its words.
  */
 export async function POST(request: Request) {
   // Session, rate limit and denial audit share the same door as every other provider-reaching
@@ -135,7 +135,7 @@ export async function POST(request: Request) {
     const runTarget = await served.opened.target();
     const maintenance = providerMaintenance(runTarget, answers, request.signal);
 
-    // The engine principal the session acts as, where it names one (spec 3.11, clause C-67): a user name, never any part
+    // The engine principal the session acts as, where it names one (spec 3.11): a user name, never any part
     // of a secret, so it is recorded beside the Studio user on every row below.
     const engineUser = runTarget.engineUser();
 

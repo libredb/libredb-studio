@@ -334,7 +334,7 @@ function callerBoundReason(limit: number): string {
 
 /**
  * The tree of an agent-mode session: no container and no object, and the count of every kind zero, since every level of
- * the tree is an id. The manifest states the object model's agent walk scope as none for it (clause M-94), so the
+ * the tree is an id. The manifest states the object model's agent walk scope as none for it, so the
  * agent's grounding opens no session to read it. Describing an object is refused with its reason.
  */
 function agentTree(request: TreeRequest): TreeAnswer {

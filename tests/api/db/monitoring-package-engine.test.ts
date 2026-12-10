@@ -1,14 +1,14 @@
 /**
  * The monitoring, health, pool statistics, maintenance, maintenance preview and fleet health routes on an engine an
  * admitted provider package serves, through the real `resolveServedConnection`, the provider factory's real caches, the
- * real host core and the real monitoring and maintenance facades (docs/providers/CONTRACT.md, clauses C-66, C-67,
- * C-107, C-111 and C-112): the dashboard, the health read and fleet health answer the package's panels and health on
- * the record's metadata session, pool statistics the package's pool on its editor session, a maintenance run its
- * answer on the editor's session, or on the metadata session for a kill, and a preview its preview on the editor's;
- * each refuses by the record's or the session's offer by name, never as the route-level 501; a package's open failure
- * and each call's failure answer the one answer, logged once; the run's and the preview's sentences reach the client
- * as Studio's sentence where no register row grants the package its words; the maintenance audit names the engine
- * user the package's open answered; and a Studio error after the open is answered and logged as Studio's own.
+ * real host core and the real monitoring and maintenance facades: the dashboard, the health read and fleet health
+ * answer the package's panels and health on the record's metadata session, pool statistics the package's pool on its
+ * editor session, a maintenance run its answer on the editor's session, or on the metadata session for a kill, and a
+ * preview its preview on the editor's; each refuses by the record's or the session's offer by name, never as the
+ * route-level 501; a package's open failure and each call's failure answer the one answer, logged once; the run's and
+ * the preview's sentences reach the client as Studio's sentence where no register row grants the package its words; the
+ * maintenance audit names the engine user the package's open answered; and a Studio error after the open is answered
+ * and logged as Studio's own.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. `@/lib/auth` is mocked, and the
@@ -481,7 +481,7 @@ describe("the monitoring routes on a provider package's engine", () => {
 
   test("the editor's monitoring panel on a one-session package engine stays on the editor's session", async () => {
     // Capacity class one: the dashboard and the health read run on the editor's session even after agent mode or MCP
-    // opened the connection's read-only metadata session (clause C-66).
+    // opened the connection's read-only metadata session.
     const opens: [boolean, boolean][] = [];
     /** The open policy of the handle each panel and health call ran on. */
     const readOn: [string, [boolean, boolean]][] = [];

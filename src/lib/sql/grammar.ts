@@ -24,9 +24,8 @@
  *    Readers receive the resolved record and never see a type id, so no reader can
  *    grow a dialect test of its own.
  * 2. **A fact that could not be established from an authoritative source is not
- *    guessed.** It stays at the compatibility default, and which dialects are
- *    there is stated (in `docs/editor/query-optimization.md`) rather than
- *    implied. Never read one dialect's rule off another's behaviour.
+ *    guessed.** It stays at the compatibility default. Never read one dialect's
+ *    rule off another's behaviour.
  *
  * The facts' type, `SqlGrammar`, and the compatibility default, `DEFAULT_SQL_GRAMMAR`, are the SDK's
  * (`@libredb/provider-sdk/sql`), so this module holds only the one reader of the no-connection row.

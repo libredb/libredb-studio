@@ -34,7 +34,7 @@
  *   by label set and URL (`scrape/target.go`, `Target.hash`).
  *
  * No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: this product offers no write path to
- * Prometheus (#1085 section 2), and `docs/providers/prometheus.md` names that absence.
+ * Prometheus (#1085 section 2).
  */
 import { createHash } from "node:crypto";
 import {
@@ -107,8 +107,7 @@ const TARGET_KIND = "target";
  * precedent; each child declares `attachedTo` its parent, which is the one declaration that makes its two-segment
  * path legal at depth 0 (`assertObjectPathShape`). A scrape pool's count is its listing (`countIsListing`), so a
  * refused count is a refused listing: VictoriaMetrics does not serve /api/v1/scrape_pools, and the agent's grounding
- * walk then leaves the kind out with that sentence instead of sending the listing and losing the whole inventory on
- * it.
+ * walk then leaves the kind out with that sentence instead of sending a listing the server has already refused.
  */
 export const PROMETHEUS_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(
   manifest.engines[0].objects as ObjectModel,
@@ -247,7 +246,7 @@ export class PrometheusObjects {
    * before the window is not, while they remain in the head. The head answers the label listings
    * with no per-series time filter, so that metric is listed and `describeObject` still reads its
    * labels, but the series read skips a series with no sample in range (`tsdb/head_read.go`,
-   * `tsdb/querier.go`); `docs/providers/prometheus.md` states the difference.
+   * `tsdb/querier.go`).
    */
   async describeObjects(container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch> {
     this.requireKind(kind);

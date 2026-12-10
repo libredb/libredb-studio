@@ -210,7 +210,7 @@ test("a read whose path names no module is refused before anything is sent", asy
   const asked = h.asked.length;
   await expectRejects(
     reader.rows("running", [{ name: "interfaces" }], 10, untimed()),
-    /names a module and then the list/,
+    /names a module and then the node/,
   );
   expectBe(h.asked.length, asked);
 });

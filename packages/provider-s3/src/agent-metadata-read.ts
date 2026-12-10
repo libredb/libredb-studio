@@ -268,7 +268,7 @@ const withholdsBucket = (error: unknown): boolean =>
  * The buckets the signing key may read, checked by the server: one ListBuckets, then one HeadBucket per listed bucket
  * with the same key, at most `S3_AGENT_BUCKET_CHECK_CONCURRENCY` at once. A listing answers every bucket name to a key
  * holding s3:ListAllMyBuckets on Silo and RustFS, the buckets it is granted nothing on included, while a HEAD is
- * answered only where the key's grants allow the bucket (docs/providers/s3.md, "What a key's grants reach"), so only a
+ * answered only where the key's grants allow the bucket (measured), so only a
  * bucket whose HEAD succeeds is named, and the rest are counted. A key that lists more than `S3_AGENT_BUCKET_CHECK_MAX`
  * buckets is refused before any HEAD is sent, and a HEAD answered any other way refuses the listing, the HEADs still
  * waiting unsent.

@@ -21,9 +21,9 @@ LibreDB Studio is supported on, and the versions Sekoya provides
 |-----------|-----------|-----------|
 | SUSE Rancher Prime and Rancher (community) | 2.12 or later | 2.15.2, 2.14.3 (community builds) |
 | SUSE K3s | 1.26 or later | v1.31.14+k3s1, v1.35.5+k3s1 |
-| SUSE RKE2 | 1.26 or later | — |
+| SUSE RKE2 | 1.26 or later | None |
 | Kubernetes | 1.26 or later (chart `kubeVersion: >=1.26.0-0`) | v1.31.14, v1.35.5 |
-| Distributions | any CNCF-conformant Kubernetes distribution | — |
+| Distributions | any CNCF-conformant Kubernetes distribution | None |
 | Architectures | linux/amd64, linux/arm64 | linux/amd64 |
 
 The chart uses only core Kubernetes APIs (`apps/v1`, `networking.k8s.io/v1`,
@@ -53,7 +53,7 @@ security patches.
 | Need | Channel |
 |------|---------|
 | Commercial support enquiries | <info@sekoya.tech> |
-| Security vulnerabilities | [`SECURITY.md`](../SECURITY.md) — do not open a public issue |
+| Security vulnerabilities | [`SECURITY.md`](../SECURITY.md) - do not open a public issue |
 | Community questions and bug reports | <https://github.com/libredb/libredb-studio/issues> |
 
 LibreDB Studio is released under the [MIT license](../LICENSE) and follows a
@@ -64,7 +64,7 @@ and serious defects are disclosed in the release notes.
 
 1. In the Rancher UI, choose your cluster and open **Apps → Charts**.
 2. Select the **Partners** repository and search for **LibreDB Studio**.
-3. Click **Install**. The default values deploy a working instance — no
+3. Click **Install**. The default values deploy a working instance - no
    values are required.
 4. Retrieve the generated admin credentials from the pod log (also shown in
    the post-install notes):
@@ -98,7 +98,7 @@ that section is canonical, and the same README carries the
 [full values reference](../charts/libredb-studio/README.md#configuration-reference).
 
 > **Persistence needs a StorageClass.** `persistence.enabled=true` creates a PVC,
-> so the cluster must offer a StorageClass — standard on K3s and RKE2 (the
+> so the cluster must offer a StorageClass - standard on K3s and RKE2 (the
 > `local-path` provisioner), but absent in Rancher's built-in `local` cluster
 > when Rancher runs as a single Docker container. If you fall back to a
 > statically provisioned `hostPath` PersistentVolume there, note that the
@@ -142,8 +142,8 @@ kubectl logs deployment/libredb-libredb-studio | grep -A 4 "generated admin cred
 
 Every row passed the full check list above, plus: strict-mode regression
 (`config.authBootstrap=off` with no secrets fails the install with a clear
-`required` error), credentials surviving a container restart, and — for the
-default non-persistent (emptyDir) install — old credentials being invalidated
+`required` error), credentials surviving a container restart, and - for the
+default non-persistent (emptyDir) install - old credentials being invalidated
 after pod recreation. With `persistence.enabled=true` credentials survive pod
 recreation instead, as covered by the persistence scenario in the Rancher row.
 
@@ -156,7 +156,7 @@ recreation instead, as covered by the persistence scenario in the Rancher row.
 
 Rows are the combinations we exercise end-to-end. Versions listed under
 [Supported versions](#supported-versions) that do not yet appear here are
-supported on the same terms — the chart is distribution-agnostic — and rows
+supported on the same terms - the chart is distribution-agnostic - and rows
 are added as each release is validated.
 
 ## Embedding in Rancher
@@ -170,7 +170,7 @@ It needs the first Studio release after 1.1.0, because the 1.1.0 image has neith
 ### How the pieces fit
 
 - **Identity.** Rancher's OIDC provider signs people in, with an `OIDCClient` for Studio; the username is the Rancher user id, and Rancher's access token is dropped ([OIDC.md, Rancher](OIDC.md#rancher)).
-- **Discovery.** An exporter with a ServiceAccount of its own reads the credential Secret of each CloudNativePG `Cluster` in the chosen namespaces and hands the result to Studio as a mounted Secret, so Studio's own pod never holds a token that can read a database Secret ([SEED_CONNECTIONS.md, Platform discovery (Kubernetes)](SEED_CONNECTIONS.md#platform-discovery-kubernetes)).
+- **Discovery.** An exporter with a ServiceAccount of its own reads the credential Secret of each database resource of the kinds discovery lists, by default each CloudNativePG `Cluster`, in the chosen namespaces and hands the result to Studio as a mounted Secret, so Studio's own pod never holds a token that can read a database Secret ([SEED_CONNECTIONS.md, Platform discovery (Kubernetes)](SEED_CONNECTIONS.md#platform-discovery-kubernetes)).
 - **Access.** For every discovered database, Studio asks the cluster through a SubjectAccessReview whether the signed-in Rancher user may `get` its credential Secret, on every list and every open; a denied database answers exactly like an unknown one ([SEED_CONNECTIONS.md, Kubernetes access review](SEED_CONNECTIONS.md#kubernetes-access-review)).
 - **Admin.** A Studio admin is whoever may `update` Studio's own Deployment, which in a default Rancher install is the administrator and the cluster's owners; no group claim and no password makes an admin ([SEED_CONNECTIONS.md, Admin](SEED_CONNECTIONS.md#admin)).
 - **Sign-in.** Only a member of the cluster signs in, by default whoever may list its `NavLink`s, so a Rancher user with no role in the cluster is refused ([SEED_CONNECTIONS.md, Sign-in](SEED_CONNECTIONS.md#sign-in)).

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:libredb:provider-manifest:0.1",
   "title": "ProviderManifest",
-  "description": "A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here.",
+  "description": "A provider package's manifest under provider contract 0.1 (CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -237,7 +237,7 @@
       "additionalProperties": false
     },
     "calls": {
-      "description": "What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered.",
+      "description": "What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered where the package answers nothing more, except the members added to the schema later: objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.honours, whose absence reads as no request field honoured, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered.",
       "type": "object",
       "properties": {
         "console": {
@@ -283,7 +283,7 @@
       "additionalProperties": false
     },
     "objectsCalls": {
-      "description": "The object facets: each optional call that reads, or edits, what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. edit: plan an edit of one editable part of one object of a kind whose object model states it accepts source edits, read the text that part holds now, and apply a plan Studio sealed; added after M-8's amendment, so a package that leaves it out offers no object edit.",
+      "description": "The object facets: each optional call that reads, or edits, what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added to the schema later, so a package that leaves it out offers no key scan. edit: plan an edit of one editable part of one object of a kind whose object model states it accepts source edits, read the text that part holds now, and apply a plan Studio sealed; added to the schema later, so a package that leaves it out offers no object edit.",
       "type": "object",
       "properties": {
         "tree": {
@@ -331,7 +331,7 @@
       "additionalProperties": false
     },
     "testConnectionCalls": {
-      "description": "The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added after M-8's amendment, so a package that leaves the segment out offers no check.",
+      "description": "The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added to the schema later, so a package that leaves the segment out offers no check.",
       "type": "object",
       "properties": {
         "check": {
@@ -342,7 +342,7 @@
       "additionalProperties": false
     },
     "agentCalls": {
-      "description": "The agent facets, keyed by the path to each function under the implementation's agent. reading: answer one curated reading an engine's statement language states (statementLanguageData.agent.readings), the request naming the reading by its id with the input the model wrote, read on the engine's read-only statement session; offered exactly where an engine of the package states a reading. Added after M-8's amendment, so a package that leaves the segment out offers no agent call.",
+      "description": "The agent facets, keyed by the path to each function under the implementation's agent. reading: answer one curated reading an engine's statement language states (statementLanguageData.agent.readings), the request naming the reading by its id with the input the model wrote, read on the engine's read-only statement session; offered exactly where an engine of the package states a reading. Added to the schema later, so a package that leaves the segment out offers no agent call.",
       "type": "object",
       "properties": {
         "reading": {
@@ -353,7 +353,7 @@
       "additionalProperties": false
     },
     "executeCall": {
-      "description": "What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly.",
+      "description": "What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added to the schema later: absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly.",
       "type": "object",
       "properties": {
         "honours": {
@@ -378,7 +378,7 @@
       "additionalProperties": false
     },
     "executeSession": {
-      "description": "A statement session execute serves. editor: the editor's statements on the connection's session. readOnly: the read-only statement session agent mode and MCP send read-only executes through (C-78).",
+      "description": "A statement session execute serves. editor: the editor's statements on the connection's session. readOnly: the read-only statement session agent mode and MCP send read-only executes through.",
       "type": "string",
       "enum": ["editor", "readOnly"]
     },
@@ -393,7 +393,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "engineDeclaration": {
-      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution, a confirmation or a mask only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list, or as null where the member is one record. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, the SQL text, sqlText, the SQL writing, sqlWriting, and the migration DDL, migrationDdl, by an engine that has none, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
+      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution, a confirmation or a mask only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list, or as null where the member is one record. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, the SQL text, sqlText, the SQL writing, sqlWriting, and the migration DDL, migrationDdl, by an engine that has none, and a member added to the schema later, the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
       "type": "object",
       "properties": {
         "id": {
@@ -453,7 +453,7 @@
           "$ref": "#/$defs/presentation"
         },
         "cautions": {
-          "description": "The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none.",
+          "description": "The cautions Test Connection may show beside a successful open of the engine, each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none.",
           "type": "array",
           "minItems": 1,
           "maxItems": 16,
@@ -888,7 +888,7 @@
       "pattern": "^[A-Za-z0-9._-]{1,253}$"
     },
     "caution": {
-      "description": "One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence.",
+      "description": "One caution an engine declares: id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence.",
       "type": "object",
       "properties": {
         "id": {
@@ -938,7 +938,7 @@
       "additionalProperties": false
     },
     "engineGrant": {
-      "description": "The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form but for the members it may leave out: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value.",
+      "description": "The engine's grant, in the grant register's row form but for the members it may leave out: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value.",
       "type": "object",
       "properties": {
         "grants": {
@@ -2646,7 +2646,7 @@
           "$ref": "#/$defs/catalogRetry"
         },
         "commandShaped": {
-          "description": "Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant (M-84) allows, and read at its restrictive value where no grant exists. Restrictive value: false, read where it is left out, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does: true or left out.",
+          "description": "Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant allows, and read at its restrictive value where no grant exists. Restrictive value: false, read where it is left out, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does: true or left out.",
           "const": true
         },
         "mapRows": {
@@ -2932,7 +2932,7 @@
       "additionalProperties": false
     },
     "statementLanguageAgent": {
-      "description": "What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, left out where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends.",
+      "description": "What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, left out where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added to the schema later, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added to the schema later, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends.",
       "type": ["object", "null"],
       "properties": {
         "request": {
@@ -5530,7 +5530,7 @@
       "additionalProperties": false
     },
     "grammarFacts": {
-      "description": "The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists and the completion words, each left out where the engine adds none.",
+      "description": "The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists, the executing keywords and the completion words, each left out where the engine adds none.",
       "type": "object",
       "properties": {
         "hash": {
@@ -5650,6 +5650,16 @@
           },
           "minItems": 1,
           "maxItems": 256,
+          "uniqueItems": true
+        },
+        "executingKeywords": {
+          "description": "Keywords that execute the statement written after them, past a run of NAME = value settings, so the confirmation gate reads the statement they run; left out where the engine has none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sqlKeyword"
+          },
+          "minItems": 1,
+          "maxItems": 16,
           "uniqueItems": true
         },
         "formatterLanguage": {
@@ -7412,7 +7422,7 @@
       "additionalProperties": false
     },
     "policyClaims": {
-      "description": "What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading: its restrictive value, or, for the denied file access refusal and the masking exemption, no request of its own.",
+      "description": "What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows, and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading: its restrictive value, or, for the denied file access refusal and the masking exemption, no request of its own.",
       "type": "object",
       "properties": {
         "writeReach": {
@@ -7483,7 +7493,7 @@
       "enum": ["none", "guarded", "open"]
     },
     "mcpClaims": {
-      "description": "What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading, its restrictive value. The engines agent and MCP statements run on are Studio's own record, which no manifest states.",
+      "description": "What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows, and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. A claim left out is requested at its absent reading, its restrictive value. The engines agent and MCP statements run on are Studio's own record, which no manifest states.",
       "type": "object",
       "properties": {
         "exposable": {
@@ -7682,7 +7692,7 @@
       "additionalProperties": false
     },
     "objectModel": {
-      "description": "The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer, maskedNameKinds and keyScan, each left out where the engine has none, and the members added after M-8's amendment (docs/providers/CONTRACT.md): declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments.",
+      "description": "The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer, maskedNameKinds and keyScan, each left out where the engine has none, and the members added to the schema later: declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments.",
       "type": "object",
       "properties": {
         "containerLevels": {
@@ -8202,7 +8212,7 @@
       "enum": ["i64", "bytes", "ts", "nf", "obj"]
     },
     "presentation": {
-      "description": "How Studio draws the engine (docs/providers/CONTRACT.md, clause M-92), each part optional: labels, the words its panels name the engine's objects and actions by; icon, its mark as shapes Studio draws itself; color, its identity colour. An absent part reads as Studio's default labels, neutral icon or neutral colour.",
+      "description": "How Studio draws the engine, each part optional: labels, the words its panels name the engine's objects and actions by; icon, its mark as shapes Studio draws itself; color, its identity colour. An absent part reads as Studio's default labels, neutral icon or neutral colour.",
       "type": "object",
       "properties": {
         "labels": {
@@ -8348,7 +8358,7 @@
       "enum": ["vacuum", "analyze", "reindex", "kill", "optimize", "check"]
     },
     "presentationIcon": {
-      "description": "The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke, which a filled shape may state it is drawn without (docs/providers/CONTRACT.md, clause C-119). A shape is data, never markup: no other element, attribute or text is read.",
+      "description": "The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke, which a filled shape may state it is drawn without. A shape is data, never markup: no other element, attribute or text is read.",
       "type": "object",
       "properties": {
         "shapes": {

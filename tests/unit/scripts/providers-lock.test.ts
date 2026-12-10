@@ -199,7 +199,7 @@ const FORMS: FixturePackage = {
 };
 
 /**
- * A package whose modules name `createRequire` (C-114): as an imported and a called identifier, and as a computed
+ * A package whose modules name `createRequire`: as an imported and a called identifier, and as a computed
  * member whose key is a string or a template without substitution. A line that only calls the loader it made is not
  * a load of its own.
  */

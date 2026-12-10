@@ -120,7 +120,7 @@ export interface S3PreviewLimits {
   readonly csvSniffRecords: number;
 }
 
-/** The preview's bounds, each with its basis in docs/providers/s3.md, "Object preview". */
+/** The preview's bounds, each with its basis beside it. */
 export const S3_PREVIEW_LIMITS: S3PreviewLimits = Object.freeze({
   textFetchBytes: 1_000_000,
   gzipFetchBytes: 1_000_000,

@@ -11,7 +11,7 @@
  * The held-name guard below is Studio's one for a declared query language read outside admission; an explain format is
  * the package's own name, answered as the text it states. The agent's view of a package engine (src/lib/agent/engine-view.ts) reads the query language's, and
  * takes its explain answer from `recordCapabilities` itself. A declared query
- * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
+ * dialect is the engine's own name, answered as the text it states.
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
@@ -73,21 +73,20 @@ const NOT_OFFERED = Object.freeze({
  *   language held to Studio's table and the dialect and the explain format the record's own names, absent where the
  *   record states none; the explain format present, with `supportsExplain` true, exactly where the record offers an
  *   explain (`offers.explain`) and states a format.
- * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none
- *   (M-54).
+ * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none.
  * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model`, composed, in
  *   the capability form, each member written where the model
  *   states a value other than the one its absence reads as (an empty list, false, null, `exact`), and left out
  *   otherwise; within a level, a kind, a row action and the walk scope the same, member by member, so the projection
  *   back into the declaration's form reads it as `model`.
  * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model leaves it out.
- * - `declaresForeignKeys`: the model's claim (clause M-89), absent where it states none, which keeps the weaker claim
+ * - `declaresForeignKeys`: the model's claim, absent where it states none, which keeps the weaker claim
  *   that no foreign key could be read.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
  *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
  *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine before an open;
- *   a refinement that narrows a call once the session opens is answered by the route that refuses the call (C-30,
- *   C-111), and its cancel offer also by `sessionRunControls` once the editor's session is open. The model
+ *   a refinement that narrows a call once the session opens is answered by the route that refuses the call,
+ *   and its cancel offer also by `sessionRunControls` once the editor's session is open. The model
  *   members are composed whatever the tree offer, since the body states one model.
  * - `supportsMaintenance`, `maintenanceOperations` and `maintenanceOperationSpecs`: the session's declared maintenance
  *   in Studio's form (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts), the form the maintenance routes
@@ -100,7 +99,7 @@ const NOT_OFFERED = Object.freeze({
  *   language from that text, and absent otherwise, so the tab's language decides: a reviewed SQL engine formats with
  *   its grammar's formatter language, and a JSON engine with the JSON formatter.
  * - `createTable`, `maxIdentifierBytes`, `supportsInlineRowEdit` and `supportsTestDataGeneration`: the forms the
- *   record's SQL writing states (`client.sqlWriting.forms`, docs/providers/CONTRACT.md, clause S-26), the Create Table
+ *   record's SQL writing states (`client.sqlWriting.forms`), the Create Table
  *   form in Studio's form, the identifier byte bound that form states, and the two offers as booleans
  *   (`writingFormMembers`); absent where the record states no forms, no SQL writing or the standard word, which their readers read as no
  *   Create action, no identifier limit, no inline edit and no test data, and the bound absent too where the form
@@ -115,14 +114,14 @@ const NOT_OFFERED = Object.freeze({
  *   preview, a `LIMIT` row bound, a `WHERE 1=1`, an INSERT carrying several rows and a `COUNT(*)` count. The
  *   written-in words are no
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
- * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
+ * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`), or
  *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
  * - `implicitCommitStatements` and `implicitCommitExceptions`: the word sequences the record states end an open
  *   transaction implicitly and the ones of them that do not (`EngineRecord.implicitCommit`), by reference, both absent
  *   where it states none, which SANDBOX reads as no statement beyond COMMIT, ROLLBACK and ABORT ending its
  *   transaction (`sandboxRefusal` in src/lib/editor/sandbox-refusal.ts).
  * - `supportsResultPagination`: true where the record states the paging Studio writes by the `limit-offset` clause
- *   (`EngineRecord.paging`, docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio
+ *   (`EngineRecord.paging`), so the grid offers Load More for a page Studio
  *   bounded, absent under the `limit` clause, which writes no page past offset 0, and, where the record states no
  *   paging, true where a package's console execute honours `offset`, so the grid offers it for a page the session applied, which is where
  *   the query route offers the next one (`sessionPagedStatement` in src/lib/api/session-target.ts); absent otherwise.
@@ -469,7 +468,7 @@ function capabilityLevelWalk(levels: NonNullable<DeclaredKeyScanShape["levels"]>
 }
 
 /**
- * `shape`, an engine's declared key scan shape (clause C-117), in Studio's form: a new frozen `KeyScanCapability` with
+ * `shape`, an engine's declared key scan shape, in Studio's form: a new frozen `KeyScanCapability` with
  * every member the shape states, so `keyScanShape` (./types) reads no default for it, and, where the shape states
  * `levels`, a frozen `levels` declaration (`capabilityLevelWalk`), so the Keys panel asks it for levels
  * and the row actions offer Browse Keys on its root kind's rows; no `levels` member

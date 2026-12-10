@@ -1,16 +1,23 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import Database from "better-sqlite3";
 import ts from "typescript";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { UNDECRYPTABLE_WARNING_PREFIX } from "@/lib/storage/encrypting-provider";
+import { UNDECRYPTABLE_WARNING_PREFIX, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import * as encryption from "@/lib/storage/encryption";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
+import { ResealRefused, resealStore } from "@/lib/storage/reseal";
 import type { ServerStorageProvider } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { MemoryStorageProvider } from "../helpers/memory-storage-provider";
+import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../helpers/package-catalog";
+import { sealVersionOne, sealVersionOneSpelled } from "../helpers/storage-envelope-v1";
 
 /**
  * Property: a credential the server store seals opens only in the place it was sealed for: the row's owner, the
@@ -20,7 +27,10 @@ import type { DatabaseConnection } from "@/lib/types";
  * The first describe edits a real SQLite store with raw SQL, as an operator's tool or a restored backup would, and reads
  * it back through the provider the storage factory hands out. The second holds that no seal or open site bypasses the
  * binding: only the three storage modules that need the key import ./encryption.ts, and every seal or open it exports
- * takes a binding.
+ * takes a binding. The third holds that the operator re-seal never retires version 1 while it leaves a value only an
+ * engine the server does not serve could seal for its place (docs/STORAGE.md, "Re-sealing the store"): run while the
+ * engine is away, it either refuses and changes nothing, or completes, and once the engine is served every credential
+ * reads back.
  */
 
 const KEYS = ["STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", "JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const;
@@ -216,6 +226,37 @@ describe("a sealed credential opens only where it was stored", () => {
     expect(asList.warnings).toEqual([expect.stringContaining("c1 connectionString (not-text)")]);
   });
 
+  test("a version 1 envelope from another account's row sent as a password is refused and never opened", async () => {
+    const bobs = randomUUID();
+    editRow("bob", (list) => {
+      list[0].password = sealVersionOne(bobs);
+    });
+    editRow("alice", (list) => {
+      list.push({ ...record("c3"), password: sealVersionOne(randomUUID()) } as never);
+    });
+    const bobsValue = String(storedList("bob")[0].password);
+    const alicesValue = String(storedList("alice")[2].password);
+    const before = JSON.stringify(storedList("alice"));
+    const { list } = await read("alice");
+    /** Alice's list as read, with `password` at c3. */
+    const sending = (password: string) => {
+      const copy = structuredClone(list);
+      (copy.find((connection) => connection.id === "c3") as DatabaseConnection).password = password;
+      return copy;
+    };
+
+    // Bob's value at the same connection id and field, sent by alice.
+    await expect(provider.setCollection("alice", "connections", sending(bobsValue))).rejects.toThrow(
+      "connections[2] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection.",
+    );
+    expect(JSON.stringify(storedList("alice"))).toBe(before);
+
+    // Her own held value, written back, is kept.
+    await provider.setCollection("alice", "connections", sending(alicesValue));
+    expect(String(storedList("alice")[2].password)).toBe(alicesValue);
+    expect(JSON.stringify((await read("alice")).list)).not.toContain(bobs);
+  });
+
   test("a value with one ciphertext bit flipped does not open", async () => {
     editRow("alice", (list) => {
       const [version, iv, body] = String(list[0].password).split(":");
@@ -372,4 +413,210 @@ describe("no seal or open site bypasses the binding", () => {
 
     expect(takesBinding).toEqual({ sealSecret: true, openSecret: true, readStoredSecret: true });
   });
+});
+
+describe("version 1 is never retired over a credential the re-seal did not seal", () => {
+  /** A planted package engine's id, never a shipped one. */
+  const ENGINE = "acmestore";
+  const OWNER = "alice";
+  const NOW = new Date("2026-12-09T06:00:00.000Z");
+  const saved: Record<string, string | undefined> = {};
+
+  /**
+   * Installs a catalog serving the planted engine, which declares a secret field, an identity and a public field its
+   * row grants, and an identity field with no grant.
+   */
+  function serve(): void {
+    const pkg = admittedFor(
+      "acme-store",
+      admittedManifest(
+        ENGINE,
+        withDeclaredFields([
+          { name: "tenantToken", class: "secret", cacheKey: true },
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "shownNote", class: "public", cacheKey: false },
+          { name: "ungrantedRoute", class: "identity", cacheKey: false },
+        ]),
+      ),
+    );
+    const granted = [
+      { field: "plannedRoute", class: "identity" },
+      { field: "shownNote", class: "public" },
+    ] as const;
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, ENGINE, { connectionFieldClasses: granted }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+  }
+
+  beforeEach(() => {
+    saved.JWT_SECRET = process.env.JWT_SECRET;
+    saved.STORAGE_ENCRYPTION_KEY = process.env.STORAGE_ENCRYPTION_KEY;
+    process.env.JWT_SECRET = randomBytes(32).toString("base64url");
+    delete process.env.STORAGE_ENCRYPTION_KEY;
+    encryption.resetStorageEncryptionKey();
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+    for (const key of ["JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+    encryption.resetStorageEncryptionKey();
+  });
+
+  /** A store wrapped as the server wraps it, initialized, with the logger's warnings silenced. */
+  async function sealing(store: MemoryStorageProvider): Promise<ServerStorageProvider> {
+    const wrapped = withCredentialEncryption(store);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      await wrapped.initialize();
+    } finally {
+      warn.mockRestore();
+    }
+    return wrapped;
+  }
+
+  type Planted = DatabaseConnection & Record<string, unknown>;
+  const base = () => ({
+    id: `c-${randomUUID()}`,
+    name: "Planted",
+    type: ENGINE,
+    host: "store.internal",
+    port: 7000,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+  // Each stored record as a version before envelope version 2 left it, with the credentials it holds; a number in a
+  // field core does not classify makes a record that holds only core secrets one its engine alone can read.
+  const CASES: {
+    name: string;
+    stored: () => Promise<{ record: Record<string, unknown>; credentials: Record<string, string> }>;
+    refused: boolean;
+  }[] = [
+    {
+      name: "a version 1 core secret",
+      refused: true,
+      stored: async () => {
+        const password = randomUUID();
+        return {
+          record: { ...base(), password: sealVersionOne(password), plannedPort: 7001 },
+          credentials: { password },
+        };
+      },
+    },
+    {
+      name: "a version 1 core secret with base64 padding",
+      refused: true,
+      stored: async () => {
+        const password = randomUUID();
+        return {
+          record: { ...base(), password: sealVersionOneSpelled(password, "padded"), plannedPort: 7001 },
+          credentials: { password },
+        };
+      },
+    },
+    {
+      name: "a version 1 value in the field its package declares secret, in the standard base64 alphabet",
+      refused: true,
+      stored: async () => {
+        const tenantToken = randomUUID();
+        return {
+          record: { ...base(), tenantToken: sealVersionOneSpelled(tenantToken, "standard-alphabet") },
+          credentials: { tenantToken },
+        };
+      },
+    },
+    {
+      name: "an unsealed core secret",
+      refused: true,
+      stored: async () => {
+        const password = randomUUID();
+        return { record: { ...base(), password, plannedPort: 7001 }, credentials: { password } };
+      },
+    },
+    {
+      name: "a version 1 value under sshTunnel",
+      refused: true,
+      stored: async () => {
+        const tunnel = randomUUID();
+        const sshTunnel = { enabled: true, host: "bastion.internal", password: sealVersionOne(tunnel) };
+        return { record: { ...base(), sshTunnel, plannedPort: 7001 }, credentials: { "sshTunnel.password": tunnel } };
+      },
+    },
+    {
+      name: "a version 1 value in the field its package declares secret",
+      refused: true,
+      stored: async () => {
+        const tenantToken = randomUUID();
+        return { record: { ...base(), tenantToken: sealVersionOne(tenantToken) }, credentials: { tenantToken } };
+      },
+    },
+    {
+      name: "plain text in a field its package declares with no grant",
+      refused: true,
+      stored: async () => {
+        const ungrantedRoute = randomUUID();
+        return { record: { ...base(), ungrantedRoute }, credentials: { ungrantedRoute } };
+      },
+    },
+    {
+      name: "a text key its package does not declare",
+      refused: true,
+      stored: async () => {
+        const strayText = randomUUID();
+        return { record: { ...base(), strayText }, credentials: { strayText } };
+      },
+    },
+    {
+      name: "a record this version sealed whole as version 2",
+      refused: false,
+      stored: async () => {
+        const credentials = { password: randomUUID(), tenantToken: randomUUID() };
+        serve();
+        const writer = new MemoryStorageProvider();
+        await (await sealing(writer)).setCollection(OWNER, "connections", [
+          { ...base(), ...credentials } as unknown as Planted,
+        ]);
+        forgetServerCatalog();
+        const [record] = JSON.parse(writer.row(OWNER, "connections")!) as Planted[];
+        return { record: record!, credentials };
+      },
+    },
+  ];
+
+  const valueAt = (record: Planted | undefined, path: string): unknown =>
+    path.startsWith("sshTunnel.")
+      ? (record?.sshTunnel as Record<string, unknown> | undefined)?.[path.slice("sshTunnel.".length)]
+      : record?.[path];
+
+  for (const { name, stored, refused } of CASES) {
+    test(`a re-seal while the engine is not served, then a read once it is: ${name}`, async () => {
+      const { record, credentials } = await stored();
+      const store = new MemoryStorageProvider();
+      store.putRow(OWNER, "connections", JSON.stringify([record]));
+      const rows = new Map(store.rows);
+
+      let refusal: unknown;
+      try {
+        await resealStore(store, NOW);
+      } catch (error) {
+        refusal = error;
+      }
+
+      expect({ name, refused: refusal !== undefined }).toEqual({ name, refused });
+      if (refusal !== undefined) {
+        expect(refusal).toBeInstanceOf(ResealRefused);
+        expect(store.rows).toEqual(rows);
+        expect(store.marker).toBeUndefined();
+      } else {
+        expect(store.marker).toBe("v2");
+      }
+      serve();
+      const [read] = ((await (await sealing(store)).getCollection(OWNER, "connections")) ?? []) as Planted[];
+      for (const [path, value] of Object.entries(credentials)) {
+        expect({ name, path, read: valueAt(read, path) }).toEqual({ name, path, read: value });
+      }
+    });
+  }
 });

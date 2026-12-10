@@ -26,6 +26,7 @@ import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionPro
 import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -245,7 +246,15 @@ interface BootOptions {
    * bulk column read onto the listing by path.
    */
   readonly describesSchema?: () => Promise<readonly GroundedObject[]>;
+  /**
+   * The kind whose listing the provider refuses, raising what a package raises for a read its server refused
+   * (`providerError("query", ...)`) with `REFUSED_LISTING` as its sentence; every other kind is listed (#3377).
+   */
+  readonly refusesListingOf?: string;
 }
+
+/** The sentence the provider double refuses `BootOptions.refusesListingOf`'s listing with. */
+const REFUSED_LISTING = "the server refused the read: the user may not list function libraries (NOPERM)";
 
 function boot(dataDir: string, options: BootOptions = {}): Boot {
   const answer = options.answer ?? (async () => queryResult());
@@ -265,8 +274,12 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     queryReadOnly,
     listContainers: async () => [],
     countObjects: async () => ({ table: { count: (await describes()).length } }),
-    listObjects: async () =>
-      (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" })),
+    listObjects: async (_container: readonly string[], kind: string) => {
+      if (kind === options.refusesListingOf) throw providerError("query", { message: REFUSED_LISTING });
+      // Every object the fixture describes is a table, so a kind a case declares beside it holds none.
+      if (kind !== "table") return [];
+      return (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" }));
+    },
     describeObject: async (path: readonly string[]) => ({ path, columns: [], indexes: [], foreignKeys: [] }),
     describeObjects: async () => ({
       details: (await describes()).map((object) => ({
@@ -891,8 +904,8 @@ describe("the model is told what a citation IS, not only that it must cite (#350
   THE INVARIANT THIS BLOCK PINS MOVED, deliberately, on 2026-08-15.
 
   It used to be "planning mode performs zero database operations", and every test in
-  it asserted that no provider was ever acquired. `docs/superpowers/specs/
-  2026-08-15-plan-mode-sql-generator-design.md` changed that on the owner's decision,
+  it asserted that no provider was ever acquired. The plan-mode grounding design of
+  2026-08-15 changed that on the owner's decision,
   for a reason a live run made concrete: a plan run could only be about a real
   database when an AGENT run had already read one on the same connection in the same
   process, so the safe mode's usefulness was conditional on having used the unsafe
@@ -985,10 +998,10 @@ describe("planning mode runs no statement of the user's", () => {
     the presentation varies.
 
     `holdSnapshotForConnection` shares one reading between runs, and `context-snapshot.ts`
-    states that an inventory is all-or-nothing because "an inventory missing its keys
-    while claiming to be whole is worse than no inventory". So an operations-shaped
-    partial capture would be handed to a LATER run of another workflow as if it were
-    complete. Nothing pinned that until review asked for it: a change that made the
+    states that no inventory claims to be whole when it is not, because "an inventory
+    missing its keys while claiming to be whole is worse than no inventory". So an
+    operations-shaped partial capture would be handed to a LATER run of another workflow
+    as if it were complete. Nothing pinned that until review asked for it: a change that made the
     operations capture operations-shaped — the exact temptation the design bans — would
     have left every other test in this change green.
 
@@ -1564,6 +1577,119 @@ describe("planning mode runs no statement of the user's", () => {
         return { rules: rulesOf(turn), transcript: turn.transcript };
       };
 
+      describe("an inventory a part of which could not be read (#3377)", () => {
+        const LIBRARIES = {
+          id: "function",
+          role: "routine",
+          label: "Function Library",
+          labelPlural: "Function Libraries",
+        } as const;
+        /** A json engine with two kinds, the second of which its provider refuses to list (`refusesListingOf`). */
+        const PARTIAL: ProviderCapabilities = {
+          ...OBJECT_CAPABILITIES,
+          queryLanguage: "json",
+          declaresForeignKeys: false,
+          objectKinds: [...(OBJECT_CAPABILITIES.objectKinds ?? []), LIBRARIES],
+        };
+        const PARTIAL_PREFACE = "This inventory is partial: one part of this database could not be read.";
+        const NOTE = `The Function Libraries were not read: listing them failed with ${JSON.stringify(REFUSED_LISTING)}.`;
+
+        /** The first turn's user messages, as the model is handed them, and the run's ledger. */
+        const planOn = async (
+          options: BootOptions,
+          workflowType?: AgentRunWorkflowType,
+        ): Promise<{ readonly said: readonly string[]; readonly events: readonly AgentRunEvent[] }> => {
+          const b = boot(freshDataDir(), { describesSchema: async () => PROVIDER_INVENTORY, ...options });
+          const run = await startRun(b, "planning", workflowType);
+          const script = scriptedModel(answersProse("a plan"), answersProse("a plan"));
+          await runInvestigation(run.runId, {
+            service: b.service,
+            model: await modelOver(script.fetch),
+            resources: { ...b.resources, ...b.walked(PARTIAL) },
+          });
+          const messages = ((script.turns[0] as Turn).body.messages ?? []) as { role?: string; content?: unknown }[];
+          const said = messages
+            .filter((message) => message.role === "user" && typeof message.content === "string")
+            .map((message) => message.content as string);
+          return { said, events: await eventsOf(b.store, run.runId) };
+        };
+
+        /** Whether `needle` is said, in some message, only where no fence is open. */
+        const saidOutsideTheFence = (said: readonly string[], needle: string): boolean =>
+          said.some((message) => {
+            const at = message.indexOf(needle);
+            if (at === -1) return false;
+            const before = message.slice(0, at);
+            return before.split(UNTRUSTED_CONTENT_BEGIN).length === before.split(UNTRUSTED_CONTENT_END).length;
+          });
+        /** Whether every place `needle` is said is inside a fence. */
+        const saidOnlyInsideTheFence = (said: readonly string[], needle: string): boolean =>
+          said.some((message) => message.includes(needle)) &&
+          said.every((message) => {
+            let from = message.indexOf(needle);
+            while (from !== -1) {
+              const before = message.slice(0, from);
+              if (before.split(UNTRUSTED_CONTENT_BEGIN).length === before.split(UNTRUSTED_CONTENT_END).length) {
+                return false;
+              }
+              from = message.indexOf(needle, from + 1);
+            }
+            return true;
+          });
+
+        const expectToldOfTheUnreadPart = (said: readonly string[]): void => {
+          // By count outside the fence, in the server's voice, and the part with the engine's sentence inside it.
+          expect(saidOutsideTheFence(said, PARTIAL_PREFACE)).toBe(true);
+          expect(saidOnlyInsideTheFence(said, NOTE)).toBe(true);
+          expect(saidOnlyInsideTheFence(said, REFUSED_LISTING)).toBe(true);
+          // What was read is still there.
+          expect(said.some((message) => message.includes("orders"))).toBe(true);
+        };
+
+        test("a plan run whose inventory left a part unread is told so outside the fence, by count, and names the part inside it", async () => {
+          const { said, events } = await planOn({ refusesListingOf: "function" });
+
+          expectToldOfTheUnreadPart(said);
+          const capture = events.find((event) => event.kind === "context-captured");
+          expect(capture?.kind === "context-captured" ? capture.snapshot?.unreadParts : undefined).toStrictEqual([
+            { read: "list", kind: "function", reason: REFUSED_LISTING },
+          ]);
+        });
+
+        test("an operations plan run is told the same", async () => {
+          const { said } = await planOn({ refusesListingOf: "function" }, "operations");
+
+          expectToldOfTheUnreadPart(said);
+        });
+
+        test("a plan run grounded on a held inventory with an unread part is told the same, and its ledger's reuse entry records the part", async () => {
+          // The first fills the hold; `beforeEach` cleared it, so nothing else can.
+          await planOn({ refusesListingOf: "function" });
+          const { said, events } = await planOn({});
+
+          expect(said.some((message) => message.includes("by an earlier run on this connection"))).toBe(true);
+          expectToldOfTheUnreadPart(said);
+          const reused = events.find((event) => event.kind === "context-reused");
+          expect(reused?.kind === "context-reused" ? reused.unread : undefined).toStrictEqual({
+            named: [{ part: "the Function Libraries", reason: REFUSED_LISTING }],
+            notNamed: 0,
+          });
+        });
+
+        test("a plan run with a whole inventory is told neither, and a reuse of it records no unread part", async () => {
+          const first = await planOn({});
+          const { said, events } = await planOn({});
+
+          for (const run of [first.said, said]) {
+            expect(run.some((message) => message.includes("This inventory is partial"))).toBe(false);
+            expect(run.some((message) => message.includes("were not read"))).toBe(false);
+          }
+          const reused = events.find((event) => event.kind === "context-reused");
+          expect(reused).toBeDefined();
+          expect(reused !== undefined && "unread" in reused).toBe(false);
+        });
+      });
+
       /*
         The other half of the 2x2. WHO read it and HOW are separate facts, and a run
         handed a provider-sourced reading out of the process hold has to say both — the
@@ -2128,7 +2254,7 @@ describe("planning mode runs no statement of the user's", () => {
   });
 
   /*
-    Item 3 of `docs/superpowers/specs/2026-08-15-plan-mode-sql-generator-design.md`:
+    Item 3 of the plan-mode grounding design of 2026-08-15:
     what a plan run is asked to PRODUCE.
 
     Grounding a plan run fixes what it knows; it does not fix what it hands back. The
@@ -2821,6 +2947,8 @@ describe("planning mode runs no statement of the user's", () => {
         identifiers: { kind: "not-applicable" },
       });
       expect(drafted).not.toHaveProperty("guardViolation");
+      // And no request check: this engine states none, so nothing else read the draft either (#3379).
+      expect(drafted).not.toHaveProperty("requestCheck");
       // Still recorded, and still the run's deliverable: declining to judge a draft is
       // not declining to keep it.
       expect(kindsOf(await planWith(fenced(aggregation, WALKED_ENGINE), { walked: true, language: "json" }))).toContain(
@@ -5527,8 +5655,8 @@ describe("the run reads its schema context through the catalog tool", () => {
 
     This test asserted the opposite until 2026-08-15 ("a planning run captures
     nothing and reaches no database"). It is rewritten rather than deleted because
-    the owner moved the invariant deliberately — see `docs/superpowers/specs/
-    2026-08-15-plan-mode-sql-generator-design.md`, item 1 — and what replaces it is
+    the owner moved the invariant deliberately — see item 1 of the plan-mode grounding
+    design of 2026-08-15 — and what replaces it is
     the narrower promise the product actually makes.
   */
   test("a planning run on a cold process captures its own context, and still sends no statement of the user's", async () => {

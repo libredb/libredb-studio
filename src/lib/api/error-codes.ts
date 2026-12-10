@@ -26,8 +26,8 @@ export const ApiErrorCode = {
    * The connection's type is an engine an admitted provider package serves, and the caller asked a member of the
    * published library's session-backed provider the package's declaration does not back (501,
    * `PackageEngineUnsupportedError`).
-   * Every request of this Studio serves such an engine or refuses it by its record's offer
-   * (docs/providers/CONTRACT.md, clause C-107), so no request answers it. No setting is at fault and no retry succeeds.
+   * Every request of this Studio serves such an engine or refuses it by its record's offer,
+   * so no request answers it. No setting is at fault and no retry succeeds.
    */
   PACKAGE_ENGINE_UNSUPPORTED: "PACKAGE_ENGINE_UNSUPPORTED",
   /**

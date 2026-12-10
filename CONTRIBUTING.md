@@ -12,9 +12,9 @@ This project and everyone participating in it is governed by our [Code of Conduc
 
 This applies to the conversation, not to the repository. Everything that lands in the tree stays in English: code, comments, commit messages, documentation and the pull request title. The exceptions are the translated READMEs themselves ([README_es.md](README_es.md), [README_hi.md](README_hi.md), [README_ja.md](README_ja.md), [README_pt.md](README_pt.md), [README_ru.md](README_ru.md), [README_ur.md](README_ur.md), [README_zh.md](README_zh.md)), which are maintained in their own language.
 
-If you are updating a translated README, note that `bun run readme:check` enforces that its engine table and install commands match [README.md](README.md). Translations may cover fewer install channels, but a command must never be paraphrased - a reader copy-pastes it.
+If you are updating a translated README, note that `bun run readme:check` enforces that its install commands match [README.md](README.md). Translations may cover fewer install channels, but a command must never be paraphrased - a reader copy-pastes it.
 
-Each translated README also carries a translation-lag banner: a blockquote above its first heading, in that file's own language, linking to [README.md](README.md) as the version that wins when the two disagree. `readme:check` enforces its presence, because the guard's other invariants cover the engine table, the install commands and one warning only - a translation can be stale in ways nothing in CI will report.
+Each translated README also carries a translation-lag banner: a blockquote above its first heading, in that file's own language, linking to [README.md](README.md) as the version that wins when the two disagree. `readme:check` enforces its presence, because the guard's other invariants cover the install commands and one warning only - a translation can be stale in ways nothing in CI will report.
 
 ## How Can I Contribute?
 
@@ -56,19 +56,20 @@ Feature suggestions are welcome! Please provide:
    Hacktoberfest, does not count.
 2. **Fork the repository** and create your branch from `main`.
 3. **Write the failing test first, then the fix.** Every change that adds or alters executable
-   lines lands with its tests in the same PR. The CI gate is 100% line coverage
-   (`scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job below it), so a
+   lines lands with its tests in the same PR. The CI gate is line coverage, 99% of the merged report
+   and 90% of each workspace package and of `src/` (`scripts/check-coverage.mjs` fails the required
+   `Unit & Integration Tests` job under either floor), so a
    PR without tests cannot merge no matter how small the change.
 4. **Run the checks locally when your environment supports them.** They mirror the required CI checks:
 
    ```bash
    (cd vscode-extension && npm ci --ignore-scripts)   # once, and again when its package-lock.json changes
    bun run format && bun run lint && bun run typecheck && bun run knip \
-     && bun run readme:check && bun run chart:check && bun run channels:showcase:check \
+     && bun run readme:check && bun run providers:docs:check && bun run chart:check && bun run channels:showcase:check \
      && bun run security:check && bun run test && bun run build
    ```
 
-   `bun run typecheck` and `bun run build` give Node a 6 GB heap themselves, because a first run without the incremental cache outgrows the default of about 4 GB, so you do not need to set `NODE_OPTIONS`.
+   `bun run typecheck`, `bun run build` and the ESLint step of `bun run lint` give Node an 8 GB heap themselves, because a first run without the incremental cache outgrows the default of about 4 GB, so you do not need to set `NODE_OPTIONS`.
 
    **CI is the merge gate.** If you cannot run a command locally, list that command and the reason
    under a `Testing` heading in your PR body; submit the PR, and a maintainer will approve the fork's
@@ -82,17 +83,18 @@ Feature suggestions are welcome! Please provide:
    Always `bun run test`, never bare `bun test` over a directory: the runner gives each test file its
    own bun process, and `bun test tests/api` puts them all in one, where one file's `mock.module()`
    becomes every file's. To run a single file, name it: `bun tests/run-tests.ts tests/unit/x.test.ts`.
-   `bun run test:coverage && bun run coverage:check` prints the exact uncovered `file:line` ranges.
+   `bun run test:coverage && bun run coverage:check` names the floor that failed and prints its uncovered `file:line` ranges.
    `bun tests/run-tests.ts --jobs=N` lowers the concurrency, which by default is one job per available CPU: that follows CPU affinity and a cgroup CPU limit, but no memory limit, and a job peaks at roughly 60 to 340 MiB.
    Use it in a memory-limited container that has no CPU limit, and when a file comes back as killed by SIGKILL from outside the runner, which on Linux is usually the OOM killer.
    A flag meant for `bun test` goes past a `--` the runner can see, which means invoking the runner directly with a selector first: `bun tests/run-tests.ts tests/unit -- --bail`.
    `bun run test -- --bail` does not work, because `bun run` removes the first `--` before the script sees it, and bun removes one that sits straight after the script path too.
-5. **Keep the provider triad.** Anything under `src/lib/db/providers/**` has a matching
-   `tests/integration/db/<type-id>-provider.test.ts`, and the two change together in the same PR;
-   the per-engine document leg is paused until the documentation is rewritten, so a change writes no
-   per-engine document.
-6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must list the same engines
-   as `README.md` and quote install commands verbatim; `bun run readme:check` enforces it.
+5. **Keep the provider triad.** Each engine a provider package declares has its code under
+   `packages/provider-<name>/src/` and its tests in
+   `packages/provider-<name>/tests/integration/<type-id>-provider.test.ts`, and the two change
+   together in the same PR; `tests/unit/db/provider-triad.test.ts` holds it.
+6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must quote
+   `README.md`'s install commands verbatim; `bun run readme:check` enforces it. Their engine list is a generated block:
+   run `bun run providers:docs` after a manifest or `distribution/bundled-providers.json` changes, and `bun run providers:docs:check` fails until you do.
 7. **Follow the coding style**, write clear commit messages, and update documentation with the code.
 
 ### Keeping your branch current
@@ -173,7 +175,7 @@ labels above are how this repository welcomes contributors in any month.
 
 ### The contributor ladder
 
-Every change here lands with its tests in the same pull request, under a hard 100% line-coverage
+Every change here lands with its tests in the same pull request, under a hard line-coverage
 gate and every check `main` requires. Clearing that bar says something about you, so we write down who
 cleared it and what it earns.
 
@@ -192,9 +194,8 @@ maintainers and written down where you can read them and disagree.
   pull request is read as a review rather than a comment. Nothing to apply for and nothing to reach;
   we put you here, and the reason is written beside your name.
 - **Area owner** — you own one area: a database provider, or a subsystem such as the Helm chart or
-  the SQL editor. For a provider that means the triad the repository is built on: the code under
-  `src/lib/db/providers/` and the tests under `tests/integration/db/` move together, no per-engine
-  document is written until the documentation is rewritten, and a change to your area is
+  the SQL editor. For a provider that means the triad the repository is built on: the package's code
+  under `packages/provider-<name>/src/` and its tests move together, and a change to your area is
   reviewed with you. Offered by
   the maintainers, and offered to people who have already been answering questions about that area.
 - **Maintainer** — carries the project: the releases, the review, and the decisions nobody else can
@@ -320,7 +321,7 @@ LLM_MODEL=gemini-2.5-flash
 ```
 
 Any variable you add to `.env.example` whose name ends in `_PATH`, `_DIR` or `_FILE` must also
-be classified in [`bin/lib/launcher-utils.mjs`](bin/lib/launcher-utils.mjs), in one of two
+be classified in [`bin/lib/launcher-utils.mjs`](bin/lib/launcher-utils.mjs), in one of three
 lists, or the required `Unit & Integration Tests` check fails:
 
 - `PATH_VARIABLES` — the value is a filesystem path, and the `npx @libredb/studio` launcher
@@ -328,6 +329,12 @@ lists, or the required `Unit & Integration Tests` check fails:
 - `URL_PATH_VARIABLES` — the name looks like a path but the value is not a file or directory
   (a URL prefix or a mount name); the entry carries a one-line reason and the launcher leaves
   the value alone.
+- `OTHER_PROGRAM_PATH_VARIABLES`: the server never reads the variable; another program in the
+  image does, and the entry names it.
+
+A variable only a provider package reads needs no entry: its manifest declares it as a path, and
+the server resolves a relative value against `LIBREDB_LAUNCH_DIRECTORY`, the directory the
+launcher was started from, which the launcher always sets.
 
 A built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`, needs no entry: the launcher
 classifies it by its name's form, `SAMPLE_PATH_VARIABLE_FORM`, since every sample's variables
@@ -386,8 +393,9 @@ bun run knip             # unused files, exports and dependencies (run npm ci in
 bun run test             # every test file, one bun process each; never bare `bun test`. Without Helm the chart tests are listed as not run, see Prerequisites
 bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
 bun run test:coverage    # coverage report (merged lcov)
-bun run coverage:check   # enforce 100% line coverage on the merged lcov
+bun run coverage:check   # enforce the line coverage floors on the merged lcov
 bun run readme:check     # localized README drift guard
+bun run providers:docs:check  # generated provider list and README engine blocks
 bun run chart:check      # Helm chart version sync guard
 bun run security:check   # security posture drift guard
 bun run build:lib        # @libredb/studio package dist (after changing anything under src/exports/)

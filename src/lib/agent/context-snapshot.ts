@@ -42,8 +42,11 @@
  *    through the store, because it never turned its inventory into text: it returns
  *    the tables themselves and puts a projection of them in the artifact so the call
  *    is still citable. See `readObjectInventoryForGrounding`.
- *  - **The inventory is all-or-nothing.** One refused read loses the whole
- *    snapshot, because an inventory missing its keys while claiming to be whole is
+ *  - **No inventory claims to be whole when it is not.** On the provider inventory
+ *    path a read of one part that the package refused or failed costs that part, which
+ *    the snapshot records as not read (`AgentInventory.unreadParts`), and the rest is
+ *    kept; the composed catalog path is all-or-nothing. A reading of nothing loses the
+ *    whole snapshot, because an inventory missing its keys while claiming to be whole is
  *    worse than no inventory: the model would reason about relations that are
  *    simply absent from what it was shown. The run then continues WITHOUT a
  *    snapshot and is told to use `inspect_schema` itself, narrowed.
@@ -79,7 +82,7 @@ import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from ".
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
-import { unlistedInventoryReason } from "./inventory-objects";
+import { unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
 import { engineServerDialect } from "./package-dialect";
 import {
   type AgentObjectInventoryRead,
@@ -94,6 +97,7 @@ import type {
   AgentInventoryKind,
   AgentInventoryObject,
   AgentRunEvent,
+  AgentUnreadPart,
 } from "./types";
 import { fenceUntrustedContent, quoteIdentifierForPrompt } from "./untrusted-content";
 import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } from "@/lib/db/errors";
@@ -361,7 +365,8 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  * but a withheld kind's count (`withheldCount`, `withheldUncounted`) does not, since no
  * object of that kind is listed: a withheld object added or removed leaves the fingerprint
  * as it was, and a snapshot reused under that fingerprint says the count as of its capture.
- * The same holds for `unreadContainers`, which says what a scoped walk read.
+ * The same holds for `unreadContainers`, which says what a scoped walk read, and for `unreadParts`, which says what
+ * the walk could not read.
  *
  * Nor is an object's `partlyReadable`, for truncation's reason: it says what this
  * connection's grants let it read (#1089 4.7), a property of the READING and not of the
@@ -492,14 +497,14 @@ export function reusableSnapshot(events: readonly AgentRunEvent[], connectionId:
 
 /**
  * A snapshot as a prompt carries it: every provider sentence on it (a kind's refused or sampled count, a parent the
- * walk could not list, a refused index read, a bounded description's reason) passed through core's scrub once more,
+ * walk could not list, a read it could not make, a refused index read, a bounded description's reason) passed through core's scrub once more,
  * because a ledger recorded before the walk scrubbed them holds them raw, and a reused or held snapshot reaches a
  * prompt from that ledger. Packing only: the snapshot itself, which the ledger and the hold keep, is not changed, so
  * its fingerprint stays the identity of the reading it records. A capture taken since already carries scrubbed
  * sentences, which this answers unchanged.
  */
 export function scrubSnapshotSentences(snapshot: AgentContextSnapshot, scrub: ProviderTextScrub): AgentContextSnapshot {
-  const { kinds, truncated, unreadContainers } = snapshot;
+  const { kinds, truncated, unreadContainers, unreadParts } = snapshot;
   return {
     ...snapshot,
     objects: snapshot.objects.map((object) =>
@@ -530,6 +535,9 @@ export function scrubSnapshotSentences(snapshot: AgentContextSnapshot, scrub: Pr
             })),
           },
         }),
+    ...(unreadParts === undefined
+      ? {}
+      : { unreadParts: unreadParts.map((part) => ({ ...part, reason: scrubProviderText(scrub, part.reason) })) }),
   };
 }
 
@@ -581,7 +589,7 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
  */
 async function readInventory(context: AgentToolContext): Promise<AgentContextCapture> {
   // The engine states that every open whose policy is read-only answers no container and no object (its object
-  // model's agent walk scope, docs/providers/CONTRACT.md clause C-121), so neither path is read: nothing is acquired,
+  // model's agent walk scope), so neither path is read: nothing is acquired,
   // sent, charged or audited, and the run is told so in Studio's words, which its language's ungrounded text follows.
   if (context.capabilities.agentWalkScope?.mode === "none") {
     return unavailable("CATALOG_READ_REFUSED", withheldInventorySentence(context.connection.type));
@@ -687,11 +695,12 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
  * the same schema have to agree whichever route reached them, or `reusableSnapshot`
  * and `holdSnapshotForConnection` would reject a run's own recorded capture.
  *
- * All-or-nothing, exactly as the composed path is. A refused read, a provider that
- * could not be reached, a schema the provider rejected the request for, and a read
- * that overran its time all lose the WHOLE snapshot: a partial inventory presented as
- * complete is the failure this module exists to avoid, and it is no less one for
- * having been read a second way.
+ * A read of one part that the package refused or failed costs that part alone, recorded
+ * on the inventory as not read (`readObjectInventoryForGrounding`), so the snapshot is
+ * partial and says so: a partial inventory presented as complete is the failure this
+ * module exists to avoid. A provider that could not be reached, a reading in which
+ * nothing could be read, and a read that overran its time all lose the WHOLE snapshot,
+ * exactly as the composed path does.
  *
  * A failure raised BEFORE the reading left becomes an unavailable capture, rather than
  * propagating and ending the run — `environmentFailure` is where that is read, and the
@@ -1270,6 +1279,11 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its
  *    children were never listed and so are in no count; past the first `UNLISTED_PARENTS_NAMED_MAX` (tools.ts)
  *    such parents the rest are only counted, so however many fail the note leaves the packing room for its rows.
+ *  - **Reads the walk could not make.** A read below the walk's first that its provider package refused or failed
+ *    (`AgentInventory.unreadParts`, #3377) cost the inventory that part alone: a container's listing or count, a kind's
+ *    listing in one container, or a folder's bulk description, whose names are still below. Each is named by the read
+ *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (tools.ts) the rest are only
+ *    counted; and the note closes once on what their absence is not, for the reason a kind that could not be read is.
  *
  * Inside the fence with the inventory rather than in the preface, the same as the omission
  * notice already is: each one is about the lines beside it, and the bound belongs to the
@@ -1314,6 +1328,25 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
                 : `${notNamed.count} more ${notNamed.labelPlural} were not read: listing their ${labelPlural} failed as well, and they are not named here.`,
             ]),
         `This inventory covers only what it read in (${names}), so an object in any other ${label} is not listed below. Do not read its absence as an absence in the database.`,
+      ].join(" "),
+    );
+  }
+  const unreadParts = inventory.unreadParts ?? [];
+  const unreadNotNamed = inventory.unreadPartsNotNamed ?? 0;
+  if (unreadParts.length + unreadNotNamed > 0) {
+    // Each part's name is the database's own and its reason the engine's sentence, quoted so it reads as the engine's
+    // words and not as this server's; the reads past the few named are only counted, so the notes leave room for rows.
+    notes.push(
+      [
+        ...unreadParts.map((part) => unreadPartNote(inventory, part)),
+        ...(unreadNotNamed === 0
+          ? []
+          : [
+              unreadNotNamed === 1
+                ? "1 more read failed and is not named here."
+                : `${unreadNotNamed} more reads failed and are not named here.`,
+            ]),
+        `Nothing ${unreadParts.length + unreadNotNamed === 1 ? "this read" : "these reads"} would have answered is below. Do not read its absence as an absence in the database.`,
       ].join(" "),
     );
   }
@@ -1370,6 +1403,23 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
     );
   }
   return notes;
+}
+
+/** The note of one read the walk could not make (`AgentUnreadPart`), by the read that failed. */
+function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): string {
+  const subject = unreadPartSubject(inventory, part);
+  const said = `${subject.charAt(0).toUpperCase()}${subject.slice(1)}`;
+  const reason = JSON.stringify(part.reason);
+  switch (part.read) {
+    case "containers":
+      return `${said} was not read: listing what it holds failed with ${reason}.`;
+    case "count":
+      return `${said} was not read: counting its objects failed with ${reason}.`;
+    case "list":
+      return `${said} were not read: listing them failed with ${reason}.`;
+    case "describeMany":
+      return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. They are listed below by name only.`;
+  }
 }
 
 /**
@@ -1541,9 +1591,9 @@ export function packContextForTask(
  * The same inventory, packed for an OPERATIONS run: names and indexes, nothing else
  * (#411).
  *
- * The capture is unchanged — it is whole, all-or-nothing, held for the connection and
- * recorded in the ledger exactly as every other workflow's is, because a partial
- * capture shared through `holdSnapshotForConnection` would be handed to a later
+ * The capture is unchanged, with what it could not read recorded on it, held for the connection and
+ * recorded in the ledger exactly as every other workflow's is, because a capture shared through
+ * `holdSnapshotForConnection` and partial in a way it did not record would be handed to a later
  * investigation run as if it were complete. What varies by workflow is the
  * PRESENTATION, and this is the operations one.
  *

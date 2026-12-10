@@ -2,11 +2,11 @@
 
 Guidance for Claude Code in this repo — conventions, rules, and gotchas only. Read the code and `docs/` for anything derivable from them.
 
-> **This repo is published as the npm package `@libredb/studio`** — a CLI (`npx @libredb/studio`) plus an embeddable library surface built by `build:lib`. It is **not** embedded in `libredb-platform`: separate products since 2026-08-14, so "platform consumes this" is never a reason to keep or avoid anything (`.claude/rules/platform-integration.md` was deleted with that decision).
+> **This repo is published as the npm package `@libredb/studio`** — a CLI (`npx @libredb/studio`) plus an embeddable library surface built by `build:lib`. It is **not** embedded in `libredb-platform`: separate products since 2026-08-14, so "platform consumes this" is never a reason to keep or avoid anything (the platform integration rule file was deleted with that decision).
 
 ## Project Overview
 
-Web-based SQL IDE for cloud-native teams: forty-three external engines, plus the embedded LibreDB store (the type-ids the provider packages' manifests declare, `engines[].id` in `packages/provider-*/libredb-provider.json`, are the engine list, never a prose enumeration), plus AI query assistance.
+Web-based SQL IDE for cloud-native teams: the engines its bundled provider packages declare (the type-ids in `engines[].id` of `packages/provider-*/libredb-provider.json` are the engine list, listed by the generated `docs/DATABASE_PROVIDERS.md`, never a prose enumeration), plus AI query assistance.
 It runs **two ways**, as a standalone Next.js app and as a published npm package, and the two render different chrome, so a UI change verified in one is not verified in the other.
 
 ## Branching & PRs
@@ -41,25 +41,27 @@ bun run test:coverage    # coverage report (merged lcov)
 bun run coverage:check   # enforce the line coverage floors on the merged lcov: 99% of the report, 90% of each package and of src/
 bun run build:lib        # tsup → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
-# drift guards — all four run inside the required "Lint, Typecheck and Build" check:
+bun run shortcuts:sync   # rewrite the shortcut line of docs/FEATURES.md from the shortcut registry (a test holds it)
+# drift guards, all five run inside the required "Lint, Typecheck and Build" check:
 bun run chart:check              # chart version sync guard (#138; CI sets CHART_SYNC_STRICT=1 and fetches origin/main)
 bun run channels:showcase:check  # login channel showcase drift guard (#425)
 bun run readme:check             # localized README drift guard (#317)
+bun run providers:docs:check     # generated provider list and README engine blocks (providers:docs writes them)
 bun run security:check           # security posture drift guard
-# VS Code extension (vscode-extension/, npm; after the root bun install; ../parked-docs/docs/TOOLCHAIN.md "VS Code extension")
+# VS Code extension (vscode-extension/, npm; after the root bun install; docs/TOOLCHAIN.md "VS Code extension")
 (cd vscode-extension && npm ci --ignore-scripts && npm run build)   # host and child bundles, metafile checks, notices
 (cd vscode-extension && npm run test:unit && npm run coverage:check) # its own coverage floor, unit leg only
 (cd vscode-extension && LIBREDB_BACKEND_RUNTIME=node npm run test:integration)  # or =vscode (P5)
 (cd vscode-extension && xvfb-run -a npm run test:e2e && npm run package)        # e2e needs a display on Linux
 ```
 
-> **Toolchain rationale (Biome formatter-only, oxlint in front of ESLint, the narrow type-aware layer, attw) lives in `../parked-docs/docs/TOOLCHAIN.md` (parked until M18b, see Layout).** Read it before changing any lint, format or packaging config.
+> **Toolchain rationale (Biome formatter-only, oxlint in front of ESLint, the narrow type-aware layer, attw) lives in `docs/TOOLCHAIN.md`.** Read it before changing any lint, format or packaging config.
 
 > **Run `build:lib` after changing anything reachable from `src/exports/`** (workspace, providers, components, security, …) — `bun run build` (Next.js) does NOT update the package dist.
 
 > **Tests, always `bun run test`, never bare `bun test` over a directory.** The runner ([`tests/run-tests.ts`](tests/run-tests.ts)) discovers every test file and runs each one in its own bun process, several at a time (`--jobs=N`, `--list`). `bun test tests/api` puts all of them in one process instead, where one file's `mock.module()` becomes every file's, because bun's module mocks are process-wide with no undo. To run one file, name it: `bun tests/run-tests.ts tests/unit/x.test.ts`.
 
-> **Coverage:** `bun run test:coverage` is the same runner with `--coverage --merge-into=coverage/lcov.info`: one lcov per test file, merged by `scripts/merge-lcov.mjs`. Two files run without coverage on purpose; they are `COVERAGE_EXEMPT_FILES` in [`tests/runner/discover.ts`](tests/runner/discover.ts), with the reason in its docblock. Rationale: `../parked-docs/docs/TOOLCHAIN.md` (parked until M18b, see Layout).
+> **Coverage:** `bun run test:coverage` is the same runner with `--coverage --merge-into=coverage/lcov.info`: one lcov per test file, merged by `scripts/merge-lcov.mjs`. Two files run without coverage on purpose; they are `COVERAGE_EXEMPT_FILES` in [`tests/runner/discover.ts`](tests/runner/discover.ts), with the reason in its docblock. Rationale: `docs/TOOLCHAIN.md`, "Coverage measurement".
 
 ## Pre-Commit Verification (MANDATORY)
 
@@ -69,27 +71,27 @@ Run the required-check gate set locally before claiming done. [`.github/workflow
 (cd vscode-extension && npm ci --ignore-scripts) \
   && bun run format && bun run lint && bun run typecheck && bun run knip \
   && bun run chart:check && bun run channels:showcase:check \
-  && bun run readme:check && bun run security:check \
+  && bun run readme:check && bun run providers:docs:check && bun run security:check \
   && bun run test && bun run build
 ```
 
 A clean local pass is still not a guarantee: the same job also runs `build:lib`, `attw`, `lib:closure`, `lib:load` and `gofmt`/`go vet`/`go test` over `packaging/windows/launcher`, and the coverage gate below lives in a separate required job.
 
-> **Line coverage is a hard CI gate with two floors (owner, 2026-12-08, #3184): 99% of the lines of the merged report, and 90% of the lines of each workspace package and of `src/` as a whole; work TDD, always.** `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job under either floor, and every behaviour change still lands with its tests **in the same PR**: write the failing test first, even unasked. No test is written only to cover a line no behaviour needs. Under a floor, `bun run test:coverage && bun run coverage:check` names what failed, the whole report or an area, and prints its uncovered file:line ranges. Once the provider packages have left the repository, Studio's source is checked at 100% line coverage (#3313). Measurement rationale: `../parked-docs/docs/TOOLCHAIN.md` (parked until M18b, see Layout).
+> **Line coverage is a hard CI gate with two floors (owner, 2026-12-08, #3184): 99% of the lines of the merged report, and 90% of the lines of each workspace package and of `src/` as a whole; work TDD, always.** `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job under either floor, and every behaviour change still lands with its tests **in the same PR**: write the failing test first, even unasked. No test is written only to cover a line no behaviour needs. Under a floor, `bun run test:coverage && bun run coverage:check` names what failed, the whole report or an area, and prints its uncovered file:line ranges. Once the provider packages have left the repository, Studio's source is checked at 100% line coverage (#3313). Measurement rationale: `docs/TOOLCHAIN.md`, "Coverage measurement".
 
 ## Architecture
 
 - **DB drivers:** the two build configs do NOT externalize the same set, so read [`next.config.ts`](next.config.ts) and [`tsup.config.ts`](tsup.config.ts) rather than any prose list. A driver one build bundles is not always harmless: bundling rewrote a driver's `__dirname` to `/ROOT/...`, so its native addon could never load until #538 made that driver external. The storage layer's SQLite driver is `better-sqlite3`, Studio's own and no provider's.
-- **Layout:** during the provider plugins program `docs/ARCHITECTURE.md`, `docs/API_DOCS.md` and the provider contract `docs/providers/CONTRACT.md` are parked outside the repository at `../parked-docs/`; the first two return at its end, and the contract is rewritten from scratch then, so until then no change writes a contract clause. The documents engine switches edited are parked there too until M18b writes the documentation end to end (owner, 2026-12-04): `docs/AGENT.md`, `docs/DATABASE_PROVIDERS.md`, `docs/FEATURES.md`, `docs/MCP.md`, `docs/PROVIDER_IMPORTS.md`, `docs/TOOLCHAIN.md`, `docs/providers/` and `docs/editor/`, each at its repository path under `../parked-docs/` (`docs/AGENT.md` is `../parked-docs/docs/AGENT.md`), with the restore rule in `../parked-docs/README.md` and the tests parked with them in `../parked-docs/parked-tests-2026-12-04.md`. A citation of a parked document's repository path in code, a docblock, a runtime message, a YAML comment or a test title names that copy and stays as written; no change edits a parked document, links one from a tracked file, or adds a test that reads one. Key dirs: `packages/provider-<name>` (the provider packages), `src/lib/db` (the engine-neutral database layer), `src/lib/llm`, `src/lib/storage`, `src/workspace` + `src/exports` (the npm-package library surface), `src/proxy.ts` (RBAC middleware).
+- **Layout:** `docs/ARCHITECTURE.md` is the map, `docs/API_DOCS.md` the route reference and `docs/PROVIDER_HOST.md` Studio's side of a provider package. The provider contract and the provider author's guide are the SDK's (`packages/provider-sdk/CONTRACT.md`, `packages/provider-sdk/README.md`), carry no clause ids and move with the SDK. Per-engine facts are stated only by the generated `docs/DATABASE_PROVIDERS.md` and by a provider package's own document. `tests/unit/no-missing-document-citations.test.ts` refuses, in any tracked file, a cited document path that names no tracked file, a cited section title its document does not have, and a contract clause id. Key dirs: `packages/provider-<name>` (the provider packages), `src/lib/db` (the engine-neutral database layer), `src/lib/llm`, `src/lib/storage`, `src/workspace` + `src/exports` (the npm-package library surface), `src/proxy.ts` (RBAC middleware).
 
 ### Rules & patterns
 
-> **Providers are the lifeblood of this project: keep the triad, code and tests in lockstep, the document leg paused until M18b**, 1:1 per type-id a provider package's manifest declares (`engines[].id`):
+> **Providers are the lifeblood of this project: keep code and tests in lockstep**, 1:1 per type-id a provider package's manifest declares (`engines[].id`):
 > - Code: `packages/provider-<name>/src/` · Tests: `packages/provider-<name>/tests/integration/<type-id>-provider.test.ts`.
 >   A package serves the type-ids its provider manifest declares, one of which names its directory; each type-id is declared by exactly one package.
 >   `tests/unit/db/provider-triad.test.ts` holds this for every engine a provider package of the repository declares, and a test finds a provider's files through `tests/helpers/provider-layout.ts`.
 > - **Agent leg.** None in core: an engine's agent overlay is its manifest's `agent.overlay`.
-> - Code and tests stay 1:1 per type-id and change together **in the same PR**. The document leg is paused until M18b (owner, 2026-12-04): the per-engine documents of `docs/providers/` are parked (see Layout), the package documents under `packages/provider-<name>/docs/` stay as written, and the triad test requires none.
+> - Code and tests stay 1:1 per type-id and change together **in the same PR**. A package's document under `packages/provider-<name>/docs/` is its own and optional; Studio requires none and repeats none of it.
 
 - **DB abstraction:** Strategy Pattern. A provider package is written against the provider SDK (`packages/provider-sdk`) and loaded by the host (`src/lib/provider-host/`). Inside `src/lib/db`, never branch on the type id; drive behaviour through capabilities/labels. Outside the provider layer, a per-engine fact is a row of a contract registry, never a type-id branch: the engine catalog, the connection group (`CONNECTION_FIELDS`, `SEED_ONLY_FIELDS`, the connection form and the connection string), the execution UI with its fence aliases, the query dialects, each tab type's editor language and each editor language's accent, the SQL grammar rows of `src/lib/db/sql-grammar/`, the SQL writing rows of `src/lib/db/sql-writing/`, the migration DDL rows of `src/lib/db/migration-ddl/` and the dialect request templates `src/lib/db/query-generators/` writes a tree click's text from are read from the record each engine's provider package serves from its manifest, with a declared function bound by its vocabulary name to Studio's shared SQL writing and migration DDL functions or to the package's own function on Studio's server, never in the browser; the redaction a query event keeps a statement under is the engine record's grant from its register row (`src/lib/db/sql-grammar/statement-redaction.ts`); `tests/unit/lib/no-engine-branches.test.ts` fails on any other branch on an engine id the published provider packages serve, outside its registries and its false positives with their reasons, and its debt list is empty, so a new branch is moved into a contract rather than listed.
 - **Core imports into provider directories:** `src/lib/db/providers/` is gone since the legacy providers' deletion (#3204); `tests/unit/lib/db/provider-imports.test.ts` fails on a core import of any file that comes back there, and its allowlists are empty and only shrink. A statement language's confirmation row lives in its core family module (`src/lib/languages/<language>/` or `src/lib/sql/`), not beside a provider.
@@ -104,7 +106,7 @@ Every env var is documented with an example in [`.env.example`](.env.example). T
 
 ## Database Connections
 
-Connections are typed by `type`; per-provider fields, query formats and measured behaviours live in the per-engine documents, parked until M18b at `../parked-docs/docs/providers/<type-id>.md`, or a package's `packages/provider-<name>/docs/<type-id>.md` (the API reference is parked too, see Layout above). The non-SQL providers map onto the SQL-oriented interface by convention: read the provider doc before assuming a surface exists.
+Connections are typed by `type`; per-provider fields, query formats and measured behaviours are stated by the generated `docs/DATABASE_PROVIDERS.md` and by a package's own `packages/provider-<name>/docs/<type-id>.md` where it has one. The non-SQL providers map onto the SQL-oriented interface by convention: read the provider doc before assuming a surface exists.
 
 ## Docker & Helm
 

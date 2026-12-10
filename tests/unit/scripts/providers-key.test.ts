@@ -281,7 +281,7 @@ describe("the key command", () => {
         () => undefined,
       ],
       [
-        // One runtime load C-114 refuses, so the lock prints one sentence for the package.
+        // One runtime load the lock refuses, so the lock prints one sentence for the package.
         {
           name: "acme-loads",
           version: "1.0.0",

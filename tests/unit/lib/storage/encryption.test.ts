@@ -13,7 +13,7 @@ import {
   STORAGE_ENCRYPTION_KEY_TOO_SHORT_MESSAGE,
 } from "@/lib/storage/encryption";
 import type { SecretFieldRecord } from "@/lib/storage/secret-fields";
-import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
+import { sealVersionOne, sealVersionOneSpelled } from "../../../helpers/storage-envelope-v1";
 
 /**
  * The envelope's job is narrow: make a stolen database file useless on its own, open a value only in the place it was
@@ -278,7 +278,6 @@ describe("isVersionOneEnvelope: a well-formed version 1 envelope, whether or not
       `v1:${iv}:${body}:extra`,
       `v1:${randomBytes(8).toString("base64url")}:${body}`,
       `v1:${iv}:${randomBytes(15).toString("base64url")}`,
-      `v1:${iv}:${body.slice(0, -2)}!!`,
       `v1:${iv}:`,
       `v1::${body}`,
       sealSecret(randomUUID(), HERE()),
@@ -286,6 +285,37 @@ describe("isVersionOneEnvelope: a well-formed version 1 envelope, whether or not
       randomUUID(),
     ]) {
       expect({ value, versionOne: isVersionOneEnvelope(value) }).toEqual({ value, versionOne: false });
+    }
+  });
+
+  // Node's and Bun's base64url decoder reads padding, the standard alphabet and skips a character outside both, so
+  // `openSecret` opens each of these spellings; a shape test stricter than that decoder would call an envelope that
+  // opens as version 1 no envelope, and the re-seal would retire version 1 over it.
+  test("every spelling openSecret opens as version 1 is one, whether or not this key opens it", () => {
+    const secret = randomUUID();
+    const plain = sealVersionOne(secret);
+    const [, iv64, body64] = plain.split(":");
+    const spellings = {
+      padded: sealVersionOneSpelled(secret, "padded"),
+      "standard-alphabet": sealVersionOneSpelled(secret, "standard-alphabet"),
+      "a skipped character": `v1:${iv64!.slice(0, 8)}.${iv64!.slice(8)}:${body64}`,
+    };
+    for (const [spelling, value] of Object.entries(spellings)) {
+      expect({ spelling, read: openSecret(value, HERE()), versionOne: isVersionOneEnvelope(value) }).toEqual({
+        spelling,
+        read: { kind: "v1", value: secret },
+        versionOne: true,
+      });
+    }
+
+    process.env.JWT_SECRET = generated();
+    resetStorageEncryptionKey();
+    for (const [spelling, value] of Object.entries(spellings)) {
+      expect({ spelling, read: openSecret(value, HERE()), versionOne: isVersionOneEnvelope(value) }).toEqual({
+        spelling,
+        read: { kind: "unopenable" },
+        versionOne: true,
+      });
     }
   });
 });

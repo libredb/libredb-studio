@@ -86,7 +86,7 @@ RUN set -eux; \
 # keeps is the package this image loads. A provider package's native files no
 # longer take part: they ship inside the package, whose musl files the
 # bundled-providers stage keeps by its manifest.
-FROM node:26.13.1-alpine3.23 AS builder
+FROM node:26.14.0-alpine3.23 AS builder
 WORKDIR /usr/src/app
 # bash for scripts/lib/prune-standalone-payload.sh below: it is the deny-list the
 # release artifacts share, and it is a bash script (arrays), not a POSIX one.
@@ -122,10 +122,10 @@ RUN node scripts/build-lock-module.mjs
 # The second half is `prune-standalone-payload.sh`, invoked rather than
 # reimplemented: it is the deny-list the release tarballs, .deb/.rpm, snap and
 # the npx cache already share (issue #124), so a new root file leaves every
-# artifact family through one edit. Next's output file tracing walks the
-# repository root, so without it `.next/standalone` carries `src/`, `scripts/`,
-# the lockfile, the tooling configs and this file, and the runner unpacks all of
-# it onto /app. Shipping application source in a production image is a security
+# artifact family through one edit. Next's output file tracing copies in the
+# project files whose path matches a file read of the server, so without it
+# `.next/standalone` carries `src/`, `packages/`, `bin/` and other entries the
+# prune names, and the runner unpacks all of it onto /app. Shipping application source in a production image is a security
 # property before it is a size one.
 #
 # TWO TREES, and the second one is the one that is easy to miss. `next build`
@@ -191,7 +191,7 @@ RUN set -eux; \
 # Production image.
 # alpine3.23: musl must match the stage where the native payload was selected
 # (see builder).
-FROM node:26.13.1-alpine3.23 AS runner
+FROM node:26.14.0-alpine3.23 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -272,6 +272,10 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlit
 # addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
 # in sync).
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
+# LICENSE and README.md, the MIT notice that travels with every copy, used to
+# arrive inside .next/standalone through file tracing and no longer do, so they
+# are copied by name (keep scripts/build-standalone-payload.sh in sync).
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
 
 # Studio's bundled providers directory, packed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm

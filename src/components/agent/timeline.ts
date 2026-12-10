@@ -3,7 +3,7 @@ import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
-import { unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type { AgentPlanAccess, AgentPlanSummary } from "@/lib/agent/plan-summary";
 import {
   AGENT_PACK_READING_REFUSAL_HEADLINES,
@@ -15,7 +15,9 @@ import { fillAgentText, readDeclaredCardEvent } from "@/lib/agent/languages/decl
 import type { AgentPackReadingDenyCode, AgentPackShortfall } from "@/lib/agent/languages/pack";
 import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
+import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import type { AgentInventoryGaps } from "@/lib/agent/types";
 import {
   type AgentChartSpec,
   type AgentEvidenceReference,
@@ -145,7 +147,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
  */
 export type AgentPlanStatementView = Pick<
   PlanStatementEvent,
-  "sql" | "readOnly" | "guardViolation" | "identifiers" | "language"
+  "sql" | "readOnly" | "guardViolation" | "identifiers" | "language" | "requestCheck"
 > & {
   /** Whether the SQL statement guard could read this draft at all. */
   readonly guardApplicable: boolean;
@@ -284,7 +286,9 @@ export interface AgentTimelineItem {
    * would be reading the app's own copy as a protocol, and the first reworded
    * headline would silently promote a chrome entry to a substantive one. What is
    * chrome is a property of the EVENT KIND, which is a fact this function holds and a
-   * rendered string is not.
+   * rendered string is not, with one fact of the event beside it: a capture that left a
+   * part of the inventory unread is not chrome (#3377), because what the run was not
+   * given is a fact a reader needs before the answer, not scaffolding.
    *
    * It is a presentation hint and not a claim: every one of these entries is still
    * folded in full, still carries its detail and its quoted objective, and a surface
@@ -403,6 +407,17 @@ export interface AgentRunTimeline {
    */
   readonly failureReason: AgentRunFailureReason | null;
   /**
+   * The provider package's own sentence for the profile refusal `failureReason` names, as `run-finished` recorded it
+   * (`packageSentence`); null on every other ending and on a ledger written before the member existed.
+   *
+   * The one text on the ending Studio did not write. The server records it only under the engine's grant of the
+   * package's own words and through core's scrub of the run's connection, so a sentence holding a credential arrives
+   * as the scrub's withheld marker. Read only beside a reason a package's refusal is recorded under, so every surface
+   * that shows it shows the reason's heading beside it (`PACKAGE_REFUSAL_HEADINGS`), and shown quoted, never inside a
+   * sentence of Studio's.
+   */
+  readonly packageRefusal: string | null;
+  /**
    * How the loop ended, as `run-finished` recorded it; null before the run finishes or for a
    * ledger written before the field existed.
    *
@@ -506,8 +521,10 @@ const TERMINAL_TONES = {
  * A total map rather than a lookup with a fallback: a reason added to
  * `AgentRunFailureReason` and not given a sentence here fails to compile, which is
  * the only way this stays in step with a union that lives on the server. The
- * failure's own message is deliberately absent — it is written by a model provider
- * or a driver, and the server keeps it in the log for exactly that reason.
+ * failure's own message is absent from these sentences: it is written by a model provider
+ * or a driver, and the server keeps it in the log for exactly that reason. The one
+ * provider text an ending carries, a provider package's own profile refusal sentence, is
+ * shown quoted beside the reason's heading instead (`PACKAGE_REFUSAL_HEADINGS`), never here.
  */
 const FAILURE_SENTENCES = {
   "model-unavailable": "The model provider is not configured or could not be reached.",
@@ -546,6 +563,62 @@ const FAILURE_SENTENCES = {
   "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
   internal: "The server could not carry this run. The reason is in the server log.",
 } as const satisfies Record<AgentRunFailureReason, string>;
+
+/** The reasons a provider package's own profile refusal is recorded under, one per deny code the SDK lets it raise. */
+type PackageRefusalReason =
+  | "engine-unsupported"
+  | "profile-target-unsupported"
+  | "agent-principal-refused"
+  | "agent-principal-underprivileged"
+  | "server-authorization-off";
+
+/**
+ * The heading each of those reasons is shown with where the ending records the package's own sentence.
+ *
+ * It states what the reason code states and nothing else: no repair and no example, because the package's sentence
+ * beside it names the repair for its engine, and a repair of Studio's next to it could only contradict it (measured
+ * 2026-12-09: the full sentence named a compatible server or an in-memory database to an operator whose package said
+ * the server needed another edition). Total over the reasons, so a reason added there fails to compile until it has one.
+ */
+const PACKAGE_REFUSAL_HEADINGS = {
+  "engine-unsupported":
+    "This connection's provider package grants no read-only execution profile here, so agent mode cannot run on it.",
+  "profile-target-unsupported":
+    "Agent mode runs on this engine, but its provider package does not grant the read-only profile against this server or target.",
+  "agent-principal-refused":
+    "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.",
+  "agent-principal-underprivileged":
+    "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it.",
+  "server-authorization-off":
+    "This database server does not enforce what a read-only boundary needs, so no user is held read-only there and agent mode cannot run.",
+} as const satisfies Record<PackageRefusalReason, string>;
+
+/** Studio's label over the package's quoted sentence, so the reader sees where Studio stopped speaking. */
+export const PACKAGE_REFUSAL_LABEL = "The provider package's reason, in its own words:";
+
+const isPackageRefusalReason = (reason: string): reason is PackageRefusalReason =>
+  Object.hasOwn(PACKAGE_REFUSAL_HEADINGS, reason);
+
+/**
+ * The package's sentence a `run-finished` event carries, or null.
+ *
+ * A wire value, so narrowed as the fold narrows the rest: a non-empty string, and only beside a reason a package's
+ * refusal is recorded under, so a surface that quotes it always has the reason's heading to show beside it.
+ */
+function packageSentenceOf(event: Extract<AgentRunEvent, { kind: "run-finished" }>): string | null {
+  const sentence: unknown = event.packageSentence;
+  if (typeof sentence !== "string" || sentence === "") return null;
+  return event.reason !== undefined && isPackageRefusalReason(event.reason) ? sentence : null;
+}
+
+/**
+ * The sentence a failure reason is described with: the reason's heading where the provider package's own sentence is
+ * shown beside it, the full sentence otherwise. The one reader of both maps, so the card, the status line, the strip
+ * and the timeline entry cannot drift.
+ */
+function failureSentence(reason: AgentRunFailureReason, packageSpoke: boolean): string {
+  return packageSpoke && isPackageRefusalReason(reason) ? PACKAGE_REFUSAL_HEADINGS[reason] : FAILURE_SENTENCES[reason];
+}
 
 /**
  * The honesty a plan comparison owes its reader, written by the app rather than
@@ -685,6 +758,9 @@ function readPlanRefusal(prose: string | undefined): string | null {
  * against a statement that was never examined. `guardApplicable` is the server saying
  * which of those two happened, so this says it too. A plain boolean: the caller has
  * already resolved the event's optional field against its documented default.
+ *
+ * Its unexamined sentence is for a draft nothing read: a draft the engine's own request
+ * check read (#3379) is told by `requestCheckSentence` instead and never reaches this.
  */
 function guardSentence(
   readOnly: boolean,
@@ -725,7 +801,8 @@ function guardSentence(
  * that one says nothing was read, and on this path an inventory usually was — what is
  * missing is a reader that can find a collection name in an aggregation pipeline. A
  * reader told "no inventory was read" when one was would go looking for a grounding
- * failure that did not happen.
+ * failure that did not happen. A request-checked draft (#3379) words that branch without
+ * naming SQL (`requestCheckedIdentifierSentence`), and reads the other two from here.
  */
 function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun: AgentInventoryNoun): string {
   if (identifiers.kind === "not-applicable") {
@@ -736,8 +813,69 @@ function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun
   }
   const unknown = identifiers.unknownTables.length;
   return unknown === 0
-    ? `Every ${noun.singular} it names is in the inventory this run read — which records what exists, not what your role is permitted to read.`
+    ? `Every ${noun.singular} it names is in the inventory this run read, which records what exists, not what your role is permitted to read.`
     : `${unknown} name(s) it uses are not in the inventory this run read, so it may not run as written.`;
+}
+
+/**
+ * What the engine's request check said of a draft the guard cannot read, in the app's words (#3379): which check
+ * it was, the editor's reader or agent mode's request rules, and its verdict, claiming no more than that check proves.
+ * Not refused is never a promise about what the draft does, and a refusal is a mark, not a block. The refusal's own
+ * sentence is the check's text, so it is quoted by the caller and never spliced in here.
+ */
+function requestCheckSentence(check: PlanDraftRequestCheck): string {
+  const refused = check.verdict === "refused";
+  if (check.rules === "editor") {
+    return refused
+      ? "The check this engine's editor runs before it sends a statement refuses this draft, in the sentence quoted below. It is marked, not blocked: nothing was run."
+      : "The check this engine's editor runs before it sends a statement read this draft and did not refuse it, which is not a promise about what it does.";
+  }
+  return refused
+    ? "This engine's request rules refuse this draft, in the sentence quoted below. It is marked, not blocked: nothing was run."
+    : "This engine's request rules read this draft and did not refuse it, which is not a promise about what it does.";
+}
+
+/**
+ * What the name check found of a request-checked draft: `identifierSentence`'s finding, except where no reader looked
+ * for the names, which is said without naming SQL, since the check that read the draft is the engine's own.
+ */
+function requestCheckedIdentifierSentence(
+  identifiers: PlanStatementEvent["identifiers"],
+  noun: AgentInventoryNoun,
+): string {
+  return identifiers.kind === "not-applicable"
+    ? "The objects this draft names were not looked for in the inventory: the request check reads how a request is written, not whether what it names exists."
+    : identifierSentence(identifiers, noun);
+}
+
+/**
+ * The entry of a draft the engine's request check read (#3379). The headline carries a refusal, as it carries the
+ * guard's objection, because it is what a reader skims; the refusal's sentence is quoted, verbatim content from the
+ * provider package, scrubbed of the connection's secrets before the ledger recorded it. The card is handed the same
+ * view fields as any draft, plus the check.
+ */
+function requestCheckedDraft(
+  event: PlanStatementEvent,
+  check: PlanDraftRequestCheck,
+  noun: AgentInventoryNoun,
+): Omit<AgentTimelineItem, "id" | "atMs"> {
+  return {
+    tone: "progress",
+    headline:
+      check.verdict === "refused" ? "Statement drafted, refused by the engine's request check" : "Statement drafted",
+    detail: `${requestCheckSentence(check)} ${requestCheckedIdentifierSentence(event.identifiers, noun)}`,
+    ...(check.verdict === "refused" ? { quoted: check.sentence } : {}),
+    planStatement: {
+      sql: event.sql,
+      readOnly: event.readOnly,
+      guardApplicable: event.guardApplicable ?? true,
+      ...(event.guardViolation === undefined ? {} : { guardViolation: event.guardViolation }),
+      identifiers: event.identifiers,
+      ...(event.language === undefined ? {} : { language: event.language }),
+      noun,
+      requestCheck: check,
+    },
+  };
 }
 
 /**
@@ -857,13 +995,14 @@ const STOP_SENTENCES: Readonly<Record<AgentRunMode, Record<AgentRunStopReason, s
  */
 function endingSentence(
   reason: AgentRunFailureReason | undefined,
+  packageSpoke: boolean,
   stopReason: AgentRunStopReason | undefined,
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
 ): { detail?: string } {
-  if (reason !== undefined) return { detail: FAILURE_SENTENCES[reason] };
+  if (reason !== undefined) return { detail: failureSentence(reason, packageSpoke) };
   // No rule judged the run, because its provider package no longer states the one its header names: said in the
   // verdict's place, since a reader would otherwise find no verdict and no reason for its absence.
   if (withdrawn !== undefined) {
@@ -920,10 +1059,15 @@ function describeEnding(
   stopUnhonoured: boolean,
   withdrawn: string | undefined,
   words: ClientAgentReadingWords | undefined,
-): { detail?: string } {
-  const ending = endingSentence(reason, stopReason, verdict, mode, withdrawn, words);
-  if (!stopUnhonoured) return ending;
-  return { detail: ending.detail === undefined ? STOP_ARRIVED_LATE : `${ending.detail} ${STOP_ARRIVED_LATE}` };
+  packageSentence: string | null,
+): { detail?: string; quoted?: string } {
+  const ending = endingSentence(reason, packageSentence !== null, stopReason, verdict, mode, withdrawn, words);
+  let detail = ending.detail;
+  if (stopUnhonoured) detail = detail === undefined ? STOP_ARRIVED_LATE : `${detail} ${STOP_ARRIVED_LATE}`;
+  // The package's sentence is quoted under Studio's label, the label last, so the reader sees where Studio stopped
+  // speaking. `packageSentenceOf` reads one only beside a reason, so `detail` holds that reason's heading here.
+  if (packageSentence !== null) return { detail: `${detail} ${PACKAGE_REFUSAL_LABEL}`, quoted: packageSentence };
+  return detail === undefined ? {} : { detail };
 }
 
 /** The verdict as the ledger carries it. Optional everywhere, like the fields beside it. */
@@ -1034,13 +1178,14 @@ const READING_REFUSAL_HEADLINES: Readonly<Record<AgentReadingDenyCode, string>> 
 );
 
 /**
- * The sentence for a reason, for a surface that shows it outside the timeline.
+ * The sentence for a reason, for a surface that shows it outside the timeline: the reason's
+ * heading where the run's ending recorded the provider package's own sentence beside it.
  *
  * Read through `describeRunFailure` below, so the rail's status line, the answer card and
  * the timeline entry cannot drift into two wordings of the same failure.
  */
-function describeFailureReason(reason: AgentRunFailureReason): string {
-  return FAILURE_SENTENCES[reason];
+function describeFailureReason(reason: AgentRunFailureReason, packageRefusal: string | null): string {
+  return failureSentence(reason, packageRefusal !== null);
 }
 
 /**
@@ -1059,7 +1204,9 @@ const CONNECTION_REFUSALS: ReadonlySet<AgentRunFailureReason> = new Set<AgentRun
 /** The sentence a run that failed for its connection was refused with, or null for every other run. */
 export function connectionRefusalSentence(timeline: AgentRunTimeline): string | null {
   const reason = timeline.failureReason;
-  return reason !== null && CONNECTION_REFUSALS.has(reason) ? FAILURE_SENTENCES[reason] : null;
+  return reason !== null && CONNECTION_REFUSALS.has(reason)
+    ? describeFailureReason(reason, timeline.packageRefusal)
+    : null;
 }
 
 /**
@@ -1075,7 +1222,7 @@ export function connectionRefusalSentence(timeline: AgentRunTimeline): string | 
  * sentence here, because the surfaces that read this are failure lines.
  */
 export function describeRunFailure(timeline: AgentRunTimeline): string | null {
-  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason);
+  if (timeline.failureReason !== null) return describeFailureReason(timeline.failureReason, timeline.packageRefusal);
   if (timeline.status !== "failed" || timeline.stopReason === null) return null;
   return (
     OFF_TIMELINE_STOP_SENTENCES[timeline.stopReason] ?? STOP_SENTENCES[timeline.mode]?.[timeline.stopReason] ?? null
@@ -1134,6 +1281,27 @@ function capturedCount(event: Extract<AgentRunEvent, { kind: "context-captured" 
 }
 
 /**
+ * A capture's or a reuse's entry where its inventory was read in part (#3377): its headline says so, its detail says
+ * which parts the run was not given, the named ones then how many more, and each distinct reason is quoted on a line of
+ * its own as the inventory carries it. `undefined` where every part was read, so that entry folds as it always did.
+ */
+function partialInventory(
+  gaps: AgentInventoryGaps | undefined,
+  headline: string,
+  detail: string,
+): Omit<AgentTimelineItem, "id" | "atMs"> | undefined {
+  if (gaps === undefined || (gaps.named.length === 0 && gaps.notNamed === 0)) return undefined;
+  const parts = [...gaps.named.map((gap) => gap.part), ...(gaps.notNamed > 0 ? [`${gaps.notNamed} more`] : [])];
+  const which = parts.length === 1 ? `it: ${parts[0]}` : `them: ${parts.slice(0, -1).join("; ")}; and ${parts.at(-1)}`;
+  return {
+    tone: "progress",
+    headline: `${headline} in part`,
+    detail: `${detail}. Not given to this run, because the server could not read ${which}.`,
+    ...(gaps.named.length === 0 ? {} : { quoted: [...new Set(gaps.named.map((gap) => gap.reason))].join("\n") }),
+  };
+}
+
+/**
  * How old a reused inventory was, in the coarsest unit that is still true (B56).
  *
  * Coarse on purpose. What a reader has to decide is whether the reading predates a
@@ -1189,18 +1357,26 @@ function describeEvent(
         lines rather than one. That is the fact, not a duplicate.
       */
       return { tone: "neutral", chrome: true, headline: `Driven by ${event.modelId}` };
-    case "context-captured":
-      return {
-        tone: "progress",
-        chrome: true,
-        headline: "Schema captured",
-        // Counted in the engine's own word (#414). The rail said "17 tables" over a
-        // key-value keyspace while the sidebar beside it said Key Patterns and the model
-        // had been told key patterns — the same defect the prompt half of #414 fixed,
-        // in the half a user actually reads.
-        detail: `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`,
-      };
-    case "context-reused":
+    case "context-captured": {
+      // Counted in the engine's own word (#414). The rail said "17 tables" over a
+      // key-value keyspace while the sidebar beside it said Key Patterns and the model
+      // had been told key patterns: the same defect the prompt half of #414 fixed,
+      // in the half a user actually reads.
+      const detail = `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`;
+      const gaps = event.snapshot === undefined ? undefined : inventoryGaps(event.snapshot);
+      return (
+        partialInventory(gaps, "Schema captured", detail) ?? {
+          tone: "progress",
+          chrome: true,
+          headline: "Schema captured",
+          detail,
+        }
+      );
+    }
+    case "context-reused": {
+      const detail = `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`;
+      const partial = partialInventory(event.unread, "Schema reused", detail);
+      if (partial !== undefined) return partial;
       return {
         /*
           The inventory this run did NOT read (B56). `progress` for the same reason a
@@ -1215,8 +1391,9 @@ function describeEvent(
         */
         tone: "progress",
         headline: "Schema reused",
-        detail: `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`,
+        detail,
       };
+    }
     case "context-unavailable":
       /*
         The capture that did not happen (B54). `progress` would claim the run got
@@ -1236,7 +1413,7 @@ function describeEvent(
         detail:
           event.rowBudget === undefined
             ? event.reasonCode
-            : `${event.reasonCode} — ${event.rowBudget.projected} rows read against a bound of ${event.rowBudget.allowed}`,
+            : `${event.reasonCode}: ${event.rowBudget.projected} rows read against a bound of ${event.rowBudget.allowed}`,
       };
     case "statement-drafted":
       return {
@@ -1327,7 +1504,7 @@ function describeEvent(
           event.profile.findings.length === 0
             ? `${event.profile.rowCount} row(s), ${event.profile.columns.length} column(s) at ${event.profile.depth} depth. Nothing stood out.`
             : `${event.profile.rowCount} row(s) at ${event.profile.depth} depth. ${event.profile.findings
-                .map((finding) => `${finding.column}: ${finding.code} — ${finding.detail}`)
+                .map((finding) => `${finding.column}: ${finding.code}, ${finding.detail}`)
                 .join(" ")}`,
       };
     case "answer-composed":
@@ -1434,6 +1611,7 @@ function describeEvent(
       // guard did read, so absence means the guard applied — said once here rather than
       // re-derived by the headline, the detail and the card.
       const guardApplicable = event.guardApplicable ?? true;
+      if (event.requestCheck !== undefined) return requestCheckedDraft(event, event.requestCheck, noun);
       return {
         tone: "progress",
         // The mark rides in the HEADLINE, not only in the detail: a statement the
@@ -1457,10 +1635,10 @@ function describeEvent(
         // guard had objected to — the same overstatement the paragraph above refuses,
         // arrived at from the other side.
         headline: !guardApplicable
-          ? "Statement drafted — not examined by the statement guard"
+          ? "Statement drafted, not examined by the statement guard"
           : event.readOnly
             ? "Statement drafted"
-            : "Statement drafted — not classified as a read",
+            : "Statement drafted, not classified as a read",
         // The app's own words about the app's own checks, and only the app's: the
         // guard's reason is this repository's own closed vocabulary, while the table
         // names are model and engine text and are therefore COUNTED rather than
@@ -1521,6 +1699,7 @@ function describeEvent(
           stopRequested && event.status !== "cancelled",
           event.goalRuleWithdrawn,
           words,
+          packageSentenceOf(event),
         ),
       };
   }
@@ -1728,6 +1907,7 @@ export function foldLedgerEntries(
   let status: AgentRunStatus = "queued";
   let stopRequested = false;
   let failureReason: AgentRunFailureReason | null = null;
+  let packageRefusal: string | null = null;
   let stopReason: AgentRunStopReason | null = null;
   let statements = 0;
   let databaseMs = 0;
@@ -1867,6 +2047,7 @@ export function foldLedgerEntries(
       } else if (event.kind === "run-finished") {
         status = event.status;
         failureReason = event.reason ?? null;
+        packageRefusal = packageSentenceOf(event);
         stopReason = event.stopReason ?? null;
       } else if (event.kind === "closing-statement") closings.push({ index: items.length, mode });
       else if (event.kind === "plan-statement-drafted") drafted = true;
@@ -1975,6 +2156,7 @@ export function foldLedgerEntries(
     stopRequested,
     mode,
     failureReason,
+    packageRefusal,
     stopReason,
     workflowType,
     workflowSource,

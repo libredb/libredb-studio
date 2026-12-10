@@ -1,6 +1,6 @@
 /**
- * POST /api/db/statement/analyze on an engine an admitted provider package serves (docs/providers/CONTRACT.md, clause
- * C-107): the route answers it from its record, as provider-meta does, without opening a session. The statement at the
+ * POST /api/db/statement/analyze on an engine an admitted provider package serves:
+ * the route answers it from its record, as provider-meta does, without opening a session. The statement at the
  * caret is found under the grammar the engine declares, the gate's verdict is read under the grants its record holds,
  * and core's open check refuses a connection it could never open by name, not-sent, before anything is analysed.
  *

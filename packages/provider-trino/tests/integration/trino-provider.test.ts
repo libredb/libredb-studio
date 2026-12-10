@@ -1585,6 +1585,25 @@ describe("queryReadOnly", () => {
     return { ...callContext(), deadline: Date.now() + ms, signal: AbortSignal.timeout(ms) };
   }
 
+  /**
+   * The time budget sentence of a call `deadlineIn(50)` hands, ending in `tail` (plain text, no pattern character).
+   * It names the budget left when the call starts, read from the wall clock, so it is any whole number of milliseconds
+   * from 0 to 50: a loaded runner can take most of the budget before the call starts (one CI run on 2026-12-08 read
+   * 31ms).
+   */
+  function budgetSentence(tail: string): RegExp {
+    return new RegExp(`^Read-only execution exceeded the time budget: no answer within (\\d|[1-4]\\d|50)ms${tail}$`);
+  }
+
+  test("the time budget sentence reads any whole number of milliseconds from 0 to the budget", () => {
+    const pattern = budgetSentence("; the statement was not sent");
+    const sentence = (ms: string) =>
+      `Read-only execution exceeded the time budget: no answer within ${ms}ms; the statement was not sent`;
+
+    for (const ms of ["31", "0", "7", "49", "50"]) expect(sentence(ms)).toMatch(pattern);
+    for (const ms of ["51", "100", "-1", "31.5", "031"]) expect(sentence(ms)).not.toMatch(pattern);
+  });
+
   /** The proof the read-only coordinator above answers, transaction by transaction. */
   const PROOF = (from: number) => {
     const statements = [
@@ -1863,9 +1882,7 @@ describe("queryReadOnly", () => {
       readOnly(session, "SELECT a FROM pg.public.t", AGENT_BUDGET, undefined, deadlineIn(50)),
     );
 
-    expect(error.message).toMatch(
-      /^Read-only execution exceeded the time budget: no answer within (4\d|50)ms; the statement Studio had sent was cancelled on the cluster$/,
-    );
+    expect(error.message).toMatch(budgetSentence("; the statement Studio had sent was cancelled on the cluster"));
     expect(recordOf(error).kind).toBe("time-budget-refusal");
     expect(recorded.log.at(-1)).toEndWith(": ROLLBACK");
     expect(recorded.open.size).toBe(0);
@@ -1915,9 +1932,7 @@ describe("queryReadOnly", () => {
       readOnly(session, "SELECT a FROM pg.public.t", AGENT_BUDGET, undefined, deadlineIn(50)),
     );
 
-    expect(error.message).toMatch(
-      /^Read-only execution exceeded the time budget: no answer within (4\d|50)ms while the access control was checked; the statement was not sent$/,
-    );
+    expect(error.message).toMatch(budgetSentence(" while the access control was checked; the statement was not sent"));
     expect(recordOf(error).kind).toBe("time-budget-refusal");
     expect(error.message).not.toContain("Studio had sent");
     expect(recorded.log.some((line) => line.endsWith(": SELECT a FROM pg.public.t"))).toBe(false);
@@ -1941,9 +1956,7 @@ describe("queryReadOnly", () => {
     );
 
     expect(lists).toBe(2);
-    expect(error.message).toMatch(
-      /^Read-only execution exceeded the time budget: no answer within (4\d|50)ms while the access control was checked; the statement was not sent$/,
-    );
+    expect(error.message).toMatch(budgetSentence(" while the access control was checked; the statement was not sent"));
     expect(recordOf(error).kind).toBe("time-budget-refusal");
     expect(recorded.log.some((line) => line.endsWith(": SELECT a FROM pg.public.t"))).toBe(false);
     expect(recorded.open.size).toBe(0);

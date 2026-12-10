@@ -1,5 +1,5 @@
 /**
- * The provider manifest validator (docs/providers/CONTRACT.md, the manifest chapter).
+ * The provider manifest validator (CONTRACT.md, "3. The manifest").
  *
  * `compileManifestValidator` takes the bytes of the schema file, refuses them unless their SHA-256 is
  * `MANIFEST_SCHEMA_SHA256`, and compiles them with ajv's documented JSON Schema 2020-12 entry, `ajv/dist/2020.js`, in
@@ -936,7 +936,7 @@ function completionQuotingRefusals(engine: EngineDeclaration, at: string): Schem
 }
 
 /**
- * The rules of an engine's read query forms the schema cannot state (docs/providers/CONTRACT.md, clause S-27), at their
+ * The rules of an engine's read query forms the schema cannot state, at their
  * pointers under `at`: `run_read_query` takes its paging words from exactly one place, the clause of `sqlText.paging`
  * or the forms' own `sessionPaging`, for an engine whose session writes its own page. Forms that state neither could
  * never be served (`read-query-forms-without-paging`), and forms that state both would say two pagings
@@ -3157,7 +3157,7 @@ function cautionSlots(sentence: string): ReadonlySet<string> {
 }
 
 /**
- * The rules of an engine's cautions the schema cannot state (docs/providers/CONTRACT.md, clause M-93), at pointers under
+ * The rules of an engine's cautions the schema cannot state, at pointers under
  * `at`: no caution repeats an earlier caution's id, nor a value an earlier value of its caution's name; every slot of a
  * sentence names a value its caution declares, and every declared value has a slot in `sentence`; and `sentenceOne` is
  * stated only for a caution whose values are exactly one count, and holds that value's slot.
@@ -3281,7 +3281,7 @@ function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, s
 }
 
 /**
- * The rules of an engine's migration DDL the schema cannot state (docs/providers/CONTRACT.md, clauses S-17 and S-19), at
+ * The rules of an engine's migration DDL the schema cannot state, at
  * pointers under `at`: a written form stands only beside an `sqlWriting`, the standard word or the engine's own facts,
  * whose identifier quoting quotes every name the migration writes, and a declined change names only the fills Studio fills at its slot (`MIGRATION_DECLINE_FILLS`).
  * A column restatement's removal is held by `columnRemovalRefusals`.
@@ -3933,7 +3933,7 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * (`server-level-model-unstated`), since the server's databases are listed only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent offer read as
- * not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
+ * not-offered (both facets were added to the schema later), an object edit offered only beside objects.source, whose
  * source document alone carries an object's Edit offer, and only where every engine's model states a kind that accepts
  * source edits and its object edit write path is not absent, since the package has code that sends a write there (an
  * absent offer is not-offered, and a kind that accepts edits beside no offer stays admitted, since Studio withholds the
@@ -3941,7 +3941,7 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
  * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
  * no migration DDL function a package's engine names but one of Studio's shared functions for its slot
- * (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), since no package function runs in the browser (M-32), but at the slots of
+ * (`SHARED_MIGRATION_DDL_FUNCTIONS`), since no package function runs in the browser, but at the slots of
  * `PACKAGE_MIGRATION_DDL_SLOTS`, where its own function is called on Studio's server, no name of its own, at those slots
  * or at the SQL writing slots of `PACKAGE_SQL_WRITING_SLOTS`, that is a shared function of another slot
  * (`function-name-shared`), since Studio reads a shared name as the shared function, and a row action function its

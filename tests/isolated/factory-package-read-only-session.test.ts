@@ -1,16 +1,15 @@
 /**
  * A provider package's read-only statement session in the provider factory's profiled cache (src/lib/db/factory.ts,
- * `getOrCreateReadOnlyStatementSession`; docs/providers/CONTRACT.md, clauses C-78 and C-109): opened through the
- * package's own `open` under the read-only statement policy, once per package and frame, beside the editor's session,
- * swept, removed and torn down with every other profiled entry, and refused by name before the package opens for every
- * engine the factory opens none for, in the gates' order. A provider package's read-only metadata session
- * (`getOrCreateReadOnlyMetadataSession`; clause C-66) in the same cache: opened under the read-only policy that sends
- * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions on a connection of
- * either session capacity class, and refused by name for a legacy record. Both read-only sessions open as the seed's
- * agent credential where the connection states one, in the form the engine's grant takes, through an SSH tunnel too,
- * and core's open check reads that credential, not the connection's own; they refuse by name, before the package
- * opens, one the grant does not take, one beside a connection string and one with a half the declaration names no
- * field for; the editor's sessions open as the connection's own login.
+ * `getOrCreateReadOnlyStatementSession`): opened through the package's own `open` under the read-only statement policy,
+ * once per package and frame, beside the editor's session, swept, removed and torn down with every other profiled
+ * entry, and refused by name before the package opens for every engine the factory opens none for, in the gates' order.
+ * A provider package's read-only metadata session (`getOrCreateReadOnlyMetadataSession`) in the same cache: opened
+ * under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only
+ * statement sessions on a connection of either session capacity class, and refused by name for a legacy record. Both
+ * read-only sessions open as the seed's agent credential where the connection states one, in the form the engine's
+ * grant takes, through an SSH tunnel too, and core's open check reads that credential, not the connection's own; they
+ * refuse by name, before the package opens, one the grant does not take, one beside a connection string and one with a
+ * half the declaration names no field for; the editor's sessions open as the connection's own login.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row the case states; each function of a package
@@ -274,7 +273,7 @@ const names = (recorder: Recorder) => recorder.calls.map(({ name }) => name);
 const openContexts = (recorder: Recorder) =>
   recorder.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
 
-/** The refusal of an agent credential on connection `id` of an engine whose grant takes none (clause M-58). */
+/** The refusal of an agent credential on connection `id` of an engine whose grant takes none. */
 const TAKES_NONE = (id: string) =>
   `Connection "${id}" configures an agent credential, and this engine takes none: it has no user for the agent to sign in as, so clear the agent user and password`;
 
@@ -347,7 +346,7 @@ describe("a provider package's read-only statement session", () => {
     expect(getProviderCacheStats().size).toBe(0);
 
     // The editor's and the metadata session of the same connection are other entries, each opened with the editor's
-    // policy, which is no read-only statement session (clause C-78).
+    // policy, which is no read-only statement session.
     const editor = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
     const metadata = await getOrCreateMetadataSession(connection, engineOf(MAIN), ADMIN);
     expect(new Set([a, editor, metadata]).size).toBe(3);
@@ -489,7 +488,7 @@ describe("a provider package's read-only statement session", () => {
     expect(profileRefusal(await refusalOf(ROOTS))).toEqual(["READ_ROOTS_REQUIRED", READ_ROOTS_REQUIRED_SENTENCE]);
     for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
       const error = await refusalOf(MAIN, { id: "conn-agent", ...credential });
-      // The row grants no agent credential form, so the credential is refused by the form's rule (clause M-58).
+      // The row grants no agent credential form, so the credential is refused by the form's rule.
       expect(profileRefusal(error)).toEqual(["AGENT_CREDENTIAL_UNRESOLVABLE", TAKES_NONE("conn-agent")]);
       if ("agentPassword" in credential) expect(error.message).not.toContain(credential.agentPassword);
     }
@@ -509,9 +508,9 @@ describe("a provider package's read-only statement session", () => {
 
   test("a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own", async () => {
     await clearProviderCache();
-    // Capacity class one names the session the editor's tree, monitoring and health reads run on (clause C-66); the
+    // Capacity class one names the session the editor's tree, monitoring and health reads run on; the
     // read-only statement session opens beside it, as the execution-profile acquisition opens a legacy one-session
-    // engine's own provider beside the editor's (clause C-118).
+    // engine's own provider beside the editor's.
     const hooks = record(ONE);
     const connection = connectionOf(ONE);
     const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
@@ -526,8 +525,7 @@ describe("a provider package's read-only statement session", () => {
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     expect(await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
-    // The editor's tree, monitoring and health reads of a one-session connection still run on the editor's session
-    // (clause C-66).
+    // The editor's tree, monitoring and health reads of a one-session connection still run on the editor's session.
     expect(await getOrCreateMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
     expect(names(hooks)).toEqual(["open", "open"]);
     await clearProviderCache();
@@ -807,8 +805,7 @@ describe("a provider package's read-only metadata session", () => {
   test("a one-session package's agent and MCP reads that send no statement run on a read-only metadata session of their own, opened under the read-only policy beside its editor's session", async () => {
     await clearProviderCache();
     // Capacity class one names the session the editor's tree, monitoring and health reads run on; agent mode's and
-    // MCP's reads that send no statement open their own under readOnly without sendsStatements, as on class several
-    // (clause C-66).
+    // MCP's reads that send no statement open their own under readOnly without sendsStatements, as on class several.
     const one = record(ONE);
     const connection = connectionOf(ONE);
     const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
@@ -840,7 +837,7 @@ describe("a provider package's read-only metadata session", () => {
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
 
-    // An agent credential in a form the record's grant does not take (clause M-58), on either capacity class.
+    // An agent credential in a form the record's grant does not take, on either capacity class.
     for (const [id, credential] of [MAIN, ONE].flatMap((id) =>
       [{ agentUser: "agent" }, { agentPassword: randomUUID() }].map((credential) => [id, credential] as const),
     )) {

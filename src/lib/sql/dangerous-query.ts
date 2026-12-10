@@ -16,7 +16,7 @@ import {
 } from "@/lib/sql/confirm-forms";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
-import { type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { type LeadingKeyword, readExecutedStatement, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import {
   type CteListRuns,
@@ -256,6 +256,27 @@ function readNumericLiteral(text: string, start: number, limit: number): { end: 
 /** Whether a `confirmExemptForms` form led by `keyword` starts at the keyword that ends at `end`. */
 function exemptFormAt(text: string, keyword: string, end: number, grammar: SqlGrammar): boolean {
   return formOperates(exemptForms(grammar), keyword, text, end, grammar);
+}
+
+/**
+ * Whether the statement an executing keyword of `grammar` runs asks, where `reading` is the operative keyword of
+ * `text`: `ANALYZE DELETE FROM t` on a dialect whose `ANALYZE` takes a statement deletes the rows
+ * (`executingKeywords`, read by `readExecutedStatement`, settings such as `FORMAT=JSON` passed).
+ *
+ * The executed statement asks where its keyword is a data-modifying word (`CTE_DATA_MODIFYING`), for the reason a
+ * data-modifying CTE body asks: the statement does not lead with the write it runs, so `INSERT` asks here although a
+ * plain `INSERT` does not; where it is a shared dangerous keyword that no granted exempt form covers there; and where a
+ * form of the grammar operates it, as at the head of a statement. Any other keyword, `SELECT` or `TABLE` among them,
+ * does not ask. Where the grammar states no executing keyword, or `reading` is none of them, it answers false.
+ */
+function executedStatementAsks(text: string, reading: LeadingKeyword, grammar: SqlGrammar): boolean {
+  const executed = readExecutedStatement(text, grammar, reading);
+  if (executed === null) return false;
+  if (CTE_DATA_MODIFYING.has(executed.keyword)) return true;
+  if (DANGEROUS_KEYWORDS.has(executed.keyword) && !exemptFormAt(text, executed.keyword, executed.end, grammar)) {
+    return true;
+  }
+  return formOperates(operatingForms(grammar), executed.keyword, text, executed.end, grammar);
 }
 
 /**
@@ -625,6 +646,11 @@ function writesUnderExplainReading(
     return true;
   }
 
+  // A keyword the dialect states executes the statement written after it (`ANALYZE DELETE FROM t`), so the write that
+  // statement runs asks as it would at the head of the text. Read one level deep and only to ask: a chain of such
+  // keywords is not followed, and a statement this reading leaves silent is read on by the checks below.
+  if (reading !== null && executedStatementAsks(text, reading, grammar)) return true;
+
   // The dialect's own forms: a keyword sequence that operates the statement (`confirmForms`, and `confirmFormsWhen`
   // with its word after it), and a form found anywhere in its code. All are absent on every row that does not declare
   // them, so no other dialect's verdict moves.
@@ -682,7 +708,7 @@ function writesUnderExplainReading(
  * - `explainReading`: how the grammar's `explainExecutesWithAnalyze` is read. `"declared"` reads the value the grammar
  *   declares, as the gate reads every engine Studio ships. `"either"` reads an EXPLAIN under both values and asks
  *   where either asks, the only statement whose reading the value moves (`writesUnderExplainReading`), as it reads an
- *   engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value is the restrictive one,
+ *   engine a provider package serves: neither value is the restrictive one,
  *   since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`, which false reads as a
  *   plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
  */
@@ -723,7 +749,7 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row, a
  *   row that asks about every statement where the part names its package's own reader, which runs on the server only;
  * - `grammar`: the grammar of the row the entry's served SQL text composes (`sqlTextOf`), which it serves only where a
- *   register row reviewed the grammar its engine declares (docs/providers/CONTRACT.md, clause C-116), and null where it
+ *   register row reviewed the grammar its engine declares, and null where it
  *   serves none;
  * - `grants`: the entry's four gate grants as served, Studio's grants from the engine's register row, the exempt forms
  *   among them empty wherever no row reviewed the grammar;
@@ -773,7 +799,7 @@ export function readingOfRecord(
 /**
  * The host defect a reader of engine `id`'s record raises where the record's grants say a register row reviewed its
  * grammar while it holds none: an engine that states no SQL text requests no grammar digest, so no row can review one
- * for it, and such a record cannot be composed (docs/providers/CONTRACT.md, clause S-3). The confirmation gate, the
+ * for it, and such a record cannot be composed. The confirmation gate, the
  * query event builder and the redactor each raise it.
  */
 export function grantsWithoutGrammarDefect(id: string): string {

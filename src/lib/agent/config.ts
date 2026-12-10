@@ -486,7 +486,8 @@ export function isAgentRuntimeEnabled(): boolean {
  */
 export function resolveAgentLedgerDirectory(): string {
   const configured = process.env[AGENT_LOCAL_DATA_DIR_ENV]?.trim();
-  return path.resolve(configured || LOCAL_DATA_DIR_DEFAULT);
+  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+  return path.resolve(/* turbopackIgnore: true */ configured || LOCAL_DATA_DIR_DEFAULT);
 }
 
 /**

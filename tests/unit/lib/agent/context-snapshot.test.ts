@@ -27,7 +27,8 @@ import {
   RowBudgetRefusal,
   StudioProfileRefusal,
 } from "@/lib/db/errors";
-import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
+import { ERROR_KINDS, type ErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import { type AuditEvent, getServerAuditBuffer } from "@/lib/audit";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -1358,7 +1359,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
  *
  * What is asserted here is what makes it the same kind of reading as the composed one
  * rather than a way around it — the profile it acquires, the identity its inventory
- * produces, and that it loses the WHOLE snapshot on every way it can fail.
+ * produces, and that a reading in which nothing could be read loses the WHOLE snapshot, on every way it can fail.
  */
 describe("captureContextSnapshot — the provider's own inventory", () => {
   /** As a provider answers it: a row estimate and a size, which a snapshot must drop. */
@@ -2037,7 +2038,7 @@ describe("packContextForTask", () => {
 /**
  * The operations packing (#411): names and indexes, and nothing else.
  *
- * The capture is the same whole, all-or-nothing inventory every other workflow gets —
+ * The capture is the same inventory every other workflow gets, with what it could not read recorded on it:
  * what varies is the presentation. An operations objective reads identifiers back out
  * of the engine's own reports (a lock is held on a relation, an index-stats row names
  * an index), so names and index names are what turn an opaque string into a known
@@ -2529,8 +2530,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
   /**
    * A kind whose count and listing are ONE read (#1089 4.7, R13 A5), which a key-value store's leases, users and
    * roles are, and which a user who is not root cannot list at all. Its refused count IS a refused
-   * listing, so the walk sends no listing for it, which would only meet the same refusal and lose the
-   * whole capture, and carries the provider's sentence on the kind instead.
+   * listing, so the walk sends no listing for it, which would only meet the same refusal and cost a
+   * failed read, and carries the provider's sentence on the kind instead.
    */
   test("a kind whose count is its listing and whose count was refused is not listed, and carries the sentence", async () => {
     const refusal = "Listing users needs the root role, which reader does not hold (permission denied)";
@@ -2823,16 +2824,42 @@ describe("captureContextSnapshot — the object surface that says what each entr
     }
   });
 
-  test("a listing the engine rejected loses the whole snapshot rather than half of one", async () => {
-    // All-or-nothing, exactly as the composed path is: a partial inventory presented as
-    // complete is the failure this module exists to avoid.
+  test("a listing the engine rejected, with nothing else read, loses the whole snapshot rather than half of one", async () => {
+    // A failed read costs only its part, and the whole snapshot only where nothing was read: a run handed an inventory
+    // of no part at all is handed no inventory.
     const capture = await captureContextSnapshot(
-      objectHarness({ listThrows: new QueryError("relation does not exist", WALKED_ENGINE) }).context,
+      objectHarness({
+        kinds: OBJECT_KINDS.slice(0, 1),
+        counts: () => ({ table: { count: 1 } }),
+        listThrows: providerError("query", { message: "relation does not exist" }),
+      }).context,
     );
 
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+  });
+
+  test("a listing the engine rejected beside one it answered costs only that kind", async () => {
+    const snapshot = await inventoryOf(
+      objectHarness({
+        objects: (container, kind) => {
+          if (kind === "view") throw providerError("query", { message: "permission denied for view" });
+          return kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [];
+        },
+      }),
+    );
+
+    expect(snapshot.objects.map((object) => [object.name, object.kind])).toEqual([["public.orders", "table"]]);
+    expect(snapshot.unreadParts).toEqual([
+      {
+        read: "list",
+        container: "public",
+        containerLabel: "Schema",
+        kind: "view",
+        reason: "permission denied for view",
+      },
+    ]);
   });
 
   /**
@@ -2924,6 +2951,49 @@ describe("captureContextSnapshot — the object surface that says what each entr
     // the walk reads them itself. A read that charged nothing would be a path around the
     // budget; a read that charged twice would bill the run for a reading nobody took.
     expect(capture.charged?.statements).toBe(1);
+  });
+
+  /** The schema read's audit events on the execution route, the bookkeeping of the audit buffer read from `body` on. */
+  async function auditedSchemaReads(body: () => Promise<unknown>): Promise<readonly AuditEvent[]> {
+    getServerAuditBuffer().clear();
+    await body();
+    return getServerAuditBuffer()
+      .getAll()
+      .filter(
+        (event) =>
+          event.type === "agent_operation" &&
+          event.action === "db.schema.read" &&
+          event.target === "agent/operations/execution",
+      );
+  }
+
+  test("a reading that left a part unread is audited as the one successful schema read it was", async () => {
+    const harness = objectHarness({
+      objects: (container, kind) => {
+        if (kind === "view") throw providerError("query", { message: "permission denied for view" });
+        return kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [];
+      },
+    });
+
+    const audited = await auditedSchemaReads(async () => {
+      expect((await captureContextSnapshot(harness.context)).kind).toBe("captured");
+    });
+
+    expect(audited.map((event) => event.result)).toEqual(["success"]);
+  });
+
+  test("a reading in which nothing could be read is audited as the failure it was", async () => {
+    const harness = objectHarness({
+      kinds: OBJECT_KINDS.slice(0, 1),
+      counts: () => ({ table: { count: 1 } }),
+      listThrows: providerError("query", { message: "relation does not exist" }),
+    });
+
+    const audited = await auditedSchemaReads(async () => {
+      expect((await captureContextSnapshot(harness.context)).kind).toBe("unavailable");
+    });
+
+    expect(audited.map((event) => event.result)).toEqual(["failure"]);
   });
 
   /**
@@ -4215,6 +4285,10 @@ describe("scrubSnapshotSentences", () => {
           read: ["public"],
           unlistedParents: [{ path: "archive", label: "Schema", reason: `unlisted ${password}` }],
         },
+        unreadParts: [
+          { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: `refused ${password}` },
+        ],
+        unreadPartsNotNamed: 1,
       },
       scrub,
     );
@@ -4229,6 +4303,10 @@ describe("scrubSnapshotSentences", () => {
     expect(scrubbed.unreadContainers?.unlistedParents).toEqual([
       { path: "archive", label: "Schema", reason: PROVIDER_TEXT_WITHHELD },
     ]);
+    expect(scrubbed.unreadParts).toEqual([
+      { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: PROVIDER_TEXT_WITHHELD },
+    ]);
+    expect(scrubbed.unreadPartsNotNamed).toBe(1);
     expect(JSON.stringify(scrubbed)).not.toContain(password);
   });
 
@@ -4387,6 +4465,160 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
       });
     } finally {
       logged.mockRestore();
+    }
+  });
+});
+
+/**
+ * #3377: a read the grounding walk could not make costs the inventory that part, and the run is told which part, by the
+ * read that failed, inside the fence where the part's name and the engine's sentence belong. What the run is not told
+ * it reads as an absence in the database.
+ */
+describe("the reads a walk could not make, as each packing tells them", () => {
+  const kinds: AgentContextSnapshot["kinds"] = [
+    { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+    { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+  ];
+  const ORDERS = {
+    path: ["shop", "orders"],
+    name: "shop.orders",
+    kind: "table",
+    columns: [],
+    indexes: [],
+    foreignKeys: [],
+  };
+  const snapshot = (inventory: Partial<AgentContextSnapshot>): AgentContextSnapshot => ({
+    connectionId: "conn-1",
+    fingerprint: "ctx_" + "7".repeat(32),
+    capturedAtMs: 1_000,
+    objects: [ORDERS],
+    kinds,
+    ...inventory,
+  });
+  const packings = (held: AgentContextSnapshot, preface?: string): readonly string[] => [
+    packContextForTask(held, "which orders", RELAYED_BY, preface === undefined ? {} : { preface }),
+    packOperationsInventory(held, RELAYED_BY, preface === undefined ? {} : { preface }),
+  ];
+  const CLOSING_ONE =
+    "Nothing this read would have answered is below. Do not read its absence as an absence in the database.";
+  const CLOSING =
+    "Nothing these reads would have answered is below. Do not read its absence as an absence in the database.";
+
+  test("each unread part is told to the run in both packings, by the read that failed", () => {
+    const held = snapshot({
+      unreadParts: [
+        { read: "containers", container: "studio_unloaded", containerLabel: "Catalog", reason: "cannot load" },
+        { read: "count", container: "3", containerLabel: "Database", reason: "count refused" },
+        { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" },
+      ],
+    });
+    const described = snapshot({
+      unreadParts: [
+        { read: "describeMany", container: "shop", containerLabel: "Database", kind: "table", reason: "slow" },
+      ],
+    });
+
+    for (const packed of packings(held)) {
+      expect(packed).toContain(
+        [
+          'The Catalog "studio_unloaded" was not read: listing what it holds failed with "cannot load".',
+          'The Database "3" was not read: counting its objects failed with "count refused".',
+          'The Function Libraries of the Database "0" were not read: listing them failed with "NOPERM".',
+          CLOSING,
+        ].join(" "),
+      );
+      // Inside the fence: the part's name is the database's own.
+      expect(packed.indexOf('"studio_unloaded"')).toBeGreaterThan(packed.indexOf(UNTRUSTED_CONTENT_BEGIN));
+      expect(packed.indexOf('"studio_unloaded"')).toBeLessThan(packed.indexOf(UNTRUSTED_CONTENT_END));
+      expect(packed).toContain("shop.orders");
+    }
+    for (const packed of packings(described)) {
+      expect(packed).toContain(
+        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". They are listed below by name only. ${CLOSING_ONE}`,
+      );
+    }
+    // A part of an engine with no container level is named by its kind alone.
+    for (const packed of packings(snapshot({ unreadParts: [{ read: "list", kind: "function", reason: "NOPERM" }] }))) {
+      expect(packed).toContain(
+        `The Function Libraries were not read: listing them failed with "NOPERM". ${CLOSING_ONE}`,
+      );
+    }
+  });
+
+  test("parts past the named few are counted, and the closing sentence is said once", () => {
+    const part = {
+      read: "list",
+      container: "0",
+      containerLabel: "Database",
+      kind: "function",
+      reason: "NOPERM",
+    } as const;
+    const named = 'The Function Libraries of the Database "0" were not read: listing them failed with "NOPERM".';
+
+    for (const packed of packings(snapshot({ unreadParts: [part], unreadPartsNotNamed: 2 }))) {
+      expect(packed).toContain(`${named} 2 more reads failed and are not named here. ${CLOSING}`);
+      expect(packed.split(CLOSING).length).toBe(2);
+    }
+    for (const packed of packings(snapshot({ unreadParts: [part], unreadPartsNotNamed: 1 }))) {
+      expect(packed).toContain(`${named} 1 more read failed and is not named here. ${CLOSING}`);
+    }
+    // An inventory every read of which answered says none of it.
+    for (const packed of packings(snapshot({}))) {
+      expect(packed).not.toContain("would have answered");
+    }
+  });
+
+  test("an inventory with no object says what was not read before it says the database reported none", () => {
+    const held = snapshot({
+      objects: [],
+      unreadParts: [{ read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" }],
+    });
+
+    for (const packed of packings(held)) {
+      const note = packed.indexOf('The Function Libraries of the Database "0" were not read');
+      expect(note).toBeGreaterThan(-1);
+      expect(note).toBeLessThan(packed.indexOf("This database reported no tables."));
+    }
+  });
+
+  test("the notes of five unlisted parents and three unread parts at their cuts leave both packings inside the bound with a row", () => {
+    // Each reason at the walk's cut, 200 code points and the mark, and a preface as long as a partial Plan run's.
+    const cut = (what: string) => `${what.padEnd(200, "x")}...`;
+    const held = snapshot({
+      kinds: [
+        { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+        {
+          id: "function",
+          role: "routine",
+          label: "Function Library",
+          labelPlural: "Function Libraries",
+          unavailable: cut("refused"),
+        },
+      ],
+      unreadContainers: {
+        count: 0,
+        label: "Namespace",
+        labelPlural: "Namespaces",
+        read: ["shop"],
+        unlistedParents: Array.from({ length: 5 }, (_unused, index) => ({
+          path: `lake_${index}`,
+          label: "Catalog",
+          reason: cut(`could not load lake_${index}`),
+        })),
+        unlistedParentsNotNamed: { count: 35, label: "Catalog", labelPlural: "Catalogs" },
+      },
+      unreadParts: [
+        { read: "containers", container: "warehouse", containerLabel: "Catalog", reason: cut("cannot load") },
+        { read: "list", container: "shop", containerLabel: "Namespace", kind: "function", reason: cut("NOPERM") },
+        { read: "describeMany", container: "shop", containerLabel: "Namespace", kind: "table", reason: cut("slow") },
+      ],
+      unreadPartsNotNamed: 12,
+    });
+
+    for (const packed of packings(held, "p".repeat(1_100))) {
+      expect(packed.length).toBeLessThanOrEqual(AGENT_CONTEXT_PACK_MAX_CHARS);
+      expect(packed).toContain("shop.orders");
+      expect(packed).toContain("12 more reads failed and are not named here.");
     }
   });
 });

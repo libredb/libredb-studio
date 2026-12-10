@@ -1,7 +1,7 @@
 # S3 fixtures
 
 The live S3-compatible servers of `database-compose.yml`, the one-shots that give each the same principals and objects, and the scripts those one-shots run.
-The `s3` provider's captures (`packages/provider-s3/tests/fixtures/s3/captures/`), its live check and every hand pass run against these servers, so every seeded bucket and object below exists for a row of the acceptance matrix in `docs/providers/s3.md`.
+The `s3` provider's captures (`packages/provider-s3/tests/fixtures/s3/captures/`), its live check and every hand pass run against these servers, so every seeded bucket and object below exists for a row of the acceptance matrix, `S3_ACCEPTANCE` in `tests/live/s3-live-support.ts`.
 
 ## The servers
 

@@ -1,7 +1,7 @@
 /**
  * The three row-menu gates read a declared dialect's answers from the dialect row their reader passes, the engine's
- * catalog entry's `client.editor.dialect`, and from nothing else (vector-family spec 3.8; docs/providers/CONTRACT.md,
- * clause M-50): a dialect added later is one row, and no arm in any gate.
+ * catalog entry's `client.editor.dialect`, and from nothing else (vector-family spec 3.8):
+ * a dialect added later is one row, and no arm in any gate.
  *
  * Each case passes a row crafted here, so a gate that still looked a dialect up by the capabilities' name, or branched
  * on it, could not answer as the row says. The shipped rows' answers are pinned in `dialect-gates-inputs.test.ts`.

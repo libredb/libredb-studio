@@ -95,8 +95,8 @@ function errorDetail(error: Error): string {
  *
  * Where a provider package passed its lock in this process (src/lib/provider-host/package-directories.ts), the line
  * ends with the packages a frame of the error's stack runs through, `; provider packages in its stack: <name> <version>,
- * ...`, or `; no provider package is in its stack`, for a thrown value that is not an Error too
- * (docs/providers/CONTRACT.md, clause C-108); elsewhere it is unchanged. Only the frame lines are read, never printed.
+ * ...`, or `; no provider package is in its stack`, for a thrown value that is not an Error too;
+ * elsewhere it is unchanged. Only the frame lines are read, never printed.
  *
  * A name or a message that is not a string is converted, so a Symbol name does not throw. A value whose conversion to a
  * string throws still makes it throw: a revoked Proxy, a `name` or `message` getter that throws, a name or message

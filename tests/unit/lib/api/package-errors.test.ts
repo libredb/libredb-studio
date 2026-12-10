@@ -1,18 +1,16 @@
 /**
- * How a route answers a failure of a provider package's call (docs/providers/CONTRACT.md, clause C-112,
- * `packageFailureAnswer` in src/lib/api/package-errors.ts): Studio's own failure, a
- * `DatabaseError` or a refusal the host core raises about Studio's own request, are answered as raised; a refusal of
- * what the package answered is the package's defect, answered and logged under `PACKAGE_DEFECT_PREFIX` on both grants,
- * its log line naming each pointer and the closes that failed, and its answer each pointer only where a row grants the
- * package's words;
- * any other value is the package's own error, logged once through core's scrub on both grants and answered by its
- * record's grant. A value raising a kind as data (`providerError`, clause E-9) is answered as a fresh error of that
- * kind's class, in Studio's sentence naming its code or in its words through the scrub; any other open's as a
- * not-sent `ConnectionError`, an execute's and a tree read's as Studio's sentence naming its code or as raised. A
- * statement a read-only statement session was sent that fails keeps its raised kind's class, and is otherwise a
- * `QueryError` in the same words (`packageStatementFailure`), and a `StudioProfileRefusal` is Studio's own. A package's warnings reach the
- * client only as Studio's sentence naming their count. The refused records are built by hand and read by the real
- * accessor (`refusalError`).
+ * How a route answers a failure of a provider package's call (`packageFailureAnswer` in src/lib/api/package-errors.ts):
+ * Studio's own failure, a `DatabaseError` or a refusal the host core raises about Studio's own request, are answered as
+ * raised; a refusal of what the package answered is the package's defect, answered and logged under
+ * `PACKAGE_DEFECT_PREFIX` on both grants, its log line naming each pointer and the closes that failed, and its answer
+ * each pointer only where a row grants the package's words; any other value is the package's own error, logged once
+ * through core's scrub on both grants and answered by its record's grant. A value raising a kind as data
+ * (`providerError`) is answered as a fresh error of that kind's class, in Studio's sentence naming its code or in its
+ * words through the scrub; any other open's as a not-sent `ConnectionError`, an execute's and a tree read's as Studio's
+ * sentence naming its code or as raised. A statement a read-only statement session was sent that fails keeps its raised
+ * kind's class, and is otherwise a `QueryError` in the same words (`packageStatementFailure`), and a
+ * `StudioProfileRefusal` is Studio's own. A package's warnings reach the client only as Studio's sentence naming their
+ * count. The refused records are built by hand and read by the real accessor (`refusalError`).
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";

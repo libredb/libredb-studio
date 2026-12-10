@@ -1747,7 +1747,7 @@ describe("POST /api/db/query and the transaction its own statement left open", (
 
     expect(res.status).toBe(200);
     expect("openTransaction" in data).toBe(false);
-    // A session that offers no console.endScope is sent no scope (docs/providers/CONTRACT.md, clause C-60).
+    // A session that offers no console.endScope is sent no scope.
     expect((provider.query as ReturnType<typeof mock>).mock.calls[0]?.[3]).toBeUndefined();
   });
 });

@@ -33,6 +33,7 @@ const AT_ABSENT_READINGS: GrammarFacts = {
   confirmCodeForms: [],
   confirmFormsWhen: [],
   confirmExemptForms: [],
+  executingKeywords: [],
   formatterLanguage: "postgresql",
   // Another member order than the absent reading's: the comparison is by canonical text.
   completionWords: { functions: [], keywords: [] },
@@ -64,6 +65,7 @@ const DECLARED: GrammarFacts = {
   confirmCodeForms: [{ prefix: "sp_" }],
   confirmFormsWhen: [{ form: ["ALTER", "TABLE"], when: "DROP" }],
   confirmExemptForms: [["DELETE", "FROM", "TEMP"]],
+  executingKeywords: ["ANALYZE"],
   formatterLanguage: "plsql",
   completionWords: { keywords: ["FINAL"], functions: [] },
   confirmConfigKeys: [],
@@ -126,12 +128,13 @@ describe("grammarFromFacts", () => {
     expect(Object.isFrozen(clauses)).toBe(true);
   });
 
-  test("facts that leave the four confirm lists and the completion words out compile to the grammar that states them empty, and completion words that state one list compile with the other empty", () => {
+  test("facts that leave the four confirm lists, the executing keywords and the completion words out compile to the grammar that states them empty, and completion words that state one list compile with the other empty", () => {
     const {
       confirmForms: _forms,
       confirmCodeForms: _codeForms,
       confirmFormsWhen: _formsWhen,
       confirmExemptForms: _exemptForms,
+      executingKeywords: _executing,
       completionWords: _words,
       ...leftOut
     } = AT_ABSENT_READINGS;
@@ -186,7 +189,13 @@ describe("grammarFromFacts", () => {
   test("each grammar list of the absent-readings table has the compiler's own absent reading", () => {
     // The table's reading of each member is the one the compiler leaves out: facts stating it compile as facts that
     // leave the member out (#3253).
-    const lists = ["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms"] as const;
+    const lists = [
+      "confirmForms",
+      "confirmCodeForms",
+      "confirmFormsWhen",
+      "confirmExemptForms",
+      "executingKeywords",
+    ] as const;
     for (const list of lists) {
       const reading = ABSENT_READINGS[`engines[].sqlText.grammar.${list}`];
       const { [list]: _stated, ...leftOut } = DECLARED;

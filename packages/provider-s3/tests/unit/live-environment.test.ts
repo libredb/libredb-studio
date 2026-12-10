@@ -1263,7 +1263,7 @@ function readmeFindings({ files, services }: S3Fixtures): string[] {
   return findings;
 }
 
-describe("the fixtures README docker/s3/README.md", () => {
+describe("the fixtures README tests/fixtures/docker/s3/README.md", () => {
   test("names every service, carries the bring-up lines, and its principals are the ones the compose file and scripts create", () => {
     clean(readmeFindings(real));
     const drifted = planted(real, (draft) => {
@@ -1488,7 +1488,7 @@ function matrixShapeFindings(): string[] {
 }
 
 describe("the acceptance matrix S3_ACCEPTANCE", () => {
-  test("every row id docker/s3/README.md cites is a row of S3_ACCEPTANCE", () => {
+  test("every row id tests/fixtures/docker/s3/README.md cites is a row of S3_ACCEPTANCE", () => {
     const readme = real.files[README];
     if (readme === undefined) throw new Error(`${README} is missing`);
     const ids = new Set<string>(S3_ACCEPTANCE.map((row) => row.id));

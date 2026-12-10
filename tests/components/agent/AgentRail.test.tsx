@@ -1843,6 +1843,40 @@ describe("AgentRail", () => {
     expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
   });
 
+  test("the failure line and the safety strip state the heading and never the package's words", async () => {
+    const words = `Run, as an administrator, the revoke this check names ${randomUUID()}.`;
+    const heading =
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.";
+    const refusedLine = `${JSON.stringify({
+      kind: "event",
+      event: {
+        kind: "run-finished",
+        atMs: 1_002,
+        status: "failed",
+        reason: "agent-principal-refused",
+        packageSentence: words,
+      },
+    })}\n`;
+    mockAgentFetch([OPENED_LINE, refusedLine], { runId: "arun_1", status: "queued", mode: "agent" });
+    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
+    fireEvent.click(view.getByTestId("agent-mode-agent"));
+
+    fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "how many orders" } });
+    await act(async () => {
+      fireEvent.click(view.getByTestId("agent-start"));
+    });
+    expect((await view.findByTestId("agent-run-status")).textContent).toBe("failed");
+
+    expect(view.getByTestId("agent-failure-reason").textContent).toBe(heading);
+    expect(view.getByTestId("agent-safety-headline").textContent).toBe("Refused on this connection");
+    const claim = view.getByTestId("agent-safety-claim").textContent ?? "";
+    expect(claim).toContain(heading);
+    expect(claim).not.toContain("Connect with a credential that holds only read privileges.");
+    expect(claim).not.toContain(words);
+    // The words are on the page once each where they are quoted: the answer card and the timeline entry.
+    expect(view.getByTestId("agent-answer-failure-package").querySelector("pre")?.textContent).toBe(words);
+  });
+
   /**
    * The failure this state must NOT swallow (#331 T4). A quota is not a verdict about
    * what the model can do: the run opened, the drive classified it, and the ledger says
@@ -2583,7 +2617,7 @@ describe("AgentRail", () => {
       */
       expect(getByTestId("agent-budget-unknown").textContent).toBe(
         "Every ceiling here is per workflow, and Automatic decides the workflow from your objective when the run " +
-          "opens — so the figures are stated once the run has one, and by the run's own record.",
+          "opens, so the figures are stated once the run has one, and by the run's own record.",
       );
 
       fireEvent.change(getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
@@ -5002,6 +5036,97 @@ describe("AgentRail", () => {
       expect(queryByTestId("agent-plan-statement")).toBeTruthy();
     });
 
+    /*
+      #3379. A draft the engine's request check read is summarised on its transcript entry in the card's own line, and
+      the check's sentence, which the card shows under its guard line, is printed once: the entry's quoted copy is
+      withheld while the card is showing the plan, as its detail already is.
+    */
+    test("a draft a request check refuses is marked on its entry and its sentence is printed once", async () => {
+      const sentence = `Refused by the editor's reader ${randomUUID()}.`;
+      const { findByTestId, getByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "scan orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+            requestCheck: { rules: "editor", verdict: "refused", sentence },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      const card = await findByTestId("agent-plan-statement");
+      expect(card.getAttribute("data-request-check")).toBe("refused");
+      expect(card.className).toContain("border-warning/50");
+      const summary = await findByTestId("agent-plan-statement-summary");
+      expect(
+        (summary.textContent ?? "").startsWith(
+          "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
+        ),
+      ).toBe(true);
+      expect(summary.className).toContain("text-warning-bright");
+      // The sentence is on the card, once, and the transcript's entry does not print it again.
+      expect(getByTestId("agent-answer-request-refusal").textContent).toContain(sentence);
+      const quotedBlocks = Array.from(document.querySelectorAll("pre")).filter((pre) => pre.textContent === sentence);
+      expect(quotedBlocks).toHaveLength(1);
+      expect(getByTestId("agent-answer-request-refusal").contains(quotedBlocks[0] ?? null)).toBe(true);
+      expect((document.body.textContent ?? "").split(sentence).length - 1).toBe(1);
+    });
+
+    test("a draft a request check did not refuse is not drawn as a warning", async () => {
+      const { findByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "get orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+            requestCheck: { rules: "agent", verdict: "accepted" },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      const card = await findByTestId("agent-plan-statement");
+      expect(card.getAttribute("data-request-check")).toBe("accepted");
+      expect(card.className).not.toContain("border-warning/50");
+      expect(card.className).toContain("border-hairline-strong");
+      const summary = await findByTestId("agent-plan-statement-summary");
+      expect(
+        (summary.textContent ?? "").startsWith(
+          "This engine's request rules read this draft and did not refuse it. Nothing was executed.",
+        ),
+      ).toBe(true);
+      expect(summary.className).toContain("text-fg-muted");
+      expect(summary.className).not.toContain("text-warning-bright");
+    });
+
+    test("a draft no request check read carries no request verdict on its entry", async () => {
+      const { findByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "GET /orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      expect((await findByTestId("agent-plan-statement")).hasAttribute("data-request-check")).toBe(false);
+    });
+
     test("a refusal renders as its own card, and the marker never reaches the user", async () => {
       const { findByTestId, queryByTestId } = await planRun([
         OPENED_LINE,
@@ -5050,8 +5175,7 @@ describe("AgentRail", () => {
     });
   });
   /**
-   * Inferred workflow selection
-   * (`docs/superpowers/specs/2026-08-16-agent-workflow-inference-design.md`).
+   * Inferred workflow selection.
    *
    * The axis and all five workflows are unchanged. What these tests pin is who decides
    * and when:
@@ -7107,6 +7231,49 @@ describe("AgentRail", () => {
         // a connection retyped since the run cannot rewrite what it was read in.
         expect((await view.findByTestId("agent-answer-chip-inventory")).textContent).toBe("3 datasources read");
         expect(view.getByTestId("agent-answer-chip-fingerprint").textContent).toBe("ctx_drui");
+      });
+
+      test("a plan run whose capture left a part unread shows which part above the answer, outside Run setup", async () => {
+        // #3377: the part the run was not given is said before the answer's own entry, not folded with the run's setup.
+        const reason = "Redis refused the read: the 'function|list' command is not granted (NOPERM).";
+        const captured = `${JSON.stringify({
+          kind: "event",
+          event: {
+            kind: "context-captured",
+            atMs: 1_002,
+            fingerprint: "ctx_partial0",
+            tableCount: 1,
+            snapshot: {
+              connectionId: "seed:sample",
+              fingerprint: "ctx_partial0",
+              capturedAtMs: 1_001,
+              objects: [{ name: "film", kind: "table", columns: [] }],
+              kinds: [
+                { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+                { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+              ],
+              unreadParts: [{ read: "list", container: "0", containerLabel: "Database", kind: "function", reason }],
+            },
+          },
+        })}\n`;
+        const view = await liveRun({}, [OPENED_LINE, STARTED_LINE, captured, draftedLine(READ), FINISHED_LINE]);
+
+        const statement = await view.findByTestId("agent-plan-statement");
+        const items = view.getAllByTestId("agent-timeline-item");
+        const partial = items.find((item) => item.textContent?.includes("Schema captured in part"));
+        if (partial === undefined) throw new Error("no substantive entry says the schema was captured in part");
+        expect(partial.textContent).toContain(
+          'Not given to this run, because the server could not read it: the Function Libraries of the Database "0".',
+        );
+        expect(partial.textContent).toContain(reason);
+        // Before the answer's own entry, in document order.
+        const answerEntry = statement.closest('[data-testid="agent-timeline-item"]');
+        if (answerEntry === null) throw new Error("the drafted statement is in no timeline entry");
+        expect(items.indexOf(partial)).toBeLessThan(items.indexOf(answerEntry as HTMLElement));
+        // And not folded: the run's setup holds the opening and the start only.
+        const chrome = view.getByTestId("agent-timeline-chrome");
+        expect(chrome.textContent).toContain("Run setup · 2 entries");
+        expect(chrome.textContent).not.toContain("Schema captured");
       });
     });
   });

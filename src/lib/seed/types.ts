@@ -832,7 +832,7 @@ function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
 }
 
 /**
- * The load's refusal of the first field the engine's field rules refuse (docs/providers/CONTRACT.md, clause M-33), read
+ * The load's refusal of the first field the engine's field rules refuse, read
  * by the dialog's own evaluator over the record's rules (`connectionFieldRuleRefusal` in
  * src/lib/db/connection-field-rules.ts), so a seed file is refused what the dialog refuses, except a required field the
  * entry's agent credential meets, with its sentence framed as the seed check's and the "Nothing was sent." ending cut.
@@ -928,7 +928,7 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
  *   record's grants (`refuseReadRootsWhereNotRead`), core's form rule of the read roots where the record's grant reads
  *   them (`refuseMalformedReadRoots`), its seed check in that mode (`refuseBySeedCheck`), the agent
  *   credential and read-only refusals over the record's grants
- *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
+ *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings. No
  *   bundled table is read: an entry of a package's engine is checked by what its package declares and Studio grants.
  *   Its MCP opt-in is kept as written and decided by MCP itself, by the same grants, when it lists or opens the
  *   connection (`mcpConnectionUnavailable` in src/lib/mcp/availability.ts and the open checks of
@@ -967,7 +967,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
 /**
  * The members of a seed entry of `engine`, a provider package's engine, beyond the common ones, without duplicates:
  * its declared connection fields (`connection.fields`), its declared seed-only names (`connection.seedOnly.fields`,
- * which need not be among the fields, clause M-11), and `connectionString` where its record accepts one
+ * which need not be among the fields), and `connectionString` where its record accepts one
  * (`connection.connectionStringAccepted`) and grants `opensLocalFile`, the pair under which the file admission
  * (`namedFile` through `admittedFile` in src/lib/db/provider-files.ts) reads a connection string whether or not the
  * engine lists the field. Elsewhere an unlisted connection string has no reader: the package is handed only its

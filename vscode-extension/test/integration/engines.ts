@@ -62,7 +62,7 @@ const postgres: EngineFixture = {
 const mssql: EngineFixture = {
   service: "mssql",
   label: "SQL Server",
-  // docs/providers/mssql.md section 4.3: require encrypts and skips the validation a self-signed local server fails.
+  // The SQL Server TLS mode require encrypts and skips the validation a self-signed local server fails.
   connection: (engine, id, over = {}) => ({
     ...base(engine, id),
     type: "mssql",
@@ -104,7 +104,7 @@ const mysql: EngineFixture = {
   slowStatement: "select n from libredb_it.it_four where sleep(10) = 0",
 };
 
-// The JSON command format of docs/providers/mongodb.md section 3.1.
+// The MongoDB provider's JSON command format.
 const mongodb: EngineFixture = {
   service: "mongodb",
   label: "MongoDB",

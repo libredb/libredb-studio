@@ -77,7 +77,7 @@ const mockGetOrCreateEditorSession = mock(async (...args: unknown[]) => {
   void args;
   return SESSION_ENTRY;
 });
-/** The tree routes' resolution, on the connection's metadata session (docs/providers/CONTRACT.md, clause C-66). */
+/** The tree routes' resolution, on the connection's metadata session. */
 const mockGetOrCreateMetadataProvider = mock(async (...args: unknown[]) => {
   void args;
   return mockProvider;
@@ -187,8 +187,8 @@ const READS_THE_TREE = new Set([
 ]);
 
 /**
- * The monitoring and health routes, which read on the connection's metadata session too (docs/providers/CONTRACT.md,
- * clause C-66); `pool-stats` is not among them, since its answer describes the editor's pool.
+ * The monitoring and health routes, which read on the connection's metadata session too;
+ * `pool-stats` is not among them, since its answer describes the editor's pool.
  */
 const MONITORS_ON_THE_METADATA_SESSION = new Set(["monitoring", "health"]);
 

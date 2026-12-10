@@ -11,7 +11,8 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "live:evidence": "bun tests/live/bigquery-evidence.ts"
+    "live:evidence": "bun tests/live/bigquery-evidence.ts",
+    "live:federation": "bun tests/live/bigquery-federation-live-check.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

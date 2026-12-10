@@ -161,7 +161,7 @@ describe("influxdb, connect and query", () => {
     expectError(
       error,
       QueryError,
-      "InfluxDB has no database named in this run, or this credential cannot see it: database not found: nope On InfluxDB Cloud Serverless, InfluxQL needs a DBRP mapping for the bucket first; see docs/providers/influxdb.md.",
+      "InfluxDB has no database named in this run, or this credential cannot see it: database not found: nope On InfluxDB Cloud Serverless, InfluxQL needs a DBRP mapping for the bucket first.",
     );
   });
 

@@ -1,6 +1,6 @@
 /**
  * The object routes read an engine's object model from the session they read through, never from a built provider's
- * capabilities (docs/providers/CONTRACT.md, clause M-89).
+ * capabilities.
  *
  * Every call of a member named `getCapabilities` in the object routes' helpers (src/lib/api/object-route.ts), the tree
  * facade (src/lib/api/object-tree.ts), the source facade (src/lib/api/object-source.ts), the container walk

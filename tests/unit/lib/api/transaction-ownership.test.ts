@@ -294,7 +294,7 @@ describe("transaction events", () => {
   });
 });
 
-// The record while the session state is unknown (docs/providers/CONTRACT.md, clause C-58).
+// The record while the session state is unknown.
 describe("a record whose session state is unknown", () => {
   const outcomes = () => recorded.map((event) => [event.transactionOutcome, event.statement, event.status]);
 

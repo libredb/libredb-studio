@@ -122,8 +122,8 @@ export interface PlantedRelative {
 }
 
 /**
- * A presentation a case declares on a planted engine (docs/providers/CONTRACT.md, clause M-92): every required label,
- * each marked at run time so a case can tell it from Studio's defaults, a mark of a circle and a path, and `color`.
+ * A presentation a case declares on a planted engine: every required label, each marked at run time so a case can tell
+ * it from Studio's defaults, a mark of a circle and a path, and `color`.
  */
 export function plantedPresentation(color: Presentation["color"] = "hue-green"): Presentation {
   const marker = randomUUID().slice(0, 8);
@@ -205,7 +205,7 @@ export interface PlantedEnding {
 }
 
 /**
- * An engine edit that states `sqlText.paging` (docs/providers/CONTRACT.md, clause S-25): Studio writes the engine's pages
+ * An engine edit that states `sqlText.paging`: Studio writes the engine's pages
  * with its one clause, and leaves unpaged a statement whose end matches one of `endings`; an engine with none leaves
  * its unpaged endings out.
  */
@@ -219,9 +219,8 @@ export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine:
 }
 
 /**
- * An engine edit that states `sqlText.readQueryForms` (docs/providers/CONTRACT.md, clause S-27): the statements
- * `run_read_query` runs on the engine, `statements`. The validator admits it only beside `sqlText.paging`
- * (`withHostPaging`).
+ * An engine edit that states `sqlText.readQueryForms`: the statements `run_read_query` runs on the engine,
+ * `statements`. The validator admits it only beside `sqlText.paging` (`withHostPaging`).
  */
 export function withReadQueryForms(statements: string): (engine: EditableEngine) => void {
   return (engine) => {
@@ -255,8 +254,8 @@ export interface PlantedCreateTableForm {
 }
 
 /**
- * A Create Table form a case declares (docs/providers/CONTRACT.md, clause S-26): types, a key type and an auto-increment
- * clause of neutral words no engine of Studio's writes, so a test can tell the declared grammar from any other.
+ * A Create Table form a case declares: types, a key type and an auto-increment clause of neutral words no engine of
+ * Studio's writes, so a test can tell the declared grammar from any other.
  */
 export const PLANTED_CREATE_TABLE_FORM: PlantedCreateTableForm = Object.freeze({
   autoIncrement: Object.freeze({ clause: "ACME_SERIAL PRIMARY KEY", sequence: false }),
@@ -276,7 +275,7 @@ export interface PlantedWritingForms {
 }
 
 /**
- * An engine edit that states `sqlWriting.forms` (clause S-26): `forms`, by default `PLANTED_CREATE_TABLE_FORM` with the
+ * An engine edit that states `sqlWriting.forms`: `forms`, by default `PLANTED_CREATE_TABLE_FORM` with the
  * inline row edit and the test data generator both offered.
  */
 export function withWritingForms(
@@ -291,7 +290,7 @@ export function withWritingForms(
   };
 }
 
-/** An engine edit that states `editor.schemaRefresh` (clause M-96): `source`, matched in any case. */
+/** An engine edit that states `editor.schemaRefresh`: `source`, matched in any case. */
 export function withSchemaRefresh(source: string): (engine: EditableEngine) => void {
   return (engine) => {
     engine.editor.schemaRefresh = { source, flags: "i" };
@@ -805,9 +804,9 @@ export function withApiKeyPair(engine: EditableEngine): void {
 }
 
 /**
- * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
- * `database`, it accepts a connection string, it offers no SSH tunnel, since a file has no address to forward to, and
- * it states no server level, which the SDK refuses beside a local file (`server-level-local-file`).
+ * An engine edit that states the engine opens a local file: its one field is `database`, it accepts a connection
+ * string, it offers no SSH tunnel, since a file has no address to forward to, and it states no server level, which the
+ * SDK refuses beside a local file (`server-level-local-file`).
  */
 export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.fields = ["database"];
@@ -1124,11 +1123,11 @@ export interface PlantedUrlForm {
 }
 
 /**
- * The edit stating `form` as an engine's paste (docs/providers/CONTRACT.md, clause M-95): a connection string it
- * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise, none where it says null),
- * and a paste naming no reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where
- * `options.catchAll` says so. A user or database `form` leaves out or states false, a scheme's TLS mode it states as
- * null and a query parameter it leaves out are left out, each member's only spelling of none (#3252).
+ * The edit stating `form` as an engine's paste: a connection string it accepts, `scheme` shown (the form's first scheme
+ * unless `options.scheme` says otherwise, none where it says null), and a paste naming no reader whose formats are the
+ * form's schemes, each written `<scheme>://`, a catch-all where `options.catchAll` says so. A user or database `form`
+ * leaves out or states false, a scheme's TLS mode it states as null and a query parameter it leaves out are left out,
+ * each member's only spelling of none (#3252).
  */
 export function withUrlForm(
   form: PlantedUrlForm,
@@ -1161,12 +1160,11 @@ export type PlantedAgentCredentialForm = "pair" | "token";
 
 /**
  * The declaration edit and the register row members of a planted engine that takes the seed's agent credential in
- * `form` (docs/providers/CONTRACT.md, clause M-58): `pair` takes an agent user and an agent password together (the
- * manifest's agent credential form claim `pair`, so its seed credential's form is `pair`, the grant's
- * `agentCredentialForm` null), `token` takes an agent token alone (the claim `token`, so the seed form `secret`, the
- * grant's `agentCredentialForm` `token`). The manifest states the seed credential's superseding fields only
- * (`seedAgentCredentialForm`). The row requires no agent credential; a case that needs more spreads its own members
- * beside these.
+ * `form`: `pair` takes an agent user and an agent password together (the manifest's agent credential form claim `pair`,
+ * so its seed credential's form is `pair`, the grant's `agentCredentialForm` null), `token` takes an agent token alone
+ * (the claim `token`, so the seed form `secret`, the grant's `agentCredentialForm` `token`). The manifest states the
+ * seed credential's superseding fields only (`seedAgentCredentialForm`). The row requires no agent credential; a case
+ * that needs more spreads its own members beside these.
  */
 export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
   readonly edit: (engine: EditableEngine) => void;

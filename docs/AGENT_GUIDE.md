@@ -6,14 +6,12 @@ not invent a second one: every label, sentence and number quoted here is rendere
 `src/components/agent/AgentRail.tsx` or composed by `src/components/agent/timeline.ts`, and the
 citation is given so you can check any of it.
 
-It is a **separate page from `docs/AGENT.md` on purpose.** That document is the
-behaviour reference — durability, the ledger, the policy, the module map, the deferrals — and it is
-written for someone changing the runtime. Folding a user guide into it would bury the four questions
-a user actually has (what is a run, what are the five workflows, what does *answered* mean, what
-are the meter's numbers) inside eight hundred lines about resume semantics. Where a sentence here
-needs the mechanism behind it, it links there instead of restating it.
+It is a separate page from [`docs/AGENT.md`](./AGENT.md) on purpose.
+That page is the operator's reference: turning the agent on, what bounds a run and where runs are kept.
+Where a sentence here needs the mechanism behind it, it links there instead of restating it.
 
 - **What leaves your machine, and when:** [`docs/AGENT_DATA_FLOW.md`](./AGENT_DATA_FLOW.md).
+- **How the agent is turned on and bounded:** [`docs/AGENT.md`](./AGENT.md).
 
 ---
 
@@ -65,6 +63,7 @@ flagged: the browser asks `GET /api/agent/config` once per mount
 (`src/hooks/use-agent-capability.ts`), and the rail renders only for `{"enabled": true}`. The same
 answer carries a `reason` naming which condition failed — no model configured, an unwritable ledger,
 an operator off-switch — so `curl` on that route is the diagnosis.
+The conditions and the reason codes are in [`docs/AGENT.md`](./AGENT.md#turning-it-on).
 
 ---
 
@@ -79,7 +78,7 @@ objective unless you say otherwise**.
 
 | Button | What it means |
 | --- | --- |
-| **Plan** | The model writes **one statement** that answers your objective, for you to run yourself — in your engine's own language, so a MongoDB connection gets an aggregation rather than a SELECT. It has **no tools**: it runs no statement of yours, writes nothing, and applies nothing. The server reads your schema for it first, on every engine, so the statement names your real tables — see [What a Plan run knows about your database](#what-a-plan-run-knows-about-your-database). This is what a run opens in. |
+| **Plan** | The model writes **one statement** that answers your objective, for you to run yourself, in your engine's own language, which on an engine that speaks no SQL is not a SELECT. It has **no tools**: it runs no statement of yours, writes nothing, and applies nothing. The server reads your schema for it first, on every engine, so the statement names your real tables; see [What a Plan run knows about your database](#what-a-plan-run-knows-about-your-database). This is what a run opens in. |
 | **Agent** | The model is given the read-only tools and investigates: it drafts statements, reads results, and finishes by composing a report whose claims cite what it read. |
 
 **2. The workflow — what the run is for**, and it is **Automatic** unless you say otherwise. Under
@@ -179,7 +178,7 @@ configuration, nothing has been established about your connection at all, so the
 instead of blaming it:
 
 > *"The server could not read its own connection configuration, so it cannot resolve a connection
-> for a run. This is not a problem with … — the server log says what failed."*
+> for a run. This is not a problem with …: the server log says what failed."*
 
 ### What a Plan run knows about your database
 
@@ -203,52 +202,48 @@ What the Plan run is shown:
 - **Your tables, columns, keys and relations**, so the statement names your real tables and the real
   joins between them.
 - **The engine's estimated statistics** — roughly how many rows a table holds, how often a column is
-  null, roughly how many distinct values it has. These come from what PostgreSQL and SQLite already
-  keep (`pg_class`/`pg_stats`, `sqlite_stat1`); **nothing is counted and no value in any row is
+  null, roughly how many distinct values it has. These come from what the engine already keeps,
+  where its provider reads them; **nothing is counted and no value in any row is
   read**. They are what lets a plan choose which table to drive a join from.
 
 Every one of those numbers is an **estimate**, and the run is told to treat it as one. They can be
 badly out of date, and a table nobody has `ANALYZE`d has none at all — such a table is shown as
-having **no statistics**, never as empty. On SQLite the statistics exist only after you have run
-`ANALYZE`, there is no null fraction at all, and a table with no index gets no row estimate either.
+having **no statistics**, never as empty. Which statistics an engine keeps, and when, is the engine's own: some keep none until a table is analyzed, and some keep
+none at all.
 
-**Every engine, read one of two ways.** On **PostgreSQL and SQLite** the server composes catalog
-statements and reads them through the same audited, read-only path an Agent run uses. On every other
-connection, which is the other forty-one (MySQL, Oracle, Db2 LUW, SQL Server, libSQL, DuckDB, MongoDB, Redis,
-ClickHouse, Couchbase, Firestore, Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark, Cassandra, Prometheus, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Apache Kafka, MQTT, RabbitMQ, OPC UA, MTConnect, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, Databend, S3-compatible object storage, Kubernetes, Modbus, NETCONF, SNMP, Sparkplug B and the bundled LibreDB
-store), it asks that connection's own provider to describe its schema, which is the reading the
-sidebar already performs when it lists your tables, and composes no statement at all. Grounding is
-no longer decided by the engine, and that changed in #414; what decides it now is whether the
-reading succeeds. A run whose provider cannot describe its own schema, whose description overruns
-the time the run granted it, or whose reading is refused says plainly that no inventory could be read for it, and is asked to
-refuse rather than to invent table names. **That is the whole of the rule**, and it holds in every
-workflow including **Operate**.
+**Every engine, read one of two ways.** Where the engine's statement language states a catalog capture, the server
+composes catalog statements and reads them through the same audited, read-only path an Agent run uses.
+On every other connection it asks that connection's own provider to describe its schema, which is the reading the
+sidebar already performs when it lists your tables, and composes no statement at all.
+What decides grounding is whether the reading succeeds.
+A run whose provider cannot describe its own schema, whose description overruns the time the run granted it, or whose
+reading is refused says plainly that no inventory could be read for it, and is asked to refuse rather than to invent
+table names.
+**That is the whole of the rule**, and it holds in every workflow including **Operate**.
 
-**Do not read that as "the agent runs everywhere now."** Two limits used to be one sentence and are
-now two different sentences, and the difference is the whole of what changed:
+**Do not read that as "the agent runs everywhere."** Two limits are two different sentences:
 
 - **Grounding: every engine.** What a Plan run is TOLD about your database. It needs no read-only
-  statement path, because the provider reading sends no statement, so it reaches all forty-three engines.
-- **Agent mode: PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino.** What a run may DO by itself.
-  Its tools execute statements and need a read-only path the provider implements, which only those providers do.
-  So a schema-workflow Agent run on any other engine is refused when you press **Start**, before a run is opened and before anything is read, with the reason the rail's amber card shows (`workflowAvailability` in `src/app/api/agent/runs/route.ts`, #512); a Plan run there is still grounded.
+  statement path, because the provider reading sends no statement.
+- **Agent mode: only an engine whose record grants agent execution.** What a run may DO by itself.
+  Its tools execute statements and need a read-only path the provider implements; the rail's posture strip says whether
+  your connection's engine has one.
+  So a schema-workflow Agent run on any other engine is refused when you press **Start**, before a run is opened and before anything is read, with the reason the rail's amber card shows (`workflowAvailability` in `src/lib/agent/agent-manifest.ts`); a Plan run there is still grounded.
   See [What the agent does not do](#what-the-agent-does-not-do).
 
 Two things are worth knowing about the provider reading, because they are not true of the composed
-one. It can be **bounded**, as Redis's scan of 1000 keys is, so it is what the
+one. It can be **bounded**, as a scan of part of a keyspace is, so it is what the
 inspection found and not proof that nothing else exists, and the plan is told so. And on the document
 engines it works out a collection's fields from a **sample of your own documents**: no value from
 them is kept, but the existence of a field there is derived from your data rather than read from a
 catalog.
-The **estimated statistics** below are PostgreSQL's, SQLite's, libSQL's and SQL Server's alone; on the other thirty-nine the plan is told that this engine holds none it knows how to read, which means it has an inventory and no sizes.
-That is the ordinary case now rather than a rare one.
+The **estimated statistics** above are read only where the engine's provider reads them; elsewhere the plan is told that this engine holds none it knows how to read, which means it has an inventory and no sizes.
 
 On an engine that speaks no SQL, a Plan run is asked for one statement or command **in that engine's
-own language** — a MongoDB aggregation rather than a SELECT — still in a block tagged with the
+own language**, still in a block tagged with the
 engine's name, so **Apply to editor** still works.
-On Oxia that is one `oxia client` read command (`get`, `list` or `range-scan`), in a block tagged `oxia`.
-On S3-compatible object storage that is one AWS CLI read command, or Studio's own `preview`, in a block tagged `s3`, which the run never executes.
-On Kubernetes that is one read command of the kubectl subset, in a block tagged `kubernetes`, which the run never executes.
+The language, its read forms and the block's tag are the ones the engine's provider package declares, and the run never
+executes the draft.
 The two checks below behave differently there, and
 the rail says which of them could not reach the draft; see *What is checked* further down. Operate used to be excluded on the reasoning that it asks the
 engine about itself rather than about your tables; what the reasoning missed is that the engine's
@@ -265,14 +260,10 @@ readings in the abstract.
 
 **Prose does not mean you leave empty-handed.** Where a reading it would take is itself a statement
 your engine can run, the plan writes it out as a code block with **Apply to editor** and **Copy** on
-it, like any other. On PostgreSQL that is the usual case — `pg_stat_activity`, `pg_locks` and
-`pg_stat_user_indexes` are ordinary tables you select from — so an Operate plan on PostgreSQL
-typically hands you a monitoring query you can run on the spot. This is not limited to SQL engines:
-on Redis the same plan wrote `INFO memory`, `CLIENT LIST` and `SLOWLOG GET 10` into a block your
-Redis editor runs, and on MongoDB it wrote `db.currentOp(...)`, `db.serverStatus()`, `db.stats()`
-and a `db.system.profile.find(...)` — four blocks, on an engine that speaks no SQL at all and where
-an Analyze plan correctly refuses to draft anything. Where a reading genuinely cannot be written down — a server-status call with no
-form the editor accepts — the plan says it in that engine's own terms and gives you no block, which
+it, like any other. On an engine whose monitoring views are tables you select
+from, an Operate plan typically hands you a monitoring query you can run on the spot, and on an engine that speaks no
+SQL it writes the engine's own status commands into blocks its editor runs. Where a reading genuinely cannot be written down (a server-status call with no
+form the editor accepts), the plan says it in that engine's own terms and gives you no block, which
 is a complete answer rather than a shortfall. What it may put in a block is bounded to what the
 engine reports about **itself**; an Operate plan does not draft queries over your own tables, and the
 statement workflows are where those come from.
@@ -285,9 +276,8 @@ on your connection.
 
 **An Operate plan is also told which engine it is planning against**, grounded or not, and it is
 asked to name only readings that engine actually offers — where it is unsure, to say what it would
-want to establish rather than name a mechanism that does not exist there. That rule is why a plan on
-SQLite no longer offers to read `pg_stat_user_indexes`, and why a plan on Redis no longer offers to
-inspect a lock table Redis has never had. Every other workflow already carried its engine: their
+want to establish rather than name a mechanism that does not exist there. That rule is why a plan no longer offers a
+monitoring view or a lock table its engine does not have. Every other workflow already carried its engine: their
 deliverable is a statement, and the code block it arrives in is tagged with the connection's engine.
 
 **The statement it drafts, and what is checked.** The run finishes with one fenced statement and a
@@ -301,28 +291,27 @@ run never runs it. Two things are checked first and both are shown to you:
   exactly what you asked for — but it is **marked**, on the card and in the button's own
   screen-reader label, so that Apply is never a quiet handover of a `DELETE`. Read the mark as what
   it says: the guard did not classify this as a bounded read, and its reason is shown. That check
-  deliberately over-refuses — text two dialects would read differently is refused whole, and so are
-  PostgreSQL's `#>`/`#>>` operators — so a marked statement is one nothing established to be a read,
+  deliberately over-refuses: text two dialects would read differently is refused whole, and so are
+  operators the guard cannot classify, so a marked statement is one nothing established to be a read,
   which is not the same as one established to write.
 
 Both checks read SQL, and on an engine whose statements are not SQL neither can reach the draft.
-Rather than judge it wrongly they decline, and the card says which one could not look: a correct
-MongoDB aggregation used to be marked as one the guard had objected to, and every name in it reported
-as found in your inventory, because a SQL reader finds no table keyword in a pipeline and answers
-"none missing". So on those engines the card tells you that nothing examined this draft and nothing
-checked its names — which is less than you get on PostgreSQL, and is what is actually true.
+Rather than judge it wrongly they decline: a SQL reader finds no table keyword in a pipeline and would answer "none missing".
+On such an engine the draft is read instead by the engine's own request check, on Studio's server and with nothing executed: the check the editor runs before it sends a request where the engine has one, and otherwise the check the agent's tools run.
+The card shows its verdict: *refused by the request check*, with the check's sentence quoted, or the neutral *not refused by the request check*, which claims no more than that check proves and does not say the request only reads.
+On an engine with neither check, the card tells you that nothing examined this draft and nothing checked its names, which is less than you get on a SQL engine, and is what is actually true.
 
 **A statement built from your real table names is still not a statement guaranteed to run.** The
 inventory records what exists in the database, not what your role is permitted to read.
 
 **On engines that hold no tables, the plan is told what it is looking at.** Studio records every
 schema in one shape, and the word "table" is that shape's name rather than a claim about your
-database — so the prompt uses whatever your engine's provider calls its objects: collections on
-MongoDB, datasources on Druid, key patterns on Redis, key prefixes on LibreDB. On Redis, LibreDB and etcd
-there is a further thing to say and the run is told it: the rows in that inventory are **groupings
+database, so the prompt uses whatever your engine's provider calls its objects, such as collections,
+datasources or key patterns. On a key-value engine whose provider groups its keys there is a further thing to say and
+the run is told it: the rows in that inventory are **groupings
 Studio computed**, by scanning a bounded part of the keyspace and collecting your real key names
 under their common prefix. `user:*` is not a key and no command can be given it. Without that
-sentence a grounded Redis plan drafted `ZCARD user:*` — specific, confident, and against something
+sentence a grounded plan drafted a count over `user:*`: specific, confident, and against something
 that does not exist.
 
 **When it cannot answer**, the run says so instead of guessing: the rail shows a *No statement
@@ -378,9 +367,8 @@ matching value leaves it. There is deliberately no `min`/`max`, because on a tex
 return real values (the header of `src/lib/agent/table-profile.ts`).
 
 Two shapes are tested at `pattern` depth, and each is the **dialect's own** predicate rather than one
-shared operator: an email address (`LIKE '%_@_%._%'`, spelled the same on both engines) and a run of
-nine or more digits — a phone number, a national id, a card — which PostgreSQL spells `~ '[0-9]{9,}'`
-and SQLite spells `GLOB '*[0-9]…*'`. Nine is the shortest of the identifiers worth suspecting, so a
+shared operator: an email address and a run of
+nine or more digits (a phone number, a national id, a card), each written in the dialect's own SQL. Nine is the shortest of the identifiers worth suspecting, so a
 shorter bound would match years, prices and quantities. `LIKE` cannot express a digit run at all: `_`
 in it means "any character". The findings — `high_null`, `constant`,
 `low_cardinality`, `suspected_pii`, `fk_unindexed` — are the server's own mechanical predicates over
@@ -397,21 +385,21 @@ blocked, the biggest tables, the unused indexes, storage pressure. It is the one
 name a *reading* rather than a statement — `sessions`, `slow-queries`, `table-stats`, `index-stats`,
 `storage` or `health`, of those your engine offers agent mode. The server calls the engine's own reporting interface and stores the answer
 as an ordinary citable result.
-Each engine offers only the readings it actually answers: its provider document lists them under `Agent readings offered`, the run is offered those alone, and any other kind is refused by name before Studio reaches the engine.
+Each engine offers only the readings it actually answers: its provider package's manifest declares them, the run is offered those alone, and any other kind is refused by name before Studio reaches the engine.
 
 Two consequences you will notice:
 
-- **It runs on every engine that offers agent mode a reading.** The other workflows need a read-only statement path the provider implements,
-  which only PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino have; this one needs none, so a run opened on
-  Oracle, Cassandra or Redis works rather than ending `engine-unsupported`.
-  MQTT, Sparkplug B, OPC UA and MTConnect offer Operate no reading, so it is refused there at Start with the reason, and plan mode still drafts.
+- **It runs on every engine that offers agent mode a reading.** The other workflows need a read-only statement path the
+  provider implements; this one needs none, so it opens on an engine where every other Agent-mode workflow ends
+  `engine-unsupported`.
+  An engine that offers Operate no reading refuses it at Start with the reason, and plan mode still drafts.
 - **It has no free-form SQL, and its schema is a short list of names.** There is no `inspect_schema`
   and no `run_read_query` here, and the run is told so in its opening message rather than being left
   to discover it. What it is given instead is an inventory of your table names and the indexes on
   each, and nothing more: no columns, no types, no relations. That is there so the run can recognise
   what the engine names back at it, since a lock report, an index-stats row and a slow query all come
-  back full of identifiers. It arrives on every engine since #414 — composed on PostgreSQL and
-  SQLite, read from the provider everywhere else — and where the reading cannot be taken the run is
+  back full of identifiers. It arrives on every engine, composed or read from the provider as described
+  above, and where the reading cannot be taken the run is
   told plainly that no inventory could be read for that connection and takes its readings anyway.
 
 Two things this workflow will not do, and it says so rather than implying otherwise:
@@ -444,37 +432,11 @@ It is one of the readings below and not a mood, and the qualifier beside the pil
 
 | The pill says | Beside it | When |
 | --- | --- | --- |
-| *Executes nothing it drafts* | *one schema read grounds it, nothing else reaches the database* | **Plan** mode, on every engine but Modbus, MQTT, Sparkplug B, Prometheus and OPC UA, production included. The one reach is the schema capture that grounds the draft: metadata only, no data rows |
-| *Executes nothing it drafts* | *the register map grounds it; opening the connection dials the device, and no request is sent to it* | **Plan** mode on Modbus. The draft is grounded on the connection's register map, which sends the device nothing; opening the connection dials the device's port and closes it again |
-| *Executes nothing it drafts* | *no topic is listed for it; opening the connection is a handshake that subscribes to nothing* | **Plan** mode on MQTT. MQTT has no command that lists topics and topic names are withheld, so no inventory grounds the plan, which is prose; opening the connection is a connect and a disconnect, and nothing is subscribed to |
-| *Executes nothing it drafts* | *no group, edge node or device is listed for it; opening the connection is a handshake that subscribes to nothing* | **Plan** mode on Sparkplug B. Sparkplug has no command that lists edge nodes or devices and their ids are withheld, so no inventory grounds the plan, which is prose; opening the connection is a connect and a disconnect, and nothing is subscribed to |
-| *Executes nothing it drafts* | *the server's read endpoints ground it, and no PromQL it drafted is evaluated* | **Plan** mode on Prometheus. The draft is grounded on the server's own read endpoints, the metric names and label names, the rules and the targets, by name; the PromQL it drafts is never sent |
-| *Executes nothing it drafts* | *nothing is read from the server to ground it, and the request it drafts is never sent* | **Plan** mode on OPC UA. An address space is browsed one level at a time rather than listed, so no inventory grounds the draft and plan mode reads nothing from the server; the request is drafted from your question and the node ids it names, and never sent |
+| *Executes nothing it drafts* | *one schema read grounds it, nothing else reaches the database* | **Plan** mode on an engine whose provider package states no plan posture of its own, production included. The one reach is the schema capture that grounds the draft: metadata only, no data rows |
+| *Executes nothing it drafts* | *what grounds the draft there, in the package's words* | **Plan** mode on an engine whose provider package states its own plan posture, because grounding reaches that engine another way or not at all |
 | *Reads only* | *200 rows and 10 s per statement, enforced by the engine* | **Agent** mode on one of the SQL engines it executes on |
 | *Reads only, and one statement in your editor* | *500 rows, no time limit, same read-only session* | The same, with **auto-execute** ticked for the run being opened — and it stays that reading while that run is going |
-| *Reads only* | *200 rows and 10 s per statement, enforced by Studio's request allowlist* | **Agent** mode on Kubernetes, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per command, enforced by the server* | **Agent** mode on MongoDB, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 keys and 10 s per command, enforced by a read-only file handle* | **Agent** mode on LibreDB, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per statement, enforced by a principal proved read-only* | **Agent** mode on InfluxDB (InfluxQL), where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per request, from a key the server proves a viewer* | **Agent** mode on Weaviate, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per request, from a key the server proves read-only* | **Agent** mode on Qdrant, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per statement, enforced by a user proved read-only* | **Agent** mode on Neo4j, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per request, as a user the server proves read-only* | **Agent** mode on Milvus, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per command, as an ACL user the server refuses writes* | **Agent** mode on Redis, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per command, as an etcd user whose roles grant READ only* | **Agent** mode on etcd, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per command, over a client that holds only reads* | **Agent** mode on Oxia, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per read, over a client that cannot take a message* | **Agent** mode on RabbitMQ, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per read, over a client that holds only Metadata and ListOffsets* | **Agent** mode on Apache Kafka, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per read, over a client that holds only GET and HEAD reads of bucket metadata* | **Agent** mode on S3-compatible object storage, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, 200 rows and 10 s per read, each read charged to the run's read allowance, over a client that holds only collection id listings, whole-collection counts and named-document times* | **Agent** mode on Firestore, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, over a client that sends only Get, GetNext and GetBulk, with the SNMP security modules withheld* | **Agent** mode on SNMP, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, over a client that sends only get, get-config, get-data and get-schema, with ietf-keystore, ietf-netconf-acm, nacm:default-deny-all nodes, crypt-hash leaves, ietf-crypto-types secrets, leafrefs to a withheld node, unresolved leafrefs and typedefs, and entries of lists keyed by a withheld leaf withheld* | **Agent** mode on NETCONF, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, one read at a time per device, over a client that sends only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification* | **Agent** mode on Modbus, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, over a transport whose only POST is the instant query* | **Agent** mode on Prometheus, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, one session per read, over a client that sends only Browse, BrowseNext, Read and HistoryRead* | **Agent** mode on OPC UA, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, one request at a time on this connection's agent-mode session and four MTConnect requests at once across Studio, over a client that sends only GET of nine routes* | **Agent** mode on MTConnect, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, one row per read, each read one 3-second window within 10 s, over an encoder that cannot write a publish or a will* | **Agent** mode on MQTT, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *metadata only, one row per read, each read one 3-second window within 10 s, over an encoder that cannot write a publish, a command or a will* | **Agent** mode on Sparkplug B, where auto-execute is not offered, so there is nothing to widen |
+| *Reads only* | *its bounds and what enforces them, in the package's words* | **Agent** mode on an engine whose provider package states its own read-only boundary, where auto-execute is not offered, so there is nothing to tick |
 | *Cannot execute on `<engine>`* | *plan mode drafts here, and the operations workflow still runs* | **Agent** mode on any other engine. A run whose workflow sends a statement is refused when it is started, before a run is opened |
 | *Cannot execute yet* | *no connection is resolved, so no engine has been established* | **Agent** mode with no connection resolved. Nothing has been read, so the panel does not claim to know which engine you are on |
 | *Refused on this connection* | *plan mode drafts here, and the operations workflow still runs* | **Agent** mode after a run on this connection was refused for the connection itself, for example a user that holds writes or a server with authorization off. The popover says why; switch to another connection and the strip goes back to what its engine does |
@@ -523,8 +485,8 @@ are the run's grounding rather than a verdict on the draft: how many rows the in
 engine's own noun — *5 collections read* — and the first 8 characters of that snapshot's fingerprint,
 the same pair the `Schema captured` entry carries. They come from the capture and so they are there
 whatever the guard could make of the statement. That matters most where the guard could make nothing
-of it: on an engine whose statements are not SQL the only other chip is the amber *not checked*, and
-the inventory the statement was drafted against is then the only grounding claim left on the card.
+of it: on an engine whose statements are not SQL the only other chip is the request check's verdict, or the amber *not checked* where the engine has no request check.
+The inventory the statement was drafted against is then the only grounding claim on the card beside that verdict.
 
 **What a run cost is folded away; its answer is not.** `Run details` is the one fold between the Start
 row and everything that scrolls, and it is shut unless a run is live — its summary still carries the
@@ -542,11 +504,15 @@ your quoted objective included. On a Plan run that is three of five lines, and t
 were starting below the fold. That summary line counts entries, and a counter is not progress, so it
 is excluded from what a screen reader is told as the run goes: the entries below it are announced as
 they arrive, exactly as before.
+A capture the server could read only in part is not folded: `Schema captured in part` stays in the timeline, because it states what the run was not given.
 
 | Headline | When |
 | --- | --- |
 | `Run opened in <mode> mode for <workflow>` | The run's own header. Your objective is shown quoted underneath. Folded under *Run setup* |
 | `Schema captured` | The run read the catalog once: how many rows the inventory held, in the engine's own noun — tables, collections, key patterns, datasources — and the first 8 characters of the snapshot fingerprint. Folded under *Run setup* |
+| `Schema captured in part` | The same capture, where the engine refused some of its reads: a container's count, one kind's listing in a container, or a folder's columns and indexes. The detail names the parts the run was not given, the first three and then how many more, and each distinct reason is quoted as the engine gave it. A Plan run is told the same, so it does not read a missing part as an absent one. Not folded |
+| `Schema reused` | The run was grounded on an inventory an earlier run read on this connection: its count, its fingerprint and how old that reading is |
+| `Schema reused in part` | The same, where that earlier reading left parts unread, worded as `Schema captured in part` |
 | `Statement drafted` | The model wrote SQL. The statement is shown quoted, with the model's stated reason |
 | `Tool invoked` / `Result stored` | The call, then its outcome: rows, columns, elapsed ms, and the artifact id |
 | `Refused by policy` | The operation layer denied it. Shown by deny code — there is no engine text, because a denial produced none |
@@ -559,7 +525,7 @@ they arrive, exactly as before.
 | `Answer composed` | The run named one stored result as its answer and said how to show it — as a table, or as a chart of a named type. A chart's caption is the model's own prose and is shown quoted; the columns never appear in the application's own sentence, because they are engine text |
 | `Report composed` | How many claims, each citing evidence |
 | `Closing statement` | The model's closing prose. It cites nothing and claims nothing — a Plan run's whole output, an Agent run's aside. On a Plan run that drafted a statement, this prose is the text that statement was read out of, so the block holding it is not printed here a second time: the statement is in the answer above, once. Every other word of the prose is there, and **Copy all** carries the whole thing, fence included |
-| `Statement drafted` / `Statement drafted — not classified as a read` / `Statement drafted — not examined by the statement guard` | Plan mode: the one statement the run wrote. **The statement itself, any name it uses that your schema does not have, and Apply to editor are in the answer at the top of the rail** — this entry keeps the headline, the timestamp and one line summarising what the guard made of it, and reprints neither the statement nor the guard's paragraph, so there is exactly one place the statement is offered to your editor and it is the one carrying the guard's marks. The second headline is a statement the guard did not classify as read-only, and its reason travels with it: that can mean the statement writes, and it can equally mean the guard could not settle the text. The third is a draft on an engine whose statements are not SQL, where the guard is not a reader of that language and examined nothing — no reason is shown, because there was no objection to show. Nothing runs under any of the three |
+| `Statement drafted` / `Statement drafted, not classified as a read` / `Statement drafted, not examined by the statement guard` / `Statement drafted, refused by the engine's request check` | Plan mode: the one statement the run wrote. **The statement itself, any name it uses that your schema does not have, and Apply to editor are in the answer at the top of the rail**: this entry keeps the headline, the timestamp and one line summarising what the guard made of it, and reprints neither the statement nor the guard's paragraph, so there is exactly one place the statement is offered to your editor and it is the one carrying the guard's marks. The second headline is a statement the guard did not classify as read-only, and its reason travels with it: that can mean the statement writes, and it can equally mean the guard could not settle the text. The third is a draft on an engine whose statements are not SQL and that has no request check, where the guard is not a reader of that language and examined nothing, so no reason is shown, because there was no objection to show. The fourth is a draft the engine's request check refused, and its sentence is quoted in the answer; a draft that check did not refuse keeps the first headline. Nothing runs under any of them |
 | `No statement drafted` | A Plan run that could not answer from your schema, with what was missing. A legitimate ending, not a failure |
 | `Stop requested` | You pressed Stop; *"the run takes no further database step; work already in hand, such as a report, still finishes"* |
 
@@ -642,12 +608,9 @@ finishes with a report, not with a statement it is nominating as the answer, so 
 nothing to hand over. (The API refuses `autoExecute: true` on the other workflows outright, rather
 than accepting it and quietly doing nothing.)
 
-**It is not offered on Kubernetes or MongoDB at all.**
-An answer there is never run in your editor, so no consent step is raised and the API refuses `autoExecute: true` on such a connection.
-On MongoDB it waits on a reading of the engine's plans the gate below could weigh and a verified replay of an answer in the editor, which have to land together (B118 in the backlog).
-
-**On SQL Server, DuckDB and MySQL it is offered and never runs anything for you.**
-The gate below weighs only PostgreSQL's and SQLite's plans, so every answer of a ticked run on those engines is put in your editor unrun, with the reason beside it (A6 in the backlog).
+**It is offered only where the workflow's variant on your engine can auto-execute.**
+On any other engine no consent step is raised, and the API refuses `autoExecute: true` on such a connection.
+Where it is offered, condition 2 below needs a plan reading Studio has verified for that engine; on an engine without one, every answer of a ticked run is put in your editor unrun, with the reason beside it.
 
 **You are asked for it after Start, not before it** (`AgentRail` in `AgentRail.tsx`). Pressing Start on
 an Analyze run in Agent mode — whether you named the workflow or the server read it — raises a
@@ -659,9 +622,9 @@ consent step in place of opening the run:
 
 The terms under the checkbox are the words above: what the run keeps for its own read (200 rows, 10
 seconds), what the editor keeps (the 500-row limit), what is given up (the time limit), and what
-happens instead when the run declines to run it for you. On a SQLite connection one more line
-appears, because there the missing time limit means something different: *"On SQLite a read is not
-interrupted when it runs long: it blocks other writers and this application until it finishes."*
+happens instead when the run declines to run it for you. On an engine whose reads cannot be interrupted, one more
+line appears, because there the missing time limit means a long read blocks other writers and this application until
+it finishes.
 
 Three things about that step, and each of them is why it is there rather than above Start:
 
@@ -670,7 +633,7 @@ Three things about that step, and each of them is why it is there rather than ab
   with no editor to run a statement in is not offered it at all.
 - **The connection it names is the connection the run opens on.** It is taken when you press Start,
   so selecting another database while the step is up changes neither — the run opens where you
-  asked it to, and the SQLite line stays if that is where you asked.
+  asked it to, and that engine's line stays if that is where you asked.
 - **Cancel opens nothing** and leaves your objective exactly where it was. Nothing has been sent.
 
 It is decided by the request that opens the run and cannot be changed afterwards — it is recorded on
@@ -686,10 +649,9 @@ inherit it, and it is run at the default limit whatever the tab was last set to.
 
 1. This run executed that exact statement itself. A final statement wider than anything the run ran
    is never run for you — and one it only *explained* was never executed.
-2. The engine's plan for it reads as cheap: on PostgreSQL an indexed access path and an estimated
-   cost of at most 50 000; on SQLite every step a `SEARCH`. Anything unknown or unreadable counts as
-   risky, and on SQLite that is deliberate — a read there is not interrupted when it runs long, it
-   blocks other writers and this application until it finishes.
+2. The engine's plan for it reads as cheap by the plan reading Studio verified for that engine: under a costed
+   reading an indexed access path and an estimated cost of at most 50 000, and under an uncosted reading every step
+   an indexed search. Anything unknown or unreadable counts as risky.
 3. The run measured its own execution of it at 2 000 ms or less.
 
 **When any of them fails the statement is put in your editor and left unrun, and the run says which
@@ -774,6 +736,8 @@ both, and also appears next to the Start button so you can fix it before startin
 provider not being configured or reachable, limiting this key's requests, rejecting the credentials,
 an engine with no read-only execution profile, a connection that no longer resolves, a connection whose type no provider in this Studio serves, or an internal
 failure whose reason is in the server log.
+Where the engine's provider package refused the read-only profile in its own words, and its manifest grants those words (`ownWords`), the rail states a shorter heading for the reason and quotes the package's sentence under *"The provider package's reason, in its own words:"*, after the same credential scrub the server log gets (`PACKAGE_REFUSAL_HEADINGS`, `timeline.ts`).
+The repair is then the package's, so Studio adds none of its own.
 
 ---
 
@@ -829,7 +793,7 @@ for nginx, ingress-nginx and the common PaaS routers.
 Before any run is open there is no header to read, and what the meter says then depends on whether
 the workflow is decided yet. Name one under **Advanced** and it states that workflow's own ceilings.
 Leave it on **Automatic** and it states none of them — *"Every ceiling here is per workflow, and
-Automatic decides the workflow from your objective when the run opens — so the figures are stated
+Automatic decides the workflow from your objective when the run opens, so the figures are stated
 once the run has one, and by the run's own record."* An Analyze run is bounded twice as long as an
 Investigate one, so a figure shown before the workflow is known would be a number nothing is
 enforcing. The gauges themselves wait for a run either way.
@@ -861,16 +825,15 @@ gauges it is about:
 - **A resumed run continues its spend.** The statement and database-time ceilings are folded from
   the run's own ledger, so a resume does not start them again, and the run deadline is wall clock
   from the moment the run opened, so time the run spends paused or between drives counts against it.
-  Repair attempts are the exception and are counted per drive (backlog B6).
+  Repair attempts are the exception and are counted per drive.
 - **Every figure is a floor, never a ceiling.** The ledger records less than the server charges: the
   schema capture now contributes the statements and the span it was charged, but a call that failed
   while acquiring its provider settles no step and so cannot be seen, and a completed read reports the
   engine's own elapsed time rather than the span the budget was charged. A statement that
   failed at the database DOES record its span since #512; a refusal written before that build
   carries none, and those are counted rather than summed as zero.
-- **On SQLite a statement over its timeout is refused once it returns, not interrupted while it
-  runs.** PostgreSQL preempts with `SET LOCAL statement_timeout`; SQLite does not, so there the
-  timeout is a post-execution deadline.
+- **On an engine whose driver has no interrupt, a statement over its timeout is refused once it returns, not
+  interrupted while it runs.** There the timeout is a post-execution deadline.
 
 ---
 
@@ -988,49 +951,32 @@ Stated plainly, because a surface that hides its edges is the one that surprises
   pipeline — the policy decision, the audit event and the budget accounting that
   `executeAuditedOperation` performs before the driver is touched
   (`executeAuditedOperation` in `src/lib/db/operations/execution.ts`, reached only from `runAuditedAgentCall` in `src/lib/agent/tools.ts`) — under
-  a read-only execution profile whose boundary on the SQL engines is database-native rather than a parser: a read-only
-  transaction on PostgreSQL, `PRAGMA query_only` re-asserted per statement on SQLite, a `READ_ONLY`
-  engine handle plus an SQL-level guard on DuckDB, and on SQL Server a verified least-privilege
-  principal, an optimizer admission that compiles the statement without running it, a server-side row
-  bound, and a transaction that is always rolled back. Writes and DDL
-  are refused before the database is reached. See [`docs/SECURITY.md`](./SECURITY.md) row 3.4.
+  a read-only execution profile whose boundary is the engine's own, implemented by its provider package: a read-only
+  transaction or session where the engine has one, and otherwise a principal Studio verifies cannot write, a request
+  allowlist, or both. Writes and DDL are refused before the database is reached. See [`docs/SECURITY.md`](./SECURITY.md)
+  row 3.4.
 - **That pipeline is the agent's, not the application's.** It is worth saying plainly, because the
   wording used to imply otherwise: a statement you run yourself in the editor does not pass through
   it. `/api/db/query` runs the statement through `runEditorQuery` (`src/lib/api/editor-query.ts`),
   which calls the provider directly, so an editor query is neither policy-checked nor written to the
   agent audit trail. The controls above describe what the agent is held to, not a guarantee the whole
   product enforces.
-- **Agent mode runs on PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino only.** The read-only profile has to
-  be implemented by the provider, and only those providers do: `queryReadOnly` exists on `postgres.ts`,
-  `sqlite.ts`, `duckdb/index.ts`, `mssql.ts`, `mysql.ts`, `kubernetes/index.ts`, `mongodb/index.ts`, `clickhouse/index.ts`, `libsql/index.ts`, `influxdb/sql-provider.ts`, `search/index.ts`, `oracle/index.ts`, `db2/index.ts`, `cassandra/index.ts`, `couchbase/index.ts`, `druid/index.ts`, `libredb.ts`, `influxdb/influxql-provider.ts`, `weaviate/index.ts`, `qdrant/index.ts`, `neo4j/index.ts`, `milvus/index.ts`, `redis.ts`, `etcd/index.ts`, `oxia/index.ts`, `rabbitmq/index.ts`, `kafka/index.ts`, `s3/index.ts`, `firestore/index.ts`, `snmp/index.ts`, `netconf/index.ts`, `modbus/index.ts`, `prometheus/index.ts`, `opcua/index.ts`, `mtconnect/index.ts`, `mqtt/index.ts`, `sparkplug/index.ts` and `trino/index.ts`.
-  They do not draw the boundary the same way.
-  Kubernetes has no read-only session at all, so there the boundary is Studio's request allowlist, checked on the
-  final method and path of every request before it is sent, together with the RBAC of the identity the agent runs as.
-  SQL Server is the SQL engine that could not: it has no read-only transaction and no session-level
-  read-only switch, so there the boundary is a session principal verified at open to be unable to
-  write, an admission step that asks the optimizer to compile each statement without running it, a
-  server-side row bound, and a transaction that is always rolled back.
-  MongoDB has no read-only session or transaction either, so there the boundary is the connection's user: before a run that sends commands reaches its first model turn, the server must report that the user holds only read privileges on the bound database and must refuse a write from it, and a user that can write, a server without authorization or a server that is not MongoDB ends the run there.
-  To give agent mode a MongoDB connection, seed one whose own user holds `read` on one database, on a server with authorization on.
-  Acquiring the `agent-read-only` or `agent-handover` profile for any other engine raises `PROFILE_ENGINE_NOT_REVIEWED` (`src/lib/db/factory.ts`) before anything is built, because the engine's record does not grant agent execution (Studio's review record, the engine's row of the grant register), whatever its provider implements.
+- **Agent mode runs only on an engine whose record grants agent execution.** The read-only profile has to be
+  implemented by the engine's provider package, and each package draws the boundary its own way.
+  Acquiring the `agent-read-only` or `agent-handover` profile for any other engine raises `PROFILE_ENGINE_NOT_REVIEWED` (`src/lib/db/factory.ts`) before anything is built, whatever its provider implements.
   The runtime reports that refusal as `engine-unsupported` (`src/lib/agent/runtime.ts`), and the rail says so in as many words (`src/components/agent/timeline.ts`).
-  So on every other id in the `DatabaseType` union (`src/lib/types.ts`) an Agent-mode run cannot read anything.
-  The bundled **LibreDB sample** connection runs the investigation and data-analysis workflows on its own command language (`src/lib/db/providers/embedded/libredb.ts`), and the bundled **SQLite sample** is the seeded connection to try every workflow against (`src/lib/seed/samples.ts`).
-  **Plan** mode still opens on
-  every connection — the model is toolless there, so no profile has to be acquired for it — and since
-  #414 its **grounding** no longer takes this path at all on the other forty-one: it asks the provider to
-  describe its schema, which needs no read-only statement profile, so a Plan run on Oracle or Redis
-  is ordinarily grounded while an Agent run on the same connection still cannot read anything. Where
-  the reading does fail — a provider that cannot describe itself, a description that overran its
-  time, a refusal — the Plan run starts, says no inventory could be read for it, and is asked to
-  refuse rather than to invent table names.
+  **Plan** mode still opens on every connection: the model is toolless there, so no profile has to be acquired for it,
+  and where no catalog capture is composed its grounding asks the provider to describe the schema, so a Plan run is
+  ordinarily grounded where an Agent run cannot read anything. Where the reading does fail (a provider that cannot
+  describe itself, a description that overran its time, a refusal), the Plan run starts, says no inventory could be
+  read for it, and is asked to refuse rather than to invent table names.
 - **It never executes a recommendation**, and never applies one to your editor by itself. The single
   exception anywhere in the rail is auto-execute, which is off unless the run was opened with it, and
   which covers only the answer's own statement under the three conditions above.
 - **It can be paused and resumed from the rail.** Pause lands only on a running run that was not
   asked to stop; Resume drives the paused run again in this process. A paused run is not terminal —
   its stored rows stay reachable, and it holds its budget and artifacts until it is unpaused or
-  cancelled (B83). Its statement and database-time ceilings carry over from the earlier drive (the
+  cancelled. Its statement and database-time ceilings carry over from the earlier drive (the
   ledger's completed reads), but the run's wall-clock deadline does not: it is measured from the
   moment the run opened, so a pause spends it. A long pause can leave a resumed run with almost no
   deadline left, and Resume then ends it `deadline-exceeded`.
@@ -1043,16 +989,14 @@ Stated plainly, because a surface that hides its edges is the one that surprises
 - **A run's stored rows do not outlive it**, so a report can outlive the rows its citations point at.
   A result opens in the grid, the explain view or the charts view — whichever
   the run's own record names — and cannot be exported from any of them, because Export writes the
-  tab's own rows (B34).
+  tab's own rows.
 - **An interrupted run is picked up on its own, eventually.** A sweep finds runs a dead process left
   `running` and drives each one again, but only AFTER its claim expires, so this is eventual resume,
   not immediate.
-  It is guaranteed on the `local` backend only; the multi-replica Postgres world is out
-  of scope until B16 lands.
+  It is guaranteed on the `local` backend only.
   A run whose ledger names a statement language, workflow or goal rule this Studio does not have is the exception: it is left as it is, for a Studio that has it.
 - **It reads what your connection's role can read.** The declared-target allowlist, the statement
-  guard and the role's own grants are the whole boundary on out-of-scope reads
-  (the backlog, "Agent M1 deferrals", A3).
+  guard and the role's own grants are the whole boundary on out-of-scope reads.
 
 What it sends to your model provider, and what it does not, is a page of its own:
 [`docs/AGENT_DATA_FLOW.md`](./AGENT_DATA_FLOW.md).

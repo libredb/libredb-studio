@@ -1,5 +1,5 @@
 /**
- * The round trip comparison (docs/providers/CONTRACT.md, clause C-21): what one side handed, compared deep-equal with
+ * The round trip comparison: what one side handed, compared deep-equal with
  * what the other side decoded, rather than copied with `structuredClone`, so whatever the value codec's JSON round trip
  * changes or drops is refused by name instead of reaching the other side silently.
  *

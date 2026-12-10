@@ -1,5 +1,5 @@
 /**
- * A first-party package's grants (docs/providers/CONTRACT.md, clause M-84): a package of Studio's bundled providers
+ * A first-party package's grants: a package of Studio's bundled providers
  * directory states each engine's grant in its own manifest, as the engine's `grants` member, in the grant register's
  * row form but for the members a grant may leave out where it grants nothing for them (the manifest schema's
  * `engineGrant`, held to the register's form by tests/unit/db/manifest-grant-form.test.ts). `manifestGrantRows(key,

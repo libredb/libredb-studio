@@ -473,18 +473,18 @@ describe("the SDK tarball", () => {
   );
 
   test(
-    "the packed SDK holds only dist, the schema, the smallest manifest, the licence and package.json",
+    "the packed SDK holds only dist, the schema, the smallest manifest, the two documents, the licence and package.json",
     async () => {
       const { entries } = await packed();
       const files = entries.filter((entry) => !entry.endsWith("/"));
+      const rootFiles = ["package/package.json", "package/LICENSE", "package/README.md", "package/CONTRACT.md"];
 
-      expect(files).toContain("package/package.json");
-      expect(files).toContain("package/LICENSE");
+      for (const file of rootFiles) expect(files).toContain(file);
       expect(files).toContain("package/dist/manifest/manifest.schema.json");
       expect(files).toContain("package/dist/manifest/smallest-manifest.json");
       expect(
         files.filter((file) => {
-          if (file === "package/package.json" || file === "package/LICENSE") return false;
+          if (rootFiles.includes(file)) return false;
           if (!file.startsWith("package/dist/")) return true;
           if (file === "package/dist/manifest/manifest.schema.json") return false;
           if (file === "package/dist/manifest/smallest-manifest.json") return false;

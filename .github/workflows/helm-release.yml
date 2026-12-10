@@ -32,9 +32,11 @@ permissions:
 
 jobs:
   preflight:
-    # Two gates decide whether this run may publish at all: the image gate
-    # below (may the chart be released yet?) and the publish gate in the last
-    # step (is this chart version already published, #167?).
+    # Three gates decide whether this run may publish at all: the candidate
+    # gate (is appVersion a release candidate, which publishes no chart?) and
+    # the image gate (may the chart be released yet?), both in the first step,
+    # and the publish gate in the last step (is this chart version already
+    # published, #167?).
     #
     # Image gate: the chart deploys ghcr.io/libredb/libredb-studio:<appVersion>
     # by default, so nothing here may run (or publish) before that image
@@ -80,6 +82,38 @@ jobs:
             exit 1
           fi
           image="ghcr.io/libredb/libredb-studio:${app_version}"
+          # Candidate gate, before the registry is asked: a release candidate
+          # (x.y.z-rc.N) never gets a chart release, an index entry or an OCI
+          # tag, so `helm install` and every catalog that takes our newest chart
+          # stay on the last release. The image gate alone would let the next
+          # charts/** push publish one as soon as the candidate image exists.
+          # A tester opts in on the published chart with --set image.tag=. The
+          # module refuses any shape other than a release or a candidate, and
+          # the step stops there.
+          track=$(node scripts/release-track.mjs "$app_version")
+          prerelease=$(printf '%s\n' "$track" | sed -n 's/^prerelease=//p')
+          case "$prerelease" in
+            false) ;;
+            true)
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              message="appVersion ${app_version} is a release candidate, and a candidate publishes no chart. Install it from the published chart with --set image.tag=${app_version}."
+              {
+                echo "## Helm release skipped"
+                echo ""
+                echo "$message"
+              } >> "$GITHUB_STEP_SUMMARY"
+              if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+                echo "::error::${message}"
+                exit 1
+              fi
+              echo "::notice::${message}"
+              exit 0
+              ;;
+            *)
+              echo "::error::scripts/release-track.mjs gave prerelease '${prerelease}' for ${app_version}, expected true or false"
+              exit 1
+              ;;
+          esac
           if inspect_out=$(docker manifest inspect "$image" 2>&1); then
             echo "proceed=true" >> "$GITHUB_OUTPUT"
             echo "OK: ${image} is published - proceeding."

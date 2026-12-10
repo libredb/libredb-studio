@@ -14,7 +14,7 @@
  * with the engine's missing-index fault, and that answer is the capture.
  *
  * Run by hand, never by `bun run test` (Studio's tests/runner/discover.ts excludes tests/live/), from the package
- * directory, against a single 3.8.0 node seeded per docs/providers/opensearch.md section 11.4:
+ * directory, against a single 3.8.0 node seeded per section 11.4 of the OpenSearch provider document Studio held before the move:
  *   LIBREDB_OS_ORIGIN=http://127.0.0.1:9201 LIBREDB_OS_CONTAINER=libredb-opensearch bun tests/live/opensearch-catalog-captures.ts
  */
 // oxlint-disable no-await-in-loop -- one statement at a time on purpose, so each answer is the node's alone.

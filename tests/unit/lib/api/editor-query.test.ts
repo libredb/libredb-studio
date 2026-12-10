@@ -600,7 +600,7 @@ describe("runEditorQuery", () => {
       endScopeCall: async () => ({
         kind: "refused",
         called: false,
-        // A rule none of the accessor's rows for a refusing package session reads (clause C-111).
+        // A rule none of the accessor's rows for a refusing package session reads.
         refusals: [{ rule: "request-field-empty", pointer: "/console/endScope", name: "console.endScope" }],
       }),
     };
@@ -1497,7 +1497,7 @@ describe("the core's import closure stays free of Next", () => {
     );
     // It builds no bridged session: the end of a script's scope runs on the console target its caller opened.
     expect(closure.modules).not.toContain("src/lib/provider-host/legacy-bridge.ts");
-    // The facade reads the process's host core and holds no copy of the core's calls (clause C-52).
+    // The facade reads the process's host core and holds no copy of the core's calls.
     expect(closure.modules).not.toContain("src/lib/provider-host/core/console.ts");
     expect(closure.modules).not.toContain("src/lib/provider-host/core/turns.ts");
   });

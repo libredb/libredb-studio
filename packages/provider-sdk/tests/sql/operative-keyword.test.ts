@@ -1,7 +1,13 @@
 import { describe, test, expect } from "bun:test";
-import { type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { PLANTED_ROWS, plantedGrammar } from "../helpers/planted-row-grammars";
-import { cteListRuns, readCteBodyWrite, readOperativeKeyword, readOperativeKeywordAt } from "@libredb/provider-sdk/sql";
+import {
+  cteListRuns,
+  readCteBodyWrite,
+  readExecutedStatement,
+  readOperativeKeyword,
+  readOperativeKeywordAt,
+} from "@libredb/provider-sdk/sql";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -710,5 +716,97 @@ describe("readOperativeKeywordAt", () => {
     expect([...starts].reverse().map((start) => readOperativeKeywordAt(sql, start, POSTGRES, backwards))).toEqual(
       [...alone].reverse(),
     );
+  });
+});
+
+// ─── readExecutedStatement ──────────────────────────────────────────────────
+//
+// The statement a grammar's executing keyword runs: a dialect whose ANALYZE takes a statement runs that statement,
+// so `ANALYZE DELETE FROM t` deletes. The keyword is a fact of the grammar, since the text cannot tell such an
+// ANALYZE from one that only reads statistics.
+
+describe("readExecutedStatement", () => {
+  const EXECUTING: SqlGrammar = Object.freeze({
+    ...DEFAULT_SQL_GRAMMAR,
+    executingKeywords: Object.freeze(["ANALYZE"]),
+  });
+
+  function executedOf(sql: string, grammar: SqlGrammar = EXECUTING): string | null {
+    return readExecutedStatement(sql, grammar)?.keyword ?? null;
+  }
+
+  test("a statement led by an executing keyword is read as the statement it runs", () => {
+    const sql = "ANALYZE DELETE FROM t";
+    const executed = readExecutedStatement(sql, EXECUTING);
+    expect(executed).toEqual({ keyword: "DELETE", start: 8, end: 14 });
+    expect(sql.slice(executed?.start, executed?.end)).toBe("DELETE");
+
+    const lower = "analyze delete from t";
+    const read = readExecutedStatement(lower, EXECUTING);
+    expect(read?.keyword).toBe("DELETE");
+    expect(lower.slice(read?.start, read?.end)).toBe("delete");
+
+    // The statement after the keyword is read as `readOperativeKeyword` reads it, so a CTE list is a preamble there too.
+    const cte = "ANALYZE WITH c AS (SELECT 1) DELETE FROM t";
+    const operated = readExecutedStatement(cte, EXECUTING);
+    expect(operated?.keyword).toBe("DELETE");
+    expect(cte.slice(operated?.start, operated?.end)).toBe("DELETE");
+
+    // A statement that runs no write is answered as such: the caller decides what asks.
+    expect(executedOf("ANALYZE TABLE t")).toBe("TABLE");
+    expect(executedOf("ANALYZE SELECT 1")).toBe("SELECT");
+    // A keyword stated in lower case is compared upper-cased.
+    expect(executedOf("ANALYZE DELETE FROM t", { ...DEFAULT_SQL_GRAMMAR, executingKeywords: ["analyze"] })).toBe(
+      "DELETE",
+    );
+  });
+
+  test("settings between the keyword and its statement are passed, behind comments too", () => {
+    for (const sql of [
+      "ANALYZE FORMAT=JSON DELETE FROM t",
+      "ANALYZE FORMAT = JSON DELETE FROM t",
+      "ANALYZE FORMAT=JSON VERBOSE=1 DELETE FROM t",
+      "ANALYZE FORMAT='JSON' DELETE FROM t",
+      'ANALYZE FORMAT="JSON" DELETE FROM t',
+      "ANALYZE DEPTH=10 DELETE FROM t",
+      "/* c */ ANALYZE -- c\nFORMAT /* c */ = /* c */ JSON /* c */ DELETE FROM t",
+    ]) {
+      const executed = readExecutedStatement(sql, EXECUTING);
+      expect([sql, executed?.keyword]).toEqual([sql, "DELETE"]);
+      expect(sql.slice(executed?.start, executed?.end)).toBe("DELETE");
+    }
+    // A name with no `=` after it ends the settings, and is the statement read.
+    expect(executedOf("ANALYZE NO_WRITE_TO_BINLOG TABLE t")).toBe("NO_WRITE_TO_BINLOG");
+  });
+
+  test("a statement no executing keyword leads, and a grammar stating none, answer null", () => {
+    for (const sql of [
+      "ANALYZE",
+      "ANALYZE -- nothing after it",
+      "ANALYZE FORMAT=JSON",
+      "DELETE FROM t",
+      "SELECT 'ANALYZE DELETE FROM t'",
+      "SELECT ANALYZE FROM t",
+      "-- ANALYZE DELETE FROM t",
+      "",
+    ]) {
+      expect([sql, readExecutedStatement(sql, EXECUTING)]).toEqual([sql, null]);
+    }
+    for (const sql of ["ANALYZE DELETE FROM t", "ANALYZE FORMAT=JSON DELETE FROM t", "ANALYZE TABLE t"]) {
+      expect([sql, readExecutedStatement(sql, DEFAULT_SQL_GRAMMAR)]).toEqual([sql, null]);
+    }
+    // An operative keyword the caller already read is the one compared.
+    expect(readExecutedStatement("ANALYZE DELETE FROM t", EXECUTING, null)).toBeNull();
+    expect(
+      readExecutedStatement("ANALYZE DELETE FROM t", EXECUTING, { keyword: "SELECT", start: 0, end: 7 }),
+    ).toBeNull();
+  });
+
+  test("a long run of settings is passed", () => {
+    const settings = Array.from({ length: 10_000 }, (_, i) => `S${i} = ${i}`).join(" ");
+    const sql = `ANALYZE ${settings} INSERT INTO t VALUES (1)`;
+    const executed = readExecutedStatement(sql, EXECUTING);
+    expect(executed?.keyword).toBe("INSERT");
+    expect(sql.slice(executed?.start, executed?.end)).toBe("INSERT");
   });
 });

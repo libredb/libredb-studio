@@ -1,9 +1,9 @@
 /**
- * Studio's grant of each policy, MCP, connection and agent mode claim (docs/providers/CONTRACT.md, clauses M-54, M-82
- * and M-83): the more restrictive of an engine's request and Studio's review of the claim for the engine, which
- * src/lib/db/claim-grants.ts states, the claim's restrictive value where no review row exists, by one rule per claim
- * shape. `grantEngineClaims`, the one per-engine call of the grant reader, is read here with hand-made requests and
- * register rows, each LibreDB's row with members changed, or no row for an id no engine uses.
+ * Studio's grant of each policy, MCP, connection and agent mode claim: the more restrictive of an engine's request and
+ * Studio's review of the claim for the engine, which src/lib/db/claim-grants.ts states, the claim's restrictive value
+ * where no review row exists, by one rule per claim shape. `grantEngineClaims`, the one per-engine call of the grant
+ * reader, is read here with hand-made requests and register rows, each LibreDB's row with members changed, or no row
+ * for an id no engine uses.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";

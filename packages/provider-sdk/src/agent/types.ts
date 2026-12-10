@@ -1,5 +1,5 @@
 /**
- * The types of an SQL dialect's agent members (docs/providers/CONTRACT.md, clauses M-32, M-67 and M-68): what a
+ * The types of an SQL dialect's agent members: what a
  * statistics read answers and how it is read back, how a table profile is composed, and the signature of each function
  * a package exports for a dialect slot Studio calls.
  */

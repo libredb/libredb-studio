@@ -1450,8 +1450,7 @@ describe("OracleProvider", () => {
     // Thin) over `d19_probe`: `INTERVAL '3-7' YEAR TO MONTH` arrived as
     // `{"months":7,"years":3}` and `INTERVAL '5 6:7:8.9' DAY TO SECOND` as
     // `{"fseconds":900000000,"seconds":8,"minutes":7,"hours":6,"days":5}`. The
-    // literals below were all replayed into a live table and read back identical
-    // (docs/providers/oracle.md 5.5).
+    // literals below were all replayed into a live table and read back identical.
     describe("INTERVAL columns", () => {
       const ymMeta = [
         { name: "IYM", dbType: DB_TYPE_INTERVAL_YM, dbTypeName: "INTERVAL YEAR TO MONTH" },
@@ -6260,8 +6259,7 @@ const EXPECTED_OBJECT_IS_VISIBLE_SQL =
  *
  * Every definition text below is VERBATIM `DBMS_METADATA.GET_DDL` output captured from the
  * committed fixture running on `gvenzl/oracle-xe` 21.3.0.0.0, so the doubles answer what the
- * engine answers rather than what this suite finds convenient. The commands that reproduce
- * every one of them are in `docs/providers/oracle.md`.
+ * engine answers rather than what this suite finds convenient.
  */
 describe("Oracle object source", () => {
   beforeEach(() => {

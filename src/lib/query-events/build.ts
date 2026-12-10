@@ -17,10 +17,10 @@
  * in any mode, because the engine that would read them is unknown. Every other unit is read from its engine's record in
  * the server's catalog (src/lib/db/server-catalog.ts): its text under
  * the record's grammar, `statementGrammar`, and the redaction and `readsSqlText` its register row grants for that
- * grammar (`EngineGrants` in src/lib/db/claim-grants.ts; docs/providers/CONTRACT.md, S-7). A unit of an engine whose
+ * grammar (`EngineGrants` in src/lib/db/claim-grants.ts). A unit of an engine whose
  * grammar no register row reviewed, `grants.reviewedGrammar` false, keeps no statement and no error text in any mode,
  * and its statement is read as `OTHER`: so is every unit of an engine that states no SQL text, whose record holds no
- * grammar for a row to review (S-3). An event naming an engine the server serves no record of is the caller's defect
+ * grammar for a row to review. An event naming an engine the server serves no record of is the caller's defect
  * and throws, and so is one whose record's grants say a row reviewed a grammar the record does not hold, a host
  * defect no composed record gives.
  *

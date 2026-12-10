@@ -66,7 +66,7 @@ export class ValueCodecError extends Error {
 }
 
 /**
- * The most arrays and objects a value may be nested inside (CONTRACT.md V-8). An array or a data object inside this
+ * The most arrays and objects a value may be nested inside (CONTRACT.md, "8. Values"). An array or a data object inside this
  * many others is refused on encode and on decode, so a deep or cyclic value is refused by name and never overflows the
  * stack. A tagged value counts as the one value it carries: the wire's tag wrapper adds no level. 256 clears every
  * engine's own JSON nesting limit (the engines that state one nest at most 100 or 128 levels) with room for the
@@ -263,7 +263,7 @@ function encodeAt(value: unknown, segments: string[]): WireValue {
   if (!isDataObject(object)) refuse("encode", objectKind(object), segments);
   boundDepth("encode", segments);
   const record = object as Record<string, unknown>;
-  // A member whose value is undefined is left out, as JSON leaves it out (V-9); the escape is decided on the rest.
+  // A member whose value is undefined is left out, as JSON leaves it out; the escape is decided on the rest.
   const entries: [string, WireValue][] = [];
   for (const key of Object.keys(record)) {
     const member = record[key];

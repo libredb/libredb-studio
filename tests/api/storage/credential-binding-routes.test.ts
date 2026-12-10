@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,14 +6,20 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
+import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../helpers/package-catalog";
 import { sealVersionOne } from "../../helpers/storage-envelope-v1";
 
 /**
  * The storage routes over a real SQLite store (docs/STORAGE.md, "Where a sealed value opens"): every write seals each
- * credential for the session's owner key and the record as written, and keeps only a v2 value that already opens there,
- * so whatever text a client sends is stored and read back as that text. Only the session is stood in for, as
- * tests/api/storage/storage-routes.test.ts does; the factory, the encryption and the provider are the real ones.
+ * credential for the session's owner key and the record as written, keeps a v2 value that already opens there, keeps
+ * the credential of a sealed value the store already holds at that connection and field, and refuses any other sealed
+ * value, so text a client sends that is no sealed value is stored and read back as that text. Only the session is
+ * stood in for, as tests/api/storage/storage-routes.test.ts does; the factory, the encryption and the provider are the
+ * real ones.
  */
 
 let session: { username: string; role: string } = { username: "alice@example.com", role: "user" };
@@ -27,6 +33,7 @@ const { GET } = await import("@/app/api/storage/route");
 const { PUT } = await import("@/app/api/storage/[collection]/route");
 const { closeStorageProvider } = await import("@/lib/storage/factory");
 const { resetStorageEncryptionKey } = await import("@/lib/storage/encryption");
+const { CREDENTIAL_ENVELOPE_KEY } = await import("@/lib/storage/types");
 
 const KEYS = ["STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", "JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const;
 const saved: Record<string, string | undefined> = {};
@@ -134,19 +141,21 @@ describe("the storage routes seal for the session's place", () => {
     expect([after.host, after.password]).toEqual(["replica.internal", secret]);
   });
 
-  test("a v1 or v2 envelope sent as a password through PUT is stored and read back as the text it is", async () => {
+  test("a v1 or v2 envelope the store does not hold there, sent as a password through PUT, is refused with a 400 naming the field, and nothing is stored", async () => {
     await put([connection(randomUUID(), { id: "elsewhere" })]);
     const foreignV2 = storedPassword("alice@example.com");
-    // A version 1 envelope that opens under the store's key: the write must seal it as text, never open it.
+    // A version 1 envelope that opens under the store's key: the write must refuse it, never open it.
     const versionOne = sealVersionOne(randomUUID());
 
     for (const text of [foreignV2, versionOne]) {
-      // oxlint-disable-next-line no-await-in-loop -- one write and one read per value, in order.
-      expect(await put([connection(text)])).toBe(200);
-
-      expect(storedPassword("alice@example.com")).not.toBe(text);
-      // oxlint-disable-next-line no-await-in-loop -- the read of the write just made.
-      expect((await get()).connections?.[0].password).toBe(text);
+      // oxlint-disable-next-line no-await-in-loop -- one write and one store read per value, in order.
+      const response = await putResponse([connection(text)]);
+      expect(response.status).toBe(400);
+      // oxlint-disable-next-line no-await-in-loop -- the body of the response just answered.
+      expect(((await response.json()) as { error: string }).error).toBe(
+        "connections[0] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.",
+      );
+      expect(storedPassword("alice@example.com")).toBe(foreignV2);
     }
   });
 
@@ -208,4 +217,161 @@ describe("the storage routes seal for the session's place", () => {
     expect(((await response.json()) as { error: string }).error).toContain("connections[1] cannot be stored");
     expect(storedPassword("alice@example.com")).toBe(before);
   }, 60_000);
+});
+
+describe("a sealed value a client hands back through PUT", () => {
+  const OWNER = "carol@example.com";
+  /** Two planted package engines, never shipped ones: one whose package goes away, one that stays served. */
+  const AWAY = "acmestaleaway";
+  const STEADY = "acmestalesteady";
+
+  /** Installs a catalog serving `engines`, in place of any installed one, each declaring a readable identity field core does not classify. */
+  function serve(engines: readonly string[]): void {
+    forgetServerCatalog();
+    const packages = engines.map((engine) =>
+      admittedFor(
+        `acme-${engine}`,
+        admittedManifest(engine, withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }])),
+      ),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows(
+      packages.map((pkg, index) =>
+        packageRow(pkg, engines[index] as string, {
+          connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }],
+        }),
+      ),
+    );
+    installServerCatalog(composeServerCatalog(packages, [], register));
+  }
+
+  /** A record as the release before envelope v2 stored it, every secret a version 1 envelope, with its secrets. */
+  function versionOneRecord(id: string, type: string) {
+    const secrets = { password: randomUUID(), tunnel: randomUUID() };
+    const record = {
+      id,
+      name: id,
+      type,
+      host: `${id}.internal`,
+      user: "app",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ...(type === "postgres" ? {} : { plannedRoute: `route-${randomUUID()}` }),
+      password: sealVersionOne(secrets.password),
+      sshTunnel: {
+        enabled: true,
+        host: "bastion.internal",
+        username: "tunnel",
+        authMethod: "password",
+        password: sealVersionOne(secrets.tunnel),
+      },
+    };
+    return { record, secrets };
+  }
+
+  /** Writes the owner's connections row with raw SQL, as the release before envelope v2 left it. */
+  function putRow(list: unknown[]): void {
+    const db = new Database(path);
+    try {
+      db.prepare(
+        "INSERT OR REPLACE INTO user_storage (user_id, collection, data, updated_at) VALUES (?, 'connections', ?, 't')",
+      ).run(OWNER, JSON.stringify(list));
+    } finally {
+      db.close();
+    }
+  }
+
+  /** The owner's connections row, as the store holds it. */
+  function storedRow(): string {
+    const db = new Database(path);
+    try {
+      return (
+        db.prepare("SELECT data FROM user_storage WHERE user_id = ? AND collection = 'connections'").get(OWNER) as {
+          data: string;
+        }
+      ).data;
+    } finally {
+      db.close();
+    }
+  }
+
+  const credentials = (list: Record<string, unknown>[] | undefined) =>
+    (list ?? []).map((record) => [record.password, (record.sshTunnel as Record<string, unknown>).password]);
+
+  // A store the release before envelope v2 wrote records no envelope state, and accepts version 1; a store this version
+  // creates records version 1 as retired. So the store is opened once, its record deleted, and opened again.
+  beforeAll(async () => {
+    await get();
+    await closeStorageProvider();
+    const db = new Database(path);
+    try {
+      db.prepare("DELETE FROM storage_meta WHERE key = ?").run(CREDENTIAL_ENVELOPE_KEY);
+    } finally {
+      db.close();
+    }
+  });
+
+  beforeEach(() => {
+    session = { username: OWNER, role: "user" };
+  });
+
+  afterEach(() => forgetServerCatalog());
+
+  test("a list read while an engine is away and saved once it is served keeps every credential, and the store holds no version 1 value", async () => {
+    const core = versionOneRecord("core", "postgres");
+    const away = versionOneRecord("away", AWAY);
+    putRow([core.record, away.record]);
+    forgetServerCatalog();
+
+    const stale = (await get()).connections ?? [];
+    expect(credentials(stale)[0]).toEqual([core.secrets.password, core.secrets.tunnel]);
+    expect(stale[1]).toEqual(away.record);
+
+    serve([AWAY]);
+    expect(await put(stale)).toBe(200);
+
+    expect(credentials((await get()).connections)).toEqual([
+      [core.secrets.password, core.secrets.tunnel],
+      [away.secrets.password, away.secrets.tunnel],
+    ]);
+    expect(storedRow()).not.toContain('"v1:');
+  });
+
+  test("a list read while one engine is away is saved with that record as stored, and once it is served keeps every credential", async () => {
+    const away = versionOneRecord("away", AWAY);
+    const steady = versionOneRecord("steady", STEADY);
+    putRow([away.record, steady.record]);
+    serve([STEADY]);
+
+    const stale = (await get()).connections ?? [];
+    expect(stale[0]).toEqual(away.record);
+    expect(await put(stale)).toBe(200);
+    expect((JSON.parse(storedRow()) as unknown[])[0]).toEqual(away.record);
+
+    serve([AWAY, STEADY]);
+    expect(await put(stale)).toBe(200);
+
+    expect(credentials((await get()).connections)).toEqual([
+      [away.secrets.password, away.secrets.tunnel],
+      [steady.secrets.password, steady.secrets.tunnel],
+    ]);
+    expect(storedRow()).not.toContain('"v1:');
+  });
+
+  test("a list read while an engine is away, saved after another client moved the store on, is refused with a 400 naming the connection and its fields, and nothing is stored", async () => {
+    const core = versionOneRecord("core", "postgres");
+    const away = versionOneRecord("away", AWAY);
+    putRow([core.record, away.record]);
+    forgetServerCatalog();
+    const stale = (await get()).connections ?? [];
+    serve([AWAY]);
+    expect(await put((await get()).connections)).toBe(200);
+    const before = storedRow();
+
+    const response = await putResponse(stale);
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      "connections[1] cannot be stored: password, sshTunnel.password hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.",
+    );
+    expect(storedRow()).toBe(before);
+  });
 });

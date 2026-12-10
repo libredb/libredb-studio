@@ -1,5 +1,5 @@
 /**
- * A package's function table (docs/providers/CONTRACT.md, clause M-32): the slots of an engine declaration whose names
+ * A package's function table: the slots of an engine declaration whose names
  * the table serves, the reader of the names an engine states there, and the check of what a function Studio calls
  * answers.
  *

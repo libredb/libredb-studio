@@ -1,5 +1,5 @@
 /**
- * A frame never grows past what the provider holds (docs/providers/CONTRACT.md, clause C-24), proven where a failure is
+ * A frame never grows past what the provider holds, proven where a failure is
  * bounded.
  *
  * A transport that stringified a batch before encoding it, walked an answer's results to their length, or buffered a

@@ -1,6 +1,6 @@
 /**
  * The provider manifest: its types, generated from `manifest.schema.json`, the schema's digest, the validator that
- * reads a manifest against it (docs/providers/CONTRACT.md), and the admission of an agent request under the request
+ * reads a manifest against it (CONTRACT.md, "3. The manifest"), and the admission of an agent request under the request
  * form a data-declared statement language declares (`admitDeclaredRequest`, `declaredRequestIdentity`). The schema file
  * itself is published as `@libredb/provider-sdk/manifest.schema.json`, so a host, the kit and a test read the one file
  * by package name. The smallest valid manifest, one engine stating exactly the members an engine that offers nothing

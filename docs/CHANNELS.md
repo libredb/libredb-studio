@@ -6,10 +6,10 @@ For install and operate instructions, use [DISTRIBUTION.md](DISTRIBUTION.md). Th
 machine-readable inventory behind this page is
 [`distribution/channels.yaml`](../distribution/channels.yaml).
 
-**Users** — find your platform in the Platform column, then follow the Guide link
+**Users** - find your platform in the Platform column, then follow the Guide link
 for the install or deploy steps.
 
-**Developers** — the Updates column says whether release CI publishes the channel
+**Developers** - the Updates column says whether release CI publishes the channel
 or a human updates it by hand, and how quickly it is expected to follow a release.
 New channels are added in
 [`distribution/channels.yaml`](../distribution/channels.yaml), which also drives the
@@ -17,17 +17,17 @@ product itself: the login page renders the live channels straight from that
 inventory (`bun run channels:showcase`, gated in CI), so flipping a channel to
 `live` publishes it in the UI with no code change.
 
-**Buyers, investors, supporters** — the snapshot below is the coverage claim.
+**Buyers, investors, supporters** - the snapshot below is the coverage claim.
 `pending` and `deprecated` rows are listed on purpose, not hidden.
 
 | Status | Meaning |
 | --- | --- |
 | `live` | Listed and installable (or deployable) through that channel |
 | `pending` | Submission or first listing in progress |
-| `deprecated` | Closed or declined — kept for honesty (for example Flathub) |
+| `deprecated` | Closed or declined - kept for honesty (for example Flathub) |
 
 Platform counts cover live channels only, and a channel serving several
-platforms is counted once for each — so they overlap, and their sum is not a
+platforms is counted once for each - so they overlap, and their sum is not a
 channel count.
 
 <!-- BEGIN:CHANNEL-SCORECARD -->
@@ -117,5 +117,5 @@ requests with `bun run distribution:matrix --check`.
 Not counted here, and why. **Alibaba Cloud** is not being pursued. **Coolify**
 declined the submission: its maintainers accept service templates only from
 projects above 1000 GitHub stars. A row appears above as soon as there is
-something to track — a submission, or a descriptor in this repo that a workflow
-reads — and stays `pending` until the product can be installed from that channel, when it becomes `live`.
+something to track - a submission, or a descriptor in this repo that a workflow
+reads - and stays `pending` until the product can be installed from that channel, when it becomes `live`.

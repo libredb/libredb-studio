@@ -17,7 +17,7 @@ import {
 } from "../../src/policy";
 
 const FLUX_SENTENCE =
-  "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL; docs/providers/influxdb.md, section Coming from InfluxDB 2.x and Flux, has a translation table.";
+  "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL.";
 const INTO_SENTENCE = "SELECT ... INTO writes into a measurement, which Studio does not do.";
 const BOUND_SENTENCE = "Studio does not send bound parameters; write the value in the statement.";
 const EMPTY_SENTENCE = "There is no statement to run.";
@@ -519,7 +519,8 @@ describe("every refusal class", () => {
     expect([...reasons].sort()).toEqual([...every]);
   });
 
-  test("the Flux refusal names the section on coming from InfluxDB 2.x and Flux", () => {
-    expect(INFLUXQL_POLICY_SENTENCES.flux).toContain("section Coming from InfluxDB 2.x and Flux");
+  test("the Flux refusal says to write the statement in InfluxQL and names no document", () => {
+    expect(INFLUXQL_POLICY_SENTENCES.flux).toEndWith("Write it in InfluxQL.");
+    expect(INFLUXQL_POLICY_SENTENCES.flux).not.toContain(".md");
   });
 });

@@ -145,14 +145,21 @@ describe("resealStore", () => {
     expect(store.marker).toBe("v2");
   });
 
-  test("the re-seal leaves a record of an unserved engine as it is and names it", async () => {
+  test("leaves a record of an unserved engine whose text is all sealed as version 2 as it is and names it", async () => {
     const store = new MemoryStorageProvider();
-    // A record of a package engine no catalog serves here, holding a field only its engine classifies and a password
-    // sealed by a server that served it: kept exactly as stored, never re-sealed under a guessed binding.
+    // A record of a package engine no catalog serves here, holding fields only its engine classifies and values a
+    // server that served it sealed as version 2, or none: kept exactly as stored, never re-sealed under a guessed
+    // binding, and nothing in it reads otherwise once version 1 is retired.
+    const elsewhere = accountBinding("nobody@example.com").field("totpSecret");
     const unserved = connection("p1", {
       type: "acmeunserved",
-      plannedRoute: "route-a",
-      password: `v2:${randomUUID()}`,
+      password: sealSecret(randomUUID(), elsewhere),
+      agentPassword: `v1:${randomUUID()}`,
+      connectionString: "",
+      plannedPort: 7001,
+      plannedFlag: true,
+      plannedToken: sealSecret(randomUUID(), elsewhere),
+      plannedNote: "",
     });
     const shipped = connection("c1", { password: randomUUID() });
     store.putRow("alice", "connections", JSON.stringify([unserved, shipped]));
@@ -162,8 +169,11 @@ describe("resealStore", () => {
     expect(report).toMatchObject({
       kind: "rewritten",
       resealed: 1,
-      refused: ["alice p1 plannedRoute (engine-unserved)"],
+      refused: ["plannedPort", "plannedFlag", "plannedToken", "plannedNote"].map(
+        (field) => `alice p1 ${field} (engine-unserved)`,
+      ),
     });
+    expect(store.marker).toBe("v2");
     expect(rowOf(store, "alice")[0]).toEqual(JSON.parse(JSON.stringify(unserved)));
     expect(String(rowOf(store, "alice")[1]?.password).startsWith("v2:")).toBe(true);
   });
@@ -486,5 +496,142 @@ describe("resealStore over the connections of engines that state a field alone",
       ]);
       expect(openedOracle?.serviceName).toBe(serviceName);
     });
+  });
+});
+
+// A store as the release before envelope version 2 left it, read while the packages of two of its engines are not
+// served: MongoDB's record holds an identity field only its engine classifies, Elasticsearch's holds its API key pair,
+// which that release sealed as version 1 in fields core does not classify.
+describe("resealStore while an engine a stored connection names is not served", () => {
+  const fileCatalog = () => servingCommittedPackages("provider-postgres");
+  const everyEngine = () => servingCommittedPackages("provider-postgres", "provider-mongodb", "provider-elasticsearch");
+  type Stored = DatabaseConnection & Record<string, unknown>;
+  const SECRETS = ["mongoPassword", "mongoUri", "esPassword", "esKeyId", "esKeySecret", "osPassword", "pgPassword"];
+
+  function releasedStore(): { store: MemoryStorageProvider; secrets: Record<string, string> } {
+    const secrets = Object.fromEntries(SECRETS.map((name) => [name, randomUUID()]));
+    const list = [
+      connection("m1", {
+        type: "mongodb",
+        port: 27017,
+        database: "app",
+        password: sealVersionOne(secrets.mongoPassword),
+        connectionString: sealVersionOne(secrets.mongoUri),
+        authSource: "admin",
+      }),
+      connection("e1", {
+        type: "elasticsearch",
+        port: 9200,
+        password: sealVersionOne(secrets.esPassword),
+        apiKeyId: sealVersionOne(secrets.esKeyId),
+        apiKeySecret: sealVersionOne(secrets.esKeySecret),
+      }),
+      connection("o1", { type: "opensearch", port: 9200, password: sealVersionOne(secrets.osPassword) }),
+      connection("p1", { password: sealVersionOne(secrets.pgPassword) }),
+    ];
+    const store = new MemoryStorageProvider();
+    store.putRow("alice", "connections", JSON.stringify(list));
+    return { store, secrets };
+  }
+
+  async function refusalOf(run: Promise<unknown>): Promise<unknown> {
+    try {
+      await run;
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  }
+
+  const MONGO =
+    "alice m1 (mongodb): password (version 1), connectionString (version 1), authSource (text only its engine classifies)";
+  const ELASTIC = "alice e1 (elasticsearch): password (version 1), apiKeyId (version 1), apiKeySecret (version 1)";
+  const UNSERVED_SENTENCE = (connections: string) =>
+    `2 connection(s) of an engine this server does not serve hold values the re-seal cannot seal as version 2: ${connections}. The re-seal rolled back and version 1 is not retired, because only a connection's engine says which of its fields are credentials and what its sealed values are bound to, and once version 1 is retired a version 1 or unsealed value among them is refused as retired even after its engine is served again, and the next save of that connection list drops it. Start again with STORAGE_ENCRYPTION_RESEAL still set once every engine named is served (the provider-boot lines of this start name each provider package this server refused, and why) or those connections are deleted; STORAGE_ENCRYPTION_RESEAL=leave-unopened does not retire version 1 over them. To start without re-sealing, remove STORAGE_ENCRYPTION_RESEAL: version 1 stays accepted and nothing is lost (docs/STORAGE.md, Re-sealing the store).`;
+
+  test("refuses to retire version 1 while a connection of an unserved engine holds a version 1 value, an unsealed core secret or text only its engine classifies", async () => {
+    const { store, secrets } = releasedStore();
+    const rows = new Map(store.rows);
+    const accounts = structuredClone(store.accounts);
+
+    const refusal = await refusalOf(resealStore(store, NOW));
+
+    expect(refusal).toBeInstanceOf(ResealRefused);
+    expect(refusal).toMatchObject({ unopened: [], unserved: [MONGO, ELASTIC] });
+    const message = (refusal as Error).message;
+    expect(message).toBe(UNSERVED_SENTENCE(`${MONGO}; ${ELASTIC}`));
+    const storedTexts = (JSON.parse(store.row("alice", "connections")!) as Stored[]).flatMap((record) =>
+      Object.values(record).filter((value): value is string => typeof value === "string" && value.startsWith("v1:")),
+    );
+    for (const value of [...Object.values(secrets), ...storedTexts]) expect(message).not.toContain(value);
+    expect(store.rows).toEqual(rows);
+    expect(store.accounts).toEqual(accounts);
+    expect(store.marker).toBeUndefined();
+  });
+
+  test("once its engine is served the same store re-seals and every credential reads with version 1 retired", async () => {
+    const { store, secrets } = releasedStore();
+    expect(await refusalOf(resealStore(store, NOW))).toBeInstanceOf(ResealRefused);
+
+    await withCatalogInPlaceOf(fileCatalog, everyEngine(), async () => {
+      const report = await resealStore(store, NOW);
+
+      expect(report).toMatchObject({ kind: "rewritten", resealed: 7, kept: 0, refused: [], unopenedVersionOne: [] });
+      expect(store.marker).toBe("v2");
+      const read = decryptConnections("alice", rowOf(store, "alice"), "v1-retired", storedFieldClasses);
+      expect(read.omitted).toEqual([]);
+      const [mongo, elastic, open, postgres] = read.connections as Stored[];
+      expect([
+        mongo?.password,
+        mongo?.connectionString,
+        elastic?.password,
+        elastic?.apiKeyId,
+        elastic?.apiKeySecret,
+        open?.password,
+        postgres?.password,
+      ]).toEqual(SECRETS.map((name) => secrets[name]));
+    });
+  });
+
+  test("leave-unopened does not lift it, and the refusal is the same under another key", async () => {
+    const { store } = releasedStore();
+    const rows = new Map(store.rows);
+
+    const refusal = await refusalOf(resealStore(store, NOW, { leaveUnopened: true }));
+    process.env.JWT_SECRET = randomBytes(32).toString("base64url");
+    resetStorageEncryptionKey();
+    const underAnotherKey = await refusalOf(resealStore(store, NOW, { leaveUnopened: true }));
+
+    for (const each of [refusal, underAnotherKey]) {
+      expect(each).toBeInstanceOf(ResealRefused);
+      expect(each).toMatchObject({ unopened: [], unserved: [MONGO, ELASTIC] });
+      expect((each as Error).message).toBe(UNSERVED_SENTENCE(`${MONGO}; ${ELASTIC}`));
+    }
+    expect(store.rows).toEqual(rows);
+    expect(store.marker).toBeUndefined();
+  });
+
+  test("names both causes in one refusal", async () => {
+    const { store } = releasedStore();
+    process.env.JWT_SECRET = randomBytes(32).toString("base64url");
+    resetStorageEncryptionKey();
+
+    const refusal = await refusalOf(resealStore(store, NOW));
+
+    expect(refusal).toMatchObject({ unopened: ["alice o1 password", "alice p1 password"], unserved: [MONGO, ELASTIC] });
+    const keyRefusal = new ResealRefused(["alice o1 password", "alice p1 password"], []).message;
+    expect((refusal as Error).message).toBe(`${keyRefusal} ${UNSERVED_SENTENCE(`${MONGO}; ${ELASTIC}`)}`);
+    expect(keyRefusal).toStartWith(
+      "2 version 1 value(s) do not open under the key in use: alice o1 password, alice p1 password. The re-seal rolled back",
+    );
+  });
+
+  test("completes once the unserved engine's connections are deleted", async () => {
+    const { store } = releasedStore();
+    expect(await refusalOf(resealStore(store, NOW))).toBeInstanceOf(ResealRefused);
+    store.putRow("alice", "connections", JSON.stringify(rowOf(store, "alice").slice(2)));
+
+    expect(await resealStore(store, NOW)).toMatchObject({ kind: "rewritten", resealed: 2, refused: [] });
+    expect(store.marker).toBe("v2");
   });
 });

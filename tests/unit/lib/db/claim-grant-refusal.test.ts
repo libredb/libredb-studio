@@ -1,8 +1,8 @@
 /**
  * `assertClaimsGranted` (src/lib/db/open-check.ts): an engine whose claims leave a refusal no grant covers, a
- * single-writer file request that is not Studio's grant (docs/providers/CONTRACT.md, clause M-54), is refused at every
- * open by name, read from its record's `grants.ungrantedRefusals`. The record is crafted here; the four entry points
- * that raise it are held by tests/isolated/claim-grant-open-refusal.test.ts.
+ * single-writer file request that is not Studio's grant, is refused at every open by name, read from its record's
+ * `grants.ungrantedRefusals`. The record is crafted here; the four entry points that raise it are held by
+ * tests/isolated/claim-grant-open-refusal.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { UNGRANTED_SINGLE_WRITER_FILE_SENTENCE } from "@/lib/db/claim-grants";

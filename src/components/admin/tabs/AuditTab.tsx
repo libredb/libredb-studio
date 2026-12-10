@@ -146,7 +146,7 @@ function OperationsAudit() {
       setEvents(next);
       setLoading(false);
     }
-    run();
+    void run();
     return () => {
       ignore = true;
     };

@@ -15,8 +15,7 @@
  *   batch, not the result.
  *   A `distinct` answers one reply, which the server holds to 16 MiB, and the driver decodes it whole before either
  *   budget is read, because it decodes a command's reply even when asked for it raw: near that cap, a reply of many
- *   small values costs about ten times its size in memory (the measurement is in `docs/providers/mongodb.md`, under
- *   the byte budget). It is then refused past the row budget before any row is built and past the byte budget on the
+ *   small values costs about ten times its size in memory (measured). It is then refused past the row budget before any row is built and past the byte budget on the
  *   crossing row.
  * - **An owned deadline.** Every call carries `maxTimeMS`, the server's own deadline, and runs in a session this
  *   module owns; when the server does not end it, `runUnderAgentDeadline` kills the session and closes the cursor.

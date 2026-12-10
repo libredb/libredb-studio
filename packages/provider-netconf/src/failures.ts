@@ -14,7 +14,7 @@
  *   another of the connection's settings                  `DatabaseConfigError`  the settings
  *   the credential was refused                            `AuthenticationError`  the credential
  *   the session ended mid-read, a re-key's host key
- *   mismatch among its endings                            `ConnectionError`      every later read, not this one
+ *   mismatch among its endings                            `ConnectionError`      the whole session, not this read
  *   the reader refused this message                       `QueryError`           this read alone
  *   a package failure already (a refused field, the
  *   call's timeout or cancel)                             unchanged

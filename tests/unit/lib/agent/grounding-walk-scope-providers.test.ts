@@ -2,10 +2,11 @@
  * The level above the deepest, as every provider that declares a grounding walk scope marks it.
  *
  * The grounding walk reads one fact off that level: which parent is the session's. `scopeReadsUnder` in
- * `src/lib/db/container-walk.ts` reads below a parent marked `isSessionDefault`, so a failed listing below it ends the
- * capture rather than being named as not read, and `whenNoDefault` reads the children of that same parent. A scoped
- * provider that marked its deepest default and not the parent above it would lose both with no failing test of its own:
- * its session's catalog, failing to list, would be named as not read, and the run grounded on nothing of the session's.
+ * `src/lib/db/container-walk.ts` reads below a parent marked `isSessionDefault`, so a failed listing of it is a part
+ * of the inventory not read rather than a parent the scope left out, and `whenNoDefault` reads the children of that
+ * same parent. A scoped provider that marked its deepest default and not the parent above it would lose both with no
+ * failing test of its own: its session's catalog, failing to list, would be named as a parent the scope left out, and
+ * the run grounded on nothing of the session's.
  *
  * No provider class is driven here: every scoped provider, Snowflake and Apache Spark the last, moved into its provider
  * package. This file holds the check itself on planted listings: a listing that marks both levels passes it, and one

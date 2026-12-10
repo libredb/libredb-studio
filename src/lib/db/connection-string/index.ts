@@ -5,7 +5,7 @@ import { urlFormReader } from "./url-form";
 
 /**
  * The three operations of `paste`, engine `type`'s declared paste composed (`composeStringEntry` in
- * ../connection-compose), read in the browser: Studio's reader over its URL form (`urlFormReader`, clause M-95) where
+ * ../connection-compose), read in the browser: Studio's reader over its URL form (`urlFormReader`) where
  * it states one, and null where it names a reader, which its provider package exports and Studio's server runs
  * (`composeServerPaste`), since no package function runs in a browser.
  *
@@ -61,8 +61,8 @@ export function claimsText(claims: readonly string[], text: string): boolean {
 
 /**
  * `engine`'s paste read in the browser, composed from its catalog entry: null where the entry reads no paste; Studio's
- * reader over its URL form where it states one (clause M-95); and null where it names a reader, since no package
- * function runs in a browser (docs/providers/CONTRACT.md, clause M-32): `composeServerPaste` composes that row, read on
+ * reader over its URL form where it states one; and null where it names a reader, since no package
+ * function runs in a browser: `composeServerPaste` composes that row, read on
  * Studio's server. Frozen.
  *
  * The served id is handed to the reader as the parsed connection's `type`, which the dialog reads as a served id.
@@ -109,7 +109,7 @@ function servedPasteRow(engine: PasteSource): ServedPasteRow | null {
 }
 
 /**
- * The paste rows of a served catalog, `engines` (docs/providers/CONTRACT.md, clause M-41): each engine's paste composed
+ * The paste rows of a served catalog, `engines`: each engine's paste composed
  * from its entry (`servedPasteRow`: in the browser by `composeServedPaste`, else on Studio's server by
  * `composeServerPaste`), an engine that reads none left out, in one order of two keys. Every catch-all comes after
  * every other row, and within each half the rows keep the catalog's order. So a pasted text is offered to the declared

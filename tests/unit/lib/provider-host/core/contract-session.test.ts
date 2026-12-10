@@ -1,8 +1,8 @@
 /**
- * The open of a session on an admitted provider package (src/lib/provider-host/core/contract-session.ts;
- * docs/providers/CONTRACT.md, clauses C-109 and C-111): the answer becomes a session whose members are the calls it
- * offers, its refinement narrows it or is refused with the handle closed, an answer the host cannot read throws by
- * name, a late answer is closed and never admitted, and the host core's own calls run on the session unchanged.
+ * The open of a session on an admitted provider package (src/lib/provider-host/core/contract-session.ts):
+ * the answer becomes a session whose members are the calls it offers, its refinement narrows it or is refused with the
+ * handle closed, an answer the host cannot read throws by name, a late answer is closed and never admitted, and the
+ * host core's own calls run on the session unchanged.
  *
  * The implementation is written here by hand and records every call; no timer is awaited, and every wait settles on a
  * promise a case resolves itself.
@@ -148,13 +148,13 @@ function implOf(
       } as never,
     },
     objects: {
-      // An empty answer of the form each request's action answers, which the host core holds it to (clause C-62).
+      // An empty answer of the form each request's action answers, which the host core holds it to.
       tree: function (this: unknown, ...args: unknown[]) {
         log.push({ name: "tree", self: this === impl.objects, args });
         const { action } = args[1] as TreeRequest;
         return Promise.resolve(action === "containers" ? { containers: [] } : { objects: [] });
       } as never,
-      // The request's own path and kind with one readable part, the closed document the host core holds it to (C-115).
+      // The request's own path and kind with one readable part, the closed document the host core holds it to.
       source: function (this: unknown, ...args: unknown[]) {
         log.push({ name: "source", self: this === impl.objects, args });
         const { path, kind } = args[1] as SourceRequest;
@@ -969,7 +969,7 @@ describe("a session opened on a provider package", () => {
       "monitoring.panel",
       "monitoring.poolStats",
     ];
-    // The one kind states its source here, so the host core admits a source call for it (clause C-115).
+    // The one kind states its source here, so the host core admits a source call for it.
     const sourced: ComposedObjectModel = {
       ...MODEL,
       objectKinds: [

@@ -1,5 +1,5 @@
 /**
- * The composition of the server's engine catalog (./server-catalog; docs/providers/CONTRACT.md, clause C-106) from the
+ * The composition of the server's engine catalog (./server-catalog) from the
  * provider packages boot admitted and the ones it refused. The boot (src/lib/provider-host/boot.ts), the published
  * library's admission of the packages its build composed (src/lib/provider-host/composed-admission.ts and
  * library-admission.ts) and tests import it; the VS Code backend carries it through that boot, which its start runs
@@ -237,13 +237,13 @@ const PLAN_WITHHELD_REASONS = Object.freeze({
 } as const);
 
 /**
- * Whether Studio offers a plan of a package engine's statement (docs/providers/CONTRACT.md, clause M-48), and where an
+ * Whether Studio offers a plan of a package engine's statement, and where an
  * engine that declares a format is withheld one for a reason an operator can read, that reason. `formats` are the
  * explain formats the engine declares (`declaredExplainFormats`: its explain format, then the other formats a session may
  * state it measured), each planned as `plan`, the engine's one composed declaration, states, whatever its name: by a
  * built statement where it names a plan statement function (`editor.plan.statement`), and by request where it names
  * none. An engine that declares none, or whose execute serves only the read-only statement session
- * (`editorStatements` false, clause C-118), is withheld one with no reason to log: the first states none, and the
+ * (`editorStatements` false), is withheld one with no reason to log: the first states none, and the
  * second's editor statements are refused by name before any open.
  *
  * A format whose plan is a built statement is offered where `grants` say a register row reviewed the grammar the
@@ -281,7 +281,7 @@ function packagePlanOffer(
  * Whether Studio offers the column profile of a package engine (`POST /api/db/profile`): exactly where `queryLanguage`,
  * its declaration's query language, is SQL, the one language the route writes a package's statements in,
  * where it writes its names with Studio's own SQL forms, `editorStatements`, its execute serving the editor's session,
- * which the route runs its reads on (clause C-118), and `withholds`, its declaration's
+ * which the route runs its reads on, and `withholds`, its declaration's
  * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
  * not keeps the profile off its tables. An engine whose `dialect` row, composed once (`dialectEntryOf` in
  * ./engine-catalog/projection), offers the profile and names its package's
@@ -303,17 +303,17 @@ function packageProfileOffer(
 
 /**
  * The offers of an engine of a package whose composed calls are `calls` (`composeCalls`): a read-only statement session
- * where its console execute honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an execute that leaves its
+ * where its console execute honours `readOnly`, an execute that leaves its
  * honours out honouring none, an SSH tunnel where `tunnelGranted`, the engine's
  * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
- * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
- * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, the
+ * offers a tunnel exactly where its grant takes it, whatever the grant's source, and the key scan where
+ * its package offers `objects.keyScan`, a calls object that leaves the facet out offering none, the
  * object edit where it offers `objects.edit`, a calls object that leaves the facet out offering none, and the editor
  * statement where its console execute serves the editor's session, an execute that states no statement sessions
- * serving it (clause C-118), Test Connection's cautions where `testCautions`, its engine's declaration stating
- * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
+ * serving it, Test Connection's cautions where `testCautions`, its engine's declaration stating
+ * `cautions` or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
  * its record stating that Studio writes its pages
- * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, the plan where `planOffered`
+ * (`EngineRecord.paging`), and its execute serves the editor's session, the plan where `planOffered`
  * (`packagePlanOffer`), the column profile where `profileOffered` (`packageProfileOffer`), and host files where
  * `hostFiles`, its declaration naming a host path field and its register row every one its grant holds
  * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names, and the
@@ -383,7 +383,7 @@ function grantedReadings(
   return { readings };
 }
 
-/** Whether a package's console execute serves the editor's session: one that states no statement sessions does (C-118). */
+/** Whether a package's console execute serves the editor's session: one that states no statement sessions does. */
 function executeServesEditor(calls: Calls): boolean {
   const { sessions } = calls.console.execute;
   return sessions === undefined || sessions.includes("editor");
@@ -451,7 +451,7 @@ function composedBilledCompute(
 }
 
 /**
- * The relatives `manifest` declares for `engine` (docs/providers/CONTRACT.md, clause M-14): each compatibility entry for
+ * The relatives `manifest` declares for `engine`: each compatibility entry for
  * the engine whose product is not the engine's display name, in manifest order, frozen. An entry naming the engine's
  * own product is its own claim, never a relative; one whose product differs is a compatible product, whatever its
  * versions, since the contract makes that the rule.
@@ -829,8 +829,8 @@ const COMPOSE_ROUTE = "server-catalog";
 
 /**
  * The line an engine that states `sqlText.paging` under a grammar no register row reviewed is logged with, once per
- * engine record, when its record is composed: its session is still sent bounded pages, and applies or refuses each
- * (docs/providers/CONTRACT.md, clauses S-25 and C-85). It names the package and the engine, never a text the package
+ * engine record, when its record is composed: its session is still sent bounded pages, and applies or refuses each.
+ * It names the package and the engine, never a text the package
  * declares.
  */
 const PAGING_NOT_HONOURED =
@@ -838,8 +838,8 @@ const PAGING_NOT_HONOURED =
 
 /**
  * The line an engine that states `sqlText.readQueryForms` and is composed no read query forms is logged with, once per
- * engine record, when its record is composed: `run_read_query` does not serve it (docs/providers/CONTRACT.md, clause
- * S-27). It names the package and the engine, never a text the package declares.
+ * engine record, when its record is composed: `run_read_query` does not serve it.
+ * It names the package and the engine, never a text the package declares.
  */
 const READ_QUERY_FORMS_NOT_SERVED =
   "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: no register row reviewed the grammar it declares, Studio does not read its text as SQL, or Studio does not write the pages it states sqlText.paging for";
@@ -903,8 +903,8 @@ export function composeServerCatalog(
     // out, read once.
     const { sqlText, sqlWriting } = composeSqlSegments(engine);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
-    // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
-    // clause S-8). An engine that states no SQL text has none (clause S-3).
+    // compiled once here; the gate counts only the exempt forms its record grants.
+    // An engine that states no SQL text has none.
     const statementGrammar = sqlText === null ? null : grammarFromFacts(sqlText.grammar);
     // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
     const paging = composeHostPaging(sqlText?.paging, statementGrammar, grants);
@@ -1009,7 +1009,7 @@ export function composeServerCatalog(
         grants,
         statementGrammar,
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
-        // the browser where the grants above say a register row reviewed its grammar (clause C-116).
+        // the browser where the grants above say a register row reviewed its grammar.
         sqlText:
           sqlText === null
             ? null
@@ -1020,18 +1020,18 @@ export function composeServerCatalog(
                 completion: sqlText.completion,
               }),
         // That Studio writes the engine's pages, under the grammar above and only where the grants above say a register row
-        // reviewed it and read its text as SQL (clause S-25).
+        // reviewed it and read its text as SQL.
         paging,
-        // run_read_query's words: the declared statements and the paging words of the clause above (clause S-27).
+        // run_read_query's words: the declared statements and the paging words of the clause above.
         readQueryForms,
-        // The pattern a statement re-reads the engine's object tree by, tested in any case (clause M-96).
+        // The pattern a statement re-reads the engine's object tree by, tested in any case.
         schemaRefreshPattern: engine.editor.schemaRefresh?.source ?? null,
         // The statements that end an open transaction implicitly and their exceptions, by reference: SANDBOX refuses them.
         implicitCommit: engine.editor.implicitCommit ?? null,
         // The SQL statement facts as declared, by reference: their readers compose them (`recordCapabilities`,
         // `agentEngineDeclarations`).
         sqlStatements: engine.sqlStatements ?? null,
-        // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
+        // The SQL writing its declaration names in Studio's shared functions, composed once here;
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: sqlWriting === null ? null : composeSharedSqlWriting(engine.id, sqlWriting),
         // The row compiled from the statement language data the declaration states, beside the console it states as
@@ -1046,7 +1046,7 @@ export function composeServerCatalog(
         // The composed data itself, by reference, which the agent's registries compose only where the grants above name
         // it.
         statementLanguageData,
-        // Neither explain value is the restrictive one, so the gate reads a package's statements under both (S-8).
+        // Neither explain value is the restrictive one, so the gate reads a package's statements under both.
         explainReading: "either",
         // The composed list, the one the session's declared maintenance above holds by reference.
         maintenance: maintenance.maintenance,
@@ -1058,12 +1058,12 @@ export function composeServerCatalog(
             : null,
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
-        // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).
+        // The declaration's presentation by reference, frozen with the admitted manifest.
         presentation: engine.presentation ?? null,
         offers: packageOffers(
           calls,
           grants.sshTunnel === null,
-          // Test Connection's cautions: the declared ones its open names (clause C-120), or its package's check.
+          // Test Connection's cautions: the declared ones its open names, or its package's check.
           engine.cautions !== undefined || calls.testConnection?.check === "offered",
           paging !== null,
           plan.offered,

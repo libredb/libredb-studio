@@ -164,7 +164,7 @@ const unreadable = (pointer: string, name?: string): CallRefusal =>
     ? { rule: "metadata-only-answer-unreadable", pointer }
     : { rule: "metadata-only-answer-unreadable", pointer, name };
 
-describe("the metadata-only answer check (clause M-62)", () => {
+describe("the metadata-only answer check", () => {
   test("an answer whose columns are one stated operation's columns in order is held to that operation, the first stated where two share them", () => {
     const things = checkMetadataOnlyColumns(OPERATIONS, resultsNamed(["label", "total", "live"]));
     const sizes = checkMetadataOnlyColumns(OPERATIONS, resultsNamed(["size"]));

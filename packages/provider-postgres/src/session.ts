@@ -1639,7 +1639,7 @@ const SOURCE_PART_ID = "definition";
  * same class, both MEASURED on 18.4 as in-place replaces: adding `numeric(10,2)` to a parameter
  * already rendered `numeric` left `oid = 16385` with `xmin` moving 754 -> 779. What the refusal
  * must NOT do is state a fork it cannot know, which is what its sentence did until the wave 5
- * measurement, and `docs/providers/postgres.md` carries both directions of the limit.
+ * measurement; both directions of the limit are stated here.
  *
  * WHY THIS IS A SECOND SCANNER AND NOT A SHARED ONE with `trinoFunctionSegmentParts`, which counts
  * nesting and quotes for the same reason: the two scans differ in every dimension that would have
@@ -2019,8 +2019,7 @@ const OBJECT_DETAIL_SQL = withoutMaterializedHint(`
  *
  * The plan COST estimate says the opposite on the small schema, 1301.35 stripped against
  * 1287.54 with the hints, which is why the decision is recorded from ANALYZE and not from
- * the estimate. The commands that rebuild that 200-table schema are in
- * `docs/providers/postgres.md`, so the number is re-runnable rather than asserted.
+ * the estimate.
  *
  * `described` is referenced twice, so PostgreSQL materialises it on its own whatever the
  * hints say and the LIMIT is applied exactly once.
@@ -2333,6 +2332,22 @@ const HEALTH_CACHE_HIT_SQL = `
           ROUND((sum(heap_blks_hit) * 100.0 / NULLIF(sum(heap_blks_hit) + sum(heap_blks_read), 0)), 1) as ratio
         FROM pg_statio_user_tables;
       `;
+
+// Resolve the same unqualified relation name through search_path as the monitoring queries below.
+const PG_STAT_STATEMENTS_PRESENT_SQL = `
+          SELECT pg_catalog.to_regclass('pg_stat_statements') IS NOT NULL AS present
+        `;
+
+async function pgStatStatementsPresent(client: PoolClient): Promise<boolean | undefined> {
+  try {
+    const result = await client.query(PG_STAT_STATEMENTS_PRESENT_SQL);
+    return result.rows[0]?.present === true;
+  } catch {
+    // Some compatible engines do not implement to_regclass. Let each caller retain its
+    // existing query error handling by attempting the original statistics query.
+    return undefined;
+  }
+}
 
 // getHealth: top slow queries from pg_stat_statements (optional extension).
 const HEALTH_SLOW_QUERIES_SQL = `
@@ -4742,8 +4757,7 @@ export class PostgresSession {
    * is why the unit is ONE step and why `applyObjectEdit` sends `plan.unit.steps[0].text` in a
    * single parameterless `client.query()`.
    *
-   * WHY `search_path` IS PINNED AT ALL, and the cost, which `docs/providers/postgres.md` carries
-   * in full. MEASURED on 18.4 with `check_function_bodies` at its default `on`: a `LANGUAGE
+   * WHY `search_path` IS PINNED AT ALL, and the cost. MEASURED on 18.4 with `check_function_bodies` at its default `on`: a `LANGUAGE
    * plpgsql` body creates under ANY path, while a `LANGUAGE sql` body and a `BEGIN ATOMIC` body
    * are name-resolved at CREATE time and fail under the wrong one. `pg_proc.proconfig` is NULL for
    * a function that does not declare its own `SET search_path`, so the value the object was
@@ -4848,8 +4862,8 @@ export class PostgresSession {
     //    cannot change anything spends a write path, an audit row and a lock on nothing.
     //
     //    WHAT THIS REFUSAL DOES NOT BUY, corrected after the wave 5 review measured it: it does
-    //    NOT empty the post-condition's false-positive population, which is what this comment and
-    //    `docs/providers/postgres.md` both claimed. `pg_get_functiondef` is a CANONICAL rendering,
+    //    NOT empty the post-condition's false-positive population, which is what this comment once
+    //    claimed. `pg_get_functiondef` is a CANONICAL rendering,
     //    so an edit that differs from the server's bytes and re-renders to the same bytes passes
     //    here. MEASURED on 18.4: a re-indented header with `sql` upper-cased built, applied, and
     //    was reported `applied-elsewhere` and rolled back. The post-condition below now asks
@@ -5556,17 +5570,22 @@ export class PostgresSession {
       }
 
       let slowQueries: SlowQuery[] = [];
-      try {
-        const slowRes = await client.query(HEALTH_SLOW_QUERIES_SQL);
-        // `calls` is a bigint, which pg answers as text, and the health answer's call count is a number; a NULL
-        // `query` is the server's unreadable query text file (`HEALTH_QUERY_TEXT_UNAVAILABLE`).
-        slowQueries = slowRes.rows.map((r) => ({
-          query: r.query ?? HEALTH_QUERY_TEXT_UNAVAILABLE,
-          calls: parseInt(r.calls),
-          avgTime: r.avgtime,
-        }));
-      } catch {
+      const pgStatStatementsPresentResult = await pgStatStatementsPresent(client);
+      if (pgStatStatementsPresentResult === false) {
         slowQueries = [{ query: "pg_stat_statements extension not enabled", calls: 0, avgTime: "N/A" }];
+      } else {
+        try {
+          const slowRes = await client.query(HEALTH_SLOW_QUERIES_SQL);
+          // `calls` is a bigint, which pg answers as text, and the health answer's call count is a number; a NULL
+          // `query` is the server's unreadable query text file (`HEALTH_QUERY_TEXT_UNAVAILABLE`).
+          slowQueries = slowRes.rows.map((r) => ({
+            query: r.query ?? HEALTH_QUERY_TEXT_UNAVAILABLE,
+            calls: parseInt(r.calls),
+            avgTime: r.avgtime,
+          }));
+        } catch {
+          slowQueries = [{ query: "pg_stat_statements extension not enabled", calls: 0, avgTime: "N/A" }];
+        }
       }
 
       let activeSessions: ActiveSession[] = [];
@@ -6024,47 +6043,51 @@ export class PostgresSession {
 
     const client = await this.pool!.connect();
     try {
-      // Try pg_stat_statements first (requires extension)
-      try {
-        const res = await client.query(SLOW_QUERIES_SQL, [this.monitoredDatabase(), limit]);
-
-        // pg_stat_statements answers `queryid` NULL for another role's statement to a role without
-        // pg_read_all_stats, and an id nobody published is left undefined, which reads as absent, never a NULL.
-        return res.rows.map((r) => ({
-          queryId: r.query_id ?? undefined,
-          query: r.query || "",
-          calls: parseInt(r.calls || "0"),
-          totalTime: parseFloat(r.total_time || "0"),
-          avgTime: parseFloat(r.avg_time || "0"),
-          minTime: parseFloat(r.min_time || "0"),
-          maxTime: parseFloat(r.max_time || "0"),
-          rows: parseInt(r.rows || "0"),
-          sharedBlksHit: parseInt(r.shared_blks_hit || "0"),
-          sharedBlksRead: parseInt(r.shared_blks_read || "0"),
-        }));
-      } catch {
-        // Fallback: use pg_stat_activity for currently running queries
-        // This doesn't provide historical stats, but shows active queries
+      // Try pg_stat_statements first (requires extension). The existence check uses the same
+      // search_path resolution as the unqualified relation in SLOW_QUERIES_SQL.
+      const pgStatStatementsPresentResult = await pgStatStatementsPresent(client);
+      if (pgStatStatementsPresentResult !== false) {
         try {
-          const fallbackRes = await client.query(SLOW_QUERIES_FALLBACK_SQL, [this.monitoredDatabase(), limit]);
+          const res = await client.query(SLOW_QUERIES_SQL, [this.monitoredDatabase(), limit]);
 
-          return fallbackRes.rows.map((r) => ({
-            queryId: r.query_id,
+          // pg_stat_statements answers `queryid` NULL for another role's statement to a role without
+          // pg_read_all_stats, and an id nobody published is left undefined, which reads as absent, never a NULL.
+          return res.rows.map((r) => ({
+            queryId: r.query_id ?? undefined,
             query: r.query || "",
-            calls: parseInt(r.calls || "1"),
+            calls: parseInt(r.calls || "0"),
             totalTime: parseFloat(r.total_time || "0"),
             avgTime: parseFloat(r.avg_time || "0"),
-            minTime: undefined,
-            maxTime: undefined,
+            minTime: parseFloat(r.min_time || "0"),
+            maxTime: parseFloat(r.max_time || "0"),
             rows: parseInt(r.rows || "0"),
-            sharedBlksHit: undefined,
-            sharedBlksRead: undefined,
+            sharedBlksHit: parseInt(r.shared_blks_hit || "0"),
+            sharedBlksRead: parseInt(r.shared_blks_read || "0"),
           }));
         } catch {
-          // No pg_stat_statements AND no pg_stat_activity (Materialize, RisingWave):
-          // no statistics catalog at all, so there is nothing to show, not a failure.
-          return [];
+          // Fall through to the pg_stat_activity fallback.
         }
+      }
+
+      // Fallback: use pg_stat_activity for currently running queries. This doesn't provide historical stats.
+      try {
+        const fallbackRes = await client.query(SLOW_QUERIES_FALLBACK_SQL, [this.monitoredDatabase(), limit]);
+
+        return fallbackRes.rows.map((r) => ({
+          queryId: r.query_id,
+          query: r.query || "",
+          calls: parseInt(r.calls || "1"),
+          totalTime: parseFloat(r.total_time || "0"),
+          avgTime: parseFloat(r.avg_time || "0"),
+          minTime: undefined,
+          maxTime: undefined,
+          rows: parseInt(r.rows || "0"),
+          sharedBlksHit: undefined,
+          sharedBlksRead: undefined,
+        }));
+      } catch {
+        // No pg_stat_statements AND no pg_stat_activity (Materialize, RisingWave): nothing to show.
+        return [];
       }
     } finally {
       client.release();

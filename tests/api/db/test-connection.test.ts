@@ -226,7 +226,7 @@ describe("POST /api/db/test-connection", () => {
     expect("warnings" in data).toBe(false);
   });
 
-  // The cautions an open names and the Test Connection check's cautions are a package's (clause M-93): the legacy
+  // The cautions an open names and the Test Connection check's cautions are a package's: the legacy
   // provider's `connectWarnings` (#1401) and `testConnectionWarnings` it read before LibreDB, the last legacy engine,
   // moved into its provider package (#3182) are held on the package path by
   // tests/api/db/test-connection-package-engine.test.ts ("a package engine's declared caution named by its open is shown

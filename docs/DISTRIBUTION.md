@@ -22,12 +22,10 @@ standalone output, started with `node server.js`) built by
 [`scripts/build-standalone-payload.sh`](../scripts/build-standalone-payload.sh) and attached to
 GitHub releases by [`.github/workflows/release-artifacts.yml`](../.github/workflows/release-artifacts.yml).
 Standalone artifacts (tarballs, .deb/.rpm, Homebrew formula, snap) are published **on release**,
-starting with the first release that includes the release-artifacts workflow — older releases
+starting with the first release that includes the release-artifacts workflow - older releases
 have Docker images only.
 
 > **Runtime note:** every channel here runs the production server under Node (`node server.js`), including the Docker image: the default tag's runner stage is the official Node 26 `trixie-slim` image, the `-alpine` tag's is the official Node 26 `alpine3.23` image (each pinned to one Node 26 release by its Dockerfile's `FROM` line) and the `-alpine-slim` tag's is Alpine's own `nodejs` package (see [Image tag model](#image-tag-model)), and in all three `CMD` execs `node server.js`; Bun is only used to install dependencies and pack the bundled providers during the Docker build (see [Bundled providers directory](#bundled-providers-directory)) and for local development (`bun dev`).
-> The SQLite DB provider opens every database through `node:sqlite`, under Bun and under Node alike; see
-> [packages/provider-sqlite/docs/sqlite.md, Where a statement runs](../packages/provider-sqlite/docs/sqlite.md#where-a-statement-runs).
 
 ## Zero-config first run
 
@@ -225,7 +223,8 @@ A promise rejection that nothing handles does not stop the server: Next.js logs 
 That is Next.js's own choice: a server component may start a request early and drop its promise when the answer turns out not to be needed, and the rejection of such a promise is no fault.
 Node.js started with `--unhandled-rejections=strict`, for example through `NODE_OPTIONS`, is the one case where it does: Node.js then raises every unhandled rejection as an uncaught exception before Next.js's rejection handling sees it, so the server exits with 70 for it too, and the line begins `Unhandled rejection raised as an uncaught exception`.
 Whether Studio stops on an unhandled rejection too is open until such rejections have been counted in real sessions.
-How a provider's failure ends, by kind and by runtime, is the failure matrix of the provider contract, clause C-34, parked outside the repository during the provider plugins program.
+An exception thrown in a provider package's code ends the server the same way.
+Where a provider package passed its lock in this process, the line ends with the packages a frame of the error's stack runs through, `; provider packages in its stack: <name> <version>, ...`, or with `; no provider package is in its stack` ([PROVIDER_HOST.md](PROVIDER_HOST.md#what-a-packages-code-is-handed)).
 
 How each channel brings the server back after code 70:
 
@@ -291,8 +290,8 @@ On the first signal it logs one line naming the signal and the owner of the exit
 1. Where Studio owns the exit, it first drains the HTTP server: it closes every HTTP server that has received a request since the boot to new connections, answers the last request in flight on each connection with `Connection: close` when its headers have not gone out, and moves that header to each request that starts behind it from then on, ends each kept-alive connection as its last response ends, and waits at most 5 s for the requests in flight, those that start meanwhile on a connection already open included, so the query events they record are queued before the hooks run.
 2. It runs the shutdown hooks, which insert the governance query events still queued and close the governance pool, all at once and for at most 5 s.
 3. Where Studio owns the exit, it then closes every cached database provider, all at once and for at most 15 s, logs one end line and exits with the code below.
-   Each provider, whether every caller shares it or it is one user's own, is torn down alike: an open transaction on it is rolled back within 5 s, then it is closed within 10 s, inside those 15 s (the provider contract, clause C-45, parked outside the repository during the provider plugins program).
-   A provider that did not close is logged at its own cut and named in the close's failure line by its connection, its author and Studio's version, for example `Providers not closed: seed:orders (PostgreSQL provider, bundled with Studio 1.4.0)`.
+   Each provider, whether every caller shares it or it is one user's own, is torn down alike: it is closed within 10 s, inside those 15 s, with no rollback step, so the close ends whatever the database does.
+   A provider that did not close is logged at its own cut and named in the close's failure line by its connection and its package's name and version, for example `Providers not closed: seed:orders (@libredb/provider-postgres 0.1.0)`.
    A provider still opening is closed as soon as it has connected and never kept.
 4. Where Next.js owns the exit, it closes no server and no provider and never exits: Next.js closes the HTTP server, waits for the connections open at the signal to end and exits, and the process takes the open connections with it.
 
@@ -377,35 +376,16 @@ The npm package and the VS Code extension's backend child run no Next.js server:
 
 ## Built-in sample assets
 
-The built-in samples of Studio's own sample table are copied at boot from the `seed-assets` directory every payload ships beside `server.js` ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#built-in-sample-connections)).
-The server finds that directory only through `SEED_ASSETS_DIR`, which every launcher sets to its own payload's `seed-assets` directory, as an absolute path.
-`SEED_ASSETS_DIR` serves the table's samples only: a sample a bundled provider package declares ships inside that package's artifact in the bundled providers directory and is copied from there ([Bundled providers directory](#bundled-providers-directory)).
-`scripts/build-standalone-payload.sh` checks that every file the repository tracks under `seed-assets/` is in the checkout before it copies the directory, and names no asset, so a sample that moves into its provider package leaves the script as it is.
+A built-in sample is declared by a bundled provider package, and its file is part of that package's artifact in the [bundled providers directory](#bundled-providers-directory) ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-a-provider-package-declares)).
+So a channel that carries the bundled providers directory carries the samples, and no launcher sets anything else for them.
+A sample whose file is not where its package declares it is listed unavailable with its reason, and boot continues ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-that-could-not-be-created)).
 
-| Channel | What sets it | Where it points |
-|---|---|---|
-| Docker image, all three variants, and the Helm chart, the OpenShift operator and every catalog or template that runs it | The image's `ENV` | `/app/seed-assets` |
-| npx | `bin/studio.js` | `~/.libredb-studio/<version>/payload/seed-assets`, or `payload-local` in place of `payload` with `--archive` |
-| Homebrew, run directly and under `brew services` | The `libredb-studio` wrapper | The installed keg's `libexec/seed-assets` |
-| .deb, .rpm and AUR, under systemd and run directly | `/usr/bin/libredb-studio` | `/usr/lib/libredb-studio/seed-assets`, that is `$LIBREDB_STUDIO_HOME/seed-assets` |
-| Snap | Its launcher | `$SNAP/seed-assets` |
-| Windows (winget, Chocolatey, Scoop, portable zip) | `libredb-studio.exe` | The `seed-assets` directory beside it |
-| Desktop app (AppImage, Debian package, FlatPark) | The shell | The bundled payload's `seed-assets`, `/usr/lib/libredb-studio-desktop/payload/seed-assets` in the Debian package |
-
-Every launcher but the desktop app keeps a value the operator set, and an empty value counts as unset.
-The desktop app sets it on every start, as it does its storage path.
-In a source checkout, `bun dev` and `bun start` run Next.js through `scripts/next-with-seed-assets.mjs`.
-A `SEED_ASSETS_DIR` set in the shell, or in a `.env` file Next.js loads for the command, is kept, and Next.js reads it as it would without the launcher.
-Otherwise the launcher sets it to the checkout's own `seed-assets`, found from the script's location.
-The launcher learns this from Next.js's own loader, `@next/env`, run on the working directory for that command, so a file Next.js does not load for it, or cannot read, sets nothing, and Next.js still reports a file it cannot read.
+In a source checkout, `bun dev` and `bun start` run Next.js through `scripts/next-with-seed-assets.mjs`, which writes the bundled providers directory for the run and, under `bun start` when the launcher runs on Node.js and its caller set no value, sets `NEXT_MANUAL_SIG_HANDLE=true` ([Stopping the server](#stopping-the-server)).
+It learns whether a `.env` file sets one of the variables it reads from Next.js's own loader, `@next/env`, run on the working directory for that command, so a file Next.js does not load for it, or cannot read, sets nothing, and Next.js still reports a file it cannot read.
 The launcher reads each of those files once before Next.js does, so a `.env` that is a named pipe has to serve every read.
 An inspector set in `NODE_OPTIONS`, such as `--inspect` or `--inspect-brk`, is taken by the launcher, which starts first.
 Under `bun start` the server then has no inspector, and under `bun dev` its server gets the next port, as before the launcher.
 Debug the server with `bun start --inspect` or `bun run dev --inspect`.
-A `server.js` that no launcher starts, such as the standalone tarball extracted and run by hand, needs it set by whoever starts it, for example from the extracted directory: `SEED_ASSETS_DIR="$PWD/seed-assets" node server.js`.
-The server never takes the directory from its working directory: with `SEED_ASSETS_DIR` unset or blank it starts as usual, and every enabled, admitted sample whose file is not at its target yet is listed unavailable as `asset-directory-unset` and logged once.
-A relative value is resolved against the server's working directory, as every other path setting is.
-A sample whose assets are not where it points is listed unavailable with its reason, and boot continues ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-that-could-not-be-created)).
 
 ## Release artifact naming
 
@@ -447,13 +427,10 @@ unzips straight into its package tools directory. Windows Explorer's "Extract Al
 defaults to a folder named after the zip, so manual extraction stays tidy.
 
 The payload contains only the runtime (`server.js`, `package.json`, `.next`, `node_modules`,
-`public`, an empty `data/`, plus `LICENSE`/`README.md`): Next.js output file tracing sweeps the
-repo root into `.next/standalone`, so payload assembly prunes the non-runtime extras (docs,
-source, tooling configs, deploy manifests, local build leftovers) via a deny-list
+`public`, `providers`, an empty `data/`, plus `LICENSE`, `README.md` and `THIRD_PARTY_NOTICES.txt`).
+Next.js output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, which brings in source, tests and deploy manifests, so payload assembly prunes them via a deny-list
 ([`scripts/lib/prune-standalone-payload.sh`](../scripts/lib/prune-standalone-payload.sh)).
-The deny-list covers project-conventional paths only - on a local (non-CI) build, arbitrary
-personal files sitting at the repo root can still be traced in, so keep secrets out of the
-repo root (CI release checkouts are clean; published artifacts are unaffected).
+The build then holds the payload root to exactly the entries above ([`scripts/lib/check-standalone-payload-root.sh`](../scripts/lib/check-standalone-payload-root.sh)): any other entry, such as a leftover in a local checkout that tracing matched, stops the build with a line naming it, before anything is packed.
 
 Download URL pattern:
 `https://github.com/libredb/libredb-studio/releases/download/<version>/<artifact>`.
@@ -517,7 +494,8 @@ Published by [`.github/workflows/docker-build-push.yml`](../.github/workflows/do
 | Tag | Published from | Mutability |
 |---|---|---|
 | `<version>` (e.g. `0.9.41`) | GitHub release (or manual dispatch) only | pinned, never overwritten by branch pushes |
-| `latest` | GitHub release only | moves on each release |
+| `<version>` of a release candidate (e.g. `2.0.0-rc.1`) | GitHub release only | pinned like any version tag; no other tag moves to it |
+| `latest` | GitHub release only | moves on each release, never to a release candidate |
 | `main` | every push to `main` (including PR merges) | moving pre-release tag |
 | `sha-<commit>` | every build | immutable |
 
@@ -530,32 +508,26 @@ appended to whatever the tag would otherwise be, so `0.16.2`, `0.16.2-alpine` an
 `0.16.2-alpine-slim` are the same release on three bases, and `latest-alpine` and `main-alpine` exist
 for the same reason `latest` and `main` do.
 
-| Suffix | Dockerfile | Base | Engines | Use |
+| Suffix | Dockerfile | Base | Bundled providers | Use |
 |---|---|---|---|---|
-| none | `Dockerfile` | official Node 26 image on `trixie-slim` (glibc) | all, and the only one where Oracle **Thick** mode can be layered on | the default; unchanged, and what every example in this repository pulls |
-| `-alpine` | `Dockerfile.alpine` | official Node 26 image on `alpine3.23` (musl) | all, Oracle **Thin** only | a much smaller OS attack surface: measured with Trivy 0.73.0 on 2026-09-15, the Debian base carries 3 CRITICAL / 52 HIGH OS findings that belong to the distro (the newest `node:26-trixie-slim` scores identically) against 0 / 2 for `node:26-alpine` |
-| `-alpine-slim` | `Dockerfile.alpine-slim` | `alpine:3.24` with Alpine's own `nodejs` package | all except **DuckDB** | smallest; see the trade below |
+| none | `Dockerfile` | official Node 26 image on `trixie-slim` (glibc) | all, with each package's glibc native files | the default; unchanged, and what every example in this repository pulls |
+| `-alpine` | `Dockerfile.alpine` | official Node 26 image on `alpine3.23` (musl) | all, with each package's musl native files | a much smaller OS attack surface: measured with Trivy 0.73.0 on 2026-09-15, the Debian base carries 3 CRITICAL / 52 HIGH OS findings that belong to the distro (the newest `node:26-trixie-slim` scores identically) against 0 / 2 for `node:26-alpine` |
+| `-alpine-slim` | `Dockerfile.alpine-slim` | `alpine:3.24` with Alpine's own `nodejs` package | all, without the native files of the packages its variant names | smallest; see the trade below |
 
 The two official Node bases are pinned to one exact Node 26 release in each Dockerfile's `FROM` line, which a Dependabot base-image bump moves, so the table names only the major; the Dockerfile is the authority for the exact release.
 
-`-alpine-slim` trades features for size and is the only variant that does. It drops the DuckDB
-driver (four packages ending in a ~70 MB `libduckdb.so`) and sharp/libvips, and it runs Alpine's
-packaged Node rather than the official image's unstripped binary, which is the single largest
-saving. Opening a DuckDB connection
-on it fails with a message naming the tags that do ship the driver, not a module-resolution stack.
+`-alpine-slim` trades features for size and is the only variant that does.
+It keeps none of the native files of the packages `variants.alpine-slim.withoutNative` of [`distribution/bundled-providers.json`](../distribution/bundled-providers.json) names, so an engine that needs them does not open on this tag, and the package's own error says so.
+It also drops sharp/libvips, and it runs Alpine's packaged Node rather than the official image's unstripped binary, which is the single largest saving.
 Its Node version follows Alpine's package index rather than a Dependabot-tracked pin, and Alpine
-ships English-only ICU data — safe here because every server-side locale call in `src` passes
+ships English-only ICU data - safe here because every server-side locale call in `src` passes
 `en-US` explicitly.
 
-Oracle **Thick** mode needs Oracle Instant Client, which has no musl build, so it is reachable on
-the default tag only.
-The darwin-x64 standalone tarball, which `npx @libredb/studio` and Homebrew install on an Intel Mac, has no Thick mode either: node-oracledb 26.0.0 ships no addon for that target.
+Each channel keeps, of each bundled package, only the native files its manifest declares (`runtime.native`) for that channel's platform, so what an engine can do on a platform its package ships no native file for, such as musl or darwin-x64, is stated in the package's own document.
 
-**All three prune the payload.** Next's output file tracing sweeps the repository root into
-`.next/standalone`, so every image used to unpack `src/`, `scripts/`, the lockfile and the tooling
-configs onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
-builder stage — the same deny-list the release tarballs, `.deb`/`.rpm`, snap and the npx cache
-already share (#124) — so a new repo-root file leaves every artifact family through one edit.
+**All three prune the payload.** Next's output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, such as `src/`, `packages/` and `tests/`, so every image used to unpack them onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
+builder stage - the same deny-list the release tarballs, `.deb`/`.rpm`, snap and the npx cache
+already share (#124) - so a new repo-root file leaves every artifact family through one edit.
 
 **Architectures:** every tag is a `linux/amd64` + `linux/arm64` manifest, because images are built
 only from `main`, a release or a manual dispatch.
@@ -583,7 +555,7 @@ production, inject real secrets as above, or enforce them with strict mode
 (`--set config.authBootstrap=off`).
 
 The chart's own [`README.md`](../charts/libredb-studio/README.md#auth-bootstrap-zero-config-vs-strict)
-is the canonical description of that behaviour — credential retrieval, what strict mode requires per
+is the canonical description of that behaviour - credential retrieval, what strict mode requires per
 auth provider, persistence and the single-replica constraint. Full values reference:
 [`charts/libredb-studio/README.md`](../charts/libredb-studio/README.md); chart architecture:
 [`docs/HELM_CHART.md`](HELM_CHART.md).
@@ -626,15 +598,15 @@ Kubernetes discovery is offered for the one resource the operator reconciles, th
 
 Publishing works in two stages:
 
-- **Controller image** — `.github/workflows/operator-release.yml` builds and
+- **Controller image** - `.github/workflows/operator-release.yml` builds and
   pushes `ghcr.io/libredb/libredb-studio-operator:<version>` (amd64+arm64) on
   every app release. Chart releases (`libredb-studio-x.y.z` tags) are skipped
   quietly. The embedded chart's declared dependencies are vendored with
   `helm dependency build` right before the image build; `charts/*.tgz` is
   never committed.
-- **Catalog bundle** — `operator/bundle/` (generated by `make -C operator
+- **Catalog bundle** - `operator/bundle/` (generated by `make -C operator
   bundle`, which stamps the versioned `containerImage` CSV annotation and
-  validates with `--select-optional suite=operatorframework` — the same suite
+  validates with `--select-optional suite=operatorframework` - the same suite
   the community pipelines run; no validator flags a missing `containerImage`,
   so the stamp is enforced by the Makefile, not by validation) is the
   submission source for both community catalogs:
@@ -648,8 +620,8 @@ Publishing works in two stages:
   (`version_promotion_strategy`, default `review-needed`). Channel
   `operatorhub-community` in `distribution/channels.yaml` tracks it
   (`status: live` since both first listings merged; tracking issue #152). Both
-  are the *community* catalogs — the OpenShift console lists the operator under
-  Community with its unsupported-operator warning — and not the Red Hat
+  are the *community* catalogs - the OpenShift console lists the operator under
+  Community with its unsupported-operator warning - and not the Red Hat
   certified catalog, which is a separate partner programme.
 
 Two copies are kept honest by CI: the embedded chart copy
@@ -705,13 +677,13 @@ OLM v1 installs a bundle whose only install mode is OwnNamespace only behind the
 A community-operators-prod release in FBC mode always takes two merges, and
 only the first one is triggered by the bundle:
 
-1. **Bundle PR** — `operators/libredb-studio-operator/<version>/` (a copy of
+1. **Bundle PR** - `operators/libredb-studio-operator/<version>/` (a copy of
    `operator/bundle`) plus `ci.yaml`, `Makefile` and `catalog-templates/`.
    Merging it runs the release pipeline, which publishes
    `quay.io/community-operator-pipeline-prod/libredb-studio-operator:<version>`.
    The operator is released at this point but is in **no** catalog yet, so
    nothing is installable from the OpenShift console.
-2. **Catalog PR** — the rendered
+2. **Catalog PR** - the rendered
    `catalogs/v4.15..v4.22/libredb-studio-operator/catalog.yaml` files, one per
    OCP version in the `catalog_mapping`. Render them from a fork's checkout:
 
@@ -887,8 +859,7 @@ tier in CI):
 > install. A user who pins the new version explicitly (`npx @libredb/studio@<version>`) gets the
 > launcher's own preflight refusal naming the required runtime.
 
-The npm package stays a pure library for
-libredb-platform; the launcher downloads the matching standalone archive (tar.gz; the flat zip
+The npm package ships no server build: the launcher downloads the matching standalone archive (tar.gz; the flat zip
 on Windows) from the GitHub release, verifies it against the `SHA256SUMS` release asset, caches
 it under `~/.libredb-studio/<version>/`, and starts `node server.js`:
 
@@ -898,24 +869,37 @@ npx @libredb/studio --port 8080    # or set PORT
 npx @libredb/studio --help
 ```
 
+A release is published under the npm dist-tag `latest`, which a bare `npx @libredb/studio` resolves.
+A release candidate (`x.y.z-rc.N`) is published under `next` only, so it runs only when asked for: `npx @libredb/studio@next`, or its exact version.
+After a release, the `tag-next` job of `npm-publish.yml` points `next` at it too, so `@next` is never older than `latest`.
+
 `--archive` starts from a local tarball and **skips checksum verification** unless you pin a
 digest with `--archive-sha256 <hex>` - only use archives you built yourself or obtained from a
 trusted source. Downloads retry transient failures with
 backoff and abort when the connection stalls. The cache in `~/.libredb-studio/<version>/` lives
 in your home directory's trust domain; `--verify-cache` re-checks the cached tarball against the
 cached `SHA256SUMS` and re-extracts the payload. Re-extraction (`--verify-cache` and every
-`--archive` run) preserves the payload's `data/` directory - generated `auth-bootstrap.json`
-credentials and any `STORAGE_PROVIDER=sqlite` state survive across it, so a re-verify or a
-rebuilt archive never invalidates a previously printed admin password.
+`--archive` run) replaces the whole payload and keeps nothing of it.
 
-- Later runs start straight from the cache (per-version directory; delete it to force a
-  re-download).
+The server's data (the generated `auth-bootstrap.json` credentials, the SQLite storage database and the built-in sample databases) live in the per-user data directory `~/.libredb-studio/data` (on Windows `%USERPROFILE%\.libredb-studio\data`), outside every version's cache.
+The launcher sets `STORAGE_SQLITE_PATH` to `libredb-storage.db` in that directory when you set none or an empty one, and a value you set names the storage file, and so the data directory, instead.
+So a re-verify, a rebuilt archive and a newer version all start on the same data, and a previously printed admin password stays valid.
+Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
+
+- Later runs start straight from the cache (per-version directory; for a version after 1.3.0 it
+  holds no data, so deleting it to force a re-download is safe).
 - All environment variables are forwarded to the server (`PORT`, `HOSTNAME`, `JWT_SECRET`,
   `ADMIN_PASSWORD`, `AUTH_BOOTSTRAP`, `STORAGE_PROVIDER`, `STORAGE_SQLITE_PATH`, `LLM_*`, ...).
+  Two have a launcher default when unset or empty: `STORAGE_SQLITE_PATH` (above) and `WORKFLOW_LOCAL_DATA_DIR`, `~/.libredb-studio/workflow-data`.
   Missing auth secrets are handled by the zero-config first run, which prints the admin
   password to the terminal.
+- The launcher sets `LIBREDB_LAUNCH_DIRECTORY` to the directory it was run from, over any value
+  you set, since the server runs from the cache.
+  The server resolves a relative value of a variable a provider package's manifest declares as a
+  path against it, so the value means what it meant where you typed it.
+  The other channels set none, and such a value is handed to the package as set.
 - `--archive <path>` (env: `LIBREDB_STUDIO_ARCHIVE`) starts from a local standalone tarball
-  instead of downloading — useful for testing a tarball built with
+  instead of downloading - useful for testing a tarball built with
   `scripts/build-standalone-payload.sh` (checksum verification is skipped and the archive is
   re-extracted on every run).
 - On Windows the launcher downloads the win32 zip and extracts it with the built-in
@@ -938,7 +922,7 @@ rebuilt archive never invalidates a previously printed admin password.
 
 ### Locking a providers directory
 
-A providers directory (`LIBREDB_PROVIDERS_DIR`, [`.env.example`](../.env.example)) is read only through its lock, `providers.lock.json`, which Studio's lock command writes (docs/providers/CONTRACT.md, C-91):
+A providers directory (`LIBREDB_PROVIDERS_DIR`, [`.env.example`](../.env.example)) is read only through its lock, `providers.lock.json`, which Studio's lock command writes ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-lock)):
 
 ```bash
 npx @libredb/studio providers lock --dir /absolute/path/of/the/directory
@@ -950,7 +934,7 @@ The `libredb-studio` command of Homebrew, the Linux packages and Windows refuses
 The directory must be absolute, and holds each package as `<name>/<version>/` or `@<scope>/<name>/<version>/`.
 The command writes the lock through a temporary file in the directory and a rename, prints `Wrote <directory>/providers.lock.json` and one line per package with its name, version and digest, and exits 0.
 The same directory always gives the same bytes.
-With `--grants <absolute file>`, a JSON list of grant rows each keyed by a package's name, version and digest and an engine, the command writes each row's grants into its package's entry (docs/providers/CONTRACT.md, M-84), and refuses by name a row for a package the directory does not hold, for another version or digest of one, or for an engine it does not serve.
+With `--grants <absolute file>`, a JSON list of grant rows each keyed by a package's name, version and digest and an engine, the command writes each row's grants into its package's entry ([PROVIDER_HOST.md](PROVIDER_HOST.md#claims-and-grants)), and refuses by name a row for a package the directory does not hold, for another version or digest of one, or for an engine it does not serve.
 A lock written without `--grants` carries no grant, and Studio names at boot each claim an operator's grant loosens.
 
 It writes nothing and exits 1 when it refuses the directory, printing every refusal on stderr, each naming its entry, then `providers:lock wrote nothing`:
@@ -961,7 +945,7 @@ It writes nothing and exits 1 when it refuses the directory, printing every refu
 - more than 256 packages, the most a lock holds;
 - every refusal of a package's files (a link, a special file, a name outside the portable set, the size limits, a package.json or manifest it cannot read, more engine ids than an entry holds, a package.json naming another package, an entry that is not a file of the package);
 - a module file its parser cannot read or that is not UTF-8, an import outside the lock's forms, more than 4,096 imports in a package, and a lock over 1 MiB;
-- a module that loads at run time what the lock cannot record (C-114): one that names `createRequire`, reads `require` other than to call it with a string, calls `require()` or `import()` with anything but a string, or calls a member named `require`, each named by its module, line and form;
+- a module that loads at run time what the lock cannot record: one that names `createRequire`, reads `require` other than to call it with a string, calls `require()` or `import()` with anything but a string, or calls a member named `require`, each named by its module, line and form;
 - a directory this user cannot write (`EACCES`, `EPERM` or `EROFS` when the command creates its temporary file or renames it), named by one sentence that says to run the command as a user who may write it;
 - a temporary file `.providers.lock.json.<pid>.tmp` of another lock run, named as an entry of the directory when an earlier run that did not finish left it, or by one sentence when it appears while the command runs (`EEXIST`); the command never removes it, so remove it once no lock run is writing the directory.
 
@@ -972,10 +956,10 @@ In a checkout of Studio, `bun run providers:lock -- --dir <absolute directory>` 
 ### Bundled providers directory
 
 Studio's bundled providers directory holds the provider packages a distribution ships, beside their lock, in the layout of an operator's providers directory.
-Each payload `scripts/build-standalone-payload.sh` builds holds it as `providers/`, beside `server.js` and `seed-assets/`.
+Each payload `scripts/build-standalone-payload.sh` builds holds it as `providers/`, beside `server.js`.
 Which packages it holds is the list [`distribution/bundled-providers.json`](../distribution/bundled-providers.json), a JSON object whose one key, `packages`, names provider packages of the repository by their directory, such as `packages/provider-<name>`, and the bundled lock holds one entry for each package it names.
 `scripts/bundled-providers.ts --out <absolute directory>` packs the listed packages with the pack step into an empty directory outside the repository and writes its lock with the lock command, so the bundled lock is written as an operator's is.
-The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest, reviewed with the manifest's change (the provider contract, clause M-84, parked outside the repository during the provider plugins program), and Studio refuses a bundled lock whose entry holds one.
+The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest, reviewed with the manifest's change, and Studio refuses a bundled lock whose entry holds one.
 The server reads the directory from `LIBREDB_BUNDLED_PROVIDERS_DIR`, which is Studio's own, set by a launcher, and not an operator setting.
 Every launcher sets it to its payload's `providers/` as an absolute path: `bin/studio.js` for npx, `/usr/bin/libredb-studio` of the .deb, .rpm and AUR packages, the Homebrew wrapper, the snap's launcher, `libredb-studio.exe` of the Windows zip that winget, Chocolatey and Scoop install, and the desktop shell that the AppImage, the GUI Debian package and FlatPark run.
 Each of them refuses a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the environment it starts in, the empty value included, by one sentence naming it, before a server starts: with exit code 1, and in the desktop shell's failure report.
@@ -1048,23 +1032,23 @@ libredb-studio
 brew services start libredb-studio
 ```
 
-- The formula depends on Homebrew's `node@24` — the reference runtime the payload is built and
-  smoke-tested on — and installs the standalone payload into the keg's `libexec`;
+- The formula depends on Homebrew's `node@24` - the reference runtime the payload is built and
+  smoke-tested on - and installs the standalone payload into the keg's `libexec`;
   `libredb-studio` on your PATH runs it. The pin used to be a hard requirement, because the
   bundled better-sqlite3 binding was compiled per Node ABI and a newer major could not load it.
   Since better-sqlite3 13 that is no longer true (N-API prebuilds, see the [npx](#npx) support
   table), so the pin is now conservatism rather than necessity: it keeps Homebrew users on the
   major CI actually exercises instead of whichever one the floating `node` formula points at.
 - `brew services start libredb-studio` runs the server on port 3000 with server-side SQLite
-  storage (it sets `STORAGE_PROVIDER=sqlite`) under `$(brew --prefix)/var/libredb-studio/` —
+  storage (it sets `STORAGE_PROVIDER=sqlite`) under `$(brew --prefix)/var/libredb-studio/` -
   the data dir where generated credentials are persisted. The service does not capture stdout,
   so read the generated password from `$(brew --prefix)/var/libredb-studio/auth-bootstrap.json`.
   On Linux, `brew services` registers a per-user systemd unit (`~/.config/systemd/user`): it
-  starts at login — not at boot — and stops when your last session ends unless lingering is
+  starts at login - not at boot - and stops when your last session ends unless lingering is
   enabled (`loginctl enable-linger $USER`).
 - Running `libredb-studio` directly also defaults `STORAGE_SQLITE_PATH` to
-  `$(brew --prefix)/var/libredb-studio/libredb-storage.db` — the same location `brew services`
-  uses — unless you set it explicitly. This keeps the zero-config `auth-bootstrap.json` (and any
+  `$(brew --prefix)/var/libredb-studio/libredb-storage.db` - the same location `brew services`
+  uses - unless you set it explicitly. This keeps the zero-config `auth-bootstrap.json` (and any
   `STORAGE_PROVIDER=sqlite` data) outside the versioned keg so it survives `brew upgrade`, and
   lets both run modes share one data dir.
 
@@ -1075,10 +1059,10 @@ All configuration is environment-driven. The formula does not ship an env file (
 
 **Foreground** (`libredb-studio`): export variables in your shell, or prefix the command.
 Explicit values override [zero-config first run](#zero-config-first-run). Bind with
-`LIBREDB_BIND` (the wrapper maps it to `HOSTNAME` — see [Network exposure](#network-exposure-bind-address)):
+`LIBREDB_BIND` (the wrapper maps it to `HOSTNAME` - see [Network exposure](#network-exposure-bind-address)):
 
 ```bash
-# AI, auth, OIDC, or Postgres storage — same variables as .env.example
+# AI, auth, OIDC, or Postgres storage - same variables as .env.example
 export LLM_PROVIDER=openai LLM_API_KEY=sk-... LLM_MODEL=gpt-4o
 # export NEXT_PUBLIC_AUTH_PROVIDER=oidc OIDC_ISSUER=... OIDC_CLIENT_ID=... OIDC_CLIENT_SECRET=...
 # export STORAGE_PROVIDER=postgres STORAGE_POSTGRES_URL=postgresql://user:pass@127.0.0.1:5432/libredb
@@ -1099,8 +1083,8 @@ Storage: [`docs/STORAGE.md`](STORAGE.md).
 
 Native packages for Debian/Ubuntu and RHEL/Fedora (amd64/x86_64 and arm64/aarch64) are attached
 to every GitHub release. They bundle the standalone server together
-with a private, checksum-verified Node.js runtime under `/usr/lib/libredb-studio` — nothing else
-to install — and register a hardened systemd service:
+with a private, checksum-verified Node.js runtime under `/usr/lib/libredb-studio` - nothing else
+to install - and register a hardened systemd service:
 
 ```bash
 VERSION=<version>   # e.g. 0.9.42 - release tags have no v prefix
@@ -1130,7 +1114,7 @@ sudo systemctl restart libredb-studio        # apply configuration changes
   via `EnvironmentFile`). The installed file is a commented template covering `PORT`,
   `HOSTNAME`, `AUTH_BOOTSTRAP`, `JWT_SECRET`, `ADMIN_*` / `USER_*`, and `LLM_*`. It is mode
   0600 (read by systemd as root before privileges drop, so secrets stay away from other users)
-  and marked as a config file — package upgrades never overwrite your edits.
+  and marked as a config file - package upgrades never overwrite your edits.
 - **State** (server-side SQLite storage and generated credentials) lives in
   `/var/lib/libredb-studio`, owned by the service's `DynamicUser` account.
 - The unit runs with systemd hardening (`ProtectSystem=strict`, `NoNewPrivileges`, empty
@@ -1188,6 +1172,8 @@ sudo snap logs libredb-studio   # first run prints the generated admin password 
   host (e.g. `/var/run/postgresql/`) are not supported.
 - The `.snap` file is also attached to each GitHub release for offline installs
   (`sudo snap install --dangerous libredb-studio_<version>_amd64.snap`).
+- A release is published to the Snap Store's `stable` and `candidate` channels, a release candidate to `candidate` only.
+  `sudo snap install libredb-studio --candidate` installs the candidate, and that install moves on to the release once it ships.
 
 ### Configuration
 
@@ -1213,7 +1199,7 @@ The drop-in is written to
 no environment: snap-exec applies a manifest `environment:` over the unit's, so a key set there
 would silently ignore the drop-in (#807). Note that `systemctl edit`
 creates the drop-in world-readable (mode 0644, like any systemd override), so after adding
-secrets tighten it — systemd reads drop-ins as root, so this does not affect the service:
+secrets tighten it - systemd reads drop-ins as root, so this does not affect the service:
 
 ```bash
 sudo chmod 600 /etc/systemd/system/snap.libredb-studio.libredb-studio.service.d/override.conf
@@ -1223,7 +1209,7 @@ Example drop-in (uncomment and fill what you need):
 
 ```ini
 [Service]
-# Bind (default is loopback — see Network exposure above)
+# Bind (default is loopback - see Network exposure above)
 #Environment=HOSTNAME=0.0.0.0
 
 # Auth (optional; omit to keep zero-config bootstrap)
@@ -1248,13 +1234,13 @@ Example drop-in (uncomment and fill what you need):
 #Environment=OIDC_CLIENT_ID=
 #Environment=OIDC_CLIENT_SECRET=
 
-# Persisted storage (default: sqlite under $SNAP_DATA — leave unset to keep it)
+# Persisted storage (default: sqlite under $SNAP_DATA - leave unset to keep it)
 #Environment=STORAGE_PROVIDER=postgres
 #Environment=STORAGE_POSTGRES_URL=postgresql://user:pass@127.0.0.1:5432/libredb?sslmode=disable
 ```
 
 **Storage:** by default the snap sets `STORAGE_PROVIDER=sqlite` and
-`STORAGE_SQLITE_PATH=$SNAP_DATA/libredb-storage.db` — no further config is required. To switch
+`STORAGE_SQLITE_PATH=$SNAP_DATA/libredb-storage.db` - no further config is required. To switch
 to server-side Postgres, uncomment the `STORAGE_PROVIDER` / `STORAGE_POSTGRES_URL` lines above
 (TCP only; unix-socket Postgres on the host is not reachable under strict confinement).
 
@@ -1285,15 +1271,15 @@ Renaming the release tag shape, the zip, or `SHA256SUMS` therefore stops Scoop u
 failure in this repository.
 
 > **Chocolatey was switched off in the inventory until its moderation cleared**
-> (`update.ci_enabled` in [`distribution/channels.yaml`](../distribution/channels.yaml) — see
+> (`update.ci_enabled` in [`distribution/channels.yaml`](../distribution/channels.yaml) - see
 > [Turning a channel's automation off](#turning-a-channels-automation-off)). Chocolatey is the
 > reason the switch exists: `push.chocolatey.org` answers `403 Forbidden` for *every* version
 > while an account's first submission is unapproved, which failed the 0.9.60 and 0.9.61 release
 > runs even though both releases published correctly. The 2026-08-24 approval set
-> `ci_enabled: true` and `status: live` in a single edit — exactly what winget got once its
+> `ci_enabled: true` and `status: live` in a single edit - exactly what winget got once its
 > listing merged. The community feed has moved with every release since and serves 0.13.6 today,
 > behind the current release, which is moderation lag; do not re-dispatch `release-artifacts` for an already-published version to
-> backfill the feed, because its asset steps would fight the immutable release — push a back
+> backfill the feed, because its asset steps would fight the immutable release - push a back
 > version by hand (the same choco container the job uses for Chocolatey; the [manual manifest
 > recipe](#windows-first-listing-checklist) for winget).
 
@@ -1312,8 +1298,10 @@ scoop install extras/libredb-studio
 libredb-studio
 ```
 
+winget and Chocolatey take releases only: the release workflow skips both jobs for a release candidate, since winget has no prerelease channel and every Chocolatey version waits in the moderation queue.
+
 > **Organizations:** from **2027-01-01** Chocolatey's Terms of Service restrict *using* the
-> community repository to manage organizational fleets — pull the package into an internal
+> community repository to manage organizational fleets - pull the package into an internal
 > NuGet-compatible repository (Nexus, Artifactory, ProGet) or a proxy that caches the community
 > repository upstream, and install from there
 > ([policy update](https://blog.chocolatey.org/2026/06/updated-tos/)). The restriction is on
@@ -1323,7 +1311,7 @@ libredb-studio
 
 Open http://127.0.0.1:3000 and log in with the printed credentials. All three packages install the same standalone zip: the server payload, a bundled private Node.js runtime (`node\node.exe`),
 and the `libredb-studio.exe` launcher.
-The Db2 driver's native addon also needs the Microsoft Visual C++ 2015-2022 x64 redistributable (it imports `VCRUNTIME140.dll`).
+A bundled provider package's win32-x64 native addon also needs the Microsoft Visual C++ 2015-2022 x64 redistributable (it imports `VCRUNTIME140.dll`).
 winget and Chocolatey install it as a declared dependency (`Microsoft.VCRedist.2015+.x64`, `vcredist140`); with Scoop, install it once with `scoop install extras/vcredist2022` if the machine lacks it.
 
 The launcher mirrors the Linux packages' contract:
@@ -1333,7 +1321,7 @@ The launcher mirrors the Linux packages' contract:
 - **State:** server-side SQLite storage and generated first-run credentials live under
   `%LOCALAPPDATA%\LibreDB\Studio\` (created on first run) unless `STORAGE_SQLITE_PATH` is set,
   so upgrades and reinstalls never wipe state.
-- **Configuration:** environment variables only — the same set as Docker and the Linux packages
+- **Configuration:** environment variables only - the same set as Docker and the Linux packages
   (`PORT`, `LIBREDB_BIND`, `JWT_SECRET`, `ADMIN_PASSWORD`, `LLM_*`, `OIDC_*`, `STORAGE_*`, ...).
   See [Configuration](#configuration) above and [`.env.example`](../.env.example).
   cmd.exe and PowerShell before 7.5 remove a variable set to the empty string, so `NEXT_MANUAL_SIG_HANDLE=` reaches the launcher only from a parent that keeps an empty variable, such as PowerShell 7.5 or later ([Stopping the server](#stopping-the-server)).
@@ -1612,13 +1600,13 @@ shapes everything below. The listing, its version and its Terraform module are a
 Producer Portal; the Helm chart and the container image are served from a private Artifact Registry
 under the `libredb-public` project. So `pin.strategy` is `none` in
 [`distribution/channels.yaml`](../distribution/channels.yaml) and the listed version is checked by
-hand against the portal — the drift table cannot do it, and a pin that guessed would be worse than
+hand against the portal - the drift table cannot do it, and a pin that guessed would be worse than
 no pin.
 
 **The Marketplace version is its own number.** Google requires the chart and the image tags of a
 Terraform Kubernetes app to share a MAJOR.MINOR, which the repo's chart version (`0.1.x`) and the
 application version (`0.14.x`) do not. The published copy is therefore packaged with a version of
-its own — `helm package --version <n> --app-version <n>` at submission time, leaving the repo's
+its own - `helm package --version <n> --app-version <n>` at submission time, leaving the repo's
 chart untouched. The listing currently reads **0.10**, so a Marketplace version is not comparable
 with a release tag and must not be read as one.
 
@@ -1630,7 +1618,7 @@ bump PR for it.
 ## Building a standalone payload locally
 
 The single source of truth for the release archives also works locally (Linux and macOS; on
-Windows it runs under Git Bash and produces the flat zip — the release job then adds the
+Windows it runs under Git Bash and produces the flat zip - the release job then adds the
 bundled Node runtime and launcher, see [`packaging/windows/README.md`](../packaging/windows/README.md)):
 
 ```bash
@@ -1639,7 +1627,7 @@ bash scripts/build-standalone-payload.sh dist --smoke
 # -> dist/libredb-studio-standalone-<version>-<os>-<arch>.tar.gz
 ```
 
-`--smoke` boots the packed payload with `node server.js` and `SEED_ASSETS_DIR` at its `seed-assets`, and requires `GET /api/db/health` to return 200 and both built-in samples copied.
+`--smoke` boots the packed payload with `node server.js` and `LIBREDB_BUNDLED_PROVIDERS_DIR` at its `providers/`, and requires `GET /api/db/health` to return 200 and both built-in samples copied.
 Run the result via the npx launcher: `npx @libredb/studio --archive dist/libredb-studio-standalone-<version>-<os>-<arch>.tar.gz`.
 
 ## VS Code extension (Marketplace)
@@ -1662,14 +1650,17 @@ A later pre-release takes the next odd minor, 0.3.x, and stays above the release
 1. The version step is a PR to `main` that runs `npm version <version> --no-git-tag-version` in `vscode-extension/`, which writes `package.json` and `package-lock.json` together; `vscode-extension/test/unit/manifest.test.ts` fails when the two drift.
 2. The release notes are that PR's body.
    No `CHANGELOG.md` ships: the repository has no changelog generator, and `vscode-extension/scripts/check-vsix.mjs` refuses a packed changelog.
-3. Once the PR has merged, the owner tags `main`'s merge commit `vscode-extension-<version>` and pushes the tag.
+3. Once the PR has merged, dispatch `vscode-extension-insiders.yml` on `main` and read its `upgrade` job: it installs the new version over the published one `vscode-extension/test/upgrade-from.json` names and reads every stored item back.
+4. When that job passes, the owner tags `main`'s merge commit `vscode-extension-<version>` and pushes the tag.
    The namespace is the extension's own, like the chart's `libredb-studio-<chart version>`, so product tags stay bare semver and `release-artifacts.yml` never sees it.
+5. Once the version is on the Marketplace, a PR moves `vscode-extension/test/upgrade-from.json` to it: its `version` and the SHA-256 of the Marketplace's package.
+   Until then the upgrade job's last step (`node scripts/upgrade-check.mjs --published`) fails, since it compares the file with the Marketplace's newest release.
 
 ### What the release workflow does today
 
 [`vscode-extension-release.yml`](../.github/workflows/vscode-extension-release.yml) runs on a pushed `vscode-extension-*` tag.
 Its `verify` job runs `vscode-extension/scripts/release-tag.mjs`, which refuses a tag that is not `vscode-extension-` plus the manifest's `version`, and refuses a tag whose commit is not on `main`.
-Its `gates` job then calls [`vscode-extension.yml`](../.github/workflows/vscode-extension.yml), the same reusable workflow every push to `main` runs, smoke matrix included, which uploads the tested VSIX as the `vscode-extension-vsix` workflow artifact and the packaged build's `dist/*.js.map` as `vscode-extension-sourcemaps`.
+Its `gates` job then calls [`vscode-extension.yml`](../.github/workflows/vscode-extension.yml), the same reusable workflow every push to `main` runs, with its smoke on macOS as well as Windows, which uploads the tested VSIX as the `vscode-extension-vsix` workflow artifact and the packaged build's `dist/*.js.map` as `vscode-extension-sourcemaps`.
 Its `publish` job then uploads that same VSIX with `npm run publish:marketplace` ([`vscode-extension/scripts/publish.mjs`](../vscode-extension/scripts/publish.mjs)), which runs `vsce publish --oidc --packagePath <file>`, plus `--pre-release` on an odd minor; nothing is rebuilt.
 It runs in the `vscode-marketplace` GitHub environment, which only `vscode-extension-*` tags can deploy to, and waits for no approval, like the product's automated channels: pushing the tag publishes the version, and only members with push access can push one.
 Its only credential is the job's GitHub OIDC token (`id-token: write`), which vsce trades for a short-lived Marketplace token against the trusted publisher configured on the `libredb` publisher; no Marketplace token is stored in the repository.
@@ -1714,7 +1705,7 @@ The listing's text and images come from the packed `README.md`; the management p
 
 ### Still open
 
-- When the `VS Code Extension` job and its macOS and Windows smoke matrix become required checks.
+- When the `VS Code Extension` job and its Windows smoke become required checks.
 - Whether the extension ever gets GitHub Releases; if it does, `npm-publish.yml`, `docker-build-push.yml` and `aws-ami-build.yml` must first learn to skip `vscode-extension-` tags.
 - The Open VSX namespace `libredb`, and when to publish there (`ovsx publish --pre-release`) for Cursor, Windsurf and VSCodium, after their extension host runtimes are measured.
 
@@ -1729,13 +1720,13 @@ A pin that reads the listing's version against `vscode-extension/package.json` w
 Release publishing is driven by two workflows, both triggered on `release: published` (plus
 `workflow_dispatch`):
 
-- [`docker-build-push.yml`](../.github/workflows/docker-build-push.yml) — GHCR image
+- [`docker-build-push.yml`](../.github/workflows/docker-build-push.yml) - GHCR image
   (version + `latest` tags) and the Docker Hub mirror.
-- [`release-artifacts.yml`](../.github/workflows/release-artifacts.yml) — standalone tarballs +
+- [`release-artifacts.yml`](../.github/workflows/release-artifacts.yml) - standalone tarballs +
   the win32 zip + `SHA256SUMS`, `.deb`/`.rpm` (nfpm, [`packaging/linux/`](../packaging/linux)),
   the Homebrew formula ([`packaging/homebrew/`](../packaging/homebrew) rendered by
   [`scripts/render-homebrew-formula.mjs`](../scripts/render-homebrew-formula.mjs)), the snap
-  ([`snap/snapcraft.yaml`](../snap/snapcraft.yaml)), and — after the release publishes — the
+  ([`snap/snapcraft.yaml`](../snap/snapcraft.yaml)), and - after the release publishes - the
   Chocolatey push and winget update PR ([`packaging/chocolatey/`](../packaging/chocolatey) and
   [`packaging/winget/`](../packaging/winget) rendered by
   [`scripts/render-windows-packaging.mjs`](../scripts/render-windows-packaging.mjs)).
@@ -1744,11 +1735,11 @@ Release publishing is driven by two workflows, both triggered on `release: publi
 
 ### Embedded-sample channel E2E
 
-Every zero-config channel must prove — in a real browser — that a fresh install
+Every zero-config channel must prove - in a real browser - that a fresh install
 serves the embedded sample connections ("Sample (LibreDB)", "Sample
 (Employees)"). One `bun run test:e2e` is not enough: each channel boots the
 payload through a different launcher, cwd, and `STORAGE_SQLITE_PATH`, so a
-packaging bug (a payload missing `seed-assets/`, a dropped fileset entry)
+packaging bug (a payload missing a bundled package, a dropped fileset entry)
 surfaces only in the affected channel.
 
 The shared spec is [`e2e/embedded-samples.spec.ts`](../e2e/embedded-samples.spec.ts);
@@ -1776,13 +1767,10 @@ macOS, missing artifact) and prints a summary. Where each channel runs in CI:
 | docker | `docker-build-push.yml` channel-e2e job (pushed image; gates the Helm release dispatch) |
 | deb, rpm | `release-artifacts.yml` linux-packages job (amd64; alongside the zero-config smoke) |
 | snap | `release-artifacts.yml` snap job (amd64; runs before the store publish) |
-| homebrew | not in CI (linux runners) — run locally on macOS |
+| homebrew | not in CI (linux runners) - run locally on macOS |
 
-The next-dev row's servers get this checkout's `seed-assets` from `playwright.config.ts`, the tarball channel, which has no launcher, gets it from the script, as a user running `server.js` directly would, and the docker channel runs on the image's `ENV`.
-The tarball channel sets `LIBREDB_BUNDLED_PROVIDERS_DIR` to the extracted `providers/` the same way ([Bundled providers directory](#bundled-providers-directory)), since SQLite and its sample are served by a bundled provider package; every other channel runs on the value its launcher or image sets.
-Every channel the script starts through a launcher runs with no inherited `SEED_ASSETS_DIR`, so it runs on the value its launcher sets ([Built-in sample assets](#built-in-sample-assets)), and a wrong value fails it.
-A launcher that sets nothing fails it as well: the server never takes the assets from its working directory, so the sample of Studio's own table, LibreDB's, is listed unavailable as `asset-directory-unset`, never as a connection, and the spec's query test on it fails; its sidebar test still passes, since an Unavailable row shows the sample's name.
-The default `scripts/next-with-seed-assets.mjs` sets for `bun dev` and `bun start` when neither the shell nor a `.env` file sets one is not exercised here, since `playwright.config.ts` sets the variable; that launcher's own unit test proves it.
+The samples are files of bundled provider packages ([Built-in sample assets](#built-in-sample-assets)), so each channel serves them from its bundled providers directory.
+The tarball channel, which has no launcher, sets `LIBREDB_BUNDLED_PROVIDERS_DIR` to the extracted `providers/` itself, as a user running `server.js` directly would ([Bundled providers directory](#bundled-providers-directory)); every other channel runs on the value its launcher or image sets, and a launcher that sets a wrong one, or none, fails its channel.
 
 ### First-release validation runbook
 
@@ -1802,6 +1790,7 @@ All channels have now had their first live run (the Snap publish completed its f
    release (the #130 regression class - npm's picker avoids engine-incompatible versions for bare
    specs and never says so). Check that it went green; dispatch it manually to re-run. Then run
    the `npm deprecate` step below so the pin stops being silent.
+   For a release candidate, the Node 24/26 legs start `npx -y @libredb/studio@next` instead and must read the candidate from the launcher banner, the Node 22 leg stays bare and must not resolve it, and every leg first checks that `latest` is still a release and `next` is the candidate.
 3. `brew tap libredb/tap && brew install libredb-studio && brew services start libredb-studio`.
 4. Download the `.deb` on Debian/Ubuntu: `dpkg -i`, `systemctl start libredb-studio`, health 200
    on `127.0.0.1:3000`; verify the arm64 package on an arm64 machine (the CI smoke covers amd64
@@ -1824,24 +1813,33 @@ All channels have now had their first live run (the Snap publish completed its f
 
    Deprecating a version does not unpublish or hide it: it keeps installing and running exactly as
    before. Undo with `npm deprecate '@libredb/studio@<=0.10.0' ''`.
+7. **For a release candidate**, check that nothing a person installs by default moved, against `node scripts/distribution-check.mjs --json` saved before the tag:
+   - `gh release view <version> --json isPrerelease,isDraft` gives `true`, `false`, and `gh api repos/libredb/libredb-studio/releases/latest --jq .tag_name` still names the last release.
+   - `npm view @libredb/studio dist-tags`: `latest` is the last release, `next` the candidate.
+   - `latest`, `latest-alpine` and `latest-alpine-slim` keep the digests they had before the tag, on GHCR and the Docker Hub mirror, and the three `<version>` tags exist.
+   - `snap info libredb-studio`: `stable` on the last release, `candidate` on the candidate, on both architectures.
+   - No chart release: the chart workflow's push run is a green no-op with the candidate notice, and the Helm index's newest entry is unchanged.
+   - The operator image tag exists, and neither catalog has a pull request for it.
+   - The Homebrew tap step printed its candidate notice and pushed nothing, the winget, Chocolatey and AUR jobs were skipped, and the tap's formula still names the last release.
+   - A day later, `node scripts/distribution-check.mjs --json` shows no `observed` value changed against the saved run, apart from the `helm` row, which reads the local `Chart.yaml`.
 
 ### Artifact provenance roadmap
 
 Standalone tarballs and `.deb`/`.rpm` packages are checksum-verified against `SHA256SUMS` /
-per-package `.sha256` sidecars (see [Release artifact naming](#release-artifact-naming)) — both
+per-package `.sha256` sidecars (see [Release artifact naming](#release-artifact-naming)) - both
 from the same GitHub release. That pairing detects corruption, not substitution: whoever can
 replace an asset can replace its checksum line too. The `.snap` release asset ships no sidecar
 (`--dangerous` installs skip the Snap Store's own verification).
 
-Signed provenance moves the trust root out of the release — the signer is the workflow's GitHub
+Signed provenance moves the trust root out of the release - the signer is the workflow's GitHub
 OIDC identity (repo + workflow + commit), recorded in a public transparency log. All three steps of
 [issue #123](https://github.com/libredb/libredb-studio/issues/123) landed for 0.9.63:
 
 | Step | Scope | State |
 |---|---|---|
-| npm provenance | npm tarball (`npm publish --provenance`, Sigstore bundle held by npmjs) | **done** (0.9.63) — verify with `npm audit signatures` |
-| SLSA build provenance | standalone tarballs, win32 zip, `.deb`/`.rpm`, desktop AppImage + GUI `.deb`, `.snap`, GHCR image (`actions/attest-build-provenance`) | **done** (0.9.63) — verify with `gh attestation verify` |
-| Launcher-side verification | `bin/studio.js` checks the downloaded archive's attestation when `gh` is present | **done** (0.9.63) — see [Launcher provenance check](#launcher-provenance-check) |
+| npm provenance | npm tarball (`npm publish --provenance`, Sigstore bundle held by npmjs) | **done** (0.9.63) - verify with `npm audit signatures` |
+| SLSA build provenance | standalone tarballs, win32 zip, `.deb`/`.rpm`, desktop AppImage + GUI `.deb`, `.snap`, GHCR image (`actions/attest-build-provenance`) | **done** (0.9.63) - verify with `gh attestation verify` |
+| Launcher-side verification | `bin/studio.js` checks the downloaded archive's attestation when `gh` is present | **done** (0.9.63) - see [Launcher provenance check](#launcher-provenance-check) |
 
 No step needed a new secret: the attestations live in GitHub's attestation store, not in the
 release, so nothing an attacker can reach by replacing a release asset also lets them forge a
@@ -1867,22 +1865,22 @@ Notes on what is and is not covered:
 
 - The `.snap` attestation only exists when the release actually built one (the job is gated on
   `SNAPCRAFT_STORE_CREDENTIALS`); Snap Store installs are verified by the store instead.
-- `SHA256SUMS` and the `.sha256` sidecars are deliberately **not** attested — a signature over a
+- `SHA256SUMS` and the `.sha256` sidecars are deliberately **not** attested - a signature over a
   checksum file proves nothing about the artifact it describes. The artifacts are the subjects.
 - Images built from pushes to `main` (the mutable `main` tag) are not attested; only
   release-context builds are.
 - The image attestation is not pushed to GHCR as an OCI referrer, so `cosign`-style registry-only
-  verification will not find it — fetch it from GitHub with `gh attestation verify oci://…`.
+  verification will not find it - fetch it from GitHub with `gh attestation verify oci://…`.
 - Buildx's own inline provenance on the manifest is unrelated and unsigned; it is left at the
   action's defaults on purpose (changing it rewrites the manifest structure, which the Docker Hub
   mirror's immutable-tag rules are sensitive to).
 
 **Failure modes to expect on release day:** `npm publish --provenance` hard-fails if the job lacks
 `id-token: write` or if Sigstore is unreachable, and `actions/attest-build-provenance` fails the
-same way — with a job-level `attestations: write` missing, or if the GitHub attestation API is
+same way - with a job-level `attestations: write` missing, or if the GitHub attestation API is
 down. A failed npm publish cannot be retried on the same tag (follow the usual rule and cut the
 next patch version); a failed attestation happens before `gh release upload` in the same job, so
-re-running that job is safe — the release is still a draft at that point.
+re-running that job is safe - the release is still a draft at that point.
 
 ### CI secrets that gate publishing
 
@@ -1895,10 +1893,10 @@ setups still publish the rest:
 | `SNAPCRAFT_STORE_CREDENTIALS` | The entire snap build/publish job (exported via `snapcraft export-login`) | Snap job skipped |
 | `DOCKER_HUB_TOKEN` (+ `DOCKER_HUB_USERNAME` and `DOCKER_HUB_ORGANIZATION` variables) | The Docker Hub mirror push. Two variables, not one: `DOCKER_HUB_USERNAME` is the **owner who logs in** (an organization cannot sign in), `DOCKER_HUB_ORGANIZATION` is the **namespace the image is published under**. They were the same value while `libredb` was a user account; converting it to an organization on 2026-09-01 split them | GHCR-only publish |
 | `CHOCO_API_KEY` | The chocolatey job: `choco pack` + `choco push` to `https://push.chocolatey.org/` (API key of the `libredb` community account) | Chocolatey publish skipped; the win32 zip still attaches to the release |
-| — | Every row above whose channel is switchable also needs `update.ci_enabled: true` in [`distribution/channels.yaml`](../distribution/channels.yaml): the secret says CI *can* publish, the flag says it *should*. See [Turning a channel's automation off](#turning-a-channels-automation-off) | Channel skipped with a notice; the release publishes normally |
+| - | Every row above whose channel is switchable also needs `update.ci_enabled: true` in [`distribution/channels.yaml`](../distribution/channels.yaml): the secret says CI *can* publish, the flag says it *should*. See [Turning a channel's automation off](#turning-a-channels-automation-off) | Channel skipped with a notice; the release publishes normally |
 | `OPERATOR_CATALOG_TOKEN` | The `submit-catalogs` job in `operator-release.yml`: bundle PRs to `k8s-operatorhub/community-operators` and `redhat-openshift-ecosystem/community-operators-prod`. Classic PAT with `public_repo` on an account in the operator's upstream `ci.yaml` reviewers list, because that login is what upstream authorizes | Catalog submission skipped with a notice |
 | `AUR_SSH_PRIVATE_KEY` | The aur job: render, build and `git push` of `libredb-studio-bin` to `ssh://aur@aur.archlinux.org/libredb-studio-bin.git`. The private half of the SSH key registered on the project's AUR account (`channels@libredb.org`). Runs only while the `aur` channel is `live` | AUR push skipped |
-| `WINGETCREATE_GITHUB_TOKEN` | The winget job: `wingetcreate update --submit` PRs to `microsoft/winget-pkgs`. Classic PAT with `public_repo` scope — wingetcreate does not support fine-grained PATs | winget submission skipped |
+| `WINGETCREATE_GITHUB_TOKEN` | The winget job: `wingetcreate update --submit` PRs to `microsoft/winget-pkgs`. Classic PAT with `public_repo` scope - wingetcreate does not support fine-grained PATs | winget submission skipped |
 | `CAPROVER_CATALOG_TOKEN` | `caprover-fork.yml`: fast-forwarding the `libredb/caprover-one-click-apps` fork, creating it first when `update.fork.mode` is `create_or_update`, and pushing the `libredb-studio-<version>` branch a member opens the CapRover catalog PR from. For `mode: update`, a fine-grained PAT with access to `libredb/caprover-one-click-apps` only and Contents read and write; `create_or_update` also needs GitHub's fork endpoint (Administration write on the org's repositories). See [Staging an upstream catalog change on a fork](#staging-an-upstream-catalog-change-on-a-fork) | The workflow validates the templates and pushes nothing |
 | `PLUGIN_MIRROR_TOKEN` | `claude-plugin-mirror.yml`: pushing `plugins/libredb-studio` and `LICENSE` from `main` to the root of `libredb/libredb-studio-claude-plugin`, the read-only copy for Anthropic's plugin directory. A fine-grained PAT, resource owner `libredb`, access to `libredb/libredb-studio-claude-plugin` only, Contents read and write, with an expiry, stored in the `claude-plugin-mirror` environment, which only `main` can deploy to. A run with nothing to push still proves it with a dry-run push, so after replacing it, run the workflow on `main` | The run fails with an error naming the secret, and nothing is pushed |
 
@@ -1906,39 +1904,39 @@ setups still publish the rest:
 
 The chocolatey and winget jobs run strictly **after** `publish-release`: both channels download
 the zip from the release URL, which is public only once the release is published. A failure there
-never *unpublishes* or blocks the release (same trust model as the npm/Docker dispatch chain) —
+never *unpublishes* or blocks the release (same trust model as the npm/Docker dispatch chain) -
 but it does make the workflow run report `failure` overall, which reads as a failed release when
 it was not. That is why a channel known to be unable to publish is switched off in the inventory
 rather than left to fail: the run's colour has to mean something.
 
 By contrast, the `windows-package` job (which builds the win32 zip) **is a hard release gate**,
 exactly like the POSIX build matrix: the zip is on the publish-release required-assets list, so
-a Windows build failure blocks the whole release train by design — a release without its
+a Windows build failure blocks the whole release train by design - a release without its
 Windows artifact would strand winget/Chocolatey (their manifests point at that exact asset) and
 npx on win32.
 
 ### Windows first-listing checklist
 
 The win32 zip has shipped in every release since **0.9.59**. The release automation for winget
-and Chocolatey is secret-gated and ready — both `CHOCO_API_KEY` (API key of the `libredb`
+and Chocolatey is secret-gated and ready - both `CHOCO_API_KEY` (API key of the `libredb`
 account on community.chocolatey.org) and `WINGETCREATE_GITHUB_TOKEN` are configured in the
 repo's Actions secrets. The FIRST listing in each community catalog is a one-time human step
 (same pattern as the Snap Store name registration). Both first submissions were made with
 0.9.59, and both are done: **winget merged on 2026-07-31** and **Chocolatey was approved on
 2026-08-24**; each is `live` with `ci_enabled: true`.
 
-1. **Chocolatey** — DONE: the 0.9.59 push was approved by moderator `flcdrg` on 2026-08-24 and
+1. **Chocolatey** - DONE: the 0.9.59 push was approved by moderator `flcdrg` on 2026-08-24 and
    the package is listed at
    [community.chocolatey.org/packages/libredb-studio](https://community.chocolatey.org/packages/libredb-studio).
    The release's chocolatey job packs and pushes every version automatically. The first push
    enters [human moderation](https://docs.chocolatey.org/en-us/community-repository/moderation/);
-   while a version sits in the moderation queue, pushing further versions can be rejected —
+   while a version sits in the moderation queue, pushing further versions can be rejected -
    if a release-time push fails during that window, re-run the job after approval.
-2. **winget** — DONE:
+2. **winget** - DONE:
    [microsoft/winget-pkgs#402985](https://github.com/microsoft/winget-pkgs/pull/402985) (the
    Microsoft CLA is signed on that first PR). The first manifest could not be submitted by
-   `wingetcreate update` — the package id did not exist yet, and the release job detects that and
-   skips with a notice — so it was rendered from the in-repo templates and opened by hand. Later
+   `wingetcreate update` - the package id did not exist yet, and the release job detects that and
+   skips with a notice - so it was rendered from the in-repo templates and opened by hand. Later
    releases submit update PRs automatically; the same manual recipe still covers a **back
    version** (a release published while the channel was switched off, since re-dispatching
    `release-artifacts` for a published version is not an option):
@@ -1953,8 +1951,8 @@ repo's Actions secrets. The FIRST listing in each community catalog is a one-tim
    ```
 
    Then either `wingetcreate submit --token <classic-PAT> manifests/l/LibreDB/Studio/$VERSION`
-   (Windows only — wingetcreate ships a win-x64 binary), or, from any OS, commit the three files
-   to a branch on a `microsoft/winget-pkgs` fork and open the PR with `gh` — the whole submission
+   (Windows only - wingetcreate ships a win-x64 binary), or, from any OS, commit the three files
+   to a branch on a `microsoft/winget-pkgs` fork and open the PR with `gh` - the whole submission
    is "add `manifests/l/LibreDB/Studio/<version>/`", nothing else changes. Title convention:
    `New package: <id> version <version>` for a first listing, `New version: <id> version
    <version>` for an update. Upstream's validation pipeline downloads the `InstallerUrl` and
@@ -1967,8 +1965,8 @@ repo's Actions secrets. The FIRST listing in each community catalog is a one-tim
    pin measures: the feed lists approved versions only, so a Chocolatey `DRIFT` row means the
    version is still in moderation, not that the push failed.
    **winget is measured by a probe, not a regex pin** (`pin.strategy: probe`,
-   `github-dir-max-version`): it publishes no floating "latest" document — the winget-pkgs contents
-   listing enumerates every published version — so the checker takes the highest version enumerated
+   `github-dir-max-version`): it publishes no floating "latest" document - the winget-pkgs contents
+   listing enumerates every published version - so the checker takes the highest version enumerated
    there. A regex pin cannot express that, because it requires all matches in a source to agree.
    The same probe measures `operatorhub-community`, with one `pin.urls` entry per community catalog.
    Note what a `local_file` pin would have measured there instead: `operator/bundle` is only the
@@ -1978,7 +1976,7 @@ repo's Actions secrets. The FIRST listing in each community catalog is a one-tim
 ### Chocolatey moderation, and why its push step cannot fail a release
 
 `choco push` publishes nothing by itself. The community repository is a moderated feed: **every new
-version is human-reviewed before approval** — only *trusted packages* skip that — and the moderation
+version is human-reviewed before approval** - only *trusted packages* skip that - and the moderation
 team's own figure for the wait is "a few days to a few weeks"
 ([moderation](https://docs.chocolatey.org/en-us/community-repository/moderation/),
 [Behind the Curtain](https://blog.chocolatey.org/2025/06/ccr-moderation-behind-the-curtain/)).
@@ -1986,7 +1984,7 @@ An unapproved version stays unlisted, so `choco install libredb-studio` keeps se
 one until a moderator clicks approve.
 
 This is the one structural difference from winget. There is no PR to open and nothing manual per
-release — the community repository takes a `.nupkg` over an API and the `chocolatey` job pushes it —
+release - the community repository takes a `.nupkg` over an API and the `chocolatey` job pushes it -
 but what follows the push is a volunteer's queue, not an automated merge. Two consequences are
 encoded in the release path:
 
@@ -2000,17 +1998,17 @@ encoded in the release path:
   still fails the run. `tests/unit/release-chocolatey.test.ts` locks both halves.
 - **The run's job summary carries a "Chocolatey" section** with the push outcome and what the feed
   says about that exact version. It reads
-  `Packages(Id='libredb-studio',Version='<version>')` — the only public read that answers for a
+  `Packages(Id='libredb-studio',Version='<version>')` - the only public read that answers for a
   version the feed does not list yet, since a feed-wide `$filter=IsApproved eq false` returns
   nothing while `eq true` returns rows.
 
-**Trusted status is the fix, and it is a human decision.** The FAQ names two routes to it — *"You
-write the underlying software that the package installs"* and a track record of clean submissions —
+**Trusted status is the fix, and it is a human decision.** The FAQ names two routes to it - *"You
+write the underlying software that the package installs"* and a track record of clean submissions -
 and is equally clear that switching a package to trusted *"is a manual change by a moderator. It is
 not an automated process, and does not happen immediately even if you are the software author"*, in
 most cases only *"after a few versions have been approved by moderators without any changes being
 required"*. LibreDB qualifies on the first route and has one clean approval (0.9.59). After two or
-three more, ask on the Chocolatey Community Hub (`#community-maintainers`) as the software vendor —
+three more, ask on the Chocolatey Community Hub (`#community-maintainers`) as the software vendor -
 tracked as REL3 in the backlog. A trusted package skips human review entirely,
 and the channel then behaves the way winget does today.
 
@@ -2027,7 +2025,7 @@ where its pinned version lives. `bun run distribution:check`
 ([`scripts/distribution-check.mjs`](../scripts/distribution-check.mjs)) compares every live
 channel's pin against `package.json` and prints a markdown drift table; the weekly
 [`distribution-check.yml`](../.github/workflows/distribution-check.yml) workflow writes the same
-table to its Job Summary (cron + manual dispatch — deliberately not `release: published`, which
+table to its Job Summary (cron + manual dispatch - deliberately not `release: published`, which
 GITHUB_TOKEN-published releases never fire). The checker only **reads** the inventory; bumping a
 pin or editing a channel entry is always a human commit.
 
@@ -2051,13 +2049,13 @@ catalog, so a user browsing that platform discovers it without visiting this rep
 `deploy-recipes` means we publish a config file or instructions and the platform does
 not list us anywhere, so discovery only happens through our repo. There is no `closed`
 category: a declined or retired channel is `status: deprecated` with its `category`
-unchanged (Flathub is `category: package-managers`, `status: deprecated`) — `category`
+unchanged (Flathub is `category: package-managers`, `status: deprecated`) - `category`
 describes what the channel technically is, `status` describes its lifecycle, and an
 earlier revision that conflated the two (Flathub filed under a `closed` category) is
 what produced a false coverage claim in the scorecard.
 
-**Kind** (`kind` on every channel) is the technical shape of the artefact — a Helm
-chart, a container image, a curated marketplace listing — and is validated against a
+**Kind** (`kind` on every channel) is the technical shape of the artefact - a Helm
+chart, a container image, a curated marketplace listing - and is validated against a
 fixed enum in `scripts/distribution-check.mjs` (`CHANNEL_KINDS`). It is independent of
 `category`: `kubernetes-operators` (category) spans `helm-chart`, `operator-catalog`
 and `partner-catalog` (kind), and `paas-template` (kind) spans both `paas-catalogs` and
@@ -2076,7 +2074,7 @@ channel's users or an invisible build detail (issue #326):
 | Value | Meaning | Channels |
 |---|---|---|
 | `user_supplied` | The user's own `node` executes the payload, so the floor is theirs to meet. A release that raises it is user-visible here and nowhere else. | `npm`, `github-release` |
-| `channel_supplied` | The channel provides the runtime — bundled inside the artefact (container image, snap, deb/rpm, Windows zip, Flatpak, the Tauri sidecar), inherited from an image a template deploys, or installed as a declared package dependency (Homebrew's `node@24`). Raising the floor is transparent. | every other channel |
+| `channel_supplied` | The channel provides the runtime - bundled inside the artefact (container image, snap, deb/rpm, Windows zip, Flatpak, the Tauri sidecar), inherited from an image a template deploys, or installed as a declared package dependency (Homebrew's `node@24`). Raising the floor is transparent. | every other channel |
 
 It is deliberately not derived from `kind`: `os-package` covers deb/rpm, which ship a private Node
 (`packaging/linux/fetch-node.sh` installs `bin/node` into the payload), while `package-registry`
@@ -2085,11 +2083,11 @@ say otherwise, which is exactly why this is a stated field rather than an infere
 
 **SLAs** (`update.sla`) state how quickly a channel is expected to follow a release:
 `every_release` (bumped as part of releasing), `minor_plus` (bumped for minor releases and
-above), `major_only`, `on_demand` (bumped when someone gets to it — the honest default for PaaS
+above), `major_only`, `on_demand` (bumped when someone gets to it - the honest default for PaaS
 catalog templates).
 
 **Pin strategies:** `local_file` (version lives in files in this repo), `remote_file` (fetched
-from an upstream raw URL, best-effort — fetch failures degrade to UNKNOWN and never fail the
+from an upstream raw URL, best-effort - fetch failures degrade to UNKNOWN and never fail the
 run), `probe` (see below), `none` (nothing to measure, stated explicitly with a `note`). The two
 regex strategies carry an `extract` pattern with exactly one capture group; when a source yields
 multiple *different* matches the channel is reported instead of silently using the first hit.
@@ -2097,13 +2095,13 @@ multiple *different* matches the channel is reported instead of silently using t
 **Probes** (#182) measure the channels whose served state is not one document a single regex can
 read. Each names a `probe` and the `urls` it needs; the URLs live in the inventory rather than in
 the script so the unit tests can point them at a local server and the suite never touches the
-real network. Probe failures degrade to UNKNOWN exactly like a failed `remote_file` fetch — but a
+real network. Probe failures degrade to UNKNOWN exactly like a failed `remote_file` fetch - but a
 tag that is *genuinely absent* is DRIFT, not UNKNOWN, which is the whole point: a publish step
 that skipped silently must not read as "could not measure".
 
 | Probe | Channel | What it measures |
 |---|---|---|
-| `ghcr-tag-digest` | `docker-ghcr` | that the digest `:latest` resolves to equals the released version tag's (anonymous pull token — no secret, works from a fork) |
+| `ghcr-tag-digest` | `docker-ghcr` | that the digest `:latest` resolves to equals the released version tag's (anonymous pull token - no secret, works from a fork) |
 | `dockerhub-tag-digest` | `docker-hub-mirror` | the same digest equality on the mirror; an absent version tag is how an expired `DOCKER_HUB_TOKEN` (whose push step skips silently) becomes visible |
 | `snap-store-channel` | `snap` | the `stable` version of every listed architecture, each as its own source, so one lagging build is drift rather than a pass; `edge` may legitimately differ and is ignored |
 | `github-dir-max-version` | `winget`, `operatorhub-community` | the highest version each named catalog directory enumerates, because none of them publishes a floating "latest" document. Every entry under `pin.urls` is measured as its own source, so the two operator catalogs (operatorhub.io and the OpenShift console, bumped by separate upstream PRs) report separately and a lagging one is drift rather than a pass |
@@ -2116,7 +2114,7 @@ probe that reports several sources (Snap's architectures) reuses the same rule a
 channels with `sla: every_release` that are drifted or unmeasurable. Remote catalogs and
 `on_demand` templates never gate, so strict is enableable today without first paying off
 historical PaaS drift. For the Helm chart the enforcement remains the required `chart:check` CI
-gate (#138) — the matrix row is visibility, not a second gate. `--json` emits the rows for
+gate (#138) - the matrix row is visibility, not a second gate. `--json` emits the rows for
 scripting.
 
 #### The inventory also drives the login page
@@ -2124,15 +2122,15 @@ scripting.
 Since [#425](https://github.com/libredb/libredb-studio/issues/425) `channels.yaml` is read by the
 product itself, not only by the docs and the drift table. `bun run channels:showcase`
 ([`scripts/generate-channel-showcase.mjs`](../scripts/generate-channel-showcase.mjs)) emits
-[`src/lib/distribution/channels.generated.ts`](../src/lib/distribution/channels.generated.ts) — the
+[`src/lib/distribution/channels.generated.ts`](../src/lib/distribution/channels.generated.ts) - the
 **live** channels, each mapped to one of the login hero's four rows (containers, Kubernetes, PaaS,
-packages) by its `category`, plus the platforms those channels cover — and the login page renders
+packages) by its `category`, plus the platforms those channels cover - and the login page renders
 that module. `bun run channels:showcase:check` regenerates it in memory and fails on drift; it runs
 in the required `lint-and-build` job next to `chart:check`, so the committed module is always the
 inventory.
 
 The consequence worth stating: **flipping a channel's `status` to `live` publishes it on the login
-page, with no component edit** — the same one-line edit that already moves it in
+page, with no component edit** - the same one-line edit that already moves it in
 [`docs/CHANNELS.md`](CHANNELS.md) and in the drift table. Only `live` reaches the UI, so a `pending`
 submission or a `deprecated` listing renders nothing at all, and the count the page states is a
 `.length` over that array rather than a written number. The generator refuses to guess: a `category`
@@ -2140,12 +2138,12 @@ with no row mapping throws instead of defaulting, so adding a business bucket to
 the gate loudly rather than quietly dropping a channel out of the product's front door.
 
 The channel's **label** on that page is its `short_name` when it has one and its `name` otherwise, so
-a channel whose full name is too long for the hero is shortened in `channels.yaml` — never in the
+a channel whose full name is too long for the hero is shortened in `channels.yaml` - never in the
 component. The whole point of the generated module is that no channel name is typed into JSX.
 
 #### Turning a channel's automation off
 
-Some channels can be temporarily unable to publish for reasons outside this repository — a package
+Some channels can be temporarily unable to publish for reasons outside this repository - a package
 waiting in community moderation, a listing still under review. Left to fail they make a *published*
 release report `failure`, which is worse than not publishing: the run's colour stops meaning
 anything. `update.ci_enabled` in `channels.yaml` is the switch:
@@ -2162,7 +2160,7 @@ That is the state `chocolatey` carried from 0.9.60 until its approval on 2026-08
 here as the worked example because it is the case the switch was built for.
 
 The release workflow reads it (`distribution-check.mjs --ci-outputs` in the `channels` job, whose
-outputs each channel's availability step consults), so **the edit is the whole switch** — no
+outputs each channel's availability step consults), so **the edit is the whole switch** - no
 secret to delete, no workflow change, and the decision is reviewable in a diff next to the
 channel's `status` and note. A channel is published only when its flag says `true`, its
 `status` is `live`, *and* its secret is present. The status half is what lets a channel be staged
@@ -2189,18 +2187,18 @@ Three deliberate constraints:
 Do not confuse it with `status`: `status` describes the channel's listing (`chocolatey` was
 `pending` while its first push sat in moderation, even though the zip it points at was built and
 required on every release), whereas `ci_enabled` describes only whether release CI may publish
-it. The two move together when a listing lands — `winget` went `pending`/`false` to `live`/`true`
+it. The two move together when a listing lands - `winget` went `pending`/`false` to `live`/`true`
 in a single edit once #402985 merged, and `chocolatey` did the same on its 2026-08-24 approval. A channel whose listing will never happen is
-`deprecated`, not `pending` — `flathub` is the worked example.
+`deprecated`, not `pending` - `flathub` is the worked example.
 
 **Adding a channel** = one new entry in `channels.yaml` (copy a neighbour of the same tier; the
 schema is validated on every run). Set `links.first_pr` to the PR that landed the listing, and
-update `links.last_bump_pr` whenever a version-bump PR for that channel merges — it is `null`
+update `links.last_bump_pr` whenever a version-bump PR for that channel merges - it is `null`
 until the first post-listing bump and is displayed, not auto-discovered.
 
 **Root-level PaaS configs.** Two tier-2 channels ship their descriptor at the repo root rather
 than under `deploy/<provider>/`: [`fly.toml`](../fly.toml) (Fly.io) and
-[`render.yaml`](../render.yaml) (Render). This is deliberate, not a stray file — their tooling
+[`render.yaml`](../render.yaml) (Render). This is deliberate, not a stray file - their tooling
 auto-detects the config at the working-directory root: `fly launch`/`fly deploy` read
 `./fly.toml` (see [docs/FLY.md](FLY.md)) and Render's Blueprint auto-detects `render.yaml`, so
 the documented "clone and deploy" flow only works from that location. Catalog-based channels
@@ -2216,8 +2214,8 @@ every release. **Dokploy**, **Kubero** and **Cosmos** keep only a README there -
 their descriptors are authored in the upstream catalog repo, so all three are pinned `remote_file`
 and a bump is an upstream PR with nothing to change here. **Several catalog channels keep no
 descriptor here at all.** Two of them are pinned `remote_file` against the repository that does
-hold it — the Sealos template in `labring-actions/templates`, the Unraid CA template in
-`libredb/unraid-templates` — and both are documented under
+hold it - the Sealos template in `labring-actions/templates`, the Unraid CA template in
+`libredb/unraid-templates` - and both are documented under
 [App catalogs](#app-catalogs-unraid-sealos); TrueNAS SCALE is pinned the same way against
 `truenas/apps`, CasaOS against `IceWhaleTech/CasaOS-AppStore`, YunoHost against
 `YunoHost-Apps/libredb_studio_ynh`, the [Dokku plugin](#dokku-plugin) against
@@ -2293,17 +2291,17 @@ A prerelease is never staged: while `package.json` carries one, `chart:bump` lea
 - **Snap Store listing screenshots**: the description and icon ship with the snap
   (`snap/snapcraft.yaml`, `public/logo.svg`), but screenshots are a manual upload in the
   Snap Store web UI (https://snapcraft.io/libredb-studio/listing). The snap name is registered
-  and `SNAPCRAFT_STORE_CREDENTIALS` is configured — the channel went live with 0.9.52.
+  and `SNAPCRAFT_STORE_CREDENTIALS` is configured - the channel went live with 0.9.52.
 - **Website install docs**: the libredb-website documentation must be updated with the new
-  channels (npx, Homebrew, .deb/.rpm, Snap) — a cross-repo step and part of issue #111's
+  channels (npx, Homebrew, .deb/.rpm, Snap) - a cross-repo step and part of issue #111's
   "README and website docs" acceptance criterion (and implicitly of #110/#112/#113).
-- **Windows first listings — done.** winget:
+- **Windows first listings - done.** winget:
   [microsoft/winget-pkgs#402985](https://github.com/microsoft/winget-pkgs/pull/402985) merged on
   2026-07-31. Chocolatey: the 0.9.59 push cleared human moderation on 2026-08-24. Both channels
   are `live` with release-CI updates enabled, per the
-  [Windows first-listing checklist](#windows-first-listing-checklist) —
+  [Windows first-listing checklist](#windows-first-listing-checklist) -
   tracked in [issue #114](https://github.com/libredb/libredb-studio/issues/114).
-- **Flathub submission — closed, not shipping.**
+- **Flathub submission - closed, not shipping.**
   [flathub/flathub#9538](https://github.com/flathub/flathub/pull/9538) was declined on 2026-07-30
   under Flathub's generative AI policy and closed from our side; see
   [Flathub (submission declined)](#flathub-submission-declined). The Flatpak channel is
@@ -2313,7 +2311,7 @@ A prerelease is never staged: while `package.json` carries one, `chart:bump` lea
   [issue #232](https://github.com/libredb/libredb-studio/issues/232).
 - **Desktop app, remaining channels**: the Tauri v2 wrapper now ships as an AppImage on Linux
   (see [Desktop app](#desktop-app-appimage-debian-package-flatpark)). The macOS `.dmg` plus brew cask, the
-  Microsoft Store MSIX and the Tauri updater are still open and need paid signing identities —
+  Microsoft Store MSIX and the Tauri updater are still open and need paid signing identities -
   see [`docs/DESKTOP_WRAPPER_SPIKE.md`](DESKTOP_WRAPPER_SPIKE.md).
 
 ### Issue close-out notes
@@ -2323,7 +2321,7 @@ record matches the implementation:
 
 - **#110 (npx)**: the "Works on Linux, macOS, and Windows" acceptance criterion was initially
   NOT delivered for Windows (the launcher exited on `win32` with a Docker pointer); the win32
-  path shipped with [#114](https://github.com/libredb/libredb-studio/issues/114) — the npx
+  path shipped with [#114](https://github.com/libredb/libredb-studio/issues/114) - the npx
   launcher now downloads the win32 zip and runs it with the user's Node runtime.
 - **#111 (Homebrew)**: the website half of "Install instructions added to README and website
   docs" is a cross-repo step (see Manual steps above).
@@ -2333,11 +2331,11 @@ record matches the implementation:
 - **#115 (desktop wrapper spike)**: the written go/no-go recommendation is delivered
   ([`docs/DESKTOP_WRAPPER_SPIKE.md`](DESKTOP_WRAPPER_SPIKE.md)), but the hands-on spike scope
   (Tauri prototype, WebKitGTK/Monaco validation, unsigned PoC builds) was re-scoped into its
-  Phase 1 — close as "recommendation delivered, hands-on spike open" and open the Phase 1
+  Phase 1 - close as "recommendation delivered, hands-on spike open" and open the Phase 1
   follow-up issue.
 - **#118 (Helm AUTH_BOOTSTRAP)**: the chart originally defaulted to strict mode
   (`config.authBootstrap: "off"`), deviating from the issue's "default to the app default (on)"
-  wording — generated credentials in centrally collected pod logs are undesirable. This was
+  wording - generated credentials in centrally collected pod logs are undesirable. This was
   later reversed for the Rancher partner-charts certification, whose repository requires charts
   to be deployable with default values: the chart now defaults to `""` (zero-config bootstrap),
   and strict mode remains available via `config.authBootstrap=off`.

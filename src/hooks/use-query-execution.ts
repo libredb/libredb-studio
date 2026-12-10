@@ -1228,7 +1228,7 @@ export function useQueryExecution({
         // committed them anyway: then the catalog did change and the tree has to say so.
         if (!isExplain && (!isPlaygroundRun || transactionEnded) && metadata) {
           if (shouldRefreshSchema(queryToExecute, metadata.capabilities.schemaRefreshPattern)) {
-            fetchSchema(activeConnection);
+            void fetchSchema(activeConnection);
             // The tree's cache is its own and nothing else can reach it, so the same statement
             // that re-reads the inventory has to say so here too.
             onObjectsChanged?.();

@@ -1,6 +1,6 @@
 /**
  * The host reads the session state a transaction call, or a statement sent inside the transaction, answers, and refuses
- * by name a state it cannot read (docs/providers/CONTRACT.md, clause C-57).
+ * by name a state it cannot read.
  *
  * Each case hands `checkTransactionAnswer` or `checkTransactionStatement` one answer and asserts the exact refusal list:
  * a pointer into the answer, the key where the answer has one it cannot have, and never a value of the answer. Every

@@ -1,6 +1,6 @@
 /**
  * The CapRover discovery source: the databases the discovery companion app found, as seed
- * connections (docs/superpowers/specs/2026-10-04-caprover-auto-connect-design.md, section 9).
+ * connections (docs/SEED_CONNECTIONS.md, "Platform discovery (CapRover)").
  *
  * Off unless SEED_DISCOVERY_PATH is set. The export file is untrusted input: every service is
  * recognised by the container discovery the served provider packages declare, mapped by the matched

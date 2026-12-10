@@ -1,5 +1,5 @@
 /**
- * The built-in modules a provider package may import (docs/providers/CONTRACT.md, clause C-102): Node.js's list, as
+ * The built-in modules a provider package may import: Node.js's list, as
  * Studio commits it, less the names a later Node.js release Studio runs on no longer serves, so every admitted name is
  * a built-in of every Node.js release Studio runs on: the engines floor, 24, and the images' release.
  *

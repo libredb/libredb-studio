@@ -301,6 +301,26 @@
               "INSERT",
               "OR",
               "REPLACE"
+            ],
+            [
+              "CREATE",
+              "OR",
+              "REPLACE",
+              "TABLE"
+            ],
+            [
+              "CREATE",
+              "OR",
+              "REPLACE",
+              "TEMP",
+              "TABLE"
+            ],
+            [
+              "CREATE",
+              "OR",
+              "REPLACE",
+              "TEMPORARY",
+              "TABLE"
             ]
           ],
           "formatterLanguage": "postgresql",
@@ -663,7 +683,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "grammarSha256": "f99d28e327715ee0bf7f3814e072795c39534b8e69901c49f7b11777019c9aa2"
+          "grammarSha256": "59c5c0cafd13bf59dd370b3a961564be7e007732c1dd7704e31749c70b3a3e74"
         },
         "reasons": {
           "readsFileAccessPosture": "The engine whose editor handle opens under the posture: external access off for every role but admin, and for every role on a seed a non-admin role can use. SQLite refuses a denied handle instead.",

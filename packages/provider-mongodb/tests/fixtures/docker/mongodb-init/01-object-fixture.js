@@ -2,8 +2,7 @@
 //
 // The `mongo` image runs every .js in /docker-entrypoint-initdb.d through mongosh, once,
 // on a FRESH data directory only, so an already-initialized container has to be recreated
-// before an edit here takes effect. The recipe for applying it to a running container by
-// hand is in docs/providers/mongodb.md.
+// before an edit here takes effect.
 //
 // Every object below exists to make one claim about the ENGINE re-measurable rather than
 // merely plausible. Measured on MongoDB 8.3.9.

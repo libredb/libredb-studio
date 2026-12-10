@@ -1,13 +1,12 @@
 /**
- * The data profile's reads on a provider package's console target (src/lib/api/profile-reads.ts;
- * docs/providers/CONTRACT.md, clause C-86): each read the profile route composes runs through the host core's console
- * execute on the composed statement form the target states, exactly as written, and the sample on the console session
- * asking a page of its own; each read under a deadline of its own, the target's statement timeout plus the host's slack
- * from that read's start, and the request's signal, answering the accessor's classes when it does not answer. The
- * target is a session of PostgreSQL's committed package over a provider double (tests/helpers/mock-provider.ts
- * `mockProviderSessions`); the reads ran on a legacy provider's bridged target before LibreDB, the last legacy engine,
- * moved into its provider package (#3182). tests/unit/lib/api/package-paging.test.ts holds the same reads on a
- * package's console target of its own.
+ * The data profile's reads on a provider package's console target (src/lib/api/profile-reads.ts):
+ * each read the profile route composes runs through the host core's console execute on the composed statement form the
+ * target states, exactly as written, and the sample on the console session asking a page of its own; each read under a
+ * deadline of its own, the target's statement timeout plus the host's slack from that read's start, and the request's
+ * signal, answering the accessor's classes when it does not answer. The target is a session of PostgreSQL's committed
+ * package over a provider double (tests/helpers/mock-provider.ts `mockProviderSessions`); the reads ran on a legacy
+ * provider's bridged target before LibreDB, the last legacy engine, moved into its provider package (#3182).
+ * tests/unit/lib/api/package-paging.test.ts holds the same reads on a package's console target of its own.
  *
  * The real host core is installed for the file; a case that needs to see the call installs the recording core around
  * it. A deadline case sets the facade's clock so the deadline is 30 ms out and settles the read with a plain `await`

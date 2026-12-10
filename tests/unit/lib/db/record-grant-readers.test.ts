@@ -5,7 +5,7 @@
  * `providerOwner`), the in-memory reading of the file admission (`namesInMemoryDatabase`) and the session capacity
  * class (`sessionCapacity`); the file and host path admissions (`admittedFile`, `admittedHostPaths`) are handed the
  * record by their caller. So a package engine's grant reaches
- * each of them through its register row (docs/providers/CONTRACT.md, clause M-54).
+ * each of them through its register row.
  *
  * Every catalog here is composed in memory (tests/helpers/package-catalog.ts) and installed by the case that reads it,
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.

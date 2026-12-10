@@ -16,7 +16,7 @@ import type { McpCaller } from "./context";
  * A connection whose type the server's engine catalog serves no record of has no grant to read: it answers the
  * catalog's refusal (`servedEngineRefusal` in src/lib/db/server-catalog.ts) before any grant or posture is read, the
  * type id refusal's own sentence for a type that names no provider this Studio has (FND-1), and the sentence naming the
- * refusal codes for an engine only refused provider packages name (C-107). A served record is read by its grants,
+ * refusal codes for an engine only refused provider packages name. A served record is read by its grants,
  * never by a type-id branch:
  * - its `exposable` grant first: an engine no MCP client is offered answers `MCP_ENGINE_NOT_OFFERED_TEXT`, the open's
  *   twin of the seed loader's refusal of `mcp: true` on such an engine (`refuseMcpWhereNotOffered` in

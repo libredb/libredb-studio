@@ -1,5 +1,5 @@
 /**
- * An open's cautions (docs/providers/CONTRACT.md, clauses M-93 and C-120): `checkOpenCautions` reads what an open
+ * An open's cautions: `checkOpenCautions` reads what an open
  * answered as `cautions` against the cautions its engine declares, by own data property, and `cautionText` writes a
  * named caution's declared sentence with its counts, the text Test Connection shows.
  */

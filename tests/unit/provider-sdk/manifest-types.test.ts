@@ -1,6 +1,6 @@
 /**
- * The manifest's TypeScript types are generated from its schema (docs/providers/CONTRACT.md, clause M-2), so the
- * schema is the one statement of the manifest and the types can never say something it does not.
+ * The manifest's TypeScript types are generated from its schema, so the schema is the one statement of the manifest and
+ * the types can never say something it does not.
  *
  * `scripts/generate-manifest-types.ts` reads a closed subset of JSON Schema and refuses any other keyword by name, so
  * a schema change the generator cannot express fails here rather than producing a type that is wider than the schema.

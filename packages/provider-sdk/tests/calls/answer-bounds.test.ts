@@ -1,6 +1,6 @@
 /**
  * Every list of an execute answer and of a tree answer is refused by its length before any item is read, and a list's
- * first hole ends its reading (docs/providers/CONTRACT.md, clauses C-62 and C-112), proven where a failure is bounded.
+ * first hole ends its reading, proven where a failure is bounded.
  *
  * A check that walked a list to its `length` would loop over a sparse array of length 2^32 - 1 and push a refusal per
  * hole until the heap is gone, and one that read past a hole would push a refusal per hole of a list within its bound.

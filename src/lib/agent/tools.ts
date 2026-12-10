@@ -81,7 +81,7 @@ import {
   recordingRaised,
   type TreeTarget,
 } from "@/lib/api/session-target";
-import { type PackageAnswers, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
+import { isPackageFailure, type PackageAnswers, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
 import { hostCore } from "@/lib/provider-host/instance";
 import { driveCaller, type GrantedRead, readGrantedHealth, readGrantedPanel } from "@/lib/api/provider-monitoring";
 import { runComposedSessionStatement } from "@/lib/api/composed-statement";
@@ -199,6 +199,7 @@ import type {
   AgentInventoryObject,
   AgentUnlistedParent,
   AgentUnlistedParentsNotNamed,
+  AgentUnreadPart,
 } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
 import {
@@ -361,7 +362,7 @@ export interface AgentToolDefinition {
  * policy that does not send the model's statements, as a tree target, which the grounding walk of a run that sends no
  * statement reads a provider package's engine on, as a monitoring target, which the curated readings read it on, and as
  * a composed statements target, which the statistics read's composed statements are sent on
- * (`readStatisticsForGrounding`, clause M-69), all of one entry; and the package's read-only statement session
+ * (`readStatisticsForGrounding`), all of one entry; and the package's read-only statement session
  * (`readOnlyStatementSession`), its statements target and its tree target on one entry, which the grounding walk of a
  * statement-sending run and its statements open, and its agent reading target, which a declared curated reading is
  * read on (`declaredReadingTool` in languages/declared-execution.ts). The drive builds all four for every record; only
@@ -470,7 +471,7 @@ export function runEngine(context: Pick<AgentToolContext, "connection">): Engine
  * Core's scrub of the run's connection, the twin of MCP's (`mcpTextScrub` in src/lib/mcp/context.ts): a provider
  * package's scrub covers every secret of the connection (`"any"`), the connection's own password beside the agent's: a
  * package's read-only sessions receive the seed's agent credential where the seed states one and the connection's own
- * otherwise (docs/providers/CONTRACT.md, clause C-109), and `"any"` is a superset of what either receives.
+ * otherwise, and `"any"` is a superset of what either receives.
  */
 export function runTextScrub(context: Pick<AgentToolContext, "connection">): ProviderTextScrub {
   return connectionTextScrub(context.connection, undefined, "any");
@@ -1556,11 +1557,11 @@ const ENVIRONMENT_FAILURES = [
   PoolExhaustedError,
   DatabaseConfigError,
   // The engine's provider package was refused when the server started (a `DatabaseConfigError` too, named for the
-  // record), or this Studio opens no session on a package's engine yet (docs/providers/CONTRACT.md, clause C-107).
+  // record), or this Studio opens no session on a package's engine yet.
   ProviderUnavailableError,
   PackageEngineUnsupportedError,
-  // Studio refused a tree request naming a level or a kind the connection's object model does not state
-  // (docs/providers/CONTRACT.md, clause M-89); no statement rewrite changes the model.
+  // Studio refused a tree request naming a level or a kind the connection's object model does not state;
+  // no statement rewrite changes the model.
   StudioObjectModelRefusal,
 ] as const;
 
@@ -1661,7 +1662,7 @@ const AGENT_STATEMENT_ROUTE = "agent/statement";
 /**
  * The statements target of `engine`'s read-only statement session, a provider package's, which the run's statements
  * are sent on. A failed open sent nothing: Studio's refusal is answered as Studio's own, and the package's own failure
- * as a not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent
+ * as a not-sent error of the kind it raised or else a not-sent
  * `ConnectionError`, logged once (`packageFailureAnswer`).
  */
 async function packageStatements(context: AgentToolContext, engine: EngineRecord): Promise<ReadOnlyStatementTarget> {
@@ -2868,6 +2869,13 @@ function groundingStatementsUnderExecutionProfile(context: AgentToolContext): bo
  * way this read can know its own listing is a floor. `listObjects` reports no bound of its
  * own, so without the count a key-value keyspace listing bounded by a 1,000-key `SCAN` would
  * reach the model as the whole keyspace.
+ *
+ * ONE PART'S FAILURE COSTS THAT PART (#3377). A read of the walk below its top-level listing that the package refused or
+ * failed, by the rule `unreadPartRule` states, is recorded on the inventory as an unread part with its reason, and the
+ * walk goes on with the rest: a principal the agent is told to use may lack one grant the walk reads under, or a
+ * configured catalog may not load, and either used to leave the run with no inventory at all. The whole read fails, in
+ * the first failure's own sentence and audited as a failure, only where the walk read nothing; any other failure ends
+ * it as before.
  */
 export async function readObjectInventoryForGrounding(context: AgentToolContext): Promise<AgentObjectInventoryRead> {
   // The kinds the object surface enumerates: a kind only the Keys panel enumerates is declared and
@@ -2914,18 +2922,23 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
         phase.statementSent = true;
 
         try {
-          const walked = await walkObjectInventory(tree, context.capabilities, declared, {
-            scrub,
-            ownWords: engine.grants.ownWords,
-            route: OBJECT_INVENTORY_ROUTE,
-          });
+          const walked = await walkObjectInventory(
+            tree,
+            context.capabilities,
+            declared,
+            { scrub, ownWords: engine.grants.ownWords, route: OBJECT_INVENTORY_ROUTE },
+            unreadPartRule(answers, raised, scrub),
+          );
           inventory = walked.inventory;
           defaultContainer = walked.defaultContainer;
         } catch (error) {
           if (error instanceof AgentSchemaReadTimeout) throw error;
           // A failure a package's own tree function raised is answered by its record and logged once; any other is
-          // Studio's own, answered as raised (`packageFailureAnswer`).
-          throw asReadingFailure(raisedByTreeRead(raised, error) ? answers.answer("tree read", error) : error);
+          // Studio's own, answered as raised (`packageFailureAnswer`). An answer the walk's part rule already gave
+          // (`unreadPartRule`) ends the walk as it is, logged once there.
+          throw asReadingFailure(
+            raisedByTreeRead(raised, error) && !answers.logged(error) ? answers.answer("tree read", error) : error,
+          );
         }
 
         // The projection is one row per object naming its kind, so the artifact a claim
@@ -2961,12 +2974,12 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
 /**
  * The tree target the grounding walk reads `engine`, a provider package's engine, on: its read-only sessions open as the seed's agent credential where the
  * connection states one, and refuse by name, before the package opens, one the record's grant does not take
- * (`agentSessionConnection` in src/lib/db/factory.ts; docs/providers/CONTRACT.md, clause C-109). A statement-sending
+ * (`agentSessionConnection` in src/lib/db/factory.ts). A statement-sending
  * run grounds on the read-only statement session its statements are sent through, its own boundary
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
  * or operations run on its read-only metadata session (`context.sessions.metadataTree()`), the session MCP's
  * `inspect_schema` reads, opened under the read-only policy that does not send the model's statements, never the tree
- * routes' (clause C-66). A failed open is answered by the record (`answers`): Studio's
+ * routes'. A failed open is answered by the record (`answers`): Studio's
  * refusal as raised, so the drive ends a statement-sending run before its first model turn, and the package's own
  * failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture
  * is unavailable and the plan run goes on. The target holds the run's read allowance (`TreeTarget.readAllowance`), so
@@ -3014,17 +3027,25 @@ async function groundingTreeTarget(
  *
  * THE ONE EXCEPTION is a kind that declares `countIsListing` (`kindCountIsListing()`, #1089 4.7):
  * its count and its listing are one read, so a refused count IS a refused listing, and listing it
- * anyway would meet the same refusal and lose the whole capture, which is how every plan run on an
- * connection of one key-value engine that is not root would start with no inventory at all. For such a kind the walk
+ * anyway would only meet the same refusal. For such a kind the walk
  * sends no listing and carries the provider's sentence as the kind's `unavailable`, which
  * `inventoryNotes` in `context-snapshot.ts` tells the run; a kind that declares nothing is listed
  * exactly as before.
+ *
+ * A read below the top-level listing that the package raised a failure of one part for (`part`, the rule
+ * `unreadPartRule` states) costs that part, recorded in `unreadParts`: a failed count costs its container, which is
+ * not listed, since the count is the package's one answer about it; a failed listing costs that kind in that
+ * container; a failed bulk description costs the folder's columns and indexes, and its objects are kept by the names
+ * the listing answered. Where no read answered what the inventory holds (a listing, or a count the walk keeps without a
+ * listing: a kind counted as none, or one whose names are withheld), the walk throws Studio's answer of the first
+ * failure, so a reading of nothing fails as it always did. Any other failure ends the walk.
  */
 async function walkObjectInventory(
   tree: GrantedObjectTree,
   capabilities: AgentEngineCapabilities,
   declared: readonly ObjectKindView[],
   words: ProviderWords,
+  part: PartFailure,
 ): Promise<{ readonly inventory: AgentInventory; readonly defaultContainer?: readonly string[] }> {
   // The walk's first read, where the engine declares a container level (U189): a provider whose inventory is
   // configuration the connection lacks lists no container and says why on that top-level listing, and that empty
@@ -3046,13 +3067,14 @@ async function walkObjectInventory(
   // A provider that declares a session-default walk scope is read in its session-default container and the ones it
   // names; the rest are counted, and a parent the scope reads nothing below whose listing failed is named, so the
   // inventory can say what it did not read.
-  const grounding = await enumerateGroundingContainers(tree, capabilities, words.scrub, top.containers);
+  const unread: UnreadParts = { part, named: [], notNamed: 0 };
+  const grounding = await enumerateGroundingContainers(tree, capabilities, unread, top.containers);
   const { unlistedParents, unlistedParentsNotNamed } = grounding;
   const scoped = scopeGroundingContainers(grounding.enumeration, capabilities.agentWalkScope, grounding.parentDefault);
   const enumeration = scoped.enumeration;
   const { containers, defaultContainer } = enumeration;
   // A container that names its kinds is walked for those alone: asking it for another would meet the
-  // provider's refusal and end the whole capture.
+  // provider's refusal of a request the model does not state.
   const kindsOf = kindsByContainer(enumeration);
   const sampledFrom = new Map<string, string>();
   /** The provider's sentence for each `countIsListing` kind whose count was refused, never listed. */
@@ -3063,19 +3085,40 @@ async function walkObjectInventory(
   const withheldUncounted = new Set<string>();
   const objects: AgentInventoryObject[] = [];
   let truncated: AgentInventory["truncated"];
+  // The deepest level's words, because the scope keeps or skips containers at that level, and an unread part of a
+  // container is named by them.
+  const level = capabilities.containerLevels?.[containerDepth(capabilities) - 1];
+  const at = (container: readonly string[]): Pick<AgentUnreadPart, "container" | "containerLabel"> =>
+    level === undefined ? {} : { container: container.join("."), containerLabel: level.label };
+  /**
+   * Whether some read answered what the inventory holds: a listing, or a count the walk takes as the answer without
+   * listing, a kind counted as none or one whose names are withheld. A count of a kind that is then listed holds
+   * nothing of its own where that listing fails.
+   */
+  let answered = false;
 
   let pairs = 0;
   for (const container of containers) {
-    // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
-    const counts = await tree.countObjects(container);
+    let counts: Awaited<ReturnType<GrantedObjectTree["countObjects"]>>;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
+      counts = await tree.countObjects(container);
+    } catch (error) {
+      recordUnreadPart(unread, error, { read: "count", ...at(container) });
+      continue;
+    }
     for (const spec of applicableKinds(declared, kindsOf.get(JSON.stringify(container)))) {
       const count = Object.hasOwn(counts, spec.id) ? counts[spec.id] : undefined;
-      if (count !== undefined && !isCountUnavailable(count) && count.count === 0) continue;
+      if (count !== undefined && !isCountUnavailable(count) && count.count === 0) {
+        answered = true;
+        continue;
+      }
       // A kind whose names are withheld is counted and never listed, so no name of it reaches a model.
       if (kindNamesWithheld(spec)) {
         if (count === undefined) withheldUncounted.add(spec.id);
         else if (isCountUnavailable(count)) unavailable.set(spec.id, providerSentence(words, count.unavailable));
         else {
+          answered = true;
           withheld.set(spec.id, (withheld.get(spec.id) ?? 0) + count.count);
           if (isCountSampled(count)) sampledFrom.set(spec.id, providerSentence(words, count.sampledFrom));
         }
@@ -3095,9 +3138,17 @@ async function walkObjectInventory(
         break;
       }
       pairs += 1;
+      let answer: readonly DatabaseObject[];
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
+        answer = await tree.listObjects(container, spec.id);
+      } catch (error) {
+        recordUnreadPart(unread, error, { read: "list", ...at(container), kind: spec.id });
+        continue;
+      }
+      answered = true;
       const listed: DatabaseObject[] = [];
-      // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
-      for (const object of await tree.listObjects(container, spec.id)) {
+      for (const object of answer) {
         if (objects.length + listed.length >= INVENTORY_LIMIT) {
           // Overwrites a pair-limit reason where both bit, the same way the route resolves
           // it: the object limit is the one a reader can see reflected in what they hold.
@@ -3112,14 +3163,23 @@ async function walkObjectInventory(
       // round trip for an empty answer.
       let details: readonly ObjectDetail[] = [];
       if (listed.length > 0) {
-        // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
-        const batch = await tree.describeObjects(container, spec.id, listed.length);
-        details = batch.details;
-        // The provider's own bound in the provider's own words. Reported even when the listing
-        // fitted, because a complete list of objects whose columns were cut is still an
-        // incomplete reading, and a model told otherwise reads a missing column as an absent one.
-        if (batch.truncated !== undefined) {
-          truncated = { limit: batch.truncated.limit, reason: providerSentence(words, batch.truncated.reason) };
+        let batch: Awaited<ReturnType<GrantedObjectTree["describeObjects"]>> | undefined;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
+          batch = await tree.describeObjects(container, spec.id, listed.length);
+        } catch (error) {
+          // The names the listing answered are kept, with no detail, as a folder the provider bounded before it
+          // reached them is: the part records that their columns and indexes were not read.
+          recordUnreadPart(unread, error, { read: "describeMany", ...at(container), kind: spec.id });
+        }
+        if (batch !== undefined) {
+          details = batch.details;
+          // The provider's own bound in the provider's own words. Reported even when the listing
+          // fitted, because a complete list of objects whose columns were cut is still an
+          // incomplete reading, and a model told otherwise reads a missing column as an absent one.
+          if (batch.truncated !== undefined) {
+            truncated = { limit: batch.truncated.limit, reason: providerSentence(words, batch.truncated.reason) };
+          }
         }
       }
       const byPath = new Map(details.map((detail) => [pathKey(detail.path), detail]));
@@ -3157,6 +3217,8 @@ async function walkObjectInventory(
     }
     if (truncated !== undefined) break;
   }
+  // A walk whose every read failed read nothing: it fails as the reading it was, in the first failure's sentence.
+  if (unread.first !== undefined && !answered) throw unread.first.answer;
 
   const kinds = declared.map((spec) =>
     inventoryKind(spec, capabilities, {
@@ -3167,8 +3229,6 @@ async function walkObjectInventory(
     }),
   );
 
-  // The deepest level's words, because the scope keeps or skips containers at that level.
-  const level = capabilities.containerLevels?.[containerDepth(capabilities) - 1];
   const inventory: AgentInventory = {
     objects,
     kinds,
@@ -3185,6 +3245,8 @@ async function walkObjectInventory(
           },
         }
       : {}),
+    ...(unread.named.length === 0 ? {} : { unreadParts: unread.named }),
+    ...(unread.notNamed === 0 ? {} : { unreadPartsNotNamed: unread.notNamed }),
   };
   return defaultContainer === undefined ? { inventory } : { inventory, defaultContainer };
 }
@@ -3227,19 +3289,19 @@ function inventoryKind(
  * `parentDefault` is the default the level above the deepest marks, read by the same rule, for a walk scope that
  * declares `whenNoDefault`; it is absent on an engine of one level.
  *
- * A failed listing ends the walk, and with it the capture, with one exception: under a walk scope, a parent the scope
- * reads nothing below (`scopeReadsUnder`) whose listing failed with the provider's own answer, a `DatabaseError`. Such
- * a parent is carried in `unlistedParents` with the provider's sentence, and the walk goes on, because a configured
- * catalog the engine cannot load, or one too large for the provider to walk, would otherwise leave every run on the
- * connection with no inventory over containers it would never have read. Any other failure, including one below
- * a parent the scope reads, ends the walk as before, and a walk whose listings all answer is unchanged. Past the first
- * `UNLISTED_PARENTS_NAMED_MAX` such parents, in walk order, the rest are counted in `unlistedParentsNotNamed` and not
- * named, and every one of them is still asked.
+ * A parent whose listing the package failed by the rule `unreadPartRule` states costs the containers below it, and
+ * the walk goes on with the other parents, because a configured catalog the engine cannot load, or one too large for
+ * the provider to walk, would otherwise leave every run on the connection with no inventory. Under a walk scope, a
+ * parent the scope reads nothing below (`scopeReadsUnder`) is carried in `unlistedParents` with Studio's answer of the
+ * failure, since the walk would never have read it; any other is an unread part (`unread`). Past the first
+ * `UNLISTED_PARENTS_NAMED_MAX` unlisted parents, in walk order, the rest are counted in `unlistedParentsNotNamed` and
+ * not named, and every parent is still asked. Any other failure ends the walk, and a walk whose listings all answer is
+ * unchanged.
  */
 async function enumerateGroundingContainers(
   tree: GrantedObjectTree,
   capabilities: AgentEngineCapabilities,
-  scrub: ProviderTextScrub,
+  unread: UnreadParts,
   topLevel: readonly Container[],
 ): Promise<{
   readonly enumeration: ContainerEnumeration;
@@ -3264,13 +3326,17 @@ async function enumerateGroundingContainers(
         // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
         next.push(...(await tree.containers(parent.path)).containers);
       } catch (error) {
-        if (!(error instanceof DatabaseError) || scopeReadsUnder(capabilities.agentWalkScope, parent)) throw error;
-        if (unlistedParents.length < UNLISTED_PARENTS_NAMED_MAX) {
-          unlistedParents.push({
-            path: parent.path.join("."),
-            label,
-            reason: unlistedReason(scrubProviderText(scrub, error.message)),
+        if (scopeReadsUnder(capabilities.agentWalkScope, parent)) {
+          recordUnreadPart(unread, error, {
+            read: "containers",
+            container: parent.path.join("."),
+            containerLabel: label,
           });
+          continue;
+        }
+        const { reason } = unread.part(error);
+        if (unlistedParents.length < UNLISTED_PARENTS_NAMED_MAX) {
+          unlistedParents.push({ path: parent.path.join("."), label, reason });
         } else {
           unlistedParentsNotNamed = { count: (unlistedParentsNotNamed?.count ?? 0) + 1, label, labelPlural };
         }
@@ -3303,6 +3369,63 @@ const UNLISTED_REASON_MAX_CHARS = 200;
  * The inventory route names as many unlisted containers in a refusal before it counts the rest (`UNLISTED_ECHO_LIMIT`).
  */
 const UNLISTED_PARENTS_NAMED_MAX = 5;
+
+/**
+ * How many of the reads it could not make the walk names (`AgentInventory.unreadParts`), each with its reason; the rest
+ * are counted. Each is read inside every packing of the inventory beside the unlisted parents, and a note of one is at
+ * most about 470 characters, its reason cut and quoted as an unlisted parent's is, so this many beside the parents'
+ * notes stay inside `AGENT_CONTEXT_PACK_MAX_CHARS` and leave the packing room for its rows however many reads fail.
+ */
+const UNREAD_PARTS_NAMED_MAX = 3;
+
+/** A read of the walk below its top-level listing that failed one part: Studio's answer of it and the reason carried. */
+interface FailedPart {
+  readonly answer: unknown;
+  readonly reason: string;
+}
+
+/** The failed part of a value one of the walk's reads raised (`unreadPartRule`), or a throw that ends the walk. */
+type PartFailure = (error: unknown) => FailedPart;
+
+/** What the walk could not read: the parts it names, the count past them, and the first failure, which it ends with. */
+interface UnreadParts {
+  readonly part: PartFailure;
+  readonly named: AgentUnreadPart[];
+  notNamed: number;
+  first?: FailedPart;
+}
+
+/**
+ * The rule that tells one part's failure from one that ends the walk, for a value `error` a read of the walk raised.
+ * It is one part's where all three hold: the package's own tree function raised it (`raised`); it is the package's
+ * failure and not Studio's own (`isPackageFailure`), so a refusal of the run's read allowance or of core's socket egress
+ * service, which a package only passes on, is not; and Studio's answer of it is a statement failure
+ * (`isStatementFailure`), so a lost connection, a configuration Studio refused, a profile refusal, a value that raises
+ * no contract kind and a host defect are not. The part carries that answer's message through core's scrub, on one line
+ * and cut (`unlistedReason`): the package's own words where its record grants them, and Studio's sentence naming the
+ * code where it does not. Each answer is logged once, by `answers`; any value that is not one part's failure is thrown,
+ * as raised where the package did not raise it and as Studio's answer where it did.
+ */
+function unreadPartRule(
+  answers: PackageAnswers,
+  raised: ReadonlyMap<unknown, ObjectRead>,
+  scrub: ProviderTextScrub,
+): PartFailure {
+  return (error) => {
+    if (!raised.has(error)) throw error;
+    const answer = answers.answer("tree read", error);
+    if (!isPackageFailure(error) || !isStatementFailure(answer)) throw answer;
+    return { answer, reason: unlistedReason(scrubProviderText(scrub, answer.message)) };
+  };
+}
+
+/** Records in `unread` the read `where` names as one the walk could not make, or throws `error` on (`PartFailure`). */
+function recordUnreadPart(unread: UnreadParts, error: unknown, where: Omit<AgentUnreadPart, "reason">): void {
+  const failed = unread.part(error);
+  unread.first ??= failed;
+  if (unread.named.length < UNREAD_PARTS_NAMED_MAX) unread.named.push({ ...where, reason: failed.reason });
+  else unread.notNamed += 1;
+}
 
 /**
  * A provider's sentence as `AgentUnlistedParent.reason` carries it: on one line, so it cannot read as a line of the
@@ -3381,7 +3504,7 @@ export type AgentStatisticsStatement = "availability" | "estimates";
  * the caller names only which of the two it wants, and no text from a caller or a model reaches the engine. After the
  * statement guard admits it as `sql.query.read`'s input contract admits the same statement on the execution profile (a
  * refusal is the pipeline's audited input denial, and nothing is acquired, opened or sent), it is sent exactly as
- * composed, as a plain execute on the engine's read-only metadata session (`sendPackageStatistics`, clause M-69), the
+ * composed, as a plain execute on the engine's read-only metadata session (`sendPackageStatistics`), the
  * session its grounding walk reads, opened under the same context to the member. It is bounded the way the curated reads
  * are: a result over the run's row budget, or over its byte budget by each row's UTF-8 JSON bytes summed, is refused
  * rather than cut, and a read that outlasts the time the call was granted, at whatever wait of the host's, is refused as a
@@ -3454,7 +3577,7 @@ interface SentStatistics {
 }
 
 /**
- * The package arm of the statistics read (docs/providers/CONTRACT.md, clauses M-69 and C-118): `sql` exactly as
+ * The package arm of the statistics read: `sql` exactly as
  * composed, a plain execute on the console target of the engine's read-only metadata session
  * (`AgentEngineSessions.composedStatements`, `runComposedSessionStatement`), within the call's budget. An engine whose
  * execute serves no editor statement (`offers.editorStatements` false) takes no plain execute, so its composed statement
@@ -4084,7 +4207,7 @@ async function runCuratedRead(
  * The session a curated reading reads `engine` on, as the monitoring target the reading builds once its call is sent:
  * its read-only metadata session, opened through the record under the
  * read-only policy that sends no statement (`context.sessions.monitoring()`), never the session the monitoring and
- * health routes read (clause C-66), after the host core's boot order is read, so no package open precedes it. The
+ * health routes read, after the host core's boot order is read, so no package open precedes it. The
  * session opens as the seed's agent credential where the connection states one, and its opener refuses by name one
  * the record's grant does not take (`agentSessionConnection` in src/lib/db/factory.ts). A failed open is answered by
  * the record (`answers`), so the reading is refused before its call is sent.

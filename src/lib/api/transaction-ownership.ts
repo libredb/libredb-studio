@@ -73,7 +73,7 @@
  * took away), and `timed-out` from whichever of three paths sees the provider's own timeout first:
  * the timer `watchTransactionTimeout` arms at claim, the route's reconcile, or the lapsed lease.
  *
- * AN UNKNOWN SESSION STATE IS NEVER READ AS CLOSED (docs/providers/CONTRACT.md, clause C-58). The route reads the
+ * AN UNKNOWN SESSION STATE IS NEVER READ AS CLOSED. The route reads the
  * session state through the provider host on every request and after every call, and keeps no copy of it here. A call
  * of the owner's that answered `unknown`, because Studio stopped waiting for it or could not read its answer, keeps the
  * record and marks it `unresolved`, the route's note of what its own answer said, never read as a state: the next

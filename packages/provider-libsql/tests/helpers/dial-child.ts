@@ -8,8 +8,8 @@
  * - `pinned`: the literal 169.254.169.254 is refused by a throw, as Studio's service refuses a literal before any
  *   socket; `pinned.test` is answered with 127.0.0.1, a name no resolver knows, so a dial that reaches the listener by
  *   it dialled the lookup's answer; any other name is refused through the lookup's callback, as Studio's checked
- *   lookup refuses an answer; and a name under `.invalid`, which no resolver answers (RFC 6761), goes to the runtime's
- *   own lookup.
+ *   lookup refuses an answer; and a name under `.invalid`, which no resolver answers (RFC 6761), gets a lookup that
+ *   fails at once as `dns.lookup` fails for such a name, so the case never waits on a resolver slow to say so.
  */
 import { lookup as dnsLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
@@ -43,9 +43,24 @@ function standInRefusal(message: string): Error {
 
 const loopback = (): LookupFunction => dnsLookup as unknown as LookupFunction;
 
+/**
+ * As `dns.lookup` fails for a name no resolver knows: `getaddrinfo ENOTFOUND <name>`, with the `code`, `syscall` and
+ * `hostname` Node sets on it (its `errno` is the platform's number, which nothing here reads).
+ */
+const notFound = ((hostname: string, _options: unknown, callback: (...args: unknown[]) => void) =>
+  callback(
+    Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+      code: "ENOTFOUND",
+      syscall: "getaddrinfo",
+      hostname,
+    }),
+    "",
+    0,
+  )) as unknown as LookupFunction;
+
 function pinned(host: string): LookupFunction {
   if (host === "169.254.169.254") throw standInRefusal(`refused the literal ${host}`);
-  if (host.endsWith(".invalid")) return dnsLookup as unknown as LookupFunction;
+  if (host.endsWith(".invalid")) return notFound;
   return ((hostname: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) => {
     if (hostname !== "pinned.test") callback(standInRefusal(`refused the answer for ${hostname}`), "", 0);
     else if (options.all === true) callback(null, [{ address: "127.0.0.1", family: 4 }]);

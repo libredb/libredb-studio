@@ -1,6 +1,5 @@
 /**
- * A session's calls and the requests the host sends it (docs/providers/CONTRACT.md, clauses C-9, C-10, C-17, C-57,
- * C-67, C-68, C-71, C-78, C-115, C-117 and M-89).
+ * A session's calls and the requests the host sends it.
  *
  * The manifest's `calls` declares what a package answers; `open` may answer a refinement that narrows it for one
  * session, which `checkRefinement` reads and `sessionCalls` applies. The refinement may also narrow the session's
@@ -119,7 +118,7 @@ export function checkExecuteRequest(calls: ComposedCalls, request: ExecuteReques
 }
 
 /**
- * The refusal of `request` by the read-only policy of the session it is sent to (clause C-78): `readOnlyStatements` is
+ * The refusal of `request` by the read-only policy of the session it is sent to: `readOnlyStatements` is
  * true exactly when the session's open policy has both `readOnly` and `sendsStatements`. A read-only execute to a
  * session that is not one is refused `request-read-only-not-opened`, and a request without `readOnly` to one that is
  * `request-read-only-missing`, so such a session's plain path is never the fallback; both at `/readOnly`, never a value

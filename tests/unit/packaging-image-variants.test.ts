@@ -494,10 +494,10 @@ describe("published image variants", () => {
   );
 
   test.each(VARIANTS)("%s prunes the repo tree out of the payload it ships", (variant) => {
-    // Next's output file tracing sweeps the repository root into
-    // `.next/standalone`, which the runner unpacks onto /app, so without this
-    // step every image carries `src/`, `scripts/`, the lockfile, the tooling
-    // configs and its own Dockerfiles. Shipping application source in a
+    // Next's output file tracing copies into `.next/standalone`, which the
+    // runner unpacks onto /app, the project files whose path matches a file
+    // read of the server, so without this step every image carries `src/`,
+    // `packages/`, `bin/` and the other entries the prune names. Shipping application source in a
     // production image is a security property before it is a size one, and the
     // deny-list already exists for the release tarballs (issue #124) - the
     // images invoke it rather than reimplementing it, so one list serves both
@@ -554,6 +554,14 @@ describe("published image variants", () => {
     // The web client's chunks bundle elkjs, whose files carry no license header (scripts/generate-elkjs-notice.mjs).
     expect(instructions(readRepoFile(variant))).toContainEqual(
       expect.stringMatching(/^COPY .*\/usr\/src\/app\/THIRD_PARTY_NOTICES\.txt \.\/THIRD_PARTY_NOTICES\.txt$/),
+    );
+  });
+
+  test.each(VARIANTS)("%s ships the license and the README", (variant) => {
+    // The MIT notice travels with every copy. Both used to arrive inside `.next/standalone` through
+    // file tracing and no longer do, so the runner copies them by name, as the payload script does.
+    expect(instructions(readRepoFile(variant))).toContainEqual(
+      expect.stringMatching(/^COPY .*\/usr\/src\/app\/LICENSE \/usr\/src\/app\/README\.md \.\/$/),
     );
   });
 
@@ -786,10 +794,11 @@ describe("published image variants", () => {
   test("the payload deny-list drops every root Dockerfile, not just the default one", () => {
     const prune = readRepoFile("scripts/lib/prune-standalone-payload.sh");
 
-    // Next's output file tracing sweeps the repo root into `.next/standalone`,
-    // so each of these ships inside every payload-derived artifact (release
-    // tarballs, .deb/.rpm, snap, npx cache) unless the deny-list covers it. A
-    // literal `Dockerfile` entry covered one of three.
+    // Next's output file tracing used to copy the whole checkout into
+    // `.next/standalone`, Dockerfiles included, and a root file it copies in
+    // ships inside every payload-derived artifact (release tarballs,
+    // .deb/.rpm, snap, npx cache) unless the deny-list covers it. A literal
+    // `Dockerfile` entry covered one of three.
     expect(prune).toContain('"$PAYLOAD_DIR"/Dockerfile*');
   });
 });

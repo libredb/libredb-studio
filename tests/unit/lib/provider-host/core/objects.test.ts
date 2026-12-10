@@ -1,10 +1,10 @@
 /**
- * The host core's tree call (src/lib/provider-host/core/objects.ts; docs/providers/CONTRACT.md, clause C-64): a tree
- * call is checked before it is made and refused as a record, runs on a context and request frozen in place, is waited
- * for until the call's signal, and reads its answer with `checkTreeAnswer` against its action's form: one that is not
- * that form is refused as a record, and one that is is answered as the session's own answer, by reference, as the
- * console calls answer theirs. Its key scan call is held to the session's offer and its engine's key scan shape before it
- * is made, and its page to `checkKeyScanAnswer` (clause C-117).
+ * The host core's tree call (src/lib/provider-host/core/objects.ts): a tree call is checked before it is made and
+ * refused as a record, runs on a context and request frozen in place, is waited for until the call's signal, and reads
+ * its answer with `checkTreeAnswer` against its action's form: one that is not that form is refused as a record, and
+ * one that is is answered as the session's own answer, by reference, as the console calls answer theirs. Its key scan
+ * call is held to the session's offer and its engine's key scan shape before it is made, and its page to
+ * `checkKeyScanAnswer`.
  *
  * Every session here is a fake whose `tree` the test drives through promises it settles itself; no assertion follows a
  * timer. `objects-bounds.test.ts` holds a tree call that never settles, with a real deadline, in a bounded Node child.
@@ -394,7 +394,7 @@ describe("treeCall", () => {
     const { ports, late } = portsOf();
     const extra = `k${marker()}`;
     const planted = marker();
-    // Each answer is the package's, and not its request's action's form (clause C-62).
+    // Each answer is the package's, and not its request's action's form.
     const cases: [TreeRequest, unknown, CallRefusal[]][] = [
       [
         { action: "list", container: [marker()], kind: "table" },
@@ -724,7 +724,7 @@ describe("sourceCall", () => {
     const { ports, late } = portsOf();
     const planted = marker();
     const request = (): SourceRequest => ({ path: [marker()], kind: "routine" });
-    // Each answer is the provider's, and not the closed source document of its request (clause C-115).
+    // Each answer is the provider's, and not the closed source document of its request.
     const cases: [(asked: SourceRequest) => unknown, CallRefusal[]][] = [
       [
         (asked) => ({ ...documentOf(asked), path: [planted] }),

@@ -81,7 +81,7 @@ const mockResolveConnection = mock(
 );
 
 const mockForCatalog = mock(async (_catalog: string) => ({}));
-// The provider stands for the connection it is handed, which `catalogChoice` reads (M-57).
+// The provider stands for the connection it is handed, which `catalogChoice` reads.
 const mockGetOrCreateProvider = mock(async (connection: { type: string }) => ({
   type: connection.type,
   config: connection,

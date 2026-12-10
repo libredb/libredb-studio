@@ -1,5 +1,5 @@
 /**
- * The server's engine catalog (docs/providers/CONTRACT.md, clauses C-106 and C-107): the process's one answer to which
+ * The server's engine catalog: the process's one answer to which
  * engine a connection's `type` names and what serves it. One record shape for every engine, `EngineRecord`, in one Map:
  * the records of the engines the provider packages boot admitted, composed once at boot by `composeServerCatalog` (./server-catalog-compose, which only the boot, the
  * published library's admission and its build's stage step call) and installed here, read through `serverEngine` and
@@ -78,8 +78,8 @@
  *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
  * - `relatives`: the compatible products the engine's package declares as its relatives (`DeclaredRelative`), the
  *   entries of its manifest's `compatibility` for the engine whose product is not its display name, in manifest order;
- * - `presentation`: how the engine's package declares Studio draws it, its labels, icon and colour
- *   (docs/providers/CONTRACT.md, clause M-92), or null where it declares none;
+ * - `presentation`: how the engine's package declares Studio draws it, its labels, icon and colour,
+ *   or null where it declares none;
  * - `offers`: what the engine offers each server path that reads an offer, one member per path (`EngineOffers`).
  *
  * Every server path reads a connection's record through `servedEngineRecord`, which refuses a refused package's engine
@@ -333,8 +333,7 @@ export interface EngineOffers {
    * A plan of a statement (`explain`), built or asked by request as its declared plan states, in the format its console
    * target supports: the format its declaration states, offered where that format's
    * statement is one of the engine's own language, a register row reviewed the grammar it declares, Studio reads its
-   * text as SQL and its execute serves the editor's session (`packagePlanOffer` in ./server-catalog-compose,
-   * docs/providers/CONTRACT.md, clause M-48).
+   * text as SQL and its execute serves the editor's session (`packagePlanOffer` in ./server-catalog-compose).
    */
   readonly explain: boolean;
   /**
@@ -363,8 +362,8 @@ export interface EngineOffers {
    */
   readonly hostFiles: boolean;
   /**
-   * Test Connection's cautions: the cautions its declaration states, which its open names (docs/providers/CONTRACT.md,
-   * clause C-120), and the ones its
+   * Test Connection's cautions: the cautions its declaration states, which its open names,
+   * and the ones its
    * package's Test Connection check answers, where the package offers `testConnection.check`.
    */
   readonly testCautions: boolean;
@@ -378,14 +377,14 @@ export interface EngineOffers {
    */
   readonly columnProfile: boolean;
   /**
-   * A read-only statement session (docs/providers/CONTRACT.md, clause C-78) statements are sent through: a provider
+   * A read-only statement session statements are sent through: a provider
    * package's through its package, opened read-only (`getOrCreateReadOnlyStatementSession` in ./factory), offered
    * exactly where its manifest's console execute honours `readOnly`. A session whose open's refinement withdrew
    * `readOnly` is closed and refused by name before it is cached (`getOrCreateReadOnlyStatementSession`).
    */
   readonly readOnlyStatements: boolean;
   /**
-   * An editor statement (docs/providers/CONTRACT.md, clauses C-118 and C-107): the query, the multi-statement script and
+   * An editor statement: the query, the multi-statement script and
    * every transaction action on the connection's editor session. A provider package's
    * record offers it exactly where its manifest's console execute serves the editor's session, which an execute that
    * states no statement sessions does (`calls.console.execute.sessions`). An engine whose record does not offer it is
@@ -403,7 +402,7 @@ export interface EngineOffers {
   readonly objectEdit: boolean;
   /**
    * The key scan (`POST /api/db/keys/scan`): a
-   * package's `objects.keyScan` (clause C-117), offered exactly where its manifest offers the facet; an engine whose
+   * package's `objects.keyScan`, offered exactly where its manifest offers the facet; an engine whose
    * record does not offer it is refused the request by this offer before any open (`handleObjectRequest` in
    * src/lib/api/object-route.ts).
    */
@@ -444,7 +443,7 @@ export interface EngineRecord {
    */
   readonly sqlText: SqlTextEntry | null;
   /**
-   * That Studio writes the engine's bounded pages (docs/providers/CONTRACT.md, clause S-25), composed once by
+   * That Studio writes the engine's bounded pages, composed once by
    * `composeHostPaging` (./host-paging): the clause its declaration's `sqlText.paging` states, `statementGrammar` by
    * reference and its unpaged endings compiled, where it states the member, a register row reviewed the grammar it
    * declares and `grants` read its text as SQL; null otherwise. Every host reader of a page Studio writes reads this
@@ -456,7 +455,7 @@ export interface EngineRecord {
    */
   readonly paging: HostPaging | null;
   /**
-   * What `run_read_query` tells a caller about the engine's SQL (docs/providers/CONTRACT.md, clause S-27): for a
+   * What `run_read_query` tells a caller about the engine's SQL: for a
    * package, composed once by `composeReadQueryForms` from the statements its
    * declaration's `sqlText.readQueryForms` states and either the paging words of `paging`'s clause or the session's own
    * the forms state (`sessionPaging`), null where it states none, where its grants review no grammar or read no SQL
@@ -467,7 +466,7 @@ export interface EngineRecord {
   readonly readQueryForms: ReadQueryForms | null;
   /**
    * The source of the pattern Studio re-reads the engine's object tree after a matching statement by, tested in any
-   * case (docs/providers/CONTRACT.md, clause M-96): its declaration's `editor.schemaRefresh` source, composed once by the
+   * case: its declaration's `editor.schemaRefresh` source, composed once by the
    * composer, and null where it states none.
    * `recordCapabilities` (./client-capabilities) answers it as `schemaRefreshPattern`.
    */
@@ -492,7 +491,7 @@ export interface EngineRecord {
    */
   readonly sqlStatements: SqlStatements | null;
   /**
-   * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): composed once from its declaration's
+   * The engine's SQL writing row: composed once from its declaration's
    * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names, or Studio's
    * standard row where it states the word `standard`; null for a package whose declaration leaves `sqlWriting` out.
    * Agent mode's table profile quotes with its identifier writer, and a package dialect's composers are handed its
@@ -539,13 +538,13 @@ export interface EngineRecord {
    */
   readonly client: ClientFactsEntry;
   /**
-   * The compatible products the engine's package declares as its relatives (docs/providers/CONTRACT.md, clause M-14),
+   * The compatible products the engine's package declares as its relatives,
    * frozen: each entry of its manifest's `compatibility` for the engine whose product is not the engine's display name,
    * in manifest order, composed once by `composeServerCatalog`.
    */
   readonly relatives: readonly DeclaredRelative[];
   /**
-   * How the engine's package declares Studio draws it (docs/providers/CONTRACT.md, clause M-92): its declaration's
+   * How the engine's package declares Studio draws it: its declaration's
    * `presentation` by reference, frozen with the admitted manifest, or null where it states none.
    */
   readonly presentation: Presentation | null;
@@ -666,7 +665,7 @@ export function servedPackage(engine: EngineRecord): ServedPackage {
  * The object model a package engine's declaration states, as its declared session holds it, composed with each member
  * the declaration may leave out at its absent reading (`composeObjectModel`), or null where it states none: the model a
  * session of the engine carries where its package offers `objects.tree` or `objects.source` (`bindSession` in
- * src/lib/provider-host/core/contract-session.ts), which a refinement never changes (C-10). Read without opening a
+ * src/lib/provider-host/core/contract-session.ts), which a refinement never changes. Read without opening a
  * session; `POST /api/db/provider-meta` answers it for a package's engine.
  */
 export function declaredSessionModel(engine: EngineRecord): ComposedObjectModel | null {

@@ -1,9 +1,9 @@
 /**
- * The host's session capacity class of a connection (docs/providers/CONTRACT.md, clause C-66): whether its object tree
+ * The host's session capacity class of a connection: whether its object tree
  * reads on the editor's session (`one`) or on a metadata session of the connection's own (`several`).
  *
  * The host decides it from Studio's own records and the connection's own fields, before any provider exists: never from
- * a built provider, whose declarations reach no gate (clause M-57), and never from a manifest, which has no member for
+ * a built provider, whose declarations reach no gate, and never from a manifest, which has no member for
  * it. A connection serves one session where the `servesOneSession` grant of its engine record (`servedEngineRecord` in
  * `./server-catalog`) names a reason, the reason its row of the grant register names from Studio's census, and where its
  * database is in memory, one database per handle, as the file admission reads the name (`namesInMemoryDatabase` in

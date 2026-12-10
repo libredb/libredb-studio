@@ -30,7 +30,13 @@
  * where that refusal is carried now that the flag's readers have moved to the object
  * model.
  */
-import type { AgentInventory, AgentInventoryObject } from "./types";
+import type {
+  AgentInventory,
+  AgentInventoryGap,
+  AgentInventoryGaps,
+  AgentInventoryObject,
+  AgentUnreadPart,
+} from "./types";
 
 export function addressableObjects(inventory: AgentInventory): readonly AgentInventoryObject[] {
   const addressable = new Set(
@@ -54,4 +60,51 @@ export function unlistedInventoryReason(inventory: AgentInventory): string | und
   if (inventory.objects.length > 0 || kinds.length === 0) return undefined;
   const reason = kinds[0].unavailable;
   return kinds.every((kind) => kind.unavailable === reason) ? reason : undefined;
+}
+
+/**
+ * What `part` was of, in Studio's words from the declared labels, a container's path quoted as database content:
+ * `the Catalog "studio_unloaded"` for a parent whose listing failed or a container whose count failed, `this database` for
+ * the count of an engine with no container level, and `the Function Libraries of the Database "0"` (`the Function
+ * Libraries` with no container level) for a kind's listing or bulk description. A kind id the inventory declares
+ * nothing about is named by its id. Here, beside `inventoryGaps`, because the packing's note of each part says it too.
+ */
+export function unreadPartSubject(inventory: AgentInventory, part: AgentUnreadPart): string {
+  const { container, containerLabel } = part;
+  if (container !== undefined && containerLabel === undefined) {
+    throw new Error(`an unread ${part.read} part names its container with no label`);
+  }
+  const where = container === undefined ? undefined : `the ${containerLabel} ${JSON.stringify(container)}`;
+  if (part.read === "containers" || part.read === "count") return where ?? "this database";
+  if (part.kind === undefined) throw new Error(`an unread ${part.read} part names no kind`);
+  const kind = part.kind;
+  const plural = (inventory.kinds ?? []).find((declared) => declared.id === kind)?.labelPlural ?? kind;
+  return where === undefined ? `the ${plural}` : `the ${plural} of ${where}`;
+}
+
+/**
+ * What a reading of `inventory` did not read (#3377), as a Plan run's preface counts it, a reuse entry records it and
+ * the rail names it: each kind whose count was refused, each parent a scoped walk could not list, then each read the walk
+ * could not make, in that order and each with the sentence it carries; `notNamed` is how many of the last two the
+ * inventory only counted. A kind refused because nothing could be listed without configuration the connection lacks
+ * (`unlistedInventoryReason`) is no gap here: that inventory has its own wording, and asking it named nothing.
+ */
+export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
+  const named: AgentInventoryGap[] = [];
+  if (unlistedInventoryReason(inventory) === undefined) {
+    for (const kind of inventory.kinds ?? []) {
+      if (kind.unavailable !== undefined) named.push({ part: `the ${kind.labelPlural}`, reason: kind.unavailable });
+    }
+  }
+  for (const parent of inventory.unreadContainers?.unlistedParents ?? []) {
+    named.push({ part: `the ${parent.label} ${JSON.stringify(parent.path)}`, reason: parent.reason });
+  }
+  for (const part of inventory.unreadParts ?? []) {
+    const subject = unreadPartSubject(inventory, part);
+    named.push({ part: part.read === "describeMany" ? `the columns of ${subject}` : subject, reason: part.reason });
+  }
+  return {
+    named,
+    notNamed: (inventory.unreadContainers?.unlistedParentsNotNamed?.count ?? 0) + (inventory.unreadPartsNotNamed ?? 0),
+  };
 }

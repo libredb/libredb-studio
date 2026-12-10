@@ -190,7 +190,7 @@ function isReadablePrivilege(privilege: unknown): privilege is ReadablePrivilege
 
 /** Why `resource` is outside reads of the bound database, completing the refusal's sentence, or null when it is not. */
 function refusalOfResource(resource: Document, boundDatabase: string): string | null {
-  const keys = Object.keys(resource).sort();
+  const keys = Object.keys(resource).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const oneCollection =
     keys.length === 2 &&
     keys[0] === "collection" &&

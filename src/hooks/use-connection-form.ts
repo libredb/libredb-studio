@@ -201,8 +201,8 @@ function preservedOperatorOnlyFields(
  * The transient dialog state (`testResult`, the paste input, the degraded-save
  * acknowledgement) is not here: it resets on every close, edit mode included.
  *
- * A new connection names no engine, and so no port, until the person chooses one (docs/providers/CONTRACT.md, clause
- * M-91): the dialog draws the engine's form once one is chosen, and choosing it sets the engine's port.
+ * A new connection names no engine, and so no port, until the person chooses one:
+ * the dialog draws the engine's form once one is chosen, and choosing it sets the engine's port.
  */
 export const CONNECTION_FORM_DEFAULTS = {
   type: null as string | null,
@@ -524,8 +524,8 @@ function serverImportReading(answer: unknown): ServerImportReading {
 }
 
 /**
- * The engine the form is for. A new connection names none until the person chooses one (docs/providers/CONTRACT.md,
- * clause M-91), and the dialog draws nothing that reads the engine until then, so a call with none is a defect of its
+ * The engine the form is for. A new connection names none until the person chooses one,
+ * and the dialog draws nothing that reads the engine until then, so a call with none is a defect of its
  * caller, never a state a person can reach.
  *
  * @throws {Error} When no engine is chosen.
@@ -1737,8 +1737,8 @@ export function useConnectionForm({
   );
 
   /**
-   * The engine picker's entries: every engine the page's catalog serves, in the picker's order (`inPickerOrder`,
-   * docs/providers/CONTRACT.md, clause M-91), each with its location, which the dialog groups by, and its presentation
+   * The engine picker's entries: every engine the page's catalog serves, in the picker's order (`inPickerOrder`),
+   * each with its location, which the dialog groups by, and its presentation
    * (`enginePresentation`), a provider package's engine with the icon and colour its presentation declares, or the
    * neutral icon and colour where it declares none.
    */

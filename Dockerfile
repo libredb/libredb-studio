@@ -62,7 +62,7 @@ RUN set -eux; \
 # (lib/binding.js reads process.platform/arch and detects musl via
 # process.report), so neither the ABI nor the libc of the installing stage
 # constrains the stage that requires it.
-FROM node:26.13.1-trixie-slim AS builder
+FROM node:26.14.0-trixie-slim AS builder
 WORKDIR /usr/src/app
 COPY --from=deps /usr/src/app/node_modules ./node_modules
 COPY . .
@@ -89,10 +89,11 @@ RUN node scripts/copy-monaco.mjs && npx next build
 # dist/ is not in the build context, so it is built here from source.
 RUN node scripts/build-lock-module.mjs
 
-# Drop the repo-root extras Next's output file tracing swept into the payload
-# (issue #124). Tracing walks the repository root, so `.next/standalone` carries
-# `src/`, `scripts/`, the lockfile, the tooling configs and this file - and the
-# runner below unpacks all of it onto /app. Shipping application source in a
+# Drop the repo-root extras Next's output file tracing copied into the payload
+# (issue #124). Tracing copies in the project files whose path matches a file
+# read of the server, so `.next/standalone` carries `src/`, `packages/`, `bin/`
+# and other entries the prune names - and the runner below unpacks all of it
+# onto /app. Shipping application source in a
 # production image is a security property before it is a size one.
 #
 # The deny-list is not reimplemented here: `prune-standalone-payload.sh` is the
@@ -160,7 +161,7 @@ RUN set -eux; \
 
 # Production image - use Node.js slim for lower memory footprint
 # trixie-slim: glibc must match the stage where native modules were built (see builder).
-FROM node:26.13.1-trixie-slim AS runner
+FROM node:26.14.0-trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -220,6 +221,10 @@ COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/bett
 # addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
 # in sync).
 COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
+# LICENSE and README.md, the MIT notice that travels with every copy, used to
+# arrive inside .next/standalone through file tracing and no longer do, so they
+# are copied by name (keep scripts/build-standalone-payload.sh in sync).
+COPY --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
 
 # Studio's bundled providers directory, packed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm

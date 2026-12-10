@@ -282,7 +282,7 @@ function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
   return {
     qualifier: "one schema read grounds it, nothing else reaches the database",
     title: "Plan mode drafts, and never runs what it drafted",
-    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. ${captureSentence(catalog)}`,
+    body: `Plan mode never executes the statement it wrote, on any engine, production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. ${captureSentence(catalog)}`,
   };
 }
 
@@ -404,7 +404,8 @@ function notReviewedPosture(engine: PostureEngine, engineLabel: string): AgentPo
  * server behind it. The engine runs agent mode, so the reads posture would be true of the engine and false of this
  * connection: measured 2026-10-17 on an admin seed of a document engine, the strip said "Reads only, enforced by the
  * server" before Start, and Start then refused the run. The sentence is the refusal's own, so the strip, the card and
- * the timeline say one thing. The operations workflow is named as still running only where it opens
+ * the timeline say one thing: the reason's heading where a provider package stated its own sentence, which the strip
+ * never shows. The operations workflow is named as still running only where it opens
  * (`operationsWorkflowOpens`):
  * an engine that offers agent mode no curated reading does not open it.
  */

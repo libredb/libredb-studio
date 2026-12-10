@@ -1,6 +1,6 @@
 /**
  * The names Studio holds: the tables a declared query language, Monaco language and formatter language
- * are held to (docs/providers/CONTRACT.md, S-4 and S-23), each read engine-neutrally from the table of Studio's
+ * are held to, each read engine-neutrally from the table of Studio's
  * that gives the name its meaning:
  *
  * - Monaco languages, the keys of `HELD_EDITOR_LANGUAGES`, the server-safe table of the editor languages Studio holds
@@ -17,9 +17,9 @@
  * An explain format is not among them: it is the package's own name, admitted by its form
  * (src/lib/provider-host/held-names.ts).
  *
- * A query dialect is not among them: an engine names its own, with its row as its data (M-50), and the catalog's set
+ * A query dialect is not among them: an engine names its own, with its row as its data, and the catalog's set
  * rules keep a package's dialect and tab type from shadowing another's or a held one (`catalogConflicts` in
- * src/lib/db/server-catalog-compose.ts, C-106).
+ * src/lib/db/server-catalog-compose.ts).
  *
  * Boot hands these to admission (src/lib/provider-host/boot.ts), which refuses a package engine stating a name none
  * holds.

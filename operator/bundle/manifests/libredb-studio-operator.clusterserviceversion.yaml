@@ -22,15 +22,11 @@ metadata:
     capabilities: Basic Install
     categories: Database, Developer Tools
     console.openshift.io/plugins: '["libredb-studio"]'
-    containerImage: ghcr.io/libredb/libredb-studio-operator:1.3.0
-    createdAt: "2026-11-10T18:27:14Z"
-    description: Open-source web-based SQL IDE for forty-two engines - PostgreSQL,
-      MySQL, Oracle, Db2 LUW, SQL Server, SQLite, DuckDB, MongoDB, Redis, Couchbase,
-      Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery,
-      Snowflake, Apache Spark, Apache Cassandra, libSQL, Prometheus, Apache Kafka,
-      MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB, InfluxDB 3,
-      Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect,
-      Modbus, NETCONF, SNMP and Sparkplug B - with AI-powered query assistance.
+    containerImage: ghcr.io/libredb/libredb-studio-operator:2.0.0-rc.1
+    createdAt: "2026-12-09T21:55:20Z"
+    description: Open-source web-based SQL IDE for PostgreSQL, MySQL, SQL Server,
+      Oracle, MongoDB, Redis, ClickHouse and many more engines, with optional AI query
+      explanation.
     features.operators.openshift.io/disconnected: "false"
     features.operators.openshift.io/fips-compliant: "false"
     features.operators.openshift.io/proxy-aware: "false"
@@ -38,7 +34,7 @@ metadata:
     features.operators.openshift.io/token-auth-aws: "false"
     features.operators.openshift.io/token-auth-azure: "false"
     features.operators.openshift.io/token-auth-gcp: "false"
-    olm.skipRange: '>=0.0.0 <1.3.0'
+    olm.skipRange: '>=0.0.0 <2.0.0-rc.1'
     operatorframework.io/suggested-namespace: libredb-studio
     operators.operatorframework.io/builder: operator-sdk-v1.42.3
     operators.operatorframework.io/project_layout: helm.sdk.operatorframework.io/v1
@@ -48,7 +44,7 @@ metadata:
     operatorframework.io/arch.amd64: supported
     operatorframework.io/arch.arm64: supported
     operatorframework.io/os.linux: supported
-  name: libredb-studio-operator.v1.3.0
+  name: libredb-studio-operator.v2.0.0-rc.1
   namespace: placeholder
 spec:
   apiservicedefinitions: {}
@@ -66,12 +62,10 @@ spec:
       version: v1alpha1
   description: |
     LibreDB Studio is an open-source, web-based SQL IDE. Query PostgreSQL,
-    MySQL, Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase,
-    Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark,
-    Apache Cassandra, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB,
-    InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B from the browser,
-    with AI-powered query assistance (natural-language-to-SQL, explain, fix),
-    an ERD viewer, schema diff and a data profiler. No desktop client required.
+    MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines
+    from the browser, each served by a provider package the image bundles; every
+    engine is listed at https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md.
+    It adds optional AI query explanation, an ERD viewer, schema diff and a data profiler. No desktop client required.
 
     This Helm-based operator installs and manages LibreDB Studio through the
     `LibreDBStudio` custom resource, which exposes the full Helm chart
@@ -254,7 +248,7 @@ spec:
                       fieldPath: metadata.namespace
                 - name: RELATED_IMAGE_PLUGIN
                   value: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
-                image: ghcr.io/libredb/libredb-studio-operator:1.3.0
+                image: ghcr.io/libredb/libredb-studio-operator:2.0.0-rc.1
                 livenessProbe:
                   httpGet:
                     path: /healthz
@@ -542,4 +536,4 @@ spec:
   relatedImages:
   - image: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
     name: plugin
-  version: 1.3.0
+  version: 2.0.0-rc.1

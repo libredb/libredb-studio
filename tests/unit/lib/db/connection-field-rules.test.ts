@@ -1,8 +1,7 @@
 /**
  * src/lib/db/connection-field-rules.ts, the one core module that evaluates the connection field rules: the dialog
  * reads it before Test Connection and Save send anything, and the test-connection path both post to reads it again,
- * over the engine record's field rules, before it opens a tunnel or anything else (docs/providers/CONTRACT.md, clause
- * M-33).
+ * over the engine record's field rules, before it opens a tunnel or anything else.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

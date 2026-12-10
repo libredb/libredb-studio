@@ -1,15 +1,14 @@
 /**
- * inspect_schema on an engine an admitted provider package serves (docs/providers/CONTRACT.md, clauses C-66, C-107,
- * C-109 and C-112): where the engine's register row offers it to MCP, the tool reads the engine's tables through the
- * real host core and tree facade on the record's read-only metadata session, opened once per key through the package's
- * own `open` under the read-only policy that sends no statement in the provider factory's real profiled cache, never
- * under an execution profile, and reads what the package answers under that policy; a connection that states an agent
- * credential is read as that credential, and one in a form the engine's grant does not take is refused by name before
- * the package opens; a database named on the call is refused before any
- * open; a failure of the package's open or of its tree read is answered by the record's grant of its own words and
- * logged once; a failure Studio raised after the open is answered as Studio's own; a tree answer that lists a container
- * on an engine whose object model states an agent walk scope of none is refused as the package's defect, since its
- * read-only metadata session withholds its inventory (clause C-62); and a stopped wait releases the call at its deadline
+ * inspect_schema on an engine an admitted provider package serves: where the engine's register row offers it to MCP,
+ * the tool reads the engine's tables through the real host core and tree facade on the record's read-only metadata
+ * session, opened once per key through the package's own `open` under the read-only policy that sends no statement in
+ * the provider factory's real profiled cache, never under an execution profile, and reads what the package answers
+ * under that policy; a connection that states an agent credential is read as that credential, and one in a form the
+ * engine's grant does not take is refused by name before the package opens; a database named on the call is refused
+ * before any open; a failure of the package's open or of its tree read is answered by the record's grant of its own
+ * words and logged once; a failure Studio raised after the open is answered as Studio's own; a tree answer that lists a
+ * container on an engine whose object model states an agent walk scope of none is refused as the package's defect,
+ * since its read-only metadata session withholds its inventory; and a stopped wait releases the call at its deadline
  * while the package's open runs on.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
@@ -369,7 +368,7 @@ describe("inspect_schema on a provider package's engine", () => {
 
   test("inspect_schema on a one-session package engine reads the tree its package answers under readOnly, not the editor's", async () => {
     // Capacity class one: the editor's tree reads run on the editor's session, opened first here as the editor's tree
-    // routes open it; MCP's read opens a session of its own under readOnly without sendsStatements (clause C-66).
+    // routes open it; MCP's read opens a session of its own under readOnly without sendsStatements.
     const seen = hooksFor(ONE);
     const listed = listedOf(ONE);
     await metadataTreeTarget({ role: "admin" }, listed as unknown as EngineConnection, servedEngineRecord(ONE));

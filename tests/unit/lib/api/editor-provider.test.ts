@@ -299,7 +299,7 @@ describe("assertEditorFieldsOffered", () => {
   });
 });
 
-/** The object tree's session of any record: the record's metadata session by its form (C-66). */
+/** The object tree's session of any record: the record's metadata session by its form. */
 describe("readOnlyStatementSession", () => {
   test("a provider package's read-only statement session opens under the session's editor posture with the caller's wait, and answers the statements and tree targets of its one entry", async () => {
     const packageEngine = packageRecord("acmeros");
@@ -453,7 +453,7 @@ describe("the monitoring openers", () => {
   });
 });
 
-/** What a maintenance request opens, for any record: the editor's session, or the metadata session for a kill (C-66). */
+/** What a maintenance request opens, for any record: the editor's session, or the metadata session for a kill. */
 describe("the maintenance openings", () => {
   const packageEngine = packageRecord("acmemaint");
   const packageConnection = {

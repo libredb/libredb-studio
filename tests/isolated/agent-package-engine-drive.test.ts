@@ -50,6 +50,8 @@ import type { QueryResult } from "@/lib/types";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
+import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import { describeRunFailure, foldLedgerEntries } from "@/components/agent/timeline";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -181,7 +183,8 @@ const TREE_MODEL: ObjectModel = {
  * as the first one's is, whose object model states an agent walk scope of none too;
  * and two whose rows grant the seed's agent credential: one granted the health reading as the first one's is, with a
  * user and a password together, and one declaring the same language under a fourth name, granted as the first one's
- * is, with an agent token alone.
+ * is, with an agent token alone; and one declaring the same language under a sixth name, granted as the first one's
+ * is, whose row also grants the package's own words and the seed's agent credential as a user and a password.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -295,6 +298,8 @@ const SQL_PLANNING_PACKAGE: SessionPackage = {
 };
 const LANG_TOKEN = "acmedrivelangtoken";
 const LANG_TOKEN_DATA = acmereadData("acmedrivetokenread", "run_acmedrivetoken_read");
+const LANG_WORDS = "acmedrivelangwords";
+const LANG_WORDS_DATA = acmereadData("acmedrivewordsread", "run_acmedrivewords_read");
 const PAIR_FORM = plantedAgentCredential("pair");
 const TOKEN_FORM = plantedAgentCredential("token");
 const withModel = (engine: EditableEngine) => {
@@ -434,6 +439,16 @@ beforeAll(async () => {
           TOKEN_FORM.edit(engine);
         },
       },
+      {
+        name: "acme-drive-lang-words",
+        engine: LANG_WORDS,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: (engine) => {
+          withModelAndLanguageOf(LANG_WORDS_DATA)(engine);
+          PAIR_FORM.edit(engine);
+        },
+      },
     ],
     {
       [READS]: HEALTH,
@@ -514,6 +529,15 @@ beforeAll(async () => {
         agentExecution: true,
         readRootsRequired: false,
         ...TOKEN_FORM.row,
+      },
+      [LANG_WORDS]: {
+        ...OPEN,
+        statementLanguage: LANG_WORDS_DATA.name,
+        languageSha256: languageDataSha256(LANG_WORDS_DATA),
+        agentExecution: true,
+        readRootsRequired: false,
+        ownWords: "scrubbed",
+        ...PAIR_FORM.row,
       },
     },
   );
@@ -1541,7 +1565,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       },
     });
     const on = connectionOf(ONE);
-    // The editor's session of the connection is open first (clause C-66: a one-session connection's tree reads run on it).
+    // The editor's session of the connection is open first (a one-session connection's tree reads run on it).
     const editor = await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE), {
       allowExternalFileAccess: true,
     });
@@ -1560,7 +1584,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(run.thrown).toBeUndefined();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     expect(run.outcome?.kind).toBe("finished");
-    // A second open, under the read-only statement policy, beside the editor's (clause C-118).
+    // A second open, under the read-only statement policy, beside the editor's.
     expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
     expect(policies).toEqual([
       expect.objectContaining({ readOnly: false, sendsStatements: false }),
@@ -1582,7 +1606,7 @@ describe("an agent run's drive on a provider package's engine", () => {
   test("a plan-mode run on a one-session package engine grounds on its read-only metadata session, never the editor's", async () => {
     const seen = hooksFor(ONE_READS);
     const on = connectionOf(ONE_READS);
-    // The editor's session of the connection is open first, under the run's actor's posture (clause C-66: a
+    // The editor's session of the connection is open first, under the run's actor's posture (a
     // one-session connection's editor tree reads run on it).
     const editor = await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE_READS), {
       allowExternalFileAccess: false,
@@ -2174,7 +2198,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(agentText).not.toContain(relationsBlock);
   });
 
-  test("an agent-mode run whose package refuses its read-only session under a deny code ends before its first model turn with that code's reason and repair sentence, and as an unsupported engine where the refusal states none", async () => {
+  test("an agent-mode run whose package refuses its read-only session under a deny code, on rows that grant no words of its own, ends before its first model turn with that code's reason and repair sentence, and as an unsupported engine where the refusal states none", async () => {
     /**
      * The run reason and a phrase of the repair sentence each code is answered with: the rows a legacy provider raising
      * the code is answered with (tests/isolated/agent-runtime.test.ts "records %s as %s", and the advice sentences
@@ -2249,12 +2273,119 @@ describe("an agent run's drive on a provider package's engine", () => {
         for (const other of phrases) expect(detail.includes(other), `${label} ${other}`).toBe(other === phrase);
         expect(finishedOf(run.events), label).toMatchObject({ status: "failed", reason });
 
-        // The package's words reach no event and no prompt, and its failure is logged once as the package's.
+        // The package's words reach no event and no prompt, its ending records no sentence of the package's, and its
+        // failure is logged once as the package's.
         expect(JSON.stringify(run.events).includes(words), label).toBe(false);
+        expect("packageSentence" in finishedOf(run.events), label).toBe(false);
         expect(transcriptOf(run.turns).includes(words), label).toBe(false);
         expect(opens, label).toBe(1);
         policies.length = 0;
       }
+    }
+  });
+
+  test("an agent-mode run whose package refuses its read-only session on a row granting its words ends with the package's sentence on its ending and nowhere else", async () => {
+    expect(servedEngineRecord(LANG_WORDS).grants.ownWords).toBe("scrubbed");
+    /** The reason each code is recorded as, total over the SDK's set and the code a refusal stating none is answered. */
+    const REASON: Readonly<Record<ProviderProfileDenyCode | "PROFILE_UNSUPPORTED_BY_PROVIDER", string>> = {
+      PROFILE_UNSUPPORTED_TARGET: "profile-target-unsupported",
+      PROFILE_PRIVILEGES_TOO_BROAD: "agent-principal-refused",
+      PROFILE_PRIVILEGES_TOO_NARROW: "agent-principal-underprivileged",
+      PROFILE_SERVER_UNENFORCED: "server-authorization-off",
+      PROFILE_UNSUPPORTED_BY_PROVIDER: "engine-unsupported",
+    };
+
+    /** Drives an agent-mode run on `on` whose package refuses its open with `words` under `reasonCode`. */
+    async function refusedRun(
+      on: EngineConnection,
+      words: string,
+      reasonCode: ProviderProfileDenyCode | undefined,
+    ): Promise<{ run: Driven; opens: number }> {
+      hooksFor(LANG_WORDS, {
+        open: () =>
+          Promise.reject(
+            providerError("execution-profile", {
+              message: words,
+              ...(reasonCode === undefined ? {} : { reasonCode }),
+            }),
+          ),
+      });
+      const error = spyOn(logger, "error").mockImplementation(() => undefined);
+      try {
+        const run = await drive(
+          on,
+          "agent",
+          "investigation",
+          [answersProse("No report.")],
+          undefined,
+          LANG_WORDS_DATA.name,
+        );
+        return { run, opens: linesOf(error, "A provider package's open failed").length };
+      } finally {
+        error.mockRestore();
+        policies.length = 0;
+      }
+    }
+
+    for (const reasonCode of [...PROVIDER_PROFILE_DENY_CODES, undefined]) {
+      const code = reasonCode ?? "PROFILE_UNSUPPORTED_BY_PROVIDER";
+      const words = `The read-only profile needs a setting this server lacks ${randomUUID()}.`;
+      // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before cleared.
+      const { run, opens } = await refusedRun(connectionOf(LANG_WORDS), words, reasonCode);
+
+      expect(run.turns, code).toEqual([]);
+      expect(finishedOf(run.events), code).toMatchObject({
+        status: "failed",
+        reason: REASON[code],
+        packageSentence: words,
+      });
+      // The ending is the one event that holds the words, and no prompt holds them.
+      const unavailable = run.events.find((event) => event.kind === "context-unavailable");
+      expect(unavailable, code).toEqual(expect.objectContaining({ profileReasonCode: code }));
+      expect(JSON.stringify(unavailable).includes(words), code).toBe(false);
+      expect(JSON.stringify(run.events).split(words).length - 1, code).toBe(1);
+      expect(transcriptOf(run.turns).includes(words), code).toBe(false);
+      expect(opens, code).toBe(1);
+
+      // The rail folds the sentence beside the reason and describes the run by the reason's heading, never by the
+      // sentence the same ending reads without the package's words: each reason the drive records has a heading.
+      const timeline = foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event })));
+      expect(timeline.packageRefusal, code).toBe(words);
+      const unspoken = foldLedgerEntries(
+        run.events.map(
+          (event): AgentLedgerEntry => ({
+            kind: "event",
+            event: event.kind === "run-finished" ? { ...event, packageSentence: undefined } : event,
+          }),
+        ),
+      );
+      expect(unspoken.packageRefusal, code).toBeNull();
+      expect(describeRunFailure(timeline), code).not.toBeNull();
+      expect(describeRunFailure(timeline), code).not.toBe(describeRunFailure(unspoken));
+    }
+
+    // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own
+    // password, the seed's agent password, and the connection's own password on a connection that states an agent
+    // credential, whose read-only session opens as the agent.
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    const plain = connectionOf(LANG_WORDS);
+    const asAgent = connectionOf(LANG_WORDS, agent);
+    for (const [label, on, secret] of [
+      ["the connection's password", plain, plain.password as string],
+      ["the agent password", asAgent, agent.agentPassword],
+      ["the connection's password beside an agent credential", asAgent, asAgent.password as string],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before cleared.
+      const { run } = await refusedRun(on, `refused as ${secret}`, "PROFILE_PRIVILEGES_TOO_BROAD");
+      expect(finishedOf(run.events), label).toMatchObject({
+        reason: "agent-principal-refused",
+        packageSentence: PROVIDER_TEXT_WITHHELD,
+      });
+      expect(JSON.stringify(run.events).includes(secret), label).toBe(false);
+      expect(
+        foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event }))).packageRefusal,
+        label,
+      ).toBe(PROVIDER_TEXT_WITHHELD);
     }
   });
 });

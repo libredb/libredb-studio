@@ -73,7 +73,7 @@ interface AgentLanguageMcpFacetBase {
    * True where the warnings the provider gives on this language's answers are ones an answer must carry (a read's window
    * and why it cannot be complete), so they reach the client as the answer's `notes`: on a module language's engines
    * each is Studio's own sentence, naming no stored value; on a provider package's engine each is the package's words
-   * through core's scrub only where its register row grants them (C-112), and otherwise Studio's one sentence naming
+   * through core's scrub only where its register row grants them, and otherwise Studio's one sentence naming
    * their count. Absent, a warning stays off the answer, and the description says what it would.
    */
   readonly answersWarnings?: true;
@@ -104,8 +104,8 @@ const MODULE_MCP_FACETS = Object.freeze({
 /**
  * The MCP statement tools the module languages hold, in the facet registry's order: the list `agentLanguageMcpFacets`
  * hands `declaredMcpFacets`, and the list boot's caller (src/instrumentation.ts) hands the server catalog's set rules
- * (`admitProvidersAtBoot`), so a package granted a language stating one of them is refused at boot (C-106 `mcp-tool`)
- * before any facet is composed. Frozen.
+ * (`admitProvidersAtBoot`), so a package granted a language stating one of them is refused at boot by the
+ * catalog's set rule `mcp-tool` before any facet is composed. Frozen.
  */
 export const MODULE_MCP_TOOLS: readonly string[] = Object.freeze(
   Object.values(MODULE_MCP_FACETS).flatMap((facet) => (facet === null ? [] : [facet.tool])),
@@ -141,9 +141,9 @@ const SERVED_MCP_FACETS = new WeakMap<
  * Each statement language's MCP facet, or null where the language has no MCP tool: the module languages' facets, then
  * each language the installed catalog serves as data, its facet composed from its data, or null where its data states
  * no MCP statement tool; composed once per installed catalog. Boot refuses a package granted a language whose tool a
- * module language or another granted language holds (C-106 `mcp-tool`), so a declared tool a module language's tool
- * holds, or one two declared languages state, fails here by name only for a catalog composed past the boot
- * (`declaredMcpFacets`).
+ * module language or another granted language holds (the set rule `mcp-tool`), so a declared tool a module
+ * language's tool holds, or one two declared languages state, fails here by name only for a catalog composed past the
+ * boot (`declaredMcpFacets`).
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the

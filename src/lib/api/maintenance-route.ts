@@ -32,7 +32,7 @@ export interface MaintenanceRequest<Target extends string | undefined> {
   /** The container the request named, undefined for none or an empty one. */
   readonly container: string | undefined;
   readonly answers: PackageAnswers;
-  /** The words of the provider's sentences in the answer, under the record's grant (clause C-112). */
+  /** The words of the provider's sentences in the answer, under the record's grant. */
   readonly words: ProviderWords;
   readonly opened: MaintenanceOpening;
   readonly accepted: AcceptedMaintenance;
@@ -42,16 +42,16 @@ export interface MaintenanceRequest<Target extends string | undefined> {
  * The shared path of `POST /api/db/maintenance` and `POST /api/db/maintenance/preview`, run after each route's guard
  * and admin check, which stay in the route files (the role-denial table of docs/SECURITY.md reads them there). In this
  * order, nothing opened or run for a request refused on the way: a JSON object body; the connection and the record of
- * its engine (`resolveServedConnection`), for any engine the server serves (docs/providers/CONTRACT.md, clause C-107);
+ * its engine (`resolveServedConnection`), for any engine the server serves;
  * `type` present and text; `container` text or absent; `target` as `form.readTarget` reads it; the operation listed in
  * the record's maintenance, before any session opens (`400 FACET_NOT_OFFERED`, outcome not-sent); a catalog the record
- * does not offer, refused by name before any open (clause C-111); the open, of the record's metadata session for a run's
- * kill (clause C-66) and of the editor's otherwise, its failure the package's open's; and the operation the opened
+ * does not offer, refused by name before any open; the open, of the record's metadata session for a run's
+ * kill and of the editor's otherwise, its failure the package's open's; and the operation the opened
  * session's server accepts (the same code and outcome, before any call).
  *
  * `serve` answers the request past those checks. A failure anywhere, `serve`'s rejection included, is answered here
  * through `createErrorResponse` under core's scrub of the resolved connection, a package's failure logged once through
- * the request's `PackageAnswers` (clause C-112).
+ * the request's `PackageAnswers`.
  */
 export async function handleMaintenanceRequest<Target extends string | undefined>(
   request: Request,
@@ -118,7 +118,7 @@ export async function handleMaintenanceRequest<Target extends string | undefined
     // refused 400 FACET_NOT_OFFERED by name, not-sent, and no provider, SSH tunnel or connection is opened for it.
     assertMaintenanceOffered(engine, type);
 
-    // A run's kill runs on the record's metadata session (docs/providers/CONTRACT.md, clause C-66), so it never waits
+    // A run's kill runs on the record's metadata session, so it never waits
     // for a connection the editor's statements hold; every other operation, and every preview, runs on the editor's
     // session. A failure of the open is the package's open's.
     const catalog = requestCatalog(body);

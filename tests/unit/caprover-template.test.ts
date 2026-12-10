@@ -8,11 +8,13 @@
  * request. Nothing here measured it, so the description grew to 293 characters while the
  * engine list was kept exhaustive for the catalog-copy gate, and the bump to 0.16.1 was the
  * pull request that would have failed. That gate, which held the numeral and an exhaustive list to the published
- * engines, is parked with the documents until M18b (owner, 2026-12-04); this limit is what makes the abridged form
- * ("and more") the only one that fits.
+ * engines, left with the documents (owner, 2026-12-04) and did not return: the copy names a few engines and no count,
+ * and this limit is what makes that abridged form the only one that fits.
  *
  * Two describes run over every template, because the two sets of rules have different
- * owners. The first is what upstream's validator actually enforces, read from its source.
+ * owners. The first is what upstream's validator and build actually enforce, read from their
+ * source (scripts/validate_apps.js and scripts/build_apps.js, whose catalog layout is public/v5
+ * since caprover/one-click-apps pull request 1390).
  * The second is ours, and a single describe claiming upstream enforced all of it was itself
  * a false statement. A third describe holds what only the auto-connect variant carries: the
  * Docker socket, the companion app that is the only thing allowed to mount it, and the
@@ -32,6 +34,7 @@ interface TemplateService {
   depends_on?: string[];
   image?: string;
   command?: unknown;
+  entrypoint?: unknown;
   environment?: Record<string, unknown>;
   volumes?: string[];
   caproverExtra?: Record<string, unknown>;
@@ -48,6 +51,7 @@ interface TemplateVariable {
 interface Template {
   captainVersion?: number | string;
   services?: Record<string, TemplateService>;
+  caproverLegacyStartup?: Record<string, unknown>;
   caproverOneClickApp?: {
     displayName?: string;
     description?: string;
@@ -58,7 +62,7 @@ interface Template {
 
 /** Every template this folder submits, found by listing the folder so that a template added
  *  later is held to every rule below without anyone remembering to add it to a list. Each is
- *  submitted with the logo upstream looks for beside it, as public/v4/logos/<app>.png. A
+ *  submitted with the logo upstream looks for beside it, as public/v5/logos/<app>.png. A
  *  mutable array: bun's describe.each takes a readonly table only when its rows are tuples. */
 const TEMPLATES: { name: string; file: string; logo: string }[] = fs
   .readdirSync(CAPROVER_DIR)
@@ -147,15 +151,37 @@ function longestAppName(services: Record<string, TemplateService>): number {
   return length;
 }
 
-describe.each(TEMPLATES)("$name: what caprover/one-click-apps validate_apps.js enforces", ({ file, logo }) => {
+describe.each(TEMPLATES)("$name: what the caprover/one-click-apps checks enforce", ({ file, logo }) => {
   const { template, service, instructionsEnd } = loadTemplate(file);
   const LOGO = path.join(CAPROVER_DIR, logo);
 
-  test("captainVersion is 4, the version of the directory it is submitted to", () => {
-    // validate_apps.js compares String(content.captainVersion) to "4" and throws on any
-    // other value. Nothing here asserted it, so a typo would have been caught only by the
-    // submission PR's CI, in another repository.
-    expect(String(template.captainVersion)).toBe("4");
+  test("captainVersion is 5, the version of the directory it is submitted to", () => {
+    // validate_apps.js compares String(template.captainVersion) to the number of the directory
+    // the file sits in, public/v5, and build_apps.js throws on anything but "5". Nothing here
+    // asserted it, so a typo would have been caught only by the submission PR's CI, in another
+    // repository.
+    expect(String(template.captainVersion)).toBe("5");
+  });
+
+  test("every service with a command or an entrypoint states its legacy startup, and only those", () => {
+    // build_apps.js (convertV5toV4) generates the catalog older CapRover versions read, where
+    // command overrides the image entrypoint and entrypoint is ignored. It throws on a service
+    // with a command or an entrypoint and no caproverLegacyStartup entry, on an entry naming
+    // no service, and on an entry of true for a service with other than one of the two fields.
+    // The other forms of an entry (an override object) are not used here, so they are refused
+    // until a template needs one and this test is extended to read it.
+    const services = template.services ?? {};
+    const legacy = template.caproverLegacyStartup ?? {};
+    const startupFields = (service: TemplateService) =>
+      (["command", "entrypoint"] as const).filter((field) => Object.hasOwn(service, field));
+    const starting = Object.entries(services)
+      .filter(([, service]) => startupFields(service).length > 0)
+      .map(([name]) => name);
+    expect(Object.keys(legacy).sort()).toEqual(starting.sort());
+    for (const name of starting) {
+      expect(legacy[name]).toBe(true);
+      expect(startupFields(services[name])).toHaveLength(1);
+    }
   });
 
   test("the caproverOneClickApp and services blocks are both present", () => {
@@ -176,7 +202,7 @@ describe.each(TEMPLATES)("$name: what caprover/one-click-apps validate_apps.js e
   });
 
   test("the logo submitted beside this file exists", () => {
-    // validate_apps.js throws when public/v4/logos/<app>.png is missing, so a rename here
+    // validate_apps.js throws when public/v5/logos/<app>.png is missing, so a rename here
     // breaks the submission and nothing in this repo would have said so.
     expect(fs.existsSync(LOGO)).toBe(true);
     expect(fs.statSync(LOGO).isFile()).toBe(true);
@@ -482,16 +508,23 @@ describe("what only the auto-connect variant carries", () => {
 
   test("the pinned version is a release that ships the exporter", () => {
     // docker/discover.mjs and SEED_DISCOVERY_PATH first ship in 0.18.0. An older tag deploys
-    // a companion whose command names a file the image does not have.
+    // a companion whose entrypoint names a file the image does not have.
     const [major, minor] = (versionVariable?.defaultValue ?? "0.0.0").split(".").map(Number);
     expect(major > 0 || minor >= 18).toBe(true);
   });
 
-  test("the companion runs the exporter through command, which replaces the image entrypoint", () => {
-    // Measured on CapRover 1.15.4: a one-click command becomes ContainerSpec.Command, which
-    // replaces the ENTRYPOINT, so the process runs as uid 0 and the gosu drop in
-    // docker-entrypoint.sh never happens. Opening the socket needs root.
-    expect(companion?.command).toEqual(["node", "/usr/local/lib/libredb-studio/discover.mjs"]);
+  test("the companion runs the exporter through entrypoint, which replaces the image entrypoint", () => {
+    // Opening the socket needs root, so the exporter must run in place of docker-entrypoint.sh,
+    // whose gosu drop would make it uid 1001. A captainVersion 5 template has Docker Compose
+    // startup semantics (the README of caprover/one-click-apps, "Legacy catalog compatibility"):
+    // entrypoint replaces the image entrypoint, while command only supplies its arguments and
+    // would run the exporter's path through docker-entrypoint.sh.
+    expect(companion?.entrypoint).toEqual(["node", "/usr/local/lib/libredb-studio/discover.mjs"]);
+    expect(companion?.command).toBeUndefined();
+    // The catalog generated for older CapRover versions takes the entrypoint as its command,
+    // which there replaces the image entrypoint: measured on CapRover 1.15.4, a one-click
+    // command becomes ContainerSpec.Command, so the process runs as uid 0.
+    expect(template.caproverLegacyStartup?.[COMPANION]).toBe(true);
   });
 
   test("the companion's host binds are exactly the Docker socket, and the plain entry stays one service", () => {
@@ -510,7 +543,7 @@ describe("what only the auto-connect variant carries", () => {
     // new one fails here and has to be argued for. depends_on is not a privilege: it only orders
     // the install (OneClickAppDeployManager.createAppsArrayInOrder), and createConfigurationPromise
     // keeps nothing of it on the app.
-    const allowed = ["depends_on", "image", "restart", "command", "environment", "volumes", "caproverExtra"];
+    const allowed = ["depends_on", "image", "restart", "entrypoint", "environment", "volumes", "caproverExtra"];
     expect(Object.keys(companion ?? {}).filter((key) => !allowed.includes(key))).toEqual([]);
   });
 
@@ -635,7 +668,7 @@ describe("what only the auto-connect variant carries", () => {
     );
   });
 
-  test("the README's manual steps use the template's own command, settings, network and volume label", () => {
+  test("the README's manual steps use the template's own entrypoint, settings, network and volume label", () => {
     // "Adding discovery to an existing install" has the reader rebuild the companion by hand in
     // the dashboard, and no other test reads that text, so a rename in the template would leave
     // the steps telling the reader to type something that no longer exists. The values come
@@ -658,7 +691,7 @@ describe("what only the auto-connect variant carries", () => {
     // The volume both apps mount: the steps have the reader give it the same label in each.
     const sharedVolume = (service?.volumes ?? []).find((volume) => companion?.volumes?.includes(volume))!;
     const literals = [
-      ...[companion?.command].flat().map(String),
+      ...[companion?.entrypoint].flat().map(String),
       ...studioSettings.map((name) => setting(name, environment[name])),
       ...Object.entries(companionEnvironment).map(([name, value]) => setting(name, value)),
       sharedVolume.split(":")[0].replace("$$cap_appname", "studio"),

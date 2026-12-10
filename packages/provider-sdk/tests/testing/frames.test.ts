@@ -1,6 +1,5 @@
 /**
- * Every part of every frame the memory test transport carries is read as the closed shape of its call type
- * (docs/providers/CONTRACT.md, clause C-20).
+ * Every part of every frame the memory test transport carries is read as the closed shape of its call type.
  *
  * Each case starts from a well-formed part, changes one thing, and asserts the exact refusal list: the rule, the call,
  * the part and a JSON Pointer into the part, never a value of the frame. Every planted string is generated at run time.

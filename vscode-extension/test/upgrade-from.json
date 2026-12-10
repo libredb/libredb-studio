@@ -1,0 +1,5 @@
+{
+  "version": "0.4.1",
+  "sha256": "9ae5e3221b02df481e35bbc02b40e2a86f641e714c9090606ef93719b2a58556",
+  "source": "The Marketplace's package of 0.4.1, the same bytes as the artifact vscode-extension-vsix of the release run 41137115534 for the tag vscode-extension-0.4.1. Move both members to the next published version and its VSIX's SHA-256 once it is on the Marketplace."
+}

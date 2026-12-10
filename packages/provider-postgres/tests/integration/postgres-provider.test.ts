@@ -675,6 +675,11 @@ function defaultMockQuery(sql: string): Promise<{ rows: unknown[]; fields?: { na
     });
   }
 
+  // Monitoring resolves the optional extension relation before reading it.
+  if (normalized.includes("to_regclass('pg_stat_statements')")) {
+    return Promise.resolve({ rows: [{ present: true }], fields: [{ name: "present" }], rowCount: 1 });
+  }
+
   // pg_stat_statements with total_exec_time (getHealth slow queries)
   if (
     normalized.includes("pg_stat_statements") &&
@@ -3002,6 +3007,79 @@ describe("PostgresProvider", () => {
       expect(health.slowQueries[0].query).toContain("pg_stat_statements extension not enabled");
     });
 
+    test("does not read pg_stat_statements when its relation is absent", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) {
+          return { rows: [{ present: false }], fields: [], rowCount: 1 };
+        }
+        return originalMock(sql, params);
+      };
+
+      try {
+        const health = await provider.getHealth();
+        expect(health.slowQueries).toEqual([
+          { query: "pg_stat_statements extension not enabled", calls: 0, avgTime: "N/A" },
+        ]);
+        expect(health.activeConnections).toBe(5);
+        expect(health.databaseSize).toBe("256 MB");
+        expect(health.cacheHitRatio).toContain("99.5");
+        expect(health.activeSessions).toHaveLength(1);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(false);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("reads pg_stat_statements when its relation exists", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        spoken.push(sql.trim().toLowerCase());
+        return originalMock(sql, params);
+      };
+
+      try {
+        const health = await provider.getHealth();
+        expect(health.slowQueries).toEqual([{ query: "SELECT * FROM users", calls: 100, avgTime: "12.5ms" }]);
+        expect(spoken.some((sql) => sql.includes("to_regclass('pg_stat_statements')"))).toBe(true);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("tries the original health query if the existence check itself errors", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) throw new Error("permission denied");
+        return originalMock(sql, params);
+      };
+
+      try {
+        const health = await provider.getHealth();
+        expect(health.slowQueries[0].query).toBe("SELECT * FROM users");
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
     // Engines with no pg statistics catalog at all (Materialize, RisingWave)
     // reject every query below, not just pg_stat_statements. Each must degrade
     // its own panel instead of failing the whole health check (#38680).
@@ -3674,6 +3752,88 @@ describe("PostgresProvider", () => {
       // Fallback rows have no minTime/maxTime
       expect(slowQueries[0].minTime).toBeUndefined();
       expect(slowQueries[0].maxTime).toBeUndefined();
+    });
+
+    test("skips pg_stat_statements and uses pg_stat_activity when the relation is absent", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) {
+          return { rows: [{ present: false }], fields: [], rowCount: 1 };
+        }
+        return originalMock(sql, params);
+      };
+
+      try {
+        const slowQueries = await provider.getSlowQueries();
+        expect(slowQueries).toHaveLength(1);
+        expect(slowQueries[0]).toMatchObject({ queryId: "999", calls: 1, query: "SELECT * FROM slow_table" });
+        expect(slowQueries[0].minTime).toBeUndefined();
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(false);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_activity"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("reads pg_stat_statements and keeps its detailed result when the relation exists", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        spoken.push(sql.trim().toLowerCase());
+        return originalMock(sql, params);
+      };
+
+      try {
+        const slowQueries = await provider.getSlowQueries();
+        expect(slowQueries).toEqual([
+          {
+            queryId: "12345",
+            query: "SELECT * FROM users WHERE id = $1",
+            calls: 200,
+            totalTime: 5000,
+            avgTime: 25,
+            minTime: 1,
+            maxTime: 150,
+            rows: 200,
+            sharedBlksHit: 8000,
+            sharedBlksRead: 50,
+          },
+        ]);
+        expect(spoken.some((sql) => sql.includes("to_regclass('pg_stat_statements')"))).toBe(true);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("tries the original slow-query query if the existence check itself errors", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) throw new Error("permission denied");
+        return originalMock(sql, params);
+      };
+
+      try {
+        expect(await provider.getSlowQueries()).toHaveLength(1);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
     });
 
     test("no pg_stat_statements and no readable pg_stat_activity is an empty list, not a failure", async () => {
@@ -6762,7 +6922,7 @@ describe("object surface", () => {
    * The second assertion is the one that matters over time, exactly as it is for the source
    * declaration above it: a kind added to `objectKinds` later cannot quietly gain an edit
    * affordance, and the three REFUSED kinds are refused with an engine fact each rather than
-   * left unbuilt. `docs/providers/postgres.md` carries all three.
+   * left unbuilt.
    */
   test("declares acceptsSourceEdits on exactly the two routine kinds", () => {
     const provider = makeProvider();
@@ -8660,7 +8820,7 @@ describe("PostgreSQL keys a SELECT-only role can see", () => {
  *
  * VERBATIM AND NOT ABRIDGED, and that is the correction a review made on 2026-09-12. The view
  * constant used to be a hand-shortened four-column reading of `app.order_summary` while this
- * same docblock claimed it was measured, and `docs/providers/postgres.md`'s own verification
+ * same docblock claimed it was measured, and Studio's PostgreSQL provider document's own verification
  * block said 606 characters for the same object. Re-measured on a `postgres:18` brought up on
  * `docker/postgres-init`: 606 characters and twelve select-list columns. A length assertion
  * now pins each one, so an abridgement cannot creep back in while the claim stays.
@@ -9201,8 +9361,8 @@ describe("PostgreSQL object source", () => {
       await expect(provider.readObjectSource(["app", "order_summary"], "view")).rejects.toThrow(
         /declares an editable kind "view" but has no statement that reads it/,
       );
-      // AND IT COSTS NO QUERY, which is what `docs/providers/postgres.md` and the comment at the
-      // guard both claim and neither the sentence above nor coverage can see: moving the guard
+      // AND IT COSTS NO QUERY, which is what the comment at the
+      // guard claims and neither the sentence above nor coverage can see: moving the guard
       // below the read leaves the thrown sentence identical and this assertion is the only thing
       // that goes red. The recorder is live in this very test, because the sibling reads through
       // `sourceDouble` assert what it captured.
@@ -9939,7 +10099,7 @@ describe("PostgreSQL object edit (#789 Phase 3)", () => {
      * `mockParseAnswer` says. So these tests pin THIS PROVIDER'S half, which is the half that can
      * regress in a diff: the wire shape that makes the check non-executing, and the mapping from
      * each answer to an outcome. The engine's half, that it is the rider and only the rider that
-     * answers 42601, is the measured table above and `docs/providers/postgres.md`.
+     * answers 42601, is the measured table above.
      */
     describe("the single-statement check, and it is PostgreSQL's own (D76)", () => {
       /** The D76 reproduction, byte for byte: the definition, a `;`, and a rider that drops another routine. */

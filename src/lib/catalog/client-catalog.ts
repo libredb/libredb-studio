@@ -157,7 +157,7 @@ export type ClientAgentCardField =
 
 /**
  * The SQL text of an engine the browser reads, served where its record's grant says a register row reviewed the grammar
- * it declares (docs/providers/CONTRACT.md, clause C-116): the record's declared SQL text, by reference, which holds no
+ * it declares: the record's declared SQL text, by reference, which holds no
  * redaction, and how the confirmation gate reads its grammar's explain claim. The browser composes its grammar row from
  * `declared` (`sqlTextOf` in src/lib/db/sql-grammar), and the gate reads it with the grants the entry serves beside it.
  */
@@ -186,8 +186,8 @@ export interface ClientEngine {
    */
   readonly relatives: EngineRecord["relatives"];
   /**
-   * How the engine's package declares Studio draws it, as its record holds it (declared data, docs/providers/CONTRACT.md,
-   * clause C-116): its labels, its icon's shapes and its identity colour. Null where it declares none.
+   * How the engine's package declares Studio draws it, as its record holds it (declared data):
+   * its labels, its icon's shapes and its identity colour. Null where it declares none.
    */
   readonly presentation: EngineRecord["presentation"];
   /**

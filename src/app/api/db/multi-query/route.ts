@@ -211,7 +211,7 @@ interface ScriptRun {
  * It ends through the host: the facade's `end` sends the scope to the session's
  * `console.endScope` through the host core's
  * endScope call, under a cleanup context of its own that the request's leaving does not
- * end, and waits for it at most 10 s (docs/providers/CONTRACT.md, clauses C-60 and C-83).
+ * end, and waits for it at most 10 s.
  * After a unit Studio stopped waiting for, it ends once that unit's call settled, in the
  * background, and the script is answered with no `openTransaction`. A session that ends
  * nothing of its query path does not offer the facet, is sent no scope, and is asked
@@ -277,7 +277,7 @@ function scriptGrammar(engine: EngineRecord): NonNullable<EngineRecord["statemen
  * Run a script, one execution unit at a time, and answer every unit's outcome.
  *
  * Each unit runs through the host core's console execute under its own deadline and the request's signal
- * (`openEditorScript`, src/lib/api/editor-script.ts; docs/providers/CONTRACT.md, clause C-83). A dropped request stops
+ * (`openEditorScript`, src/lib/api/editor-script.ts). A dropped request stops
  * the script: the unit in flight is answered at once as cancelled, the core sends its run's cancel once, and no further
  * unit starts. The request's one `queryId` is bound to each unit in turn, and a unit ends before the next begins, so at
  * most one run is registered under it at a time; that is also the id Stop posts to `POST /api/db/cancel`. A cancel is
@@ -317,8 +317,8 @@ export async function POST(req: NextRequest) {
 
     // An engine of an admitted provider package is served too: its connection resolves with every guard of every route,
     // with the server catalog's record of its engine, whose grammar, offers and budget decide each step below that
-    // differs between engines (docs/providers/CONTRACT.md, clause C-107). Every failure of the session's calls is
-    // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
+    // differs between engines. Every failure of the session's calls is
+    // answered once through the request's record (`packageAnswers`), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
     resolved = connection;
     const connectionScrub = connectionTextScrub(connection, undefined, "any");
@@ -356,7 +356,7 @@ export async function POST(req: NextRequest) {
     // An engine whose record states no SQL text has no grammar to split a script under, so it is refused by name before
     // anything is split or opened (`scriptGrammar`); then an editor statement or a request field the record does not
     // offer, a catalog or an unbounded page (`assertEditorFieldsOffered`), refused by name the same way. Both come before the console text
-    // bound below, so they hold for an engine whose record also states one (docs/providers/CONTRACT.md, clause C-107).
+    // bound below, so they hold for an engine whose record also states one.
     const grammar = scriptGrammar(engine);
     assertEditorFieldsOffered(engine, {
       connection,

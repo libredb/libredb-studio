@@ -3,8 +3,7 @@
  * engine's execution UI and fence aliases, its query dialects, tab type editors and editor languages, each engine's
  * SQL text, SQL writing and migration DDL, each engine's policy, MCP, connection and agent mode
  * claim requests, each engine's statement language data, and each engine's client facts, as projections of a set of
- * admitted engine declarations (docs/providers/CONTRACT.md, clauses M-70, M-71, M-72, M-74, M-75, M-77, M-78, M-79,
- * M-80, M-81, M-82, M-83 and M-85).
+ * admitted engine declarations.
  *
  * The catalog answers which engines Studio ships, whether each is an engine the user already runs (`external`) or the
  * store Studio carries with it (`embedded`), and how long the host waits for an open of each: one entry per declaration,
@@ -79,14 +78,14 @@
  * catalog read is a command, carried as `agent.catalogReadCommandShaped` and false where it leaves the overlay, its
  * dialect or the claim out, or states its catalog read as null. Every member is a claim: a request, which only Studio's
  * grant reader, src/lib/db/claim-grants.ts, reads, granting each against Studio's review of the claim for the engine,
- * which src/lib/db/claim-grants.ts states (clauses M-54 and M-83), so no gate reads a request as declared. The `safeguards` segment, the evidence the write reach
+ * which src/lib/db/claim-grants.ts states, so no gate reads a request as declared. The `safeguards` segment, the evidence the write reach
  * request summarizes, is authored with them and never projected: no gate reads it.
  *
  * The statement language data answers, per engine, its whole `statementLanguageData` as the declaration states it,
- * composed by the SDK (`composeStatementLanguageData`), or null where it leaves it out (clause M-85): the confirmation row the gate compiles from it, and the request form, text
+ * composed by the SDK (`composeStatementLanguageData`), or null where it leaves it out: the confirmation row the gate compiles from it, and the request form, text
  * and MCP statement tool the agent's registries compose its language from. Its claims count only through the engine's
  * grants: the row's decides-alone only where the record grants it, and the language only where the engine's register
- * row reviewed the digest of exactly this data (clause M-87), so a reader never reads the data as granted.
+ * row reviewed the digest of exactly this data, so a reader never reads the data as granted.
  *
  * The client facts answer, per engine, what the browser reads of it (`ClientFactsEntry`): its display name and
  * location, its connection form and the connection tables a browser reads, its connection string, its editor facts,
@@ -99,7 +98,7 @@
  *
  * None of the members a projection reads is a claim but the policy, MCP, connection and agent mode claims, which only
  * the grant reader reads, and the confirmation gate's two, `sqlText.readsSqlText` and an exempt form of the grammar,
- * which the gate counts only where Studio's review record lists them (docs/providers/CONTRACT.md, clause S-8). Each
+ * which the gate counts only where Studio's review record lists them. Each
  * takes `AuthoredDeclaration`, those members alone: an admitted `EngineDeclaration` is one; `projectClientFacts` takes
  * `ClientDeclaration`, those members and the two above.
  *
@@ -484,8 +483,8 @@ export interface QueryEditorFacts {
 }
 
 /**
- * The tab type a declaration with no query dialect opens its tabs under, per query language
- * (docs/providers/CONTRACT.md, clause S-23); a declaration with a dialect opens them under the dialect's name. Its keys
+ * The tab type a declaration with no query dialect opens its tabs under, per query language;
+ * a declaration with a dialect opens them under the dialect's name. Its keys
  * are the query languages Studio holds, the names admission holds a declared query language to
  * (src/lib/db/studio-held-names.ts).
  */
@@ -1150,13 +1149,13 @@ export interface ClientDeclaredField {
  *   null where it leaves it out
  *   (`composeSqlSegments` in src/lib/db/sql-segments-compose.ts). The
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
- *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to
- *   (docs/providers/CONTRACT.md, clause S-16), but at its typed literal, type read from a sample, bound edit and
+ *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to,
+ *   but at its typed literal, type read from a sample, bound edit and
  *   CREATE TABLE key clause, where it may name a function of its own, which Studio calls on its server (src/lib/provider-host/server-sql-writing.ts);
  * - `migrationDdl`: the migration DDL its declaration states, each function as its name, each declined change as
  *   its line and each column statement as its data, null where it leaves it out. The schema diff composes its row once
  *   per entry (`migrationDdlOf`, src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared
- *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19), but at the column and
+ *   functions, which the manifest validator holds it to, but at the column and
  *   drop slots where it may name a function of its own, whose migration Studio's server writes
  *   (src/lib/provider-host/server-sql-writing.ts);
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it leaves the

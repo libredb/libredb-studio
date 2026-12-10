@@ -150,7 +150,7 @@ describe("the open's context, read before any socket", () => {
       }),
     );
     // The local forward is dialled, and the far end's name is the one the certificate is checked against.
-    expect(tunnelled).toMatchObject({ host: "127.0.0.1", port: 41_001 });
+    expect(tunnelled.address).toEqual({ kind: "standalone", host: "127.0.0.1", port: 41_001 });
     expect(tunnelled.tls?.servername).toBe("db.far.test");
     expect(typeof tunnelled.tls?.checkServerIdentity).toBe("function");
     // An IPv6 far end is checked without its brackets, and an IP literal is sent no server name.
@@ -190,3 +190,133 @@ describe("the open's context, read before any socket", () => {
 function farEnd(host: string): { host: string; port: number } {
   return { host, port: 6379 };
 }
+
+/** A Sentinel connection's overrides: no Host or Port, the master group and two sentinels, then `overrides`. */
+function sentinel(overrides: RedisOverrides = {}): RedisOverrides {
+  return {
+    host: undefined,
+    port: undefined,
+    topology: "sentinel",
+    masterName: "mymaster",
+    sentinelNodes: "sentinel-0:26379,sentinel-1:26380",
+    ...overrides,
+  };
+}
+
+describe("a Sentinel connection's options (#2314)", () => {
+  test("Sentinel mode reads the master group and the listed sentinels, an IPv6 node without its brackets, and no Host or Port", () => {
+    const options = buildRedisConnectionOptions(
+      redisInput(sentinel({ sentinelNodes: "sentinel-0:26379,10.0.0.7:26380,[fd00::7]:5000" })),
+    );
+    expect(options.address).toEqual({
+      kind: "sentinel",
+      masterName: "mymaster",
+      nodes: [
+        { host: "sentinel-0", port: 26379 },
+        { host: "10.0.0.7", port: 26380 },
+        { host: "fd00::7", port: 5000 },
+      ],
+    });
+  });
+
+  test("the sentinels' ACL user and password are their own, read only where set, and never the master's", () => {
+    const password = randomUUID();
+    const sentinelPassword = randomUUID();
+    const user = "app";
+    const sentinelUser = "watcher";
+    const options = buildRedisConnectionOptions(
+      redisInput(sentinel({ user, password, sentinelUser, sentinelPassword })),
+    );
+    expect(options.address).toMatchObject({ kind: "sentinel", sentinelUser, sentinelPassword });
+    expect(options).toMatchObject({ username: user, password });
+    const bare = buildRedisConnectionOptions(
+      redisInput(sentinel({ password, sentinelUser: "", sentinelPassword: "" })),
+    );
+    expect(bare.address).toEqual({
+      kind: "sentinel",
+      masterName: "mymaster",
+      nodes: [
+        { host: "sentinel-0", port: 26379 },
+        { host: "sentinel-1", port: 26380 },
+      ],
+    });
+  });
+
+  test("an absent or standalone topology is the standalone connection it always was", () => {
+    for (const topology of [undefined, "standalone"]) {
+      expect(buildRedisConnectionOptions(redisInput({ topology, host: "cache.internal", port: 6380 })).address).toEqual(
+        { kind: "standalone", host: "cache.internal", port: 6380 },
+      );
+    }
+  });
+
+  test("a mixed record is refused by the field to clear, never by its value", () => {
+    const secret = randomUUID();
+    const standaloneCases: readonly [string, unknown][] = [
+      ["masterName", "mymaster"],
+      ["sentinelNodes", "sentinel-0:26379"],
+      ["sentinelUser", "watcher"],
+      ["sentinelPassword", secret],
+    ];
+    for (const [field, value] of standaloneCases) {
+      const error = refusal({ [field]: value });
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(
+        `${field} is read only in Sentinel mode: clear it, or choose Sentinel under Deployment; nothing was sent.`,
+      );
+      expect(error.message).not.toContain(secret);
+    }
+    for (const [field, value] of [
+      ["host", "cache.internal"],
+      ["port", 6379],
+    ] as const) {
+      const error = refusal(sentinel({ [field]: value }));
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(
+        `${field} is not used in Sentinel mode, where the sentinels name the master: clear it, or choose Standalone under Deployment; nothing was sent.`,
+      );
+    }
+  });
+
+  test("Sentinel mode without its master group or its sentinels, or with either malformed, is refused before any socket", () => {
+    const cases: readonly [RedisOverrides, string][] = [
+      [{ masterName: undefined }, "Sentinel mode needs the master group name the sentinels monitor; nothing was sent."],
+      [{ masterName: "" }, "Sentinel mode needs the master group name the sentinels monitor; nothing was sent."],
+      [
+        { masterName: "my master" },
+        "The master name is one word of at most 256 characters, with no spaces; nothing was sent.",
+      ],
+      [{ sentinelNodes: undefined }, "Sentinel mode needs at least one sentinel as host:port; nothing was sent."],
+      [{ sentinelNodes: "" }, "Sentinel mode needs at least one sentinel as host:port; nothing was sent."],
+      [{ sentinelNodes: "sentinel-0:0" }, "Every sentinel's port must be from 1 to 65535; nothing was sent."],
+      [{ sentinelNodes: "sentinel-0:65536" }, "Every sentinel's port must be from 1 to 65535; nothing was sent."],
+    ];
+    for (const [overrides, message] of cases) {
+      const error = refusal(sentinel(overrides));
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(message);
+    }
+    for (const sentinelNodes of ["watch-a:26379, watch-b:26379", "watch-a", "watch-a:26379,"]) {
+      const error = refusal(sentinel({ sentinelNodes }));
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(
+        "Sentinel nodes must be written as host:port entries separated by single commas without spaces, at most 16, for example sentinel-0:26379,sentinel-1:26379 or [::1]:26379; nothing was sent.",
+      );
+      expect(error.message).not.toContain(sentinelNodes);
+    }
+  });
+
+  test("an unknown topology, a Sentinel field of the wrong type and a tunnel in Sentinel mode are refused", () => {
+    expect(refusal({ topology: "cluster" }).message).toBe(
+      "The connection's topology must be standalone or sentinel; nothing was sent.",
+    );
+    expect(refusal(sentinel({ sentinelNodes: ["sentinel-0:26379"] })).message).toBe(
+      "The connection's sentinelNodes must be a string; nothing was sent.",
+    );
+    const tunnelled = refusal(sentinel({ tunnelFarEnd: farEnd("db.far.test") }));
+    expect(tunnelled).toBeInstanceOf(DatabaseConfigError);
+    expect(tunnelled.message).toBe(
+      "Sentinel mode does not run through an SSH tunnel: the sentinels report the master's address, which a tunnel to one address cannot follow. Turn the tunnel off; nothing was sent.",
+    );
+  });
+});

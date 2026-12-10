@@ -52,11 +52,11 @@
   "excludedPaths": [
     {
       "paths": "\\.mdx?$|^docs/|(^|/)README[^/]*$",
-      "reason": "a document: Studio's documents are frozen until M18b writes them end to end"
+      "reason": "a document: prose for a reader, where an engine is named as an example, and a per-engine fact lives in the generated docs/DATABASE_PROVIDERS.md or the provider package's own document"
     },
     {
-      "paths": "^(\\.claude|\\.devin|\\.claude-plugin)/|^\\.cursorrules$",
-      "reason": "an agent instruction file, rewritten with the documents in M18b (backlog PP464)"
+      "paths": "^(\\.claude|\\.claude-plugin)/",
+      "reason": "an agent instruction file: prose for an agent working on the repository, where an engine is named as an example"
     },
     {
       "paths": "(^|/)(bun\\.lock|package-lock\\.json|go\\.sum|Cargo\\.lock|Chart\\.lock|THIRD_PARTY_NOTICES\\.txt)$",
@@ -104,11 +104,11 @@
     },
     {
       "paths": "\\.metainfo\\.xml$|^packaging/winget/[^/]*\\.locale\\.[^/]*$|\\.nuspec\\.tmpl$|^snap/snapcraft\\.yaml$|^deploy/azure/listing/|^deploy/rancher/pcsc-listing\\.html$|\\.clusterserviceversion\\.yaml$",
-      "reason": "store listing copy that names the served engines, written with the documents in M18b (Q6)"
+      "reason": "store listing copy that names a few well-known engines and links the generated provider list"
     },
     {
       "paths": "^charts/libredb-studio/Chart\\.yaml$",
-      "reason": "the chart's keywords and its artifacthub.io/changes release notes: listing copy and history (Q6)"
+      "reason": "the chart's description, keywords and artifacthub.io/changes release notes: listing copy and history (Q6)"
     }
   ],
   "debt": [],
@@ -330,38 +330,6 @@
     }
   ],
   "exactLines": [
-    {
-      "file": "src/components/CreateTableModal.tsx",
-      "line": "// from one (as `docs/providers/duckdb.md` describes). `executeQuery` routes a",
-      "words": [
-        "duckdb"
-      ],
-      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
-    },
-    {
-      "file": "src/components/CreateTableModal.tsx",
-      "line": "// For an engine whose spec sets `autoIncrement.sequence` (as `docs/providers/duckdb.md` describes).",
-      "words": [
-        "duckdb"
-      ],
-      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
-    },
-    {
-      "file": "src/components/DataImportModal.tsx",
-      "line": "* `docs/providers/databend.md` section 9 quotes it.",
-      "words": [
-        "databend"
-      ],
-      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
-    },
-    {
-      "file": "src/components/object-tree/ObjectTree.tsx",
-      "line": "/** What the deferred panel says under a connection held for billed compute; `docs/providers/databend.md` 4.4 quotes it. */",
-      "words": [
-        "databend"
-      ],
-      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
-    },
     {
       "file": "src/app/api/auth/login/route.ts",
       "line": "* an enumeration oracle independent of the response body.",
@@ -615,22 +583,6 @@
       "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
     },
     {
-      "file": "src/lib/db/types.ts",
-      "line": "* (K24 in `docs/providers/db2.md`).",
-      "words": [
-        "db2"
-      ],
-      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
-    },
-    {
-      "file": "src/lib/db/types.ts",
-      "line": "* before this change, and `docs/providers/postgres.md` section 3.1.2 records what that",
-      "words": [
-        "postgres"
-      ],
-      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
-    },
-    {
       "file": "src/lib/db/editor-language/sql.ts",
       "line": "const language = grammar?.formatterLanguage ?? \"postgresql\";",
       "words": [
@@ -757,46 +709,6 @@
         "mysql"
       ],
       "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "* Tables are located structurally (the table holding the PostgreSQL row, the",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "/** The engine table is the one carrying the PostgreSQL row. */",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "return tables.find((t) => t.rows.some((r) => r[0] === \"**PostgreSQL**\")) ?? null;",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "return [`${CANONICAL}: no engine table found (expected a table with a **PostgreSQL** row)`];",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
-    },
-    {
-      "file": "scripts/readme-check.mjs",
-      "line": "violations.push(`${name}: no engine table found (expected a table with a **PostgreSQL** row)`);",
-      "words": [
-        "postgresql"
-      ],
-      "reason": "the PostgreSQL row of the README's engine table, the anchor the check finds that table by; the README is frozen until M18b"
     },
     {
       "file": "vscode-extension/src/host/connections/secret-keys.ts",
@@ -975,18 +887,40 @@
         "postgres"
       ],
       "reason": "the URL schemes of Studio's own governance source, not the engine"
+    },
+    {
+      "file": "packaging/aur/PKGBUILD",
+      "line": "pkgdesc='Web-based SQL IDE for PostgreSQL, MySQL, MongoDB, Redis and many more engines (prebuilt standalone server)'",
+      "words": [
+        "mongodb",
+        "mysql",
+        "postgresql",
+        "redis"
+      ],
+      "reason": "the AUR package description: store listing copy that names a few well-known engines and no count"
+    },
+    {
+      "file": "packaging/aur/.SRCINFO",
+      "line": "pkgdesc = Web-based SQL IDE for PostgreSQL, MySQL, MongoDB, Redis and many more engines (prebuilt standalone server)",
+      "words": [
+        "mongodb",
+        "mysql",
+        "postgresql",
+        "redis"
+      ],
+      "reason": "the AUR package description: store listing copy that names a few well-known engines and no count; makepkg --printsrcinfo copies it from the PKGBUILD"
     }
   ],
   "jsonMembers": [
     {
       "file": "package.json",
       "member": "keywords",
-      "reason": "the npm package's keywords: store listing copy that names the served engines, written with the documents in M18b (Q6)"
+      "reason": "the npm package's keywords: store listing copy whose search words name well-known engines"
     },
     {
       "file": "vscode-extension/package.json",
       "member": "keywords",
-      "reason": "the VS Code extension's Marketplace keywords: store listing copy that names the served engines, written with the documents in M18b (Q6)"
+      "reason": "the VS Code extension's Marketplace keywords: store listing copy whose search words name well-known engines"
     },
     {
       "file": "distribution/showcase-order.json",

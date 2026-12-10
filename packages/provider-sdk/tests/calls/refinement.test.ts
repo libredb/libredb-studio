@@ -1,7 +1,6 @@
 /**
- * A refinement `open` answers only narrows the manifest's calls, and any other refinement is refused by name
- * (docs/providers/CONTRACT.md, clause C-10), and a maintenance narrowing only withdraws what the session's engine
- * declares (clause C-68).
+ * A refinement `open` answers only narrows the manifest's calls, and any other refinement is refused by name, and a maintenance narrowing only withdraws what the session's engine
+ * declares.
  *
  * The declared calls offer cancel and not endScope, honour both request fields and offer the objects tree, both
  * maintenance facets and both monitoring facets; each case asserts the exact refusal list, every pointer rooted at the refinement.

@@ -33,7 +33,7 @@
  * Connection and the factory's cached opens answer it, and logged as no failure of the package's. `disconnect()`
  * closes the session once under the teardown's deadlines (`teardownContractSession`), which never rejects: a close that
  * failed or was cut is logged by kind and code, as Test Connection logs it, never its text. A `disconnect()` while an
- * open is in flight overtakes it, as a removal overtakes the factory's opens (clause C-44): it stops the open through
+ * open is in flight overtakes it, as a removal overtakes the factory's opens: it stops the open through
  * the open's signal and resolves once the open settled; a session the package answers afterwards is closed (by the host
  * core when the stop reached the open first, by this provider when the answer did), and every waiting `connect()` is
  * refused with a `ConnectionError` naming the disconnect, not-sent. `ProviderOptions` are not read: a provider package's open reads none (the pool
@@ -90,7 +90,7 @@
  * `describeObjects` limit that is no positive whole
  * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect. A
  * level asked of a shape that states levels is handed to the package.
- * What is not read: `query`'s scope (the host mints and ends each run's scope itself, clause C-60), the tree reads'
+ * What is not read: `query`'s scope (the host mints and ends each run's scope itself), the tree reads'
  * billed-read allowance, which only the agent hands, and `readObjectSource`'s part limit.
  *
  * Failures are answered as the routes answer them: a package's own failure, a host defect among them, by the record's
@@ -113,7 +113,7 @@
  * 2. installs the host core from the `library` composition root, as step 3 above, before it acquires the session, so a
  *    core another root installed is refused before any cache entry is read or opened;
  * 3. acquires the editor cache's session of the connection (`getOrCreateEditorSession` in src/lib/db/factory.ts), the
- *    one open per key (clause C-44) under the engine's connect budget, through the tunnel pool where the connection's
+ *    one open per key under the engine's connect budget, through the tunnel pool where the connection's
  *    tunnel is on: the factory's open check of the record and `execution` (`assertOpenableBeforeTunnel`), the key and
  *    the tunnel are its. `wait` ends the caller's wait with its own reason, by reference, and the open goes on and
  *    admits itself. A failed acquisition is answered as the open's failure (`packageFailureAnswer`), not-sent, its
@@ -130,7 +130,7 @@
  * the connection's pooled SSH tunnel once nothing else serves the connection; it runs only while the provider's own
  * entry is the cache's, so a provider whose session already left never closes a session another caller acquired since.
  * A `disconnect()` while the provider's own `connect()` is in flight overtakes it, as a removal overtakes the factory's
- * opens (clause C-44): an open registered under the key of the entry the provider held last is stopped at once, the
+ * opens: an open registered under the key of the entry the provider held last is stopped at once, the
  * entry the acquisition answers afterwards, opened by it or held by another caller, is removed as above, and every
  * waiting `connect()` is refused with a `ConnectionError`, not-sent, so nothing it acquired is left open. `connect()` on
  * a provider whose session left the cache acquires the cache's session again, under the key the caller's connection
@@ -786,7 +786,7 @@ function providerOver(
     }),
     ...(calls.objects.keyScan === "offered" && {
       scanKeysPage: async (options: KeyScanOptions): Promise<KeyScanPage> => {
-        // Admission requires a key scan shape of every engine whose package offers the key scan (clause C-117).
+        // Admission requires a key scan shape of every engine whose package offers the key scan.
         const shape = declaredSessionModel(engine)?.keyScan ?? null;
         if (shape === null) {
           throw new Error(

@@ -1,5 +1,5 @@
 /**
- * A driver error row maps into the error record (docs/providers/CONTRACT.md, clause E-7).
+ * A driver error row maps into the error record.
  *
  * A row (`DriverErrorClassifier`, `@libredb/provider-sdk/errors`) answers questions about a driver's error, and
  * `mapDatabaseError` turns each answer into one error class, so into one kind of the record. This file plants one

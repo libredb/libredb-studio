@@ -52,11 +52,12 @@ describe("control 0.6 names the egress decision", () => {
     expect(control).toContain("logs the decision once, at info level,");
   });
 
-  test("the control says the factory hands the decision to the providers it builds, core's gRPC binding reads it, and which origins and requests are checked against it", () => {
+  test("the control says the factory hands the decision to the providers it builds, and which origins and requests are checked against it", () => {
     expect(control).toContain(
-      "refuses such a value by name, and the factory hands the decision to the providers it builds, and core's gRPC binding reads it at each channel open, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, its socket dials, its gRPC dials and the name lookups of the socket egress service",
+      "refuses such a value by name, and the factory hands the decision to the providers it builds, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, its socket dials, its gRPC dials and the name lookups of the socket egress service",
     );
     expect(control).not.toContain("on the provider's behalf");
+    expect(control).not.toContain("core's gRPC binding");
   });
 
   test("Known limits says the decision is logged once, at info level, and a change waits for a restart", () => {
@@ -68,13 +69,13 @@ describe("control 0.6 names the egress decision", () => {
 
   test("Known limits says the guard covers core's transports and the egress service, as row 0.6 does", () => {
     expect(GUARD_BULLET).toContain(
-      "When enabled, it covers every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries, core's gRPC binding and the socket egress service a provider package's open receives,",
+      "When enabled, it covers every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries and the socket egress service a provider package's open receives,",
     );
     expect(GUARD_BULLET).toContain(
       "A provider whose driver dials on its own, and the SSH tunnel host, are outside this guard;",
     );
     expect(control).toContain(
-      "every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries, core's gRPC binding and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard)",
+      "every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard)",
     );
   });
 });

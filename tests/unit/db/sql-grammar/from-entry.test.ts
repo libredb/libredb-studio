@@ -1,8 +1,8 @@
 /**
  * The browser reads an engine's SQL text from its catalog entry, never its type: `sqlTextOf` composes the entry's
  * served declared SQL text once per entry under the engine's id, so a package engine's row holds the grammar the server
- * composes its record's statement grammar from (docs/providers/CONTRACT.md, clause C-116). No connection reads Studio's
- * no-connection grammar, and an entry serving none has none.
+ * composes its record's statement grammar from. No connection reads Studio's no-connection grammar, and an entry
+ * serving none has none.
  *
  * Every engine is read from a browser's copy of a catalog, the canonical text parsed back: the published one
  * (tests/helpers/generator-engine.ts) or one serving a planted package engine whose id is generated at run time

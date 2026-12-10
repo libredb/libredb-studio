@@ -1,9 +1,9 @@
 /**
- * The page Studio writes for a provider package's SQL engine (docs/providers/CONTRACT.md, clauses S-25 and C-85): on an
- * engine whose record states `paging`, the editor's statement (`runEditorQuery` in src/lib/api/editor-query.ts) sends
- * the statement Studio wrote its page into as an every-row call, read one row past the page as the proof of a next one, and offer that next page only for a bound Studio wrote; a
- * statement Studio did not rewrite is sent as written, answers every row its page holds, and is refused a non-zero
- * offset before anything is sent.
+ * The page Studio writes for a provider package's SQL engine: on an engine whose record states `paging`, the editor's
+ * statement (`runEditorQuery` in src/lib/api/editor-query.ts) sends the statement Studio wrote its page into as an
+ * every-row call, read one row past the page as the proof of a next one, and offer that next page only for a bound
+ * Studio wrote; a statement Studio did not rewrite is sent as written, answers every row its page holds, and is refused
+ * a non-zero offset before anything is sent.
  *
  * The engine is planted (tests/helpers/planted-sql-engine.ts), its id generated at run time, its grammar the SDK's
  * minimal manifest's and its unpaged ending a made-up clause, `KEEP <word>`. Its session is a fake whose execute honours

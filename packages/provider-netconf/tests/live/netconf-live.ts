@@ -15,8 +15,8 @@
  * pin, with the passphrase account's encrypted key and its passphrase, with a pin made for this run that is not the
  * device's (refused with the host key sentence, kind connection), with a wrong password (refused by the device, kind
  * authentication) and on a port with nothing on it (the device that could not be reached); the console's read of
- * ietf-interfaces with a limit, every description's four-byte character intact, and one entry addressed by a key
- * holding a slash; a write and an SQL statement refused before anything is sent; the tree's datastores and modules, a
+ * ietf-interfaces with a limit, every description's four-byte character intact, one entry addressed by a key
+ * holding a slash, and a path ending at that entry's description leaf answering its value; a write and an SQL statement refused before anything is sent; the tree's datastores and modules, a
  * module's count of top-level nodes and its YANG text as Source; a key level folding the interface list into one
  * folder, and a prefix with no separator refused; health and the overview; and, read before the first check and after
  * the last, the interface list unchanged.
@@ -245,6 +245,19 @@ async function main(): Promise<void> {
         must(page.rowCount === 1, `the read answered ${page.rowCount} rows`);
         must(page.rows[0]?.name === "ge-0/0/1", `the entry read as ${JSON.stringify(page.rows[0]?.name)}`);
         return "ge-0/0/1";
+      });
+      await check("a path ending at a leaf answers the leaf's value as one row and one column", async () => {
+        const page = await run(
+          JSON.stringify({ datastore: "running", path: `${MODULE}:interfaces/interface=ge-0%2F0%2F1/description` }),
+        );
+        must(page.rowCount === 1, `the read answered ${page.rowCount} rows`);
+        must(
+          JSON.stringify(page.fields) === JSON.stringify(["description"]),
+          `the fields are ${JSON.stringify(page.fields)}`,
+        );
+        const value = page.rows[0]?.description;
+        must(value === `port 1 ${FOUR_BYTE} uplink`, `the leaf read as ${JSON.stringify(value)}`);
+        return "ge-0/0/1 description";
       });
       await check("a write and an SQL statement are refused before anything is sent", async () => {
         const refusals = [];

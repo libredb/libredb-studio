@@ -46,8 +46,8 @@ export async function register(): Promise<void> {
 
   // Fourth, the providers directories: LIBREDB_BUNDLED_PROVIDERS_DIR (Studio's bundled one, set by the launcher) and
   // LIBREDB_PROVIDERS_DIR (the operator's), each resolved against the working directory now, kept for the life of the
-  // process and logged once, so the directories and locks no connection may name are fixed before any request
-  // (docs/providers/CONTRACT.md, clause C-91). Nothing is read from them yet.
+  // process and logged once, so the directories and locks no connection may name are fixed before any request.
+  // Nothing is read from them yet.
   const { bundledProvidersDirectory, providersDirectory } = await import("@/lib/provider-host/providers-dir");
   bundledProvidersDirectory();
   providersDirectory();
@@ -98,7 +98,7 @@ export async function register(): Promise<void> {
   const { verifyAccessReviewEnvAtBoot } = await import("@/lib/kubernetes-access/preflight");
   if (!verifyAccessReviewEnvAtBoot()) return;
 
-  // The provider host core (docs/providers/CONTRACT.md, clause C-52): this
+  // The provider host core: this
   // server's composition root installs it once, after the boot checks, so a
   // boot they refuse installs none, and before any request is served, since
   // register() completes before the server is ready. Every route bundle reads
@@ -107,12 +107,13 @@ export async function register(): Promise<void> {
   const { installHostCore } = await import("@/lib/provider-host/instance");
   installHostCore(createHostCore(), "server");
 
-  // Boot admission (docs/providers/CONTRACT.md, clause C-105): read the providers lock, admit each package it verified,
+  // Boot admission: read the providers lock, admit each package it verified,
   // run the catalog's set rules, register the packages they keep and install the server's engine catalog, once per
   // process, before governance, the banner and the samples, so no request is served before it. A lock that cannot be
-  // read stops the boot with exit 1; with neither providers directory set, nothing is read and the bundled catalog is
-  // the server's. A refused package leaves Studio running without its engines. The set rules read the module languages'
-  // MCP statement tools, which only the agent holds, so this composition root hands them (C-106 `mcp-tool`).
+  // read stops the boot with exit 1, and so does a boot with neither providers directory set, which would serve no
+  // engine: its banner names LIBREDB_BUNDLED_PROVIDERS_DIR. A refused package leaves Studio running without its
+  // engines. The set rules read the module languages' MCP statement tools, which only the agent holds, so this
+  // composition root hands them (the set rule `mcp-tool`).
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
   if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;

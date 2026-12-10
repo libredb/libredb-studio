@@ -1,5 +1,5 @@
 /**
- * The icon a provider package declares for its engine, drawn by Studio itself (docs/providers/CONTRACT.md, clause C-119).
+ * The icon a provider package declares for its engine, drawn by Studio itself.
  *
  * A declared icon is data, never markup: a list of shapes of the closed form the manifest schema defines
  * (`presentationIcon` in packages/provider-sdk/src/manifest/manifest.schema.json), each an object whose one key names a

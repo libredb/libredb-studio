@@ -17,9 +17,8 @@
  * code never reaches into another engine's directory, and each engine can move into its package alone.
  *
  * The core modules bound for the SDK's `/sql` subpath reach no provider module through their value imports. The
- * decision record that held the inward and outward tables, `docs/PROVIDER_IMPORTS.md`, is parked outside the
- * repository until M18b (owner, 2026-12-04), so its tables are held to the source no longer, and the modules it sent
- * to SDK /sql are listed here, in `SDK_SQL_READERS`.
+ * decision record that held the inward and outward tables was retired with the provider move, so its tables are held
+ * to the source no longer, and the modules it sent to SDK /sql are listed here, in `SDK_SQL_READERS`.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -367,9 +366,8 @@ describe("the real tree", () => {
 });
 
 /**
- * The core modules bound for the SDK's `/sql` subpath, sorted: the rows of the parked decision record's outward table
- * (`docs/PROVIDER_IMPORTS.md`, "| Module | Destination | Reason |") whose destination was SDK /sql, as the record stood
- * when it was parked; the list returns to the record when M18b restores it.
+ * The core modules bound for the SDK's `/sql` subpath, sorted: the rows of the retired decision record's outward table
+ * whose destination was SDK /sql, as the record stood when it was retired.
  */
 const SDK_SQL_READERS: readonly string[] = [
   "src/lib/db/sql-writing/shared.ts",

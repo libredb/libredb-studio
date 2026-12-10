@@ -67,7 +67,7 @@ export const dynamic = "force-dynamic";
  * `level: true` ASKS FOR ONE LEVEL (Keys panel levels, spec 3.3).
  * Only an engine whose shape states `levels` takes it; any other value is refused, and a request without it forwards exactly the four fields it always did.
  *
- * A PROVIDER PACKAGE'S WALK (docs/providers/CONTRACT.md, clause C-117) is its `objects.keyScan`, walked on its record's
+ * A PROVIDER PACKAGE'S WALK is its `objects.keyScan`, walked on its record's
  * editor session through the host core (`keyScanPage` in src/lib/api/key-scan.ts) under the shape its declaration
  * states (`objects.keyScan` of its object model), which `handleObjectRequest` hands its `run` for any record that offers
  * the key scan. The request is read by `walkRequest` and refused before the call: a `database` is taken exactly where
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
 /**
  * The key scan shape `engine`'s declaration states, which the host core holds the package's session to: a record offers
  * the key scan only where its package offers `objects.keyScan`, and admission requires a shape of every engine of such
- * a package (docs/providers/CONTRACT.md, clause C-117).
+ * a package.
  *
  * @throws {Error} A host defect, naming the engine, when the declaration states none.
  */

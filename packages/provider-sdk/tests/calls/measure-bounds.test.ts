@@ -1,5 +1,5 @@
 /**
- * The pump's row measure stops at the page's byte limit (docs/providers/CONTRACT.md, clauses C-13 and C-15), proven
+ * The pump's row measure stops at the page's byte limit, proven
  * where a failure is bounded.
  *
  * The pump's measure costs at most about the page's byte limit, whatever a row's shape. No case runs in this process:

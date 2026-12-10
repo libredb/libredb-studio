@@ -29,7 +29,7 @@ import { hostCore } from "@/lib/provider-host/instance";
 import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance";
 
 /*
- * THE OBJECT TREE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-64, C-65 and C-80).
+ * THE OBJECT TREE ON THE PROVIDER HOST CORE.
  *
  * `objectTree` is the caller facade of the object tree's reads: the six tree routes under `POST /api/db/objects/` and
  * the VS Code backend's tree calls read every container listing, count, object listing and description through it.
@@ -40,9 +40,9 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * the core the process's composition root installed before anything else, so a read made before the install fails by
  * name and sends the provider no tree call. It builds a fresh request for each read, with copies of the caller's
  * arrays, so the core freezes nothing a caller holds. The facade's `objectModel` is that session's, the model the host
- * core holds every read to (clause M-89), and the one its callers read the engine's levels and kinds through. A session
+ * core holds every read to, and the one its callers read the engine's levels and kinds through. A session
  * that does not offer `objects.tree` is refused when a facade is built, before any read, as `FacetNotOfferedError`
- * naming the call, outcome not-sent (clause C-111).
+ * naming the call, outcome not-sent.
  *
  * Deadlines. Each read waits until its own deadline, taken at that read's start, the target's statement timeout plus
  * `EXECUTE_SLACK_MS` (`executeDeadlineFor`), and until the caller's signal. An inventory's and a search's walks take
@@ -52,7 +52,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * each round trip and the caller's signal ends the walk at its next read.
  *
  * Answers. A read answers the provider's own answer by reference, the member its action answers. The host core reads
- * every answer against its action's form before the facade sees it (`checkTreeAnswer`, clause C-62), so the facade
+ * every answer against its action's form before the facade sees it (`checkTreeAnswer`), so the facade
  * checks nothing of its own: an answer outside that form, a `needsConfiguration` beside a container or below the top
  * level included, is refused by the core and answered by the accessor as a `HostDefectError` naming the rule
  * `tree-answer-unreadable` and its pointer, which a route answers by whose defect the rule is (`REFUSAL_AUTHOR` in
@@ -64,7 +64,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * before any call as `StudioObjectModelRefusal`, outcome not-sent.
  * Every other refusal before the call is Studio's defect (the accessor's rules). Each caller's own checks and scrubs run
  * where they ran. A containers
- * answer that says the inventory needs configuration (`needsConfiguration`, clause C-61) is answered by
+ * answer that says the inventory needs configuration (`needsConfiguration`) is answered by
  * `listContainers` as its containers alone.
  *
  * A SERVER-LEVEL CONNECTION. A target of a server-level connection's server session holds the route to its catalogs'
@@ -76,7 +76,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * refused as `StudioObjectModelRefusal`, not-sent, before any read, and a catalog the server does not list is refused
  * by the route's open, before any session opens in it. The agent's and MCP's facades are never handed such a target.
  *
- * THE GROUNDING WALK (clause C-80). `grantedObjectTree` is the facade of the agent's grounding inventory walk
+ * THE GROUNDING WALK. `grantedObjectTree` is the facade of the agent's grounding inventory walk
  * (`walkObjectInventory` in src/lib/agent/tools.ts). The walk holds ONE deadline, the time its call was granted, and
  * not one per read as the editor's walks do: the run granted the walk that time, so no read of it may outlast it. The
  * walk reads one target's session, whose bridged session its caller built handed the run's billed-read allowance by
@@ -87,7 +87,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * to the grant's hold first, so the run counts the read in flight until it settles; the walk sends no further read.
  * Its containers read answers the whole answer, so the walk reads the configuration question on its first read.
  *
- * MCP'S SCHEMA READS (clause C-82). `objectTreeWithinCall` is the facade of MCP's tree reads: inspect_schema's container
+ * MCP'S SCHEMA READS. `objectTreeWithinCall` is the facade of MCP's tree reads: inspect_schema's container
  * listings, relation listings and descriptions, and the database choice's listing. An MCP call holds ONE deadline, its
  * start plus `timeout_ms`, which already bounds every step of the call, so the facade takes that deadline and the
  * request's signal, reads its target's session, and builds one signal that aborts at the deadline or when the request
@@ -190,7 +190,7 @@ const BUILT_UNREAD = "The object tree was refused before any read, so no read wa
 /**
  * The object model of `target`'s session, read when a facade is built: refused before any read, by `end`'s error for a
  * record refused before the call, when the session does not offer `objects.tree` (`checkObjectsFacet`), so a provider
- * package's session that offers no tree answers `FacetNotOfferedError` naming it, outcome not-sent (clause C-111).
+ * package's session that offers no tree answers `FacetNotOfferedError` naming it, outcome not-sent.
  *
  * @throws {Error} A host defect, when the session offers `objects.tree` and states no object model.
  */
@@ -399,7 +399,7 @@ interface TreeCallWithin {
 }
 
 /**
- * The object tree of `target`'s session within one MCP call (clause C-82): one signal that aborts at `call.deadline`
+ * The object tree of `target`'s session within one MCP call: one signal that aborts at `call.deadline`
  * or when `call.caller` does, built when this is called. Each read is one host core tree call with a fresh request and
  * a fresh context of the call's deadline, that one signal and the target's environment. A read the caller left throws
  * `QueryCancelledError`; one the deadline ended, or refused at its start because the deadline passed, throws
@@ -431,7 +431,7 @@ export interface GrantedObjectTree {
 }
 
 /**
- * The object tree of `target`'s session for the agent's grounding walk, under `grant` (clause C-80): one session for
+ * The object tree of `target`'s session for the agent's grounding walk, under `grant`: one session for
  * the whole walk, the target's, whose bridged session the caller built with the run's read allowance where the walk
  * has one (`providerTreeTarget` in src/lib/api/session-target.ts), and one deadline signal, built when this is called.
  * Each read is one host core tree call with a fresh request and a fresh context of the grant's deadline, that one

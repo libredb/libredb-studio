@@ -22,7 +22,7 @@
  * happened. On a version where the setting is not recognized, the refusal of the setting write is the capture.
  *
  * Run by hand, never by `bun run test` (Studio's tests/runner/discover.ts excludes tests/live/), from the package
- * directory, against a single node of the `opensearch` image seeded per docs/providers/opensearch.md section 11.4:
+ * directory, against a single node of the `opensearch` image seeded per section 11.4 of the OpenSearch provider document Studio held before the move:
  *   LIBREDB_OS_ORIGIN=http://127.0.0.1:9201 LIBREDB_OS_CONTAINER=libredb-opensearch bun tests/live/opensearch-write-refusals.ts
  */
 // oxlint-disable no-await-in-loop -- one statement at a time on purpose: each state read follows the statement before it.

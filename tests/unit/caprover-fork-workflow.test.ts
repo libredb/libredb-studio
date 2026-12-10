@@ -12,9 +12,9 @@
  * hand.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { describeIfPosixShell, posixShell } from "../helpers/posix-tools";
 
@@ -222,6 +222,35 @@ describe("the CapRover catalog fork workflow", () => {
     expect(summary?.run).toContain("expand=1");
     expect(summary?.run).toContain(">> TEMPLATE <<");
   });
+
+  test("links the member to the staged templates under public/v5, where the catalog keeps its apps", () => {
+    // caprover/one-click-apps keeps every app under public/v5 since its pull request 1390
+    // (2026-12-01) and generates the older catalogs from it, so a link under public/v4
+    // answers 404 on the staged branch.
+    const summary = stepRunning(push, /GITHUB_STEP_SUMMARY/);
+    expect(summary?.run).toContain('RAW="https://raw.githubusercontent.com/${FORK}/${BRANCH}/public/v5/apps"');
+    expect(raw).not.toContain("public/v4");
+  });
+});
+
+describe("the CapRover rows of distribution/channels.yaml", () => {
+  interface Channel {
+    id: string;
+    pin?: { url?: string };
+  }
+  const channels = (
+    parseYaml(readFileSync(join(ROOT, "distribution/channels.yaml"), "utf8")) as { channels: Channel[] }
+  ).channels;
+  const pinUrl = (id: string) => channels.find((channel) => channel.id === id)?.pin?.url;
+
+  test("pin the catalog files the staging script writes", () => {
+    // distribution:check reads the published version from these files, so a path the catalog
+    // no longer serves turns both rows UNKNOWN.
+    const catalogFile = (name: string) =>
+      `https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/${name}.yml`;
+    expect(pinUrl("caprover-official")).toBe(catalogFile("libredb-studio"));
+    expect(pinUrl("caprover-autoconnect")).toBe(catalogFile("libredb-studio-autoconnect"));
+  });
 });
 
 describe("the dispatch from docker-build-push.yml", () => {
@@ -264,14 +293,27 @@ describeIfPosixShell("bash", "scripts/stage-caprover-catalog.sh", () => {
     const studio = join(root, "studio");
     const catalog = join(root, "catalog");
     mkdirSync(join(studio, "deploy/caprover"), { recursive: true });
+    // The catalog's layout since caprover/one-click-apps pull request 1390: apps and logos
+    // under public/v5, and public/v4/apps holding only a README that points there.
+    mkdirSync(join(catalog, "public/v5/apps"), { recursive: true });
+    mkdirSync(join(catalog, "public/v5/logos"), { recursive: true });
     mkdirSync(join(catalog, "public/v4/apps"), { recursive: true });
-    mkdirSync(join(catalog, "public/v4/logos"), { recursive: true });
+    writeFileSync(join(catalog, "public/v4/apps/README.md"), "# One-Click App Templates\n");
     for (const name of NAMES) {
-      writeFileSync(join(studio, "deploy/caprover", `${name}.yml`), `captainVersion: 4\n# ${name}\n`);
+      writeFileSync(join(studio, "deploy/caprover", `${name}.yml`), `captainVersion: 5\n# ${name}\n`);
       writeFileSync(join(studio, "deploy/caprover", `${name}.png`), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
-      writeFileSync(join(catalog, "public/v4/apps", `${name}.yml`), "stale\n");
+      writeFileSync(join(catalog, "public/v5/apps", `${name}.yml`), "stale\n");
+      writeFileSync(join(catalog, "public/v5/logos", `${name}.png`), "stale\n");
     }
     return { studio, catalog };
+  }
+
+  /** Every file under the catalog's public directory, as a path relative to the catalog. */
+  function catalogFiles(catalog: string): string[] {
+    return readdirSync(join(catalog, "public"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(catalog, join(entry.parentPath, entry.name)).split("\\").join("/"))
+      .sort();
   }
 
   function stage(...args: string[]) {
@@ -283,19 +325,31 @@ describeIfPosixShell("bash", "scripts/stage-caprover-catalog.sh", () => {
     const result = stage(studio, catalog);
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString().trim().split("\n")).toEqual([
-      "public/v4/apps/libredb-studio.yml",
-      "public/v4/logos/libredb-studio.png",
-      "public/v4/apps/libredb-studio-autoconnect.yml",
-      "public/v4/logos/libredb-studio-autoconnect.png",
+      "public/v5/apps/libredb-studio.yml",
+      "public/v5/logos/libredb-studio.png",
+      "public/v5/apps/libredb-studio-autoconnect.yml",
+      "public/v5/logos/libredb-studio-autoconnect.png",
     ]);
     for (const name of NAMES) {
-      expect(readFileSync(join(catalog, "public/v4/apps", `${name}.yml`))).toEqual(
+      expect(readFileSync(join(catalog, "public/v5/apps", `${name}.yml`))).toEqual(
         readFileSync(join(studio, "deploy/caprover", `${name}.yml`)),
       );
-      expect(readFileSync(join(catalog, "public/v4/logos", `${name}.png`))).toEqual(
+      expect(readFileSync(join(catalog, "public/v5/logos", `${name}.png`))).toEqual(
         readFileSync(join(studio, "deploy/caprover", `${name}.png`)),
       );
     }
+  });
+
+  test("writes under public/v5 only, and leaves public/v4 as the catalog has it", () => {
+    // The catalog generates its v4 entries from public/v5 and keeps only a README under
+    // public/v4/apps, so a file staged there would change nothing the catalog serves.
+    const { studio, catalog } = makeTrees();
+    const before = catalogFiles(catalog);
+    expect(stage(studio, catalog).exitCode).toBe(0);
+    expect(catalogFiles(catalog)).toEqual(before);
+    expect(catalogFiles(catalog).filter((file) => !file.startsWith("public/v5/"))).toEqual([
+      "public/v4/apps/README.md",
+    ]);
   });
 
   test("fails when a source file is missing", () => {

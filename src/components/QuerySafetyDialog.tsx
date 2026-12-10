@@ -345,7 +345,7 @@ export function QuerySafetyDialog({
   useEffect(() => {
     // A vocabulary that keeps its statements on this device posts nothing and calls no adapter (#1089, E10).
     if (isOpen && query && sendsToModel) {
-      analyzeQuery();
+      void analyzeQuery();
     }
     return () => {
       // Closing the dialog, or a new statement, ends the wait for this one: its request stops too.

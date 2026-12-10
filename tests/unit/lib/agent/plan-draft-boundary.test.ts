@@ -146,14 +146,14 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     // The SQL grammar registry joined the closure when `grammar.ts` started reading each engine's row from it (engine
     // contract spec 5.3). Its own closure is walked here, re-exports included and type-only lines left out: every
     // module it reaches is the registry, an engine's `sql-grammar` function module, or the one leaf an engine module
-    // may import, and that leaf imports nothing at all (docs/providers/CONTRACT.md, clause
-    // M-78). The type-id refusal it held from FND-1 left with the by-type parameter of `sqlGrammarFor` in M18a (#3204),
-    // so the registry reaches no type-id module and no error class. The SDK's SQL grammar facts joined it when the engine rows started importing the
-    // compatibility default from `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`,
-    // and each file it reaches value-imports only files of its own directory. The grammar compiler and the canonical
-    // JSON text it compares a fact with its absent reading by are the SDK's since they moved there, so the registry
-    // reaches them through the same entry. The registry reads an absent select list head set from the SDK's table of
-    // absent readings, a leaf that imports nothing, through its own subpath.
+    // may import, and that leaf imports nothing at all. The type-id refusal it held from FND-1 left with the by-type
+    // parameter of `sqlGrammarFor` in M18a (#3204), so the registry reaches no type-id module and no error class. The
+    // SDK's SQL grammar facts joined it when the engine rows started importing the compatibility default from
+    // `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`, and each file it reaches
+    // value-imports only files of its own directory. The grammar compiler and the canonical JSON text it compares a
+    // fact with its absent reading by are the SDK's since they moved there, so the registry reaches them through the
+    // same entry. The registry reads an absent select list head set from the SDK's table of absent readings, a leaf
+    // that imports nothing, through its own subpath.
     const valueSpecifiers = (source: string): readonly string[] =>
       [...source.matchAll(/^(?:import|export)\s(?!type\s)[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]);
     const resolve = (specifier: string, from: string): string => {

@@ -151,8 +151,8 @@ describe("a statement language row's readers", () => {
   });
 
   test("a data row's decidesAlone counts only where the engine's grants grant it", () => {
-    // A row shaped as M-86's one reader kind compiles: no operation, a reader that names none, and the claim that it
-    // is the gate's whole answer.
+    // A row shaped as a data row's one reader kind compiles: no operation, a reader that names none, and the claim that
+    // it is the gate's whole answer.
     const data = row([], [], { decidesAlone: true });
     const reading = (grants: GateGrants): StatementReading => ({
       engine: ENGINE,

@@ -1,5 +1,5 @@
 /**
- * The manifest schema is one file, loaded by its digest (docs/providers/CONTRACT.md, clause M-1).
+ * The manifest schema is one file, loaded by its digest.
  *
  * `MANIFEST_SCHEMA_SHA256` is generated from the file's bytes, and `compileManifestValidator` hashes the bytes it is
  * given before it reads them, so a host, the kit and a test all validate against exactly the schema this SDK was

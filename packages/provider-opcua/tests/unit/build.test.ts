@@ -204,6 +204,16 @@ describe("the build's checks", () => {
     ).toThrow("The bundle would no longer carry node-opcua-pki.");
   });
 
+  test("the packages outside the reviewed set are named in UTF-16 code unit order, whatever order the bundle holds them in", () => {
+    // Held out of order. Code unit order puts "@" and capitals before lower case and "\u00e9" after "z", where a
+    // locale-aware order would not.
+    const inputs = { ...planted().inputs };
+    for (const name of ["zod", "\u00e9lan", "JSONStream", "@scope/kit"]) inputs[packageInput(name)] = {};
+    expect(() => refuseDependencies({ inputs })).toThrow(
+      "The bundle would carry @scope/kit, JSONStream, zod, \u00e9lan, outside",
+    );
+  });
+
   test("a bare import left in any output fails the build, naming it", () => {
     // `node:fs` and `events` are built-ins, bare and under `node:`, and every other edge is an output of the bundle.
     expect(() => refuseBareImports(planted())).not.toThrow();

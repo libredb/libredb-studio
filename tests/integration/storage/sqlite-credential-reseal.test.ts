@@ -276,6 +276,40 @@ describe("re-sealing a real SQLite store", () => {
     expect(readdirSync(dir).filter((name) => name.includes("pre-reseal"))).toEqual([]);
   });
 
+  test("a connection of an unserved engine holding a version 1 value refuses the run and leaves the store file as it was, with no backup and no envelope row", async () => {
+    await previousVersionStore();
+    // A record of an engine no catalog serves here, beside a field core does not classify: only its engine can seal its
+    // password as version 2.
+    const unserved = {
+      id: "u1",
+      name: "u1",
+      type: "acmeunserved",
+      host: "u.internal",
+      password: sealVersionOne(randomUUID()),
+      plannedPort: 7001,
+    };
+    raw((db) =>
+      db
+        .prepare("UPDATE user_storage SET data = ? WHERE user_id = 'bob' AND collection = 'connections'")
+        .run(JSON.stringify([unserved])),
+    );
+    const before = dump();
+    const store = await provider();
+
+    let refusal: unknown;
+    try {
+      await resealStore(store, NOW);
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(ResealRefused);
+    expect(refusal).toMatchObject({ unopened: [], unserved: ["bob u1 (acmeunserved): password (version 1)"] });
+    expect(dump()).toEqual(before);
+    expect(before.marker).toEqual([]);
+    expect(readdirSync(dir).filter((name) => name.includes("pre-reseal"))).toEqual([]);
+  });
+
   test("with leave-unopened, version 1 values the key in use does not open are left, named and retired", async () => {
     await previousVersionStore();
     const store = await provider();

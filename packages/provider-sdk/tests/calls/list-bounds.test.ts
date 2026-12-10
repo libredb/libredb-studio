@@ -1,6 +1,5 @@
 /**
- * The engine list and each engine's facet lists are refused by their length before any item is read
- * (docs/providers/CONTRACT.md, clause C-1), proven where a failure is bounded.
+ * The engine list and each engine's facet lists are refused by their length before any item is read, proven where a failure is bounded.
  *
  * A check that walked a list to its `length` would loop over a sparse array of length 2^32 - 1 and push a refusal per
  * hole until the heap is gone. So no case runs in this process: each runs in a Node child under the helper's bound

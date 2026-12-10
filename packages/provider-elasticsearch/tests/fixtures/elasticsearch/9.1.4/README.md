@@ -2,7 +2,7 @@
 
 ## Write refusals (`write-refusal/`)
 
-Image: `docker.elastic.co/elasticsearch/elasticsearch:9.1.4`, the `elasticsearch` service of `database-compose.yml` (single node, security disabled), seeded per section 11.4 of `docs/providers/elasticsearch.md`.
+Image: `docker.elastic.co/elasticsearch/elasticsearch:9.1.4`, the `elasticsearch` service of `database-compose.yml` (single node, security disabled), seeded per section 11.4 of the Elasticsearch provider document Studio held before the move.
 Captured 2026-10-29 by `tests/live/elasticsearch-write-refusals.ts`: 20 statements, 20 captures.
 Request: each statement sent raw as `POST /_sql?format=json` with the JSON body `{"query":<statement>}` and no credential, so no privilege stands between the statement and the grammar.
 

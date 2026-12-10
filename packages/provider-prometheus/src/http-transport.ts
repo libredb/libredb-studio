@@ -372,7 +372,7 @@ function refuseHeaderBreaking(value: string, field: string): void {
  *
  * - User and password: `Basic`, the scheme Grafana Cloud's hosted Prometheus uses (the instance id as
  *   the user, an access-policy token as the password), though its query API sits under a path prefix
- *   this version cannot address (docs/providers/prometheus.md 4.5).
+ *   this version cannot address.
  * - Password alone: `Bearer <password>`, the libSQL precedent; the field is labelled "Password or token".
  * - User alone: `Basic` with an empty password, the ClickHouse behaviour.
  * - An empty field is not set: the connection form stores one as "".

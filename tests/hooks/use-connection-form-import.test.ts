@@ -27,7 +27,7 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
     () => useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
     catalog === undefined ? {} : { catalog },
   );
-  // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form, which its provider
+  // A new connection names no engine until one is chosen: these start from PostgreSQL's form, which its provider
   // package serves in every catalog here (each planted one is planted beside the published engines).
   if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };
@@ -212,16 +212,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(onConnect).not.toHaveBeenCalled();
     expect(result.current.testResult?.tone).toBe("warning");
     expect(result.current.testResult?.message).toContain("the earlier server's caution");
-  });
-
-  test.each([
-    // Warehouse and Schema are no legacy engine's fields since Snowflake's move into its provider package (PP392).
-  ] as const)("%s takes %p", (type, fields, read, value) => {
-    const { result } = renderForm();
-    act(() => result.current.setType(type));
-    act(() => result.current.applyImported(entry({ fields })));
-    expect(result.current[read]).toBe(value);
-    expect(result.current.testResult?.tone).toBe("success");
   });
 
   test("an engine that declares a field of its own behind Advanced takes it", () => {

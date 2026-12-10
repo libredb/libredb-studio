@@ -338,7 +338,7 @@ export function caPemFor(target: Db2Target, trust: TrustMaterial): string | unde
 }
 
 /**
- * The driver options for one target, per the TLS table in `docs/providers/db2.md`. Neither
+ * The driver options for one target, per the TLS mode it names. Neither
  * `queryTimeout` nor `currentSchema` is ever set (M6, M4). Without TLS, which `assertTransport`
  * lets through only behind the insecure opt-in, the plaintext mechanism is named, because
  * db2-node 1.0.24 and later refuse it otherwise; over TLS the driver's encrypted default is kept.

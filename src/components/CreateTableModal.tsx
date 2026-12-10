@@ -199,7 +199,7 @@ function CreateTableForm({
     if (tableNameError || columnNameErrors.some(Boolean)) return "";
 
     // Statements the CREATE TABLE depends on: a sequence, when the spec says the key defaults
-    // from one (as `docs/providers/duckdb.md` describes). `executeQuery` routes a
+    // from one. `executeQuery` routes a
     // multi-statement buffer to `/api/db/multi-query`, which splits on the dialect's own
     // grammar and runs the fragments in order.
     const prelude: string[] = [];
@@ -215,7 +215,7 @@ function CreateTableForm({
       if (col.type === AUTO_INCREMENT && col.isPrimary && spec.autoIncrement) {
         let clause = `${typedName(col.name)} ${spec.autoIncrement.clause}`;
         if (spec.autoIncrement.sequence) {
-          // For an engine whose spec sets `autoIncrement.sequence` (as `docs/providers/duckdb.md` describes).
+          // For an engine whose spec sets `autoIncrement.sequence`.
           // `IF NOT EXISTS` because a sequence can OUTLIVE the table that defaults from it:
           // measured on one shipped engine, dropping the table leaves the sequence behind
           // and a plain `CREATE SEQUENCE` of the same name then fails. Without the guard,

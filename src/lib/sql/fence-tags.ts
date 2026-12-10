@@ -20,7 +20,7 @@ import type { GenericFenceTag } from "@libredb/provider-sdk/manifest";
 
 /*
  * Every engine a catalog serves is a fence tag naming it, by its id, and its other tags are the aliases its declaration
- * states, `editor.fenceAliases` (docs/providers/CONTRACT.md, clause M-46). The readers below read the map a caller
+ * states, `editor.fenceAliases`. The readers below read the map a caller
  * composes from its engine catalog (`clientFenceTags`, src/lib/catalog/client-fence-tags.ts), never a module constant:
  * the browser composes it from the page's engine catalog and plan mode from the catalog the server serves the browser,
  * so an engine admitted to the catalog is a tag the moment it is served, on both sides. Why an engine has the aliases
@@ -41,7 +41,7 @@ export type FenceTags = ReadonlyMap<string, string>;
  *
  * `sql` names no engine: mapping it to the connection's would turn a generic tag into a claim the model never made.
  * The other generic tag names none either, for the same reason, though one type-id alone runs it today; that is a
- * known defect rather than a design (backlog B86). No engine's id or alias is one of them (clause M-46).
+ * known defect rather than a design (backlog B86). No engine's id or alias is one of them.
  */
 const GENERIC_FENCE_TAGS: Readonly<Record<GenericFenceTag, true>> = Object.freeze({ sql: true, cql: true });
 

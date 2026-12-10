@@ -1,6 +1,6 @@
 /**
  * The result export menu's SQL formats, read from the active engine's catalog entry (vector-family spec 3.10, R46 C4,
- * backlog U69; docs/providers/CONTRACT.md, clause M-50).
+ * backlog U69).
  *
  * R46 C4 measured the Export menu of seven engines offering SQL INSERT and DDL; each keeps both under its own entry,
  * here or in the engine's own tests. A crafted copy of an entry that offers them declines them, and so does a planted

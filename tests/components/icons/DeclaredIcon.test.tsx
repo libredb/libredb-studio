@@ -1,7 +1,7 @@
 /**
- * Studio draws a package's declared icon itself (docs/providers/CONTRACT.md, clause C-119,
- * src/components/icons/declared-icon.tsx): each shape becomes the one SVG element its key names, with only the members
- * the shape form names, inside Studio's own frame and stroke. No text a package wrote is rendered as markup.
+ * Studio draws a package's declared icon itself (src/components/icons/declared-icon.tsx): each shape becomes the one
+ * SVG element its key names, with only the members the shape form names, inside Studio's own frame and stroke. No text
+ * a package wrote is rendered as markup.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

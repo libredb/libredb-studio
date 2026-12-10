@@ -408,3 +408,19 @@ describe("createErrorResponse for a failure its caller logged already", () => {
     }
   });
 });
+
+describe("createErrorResponse: a connections write the store refused", () => {
+  test("answers 400 and logs the refusal's message beside the route, so the operator reads what the client was told", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const message =
+        "connections[1] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.";
+      const res = createErrorResponse(new ConnectionWriteRefused(message), { route: "/api/storage/connections" });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(message);
+      expect(warn).toHaveBeenCalledWith("Connection write refused", { route: "/api/storage/connections", message });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

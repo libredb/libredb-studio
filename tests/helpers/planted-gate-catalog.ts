@@ -17,7 +17,7 @@
  *   that data and grants its language, decides-alone and text-not-SQL: the shape of every engine a package serves today.
  *
  * The browser's copy of the catalog serves the declared SQL text of `sqlReviewed` and `languageSql`, whose rows review
- * their grammars, and none of the others' (docs/providers/CONTRACT.md, clause C-116).
+ * their grammars, and none of the others'.
  *
  * Package names, versions and digests carry markers generated at run time; the ids are neutral fixture ids that name no
  * engine, driver or language of Studio's.

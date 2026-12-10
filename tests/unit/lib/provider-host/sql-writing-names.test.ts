@@ -1,9 +1,9 @@
 /**
- * The SQL writing names a package's engine may state (src/lib/provider-host/sql-writing-names.ts;
- * docs/providers/CONTRACT.md, clause S-16): only the vocabulary of Studio's shared SQL writing functions, the SDK's
- * `SHARED_SQL_WRITING_FUNCTIONS`, each at its own slot, but at the slots a package's engine may name a function of
- * its own at (`PACKAGE_SQL_WRITING_SLOTS`), which this check leaves to the function table. The check is pure, so these cases hand it the SQL writing facts
- * the SDK's fixture states, Studio's standard SQL writing stated whole, with one slot changed at a time.
+ * The SQL writing names a package's engine may state (src/lib/provider-host/sql-writing-names.ts):
+ * only the vocabulary of Studio's shared SQL writing functions, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, each at its
+ * own slot, but at the slots a package's engine may name a function of its own at (`PACKAGE_SQL_WRITING_SLOTS`), which
+ * this check leaves to the function table. The check is pure, so these cases hand it the SQL writing facts the SDK's
+ * fixture states, Studio's standard SQL writing stated whole, with one slot changed at a time.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

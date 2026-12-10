@@ -49,7 +49,7 @@ const PROVIDER_TEXT = join("src", "lib", "db", "operations", "provider-text.ts")
 const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-statement.ts");
 /**
  * The one core place that constructs a provider's class on a package's behalf: the answer of a kind a provider package
- * raised as data (docs/providers/CONTRACT.md, clause E-9), since the SDK gives a package none of Studio's classes.
+ * raised as data, since the SDK gives a package none of Studio's classes.
  */
 const PACKAGE_KIND_ANSWER = `${join("src", "lib", "api", "package-errors.ts")}: kindErrorBuilder`;
 const PACKAGE_READ_ALLOWANCE_ANSWER = `${join("src", "lib", "provider-host", "package-read-allowance.ts")}: recordedReadAllowanceRefusal`;
@@ -471,13 +471,16 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("tools.ts"), "runAuditedAgentCall", "scrubProviderText"],
   [agent("tools.ts"), "runAuditedAgentCall", "withScrubbedWarnings"],
   [agent("tools.ts"), "runAuditedAgentCall", "fenceProviderText"],
-  [agent("tools.ts"), "enumerateGroundingContainers", "scrubProviderText"],
+  [agent("tools.ts"), "unreadPartRule", "scrubProviderText"],
   [agent("tools.ts"), "walkObjectInventory", "providerSentence"],
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
   [agent("runtime.ts"), "driveAgentRun", "withholdProviderError"],
   [agent("runtime.ts"), "driveAgentRunOutcome", "connectionTextScrub"],
+  // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own
+  // words (`packageRefusalSentence`), through core's scrub of the run's connection.
+  [agent("runtime.ts"), "packageRefusalSentence", "scrubProviderText"],
   [api("drive", "route.ts"), "driveFailure", "withholdProviderError"],
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
@@ -595,10 +598,10 @@ const SNAPSHOT_SENTENCE =
 /**
  * The reason the server engine catalog's refusal of a connection's type is no provider text: `servedEngineRefusal`
  * (src/lib/db/server-catalog.ts) writes each of its sentences, quoting only the type the operator's seed entry gave
- * and the closed refusal codes (C-96), and no package's code runs to build one.
+ * and the closed refusal codes, and no package's code runs to build one.
  */
 const ENGINE_CATALOG_REFUSAL =
-  "the server engine catalog's refusal of a connection's type, Studio's sentence naming only the operator's type and the closed refusal codes (C-107)";
+  "the server engine catalog's refusal of a connection's type, Studio's sentence naming only the operator's type and the closed refusal codes";
 
 /**
  * The reason the value a provider package's entry threw at its import at boot is logged without the one scrub: the
@@ -621,6 +624,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("capability-probe.ts")}: observeProbe: part.warnings`]: "the model SDK's warnings on a probe",
   [`${agent("inventory-objects.ts")}: unlistedInventoryReason: kinds[0].unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("inventory-objects.ts")}: unlistedInventoryReason: kind.unavailable`]: SNAPSHOT_SENTENCE,
+  [`${agent("inventory-objects.ts")}: inventoryGaps: kind.unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("context-snapshot.ts")}: fingerprintInventory: table.indexes.unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("context-snapshot.ts")}: inventoryNotes: kind.unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("context-snapshot.ts")}: inventoryNotes: kind.sampledFrom`]: SNAPSHOT_SENTENCE,
@@ -639,6 +643,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("tools.ts")}: readCatalog: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, read only to decide a catalog retry",
   [`${agent("tools.ts")}: runReadQueryTool: refusal.message`]: "the language reader's own refusal, Studio's",
+  [`${agent("plan-draft-request-check.ts")}: planDraftRequestReader: refusal.message`]:
+    "the language reader's own refusal, handed to the scrub its caller passes (recordPlanStatement's scrubProviderText)",
   [`${agent("workflow-classifier.ts")}: classifyAgentWorkflow: error.name`]: "an LLM error's class",
   [`${agent("workflow-classifier.ts")}: classifyAgentWorkflow: result.warnings`]: "the model SDK's warnings",
   [`${agent("resume-sweep.ts")}: runResumeSweepOnce: logger.error(error)`]:
@@ -709,7 +715,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${mcp("availability.ts")}: mcpConnectionUnavailable: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${providerHost("boot.ts")}: refusedOf: refusal.name`]:
-    "a refused package's name, the identifier the providers lock and admission record it by (C-96), never an error's name",
+    "a refused package's name, the identifier the providers lock and admission record it by, never an error's name",
   [`${providerHost("composed-admission.ts")}: refusedOf: refusal.name`]:
     "a refused package's name, the identifier the library's build composed it by, never an error's name",
   [`${providerHost("admission-log.ts")}: logRefusal: logger.error(cause)`]: PACKAGE_IMPORT_FAILURE,

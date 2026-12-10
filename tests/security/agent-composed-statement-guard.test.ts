@@ -14,7 +14,7 @@ import { type PlantedSqlOverlay, plantedOverlayRun, plantedSqlOverlay } from "..
  * pipeline's input denial, with no statement text.
  *
  * The composition is planted, since no shipped engine composes one the guard refuses
- * (`tests/unit/lib/agent/schema-stats.test.ts` holds that): a provider package engine's (clause M-69) own composer
+ * (`tests/unit/lib/agent/schema-stats.test.ts` holds that): a provider package engine's own composer
  * appends a second statement, or its declared probe holds two (tests/helpers/planted-sql-overlay.ts), each carrying a
  * marker generated at run time. A bundled engine's case, PostgreSQL's under the execution profile, left with
  * PostgreSQL's move into its provider package (#3177).

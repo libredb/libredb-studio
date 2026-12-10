@@ -996,9 +996,8 @@ describe("TableItem", () => {
     });
 
     // The embedded LibreDB provider declares the same flag as Redis, so the gate
-    // reaches it too and its doc had to say so (docs/providers/libredb.md 5.3).
-    // The key-grouping fixture alone would not have caught a regression here: its
-    // labels and its maintenance list are both different (#427).
+    // reaches it too. The key-grouping fixture alone would not have caught a regression here: its labels and its
+    // maintenance list are both different (#427).
     test("hides the same four items for the embedded LibreDB provider (#427)", () => {
       const { getByTestId } = render(
         <TableItem

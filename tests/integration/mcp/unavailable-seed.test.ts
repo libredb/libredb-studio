@@ -152,10 +152,10 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
 });
 
 // An engine an admitted provider package serves, with no register row: the seed loader parses the entry by its engine's
-// record and keeps its opt-in, and MCP reads it by its record's grants (docs/providers/CONTRACT.md, clause C-107), so
-// no MCP client is offered it: it is listed with the exposure refusal, every tool answers that refusal before anything is acquired or opened, and a
-// token whose only connection it is lists no statement tool. The package is admitted from a scratch providers
-// directory beside the planted SQL engine, at the file's top; no hook is set, so an open of it would fail the case.
+// record and keeps its opt-in, and MCP reads it by its record's grants, so no MCP client is offered it: it is listed
+// with the exposure refusal, every tool answers that refusal before anything is acquired or opened, and a token whose
+// only connection it is lists no statement tool. The package is admitted from a scratch providers directory beside the
+// planted SQL engine, at the file's top; no hook is set, so an open of it would fail the case.
 describe("a seed entry of an engine an admitted package serves, with no register row", () => {
   function seedPackageAndShop(): void {
     writeSeedFile(dir, [{ id: "acmepkg", name: "Acme Package", type: PACKAGE_ENGINE, host: "acme.internal" }, shop()]);

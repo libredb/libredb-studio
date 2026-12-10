@@ -40,19 +40,19 @@ The go is conditional on two spike-phase validations listed under "Go/no-go" bel
 | Memory | One system webview process; typically lower baseline | Full Chromium; higher baseline per window |
 | Updater | Built-in updater plugin with signed (minisign) update manifests, served from GitHub Releases | `electron-updater` / Squirrel; also workable but heavier artifacts to serve |
 | Sidecar support | First-class: `externalBin` per target triple + the shell plugin's sidecar API (spawn, stdout/stderr events, kill) | Child processes via Node `child_process`; equally capable |
-| Our renderer needs | None beyond a plain browser context — the app is a served web page; no Node integration in the renderer is needed | Node-in-renderer is Electron's main advantage and we do not need it |
+| Our renderer needs | None beyond a plain browser context - the app is a served web page; no Node integration in the renderer is needed | Node-in-renderer is Electron's main advantage and we do not need it |
 
 Since LibreDB Studio's UI is entirely served by the sidecar HTTP server, the wrapper needs
 nothing from the shell except "open a webview at a URL and manage a child process". That is
 exactly the case where Tauri's size/memory advantage costs nothing.
 
-**Concrete blockers that would force Electron — and why none hold up:**
+**Concrete blockers that would force Electron - and why none hold up:**
 
 1. *"Tauri cannot run a Node sidecar."* False. A Tauri sidecar is any executable; we ship the
    pinned Node binary (the deb/rpm packaging already downloads and checksum-verifies Node
    24.18.0 via `packaging/linux/fetch-node.sh` and ships only `bin/node`) as the `externalBin`
    and the payload directory as bundled resources, then spawn `node server.js` with `PORT` and
-   `HOSTNAME` in the environment — the same contract `bin/studio.js` (the npx launcher) already
+   `HOSTNAME` in the environment - the same contract `bin/studio.js` (the npx launcher) already
    uses.
 2. *"The system webview cannot render the app."* The main risk is Monaco editor under WebKitGTK
    on Linux. Monaco runs in Safari (WKWebView engine), so macOS is low-risk; WebKitGTK lags
@@ -63,7 +63,7 @@ exactly the case where Tauri's size/memory advantage costs nothing.
    headless and older systems.
 
 If the WebKitGTK check fails badly (Monaco unusable), the fallback is Electron for the Linux
-desktop artifact only — not a reason to change the overall architecture, since the sidecar
+desktop artifact only - not a reason to change the overall architecture, since the sidecar
 design is identical in both shells.
 
 ## Sidecar lifecycle design
@@ -76,7 +76,7 @@ environment; the wrapper controls everything through env vars, never config file
   load-bearing for the auth model below. The small close-then-spawn race is acceptable on a
   desktop machine; on `EADDRINUSE` at boot, retry with a fresh port.
 - **Boot health check.** Poll `GET http://127.0.0.1:<port>/api/db/health` (unauthenticated by
-  design, `src/app/api/db/health/route.ts`) until 200, with a ~30 s deadline — the same
+  design, `src/app/api/db/health/route.ts`) until 200, with a ~30 s deadline - the same
   contract the release smoke test in `scripts/build-standalone-payload.sh` enforces. Show a
   splash/progress state until healthy; on deadline, surface the sidecar's captured
   stdout/stderr in an error dialog.
@@ -106,16 +106,16 @@ using only existing server behaviour:
 2. On each launch the wrapper generates a random one-shot `ADMIN_PASSWORD` and a persisted
    `JWT_SECRET` (stored in the same data dir, or delegated to the server's own bootstrap file)
    and injects both as env vars. Because env vars win, the server's bootstrap file logic is
-   bypassed for the password — no banner, no stable password lying on disk.
+   bypassed for the password - no banner, no stable password lying on disk.
 3. After the health check passes, the wrapper POSTs `{"email": "admin@libredb.org", "password":
    <one-shot>}` to `/api/auth/login` (default email mirrors `local-auth.ts`; the route sets the
    `auth-token` JWT cookie, `src/lib/auth.ts`) and loads the app URL in the webview with that
    cookie applied. The user lands directly in the workspace.
 4. Security posture: the server binds 127.0.0.1 only; the password is random per launch and
    held only in the wrapper process and the sidecar's env. This is the "localhost-only session"
-   idea — no relaxation of server-side auth is required, so the wrapper works against the
+   idea - no relaxation of server-side auth is required, so the wrapper works against the
    unmodified standalone payload. (Getting the login cookie into the webview is
-   shell-specific plumbing — e.g. performing the login navigation inside the webview itself —
+   shell-specific plumbing - e.g. performing the login navigation inside the webview itself -
    and is a spike-phase task; uncertainty: cookie-injection ergonomics differ per webview.)
 
 `AUTH_BOOTSTRAP=off` plus explicit env vars remains available for advanced users; the wrapper
@@ -127,7 +127,7 @@ Reuse `libredb-studio-standalone-<version>-<os>-<arch>.tar.gz` from GitHub Relea
 `scripts/build-standalone-payload.sh`, published by `release-artifacts.yml` for linux-x64,
 linux-arm64, darwin-x64, darwin-arm64) as the sidecar payload verbatim. The wrapper build
 downloads the tarball for its target, verifies it against `SHA256SUMS`, and bundles it as
-resources — no second build pipeline for the server.
+resources - no second build pipeline for the server.
 
 Per-OS native-module notes:
 
@@ -137,11 +137,11 @@ Per-OS native-module notes:
   platform is valid across Node majors, so the ABI-rebuild concern this note was written around no
   longer applies. Prebuilds exist for linux (glibc and musl), darwin and win32 on x64 and arm64.
 - **Node runtime is bundled per platform**, pinned and checksum-verified against the official
-  `SHASUMS256.txt` — the mechanism already implemented in `packaging/linux/fetch-node.sh`
+  `SHASUMS256.txt` - the mechanism already implemented in `packaging/linux/fetch-node.sh`
   (Node 24.18.0); extend the same script pattern to darwin and win32 dist tarballs.
 - **Windows gap (closed by #114):** `release-artifacts.yml` now builds the `win32-x64`
   standalone zip (bundled Node runtime + Go launcher, `packaging/windows/`), and `bin/studio.js`
-  runs it via npx on Windows — the wrapper's Windows target can consume that payload directly.
+  runs it via npx on Windows - the wrapper's Windows target can consume that payload directly.
 - **macOS:** everything inside the .app bundle (Node binary included) must be signed and
   notarized together; unsigned nested binaries fail Gatekeeper on first launch.
 
@@ -179,26 +179,26 @@ Minimum recurring cash cost for the full matrix: ~USD 99/year (Apple) + ~USD 120
 
 ## Phased plan and go/no-go
 
-**Phase 1 — Spike (timeboxed ~1 week, throwaway branch, nothing merged).**
+**Phase 1 - Spike (timeboxed ~1 week, throwaway branch, nothing merged).**
 Prototype the Tauri v2 shell on Linux + macOS using the existing darwin/linux tarballs as
 payload. Validate: (a) Monaco and the workspace under WebKitGTK, (b) sidecar lifecycle
 (free port, health gate, kill on quit), (c) the auth handoff (env-injected one-shot password →
 `/api/auth/login` → cookie in webview). Produce unsigned AppImage + .dmg locally.
 
-**Phase 2 — PoC in-repo (if spike passes).**
+**Phase 2 - PoC in-repo (if spike passes).**
 Add `desktop/` with the Tauri project; a release-CI job (same gating pattern as the existing
 optional-secret jobs) downloads the standalone tarballs, bundles Node per platform, and attaches
 unsigned AppImage/.dmg/NSIS to releases as pre-release artifacts. Add the `win32-x64` standalone
 payload to `release-artifacts.yml` (shared with #114). Wire the Tauri updater against GitHub
 Releases.
 
-**Phase 3 — Signing and store submissions (each its own issue).**
-Order by cost/benefit: (1) AppImage attached to releases — free, immediate; (2) Flathub — free,
+**Phase 3 - Signing and store submissions (each its own issue).**
+Order by cost/benefit: (1) AppImage attached to releases - free, immediate; (2) Flathub - free,
 highest Linux-desktop reach; (3) Apple Developer Program + notarized .dmg, then the brew cask;
 (4) Windows signing + winget manifest pointing at the wrapper installer (closes #114 option 2);
 (5) Microsoft Store MSIX.
 
-**Go/no-go: GO**, conditional on the two spike checks — WebKitGTK renders Monaco acceptably,
+**Go/no-go: GO**, conditional on the two spike checks - WebKitGTK renders Monaco acceptably,
 and the auth handoff works without modifying the server. If WebKitGTK fails, re-scope Linux to
 Electron (or keep Linux server-only) and continue with Tauri on macOS/Windows; if the auth
 handoff needs server changes, they are limited to an optional localhost-only session endpoint

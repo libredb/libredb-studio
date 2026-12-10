@@ -329,14 +329,28 @@ describe("the backend's admission", () => {
     connection.dispose();
   });
 
-  // A backend with no bundled directory serves no engine, so it refuses its empty enabled set by name rather than start
-  // with no engine to open.
-  it("with no bundled directory set, the backend serves no engine, enables none, and says so", async () => {
-    assert.deepEqual(channelEnabledEngines(servedEngines()), []);
-    await assert.rejects(
-      admitChannelEngines(),
-      new Error("The enabled providers set in process lists no engine, so no connection could open."),
+  // A backend with no bundled directory would serve no engine, so the boot refuses it with the banner that names the
+  // variable, and the enabled set is never written.
+  it("with no bundled directory set, the boot exits 1 with a line naming the variable, and enables nothing", async () => {
+    const exits: (number | undefined)[] = [];
+    const realExit = process.exit;
+    process.exit = ((code?: number) => {
+      exits.push(code);
+    }) as typeof process.exit;
+    let answer: boolean;
+    try {
+      answer = await admitChannelEngines();
+    } finally {
+      process.exit = realExit;
+    }
+    assert.equal(answer, false);
+    assert.deepEqual(exits, [1]);
+    const printed = errors.flat().join("\n").split("\n");
+    assert.ok(
+      printed.includes(" LibreDB Studio cannot start: no providers directory is set, so it would serve no engine"),
     );
+    assert.ok(printed.some((line) => line.startsWith(" LIBREDB_BUNDLED_PROVIDERS_DIR names the providers/ directory")));
+    assert.deepEqual(readEnabledProviders(), { kind: "every" });
     assert.equal(servedEngines().size, 0);
   });
 

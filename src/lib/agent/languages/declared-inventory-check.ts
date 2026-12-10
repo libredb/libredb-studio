@@ -8,10 +8,10 @@
  * Studio hands the package's check two values and reads back a form the SDK holds: the text as written, and Studio's
  * deep-frozen view of the run's inventory (`inventoryCheckView`), the objects a statement can name
  * (`addressableObjects` in ../inventory-objects.ts), each its name, path, kind and columns' names and types, and
- * whether the inventory claims to be complete, false where the capture says a bound cut its listing (`truncated`) or a
- * container went unread (`unreadContainers`), so the package never reads an absence from a partial inventory as an
- * absence in the database. No engine knowledge is here: what a name is, and when a read would answer nothing, is the
- * package's.
+ * whether the inventory claims to be complete, false where the capture says a bound cut its listing (`truncated`), a
+ * container went unread (`unreadContainers`) or a read of the walk was refused or failed (`unreadParts`), so the package
+ * never reads an absence from a partial inventory as an absence in the database. No engine knowledge is here: what a
+ * name is, and when a read would answer nothing, is the package's.
  *
  * - A request: with no inventory the check is not called and the request is sent. A problem the check states refuses
  *   the request in the package's sentence, which the caller scrubs and fences as the provider's text; a failed check
@@ -48,7 +48,7 @@ export interface DeclaredInventoryCheck {
 /**
  * Studio's deep-frozen view of `inventory` an inventory check is handed: its addressable objects, each its name, its
  * path or null, its kind or null and its columns' names and types, and whether it is complete, which it is only where
- * neither `truncated` nor `unreadContainers` is stated.
+ * none of `truncated`, `unreadContainers` and `unreadParts` is stated.
  */
 function inventoryCheckView(inventory: AgentInventory): InventoryCheckInventory {
   const objects = addressableObjects(inventory).map(
@@ -61,7 +61,10 @@ function inventoryCheckView(inventory: AgentInventory): InventoryCheckInventory 
       }),
   );
   return Object.freeze({
-    complete: inventory.truncated === undefined && inventory.unreadContainers === undefined,
+    complete:
+      inventory.truncated === undefined &&
+      inventory.unreadContainers === undefined &&
+      inventory.unreadParts === undefined,
     objects: Object.freeze(objects),
   });
 }

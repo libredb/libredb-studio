@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Writes packages/provider-sdk/src/manifest/manifest-types.generated.ts, the TypeScript types of the provider manifest,
- * from packages/provider-sdk/src/manifest/manifest.schema.json (docs/providers/CONTRACT.md, clause M-2), and
+ * from packages/provider-sdk/src/manifest/manifest.schema.json, and
  * packages/provider-sdk/src/manifest/manifest-schema.generated.ts, the schema's text as a module.
  *
  * The schema is the one statement of the manifest: the types are rendered from it and never written by hand, and the

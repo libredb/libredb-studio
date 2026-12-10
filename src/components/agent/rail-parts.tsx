@@ -3,6 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Info, PencilLine, TableProperties } from "lucide-react";
 import { CopyButton } from "@/components/copy-button";
+import type { PlanDraftRequestCheck, PlanDraftRequestRules } from "@/lib/agent/plan-statement";
 import type { AgentChartSpec, AgentRunStatus } from "@/lib/agent/types";
 import { cn } from "@/lib/utils";
 import type { AgentPlanStatementView } from "./timeline";
@@ -87,11 +88,60 @@ export function InfoNote({
   );
 }
 
-/** What the guard did to this draft. Three answers, and `"objected"` is not `"unexamined"`. */
-export type GuardReading = "checked" | "objected" | "unexamined";
+/**
+ * What examined this draft. Five answers: the guard's three, where `"objected"` is not `"unexamined"`, and, for a
+ * draft the guard cannot read that the engine's own request check read (#3379), that check's two verdicts.
+ */
+export type GuardReading = "checked" | "objected" | "unexamined" | "requestAccepted" | "requestRefused";
 
-export const guardReading = (draft: AgentPlanStatementView): GuardReading =>
-  !draft.guardApplicable ? "unexamined" : draft.readOnly ? "checked" : "objected";
+export const guardReading = (draft: AgentPlanStatementView): GuardReading => {
+  if (draft.requestCheck !== undefined) {
+    return draft.requestCheck.verdict === "refused" ? "requestRefused" : "requestAccepted";
+  }
+  return !draft.guardApplicable ? "unexamined" : draft.readOnly ? "checked" : "objected";
+};
+
+/**
+ * Whether a reading is drawn as a mark (the warning tone): an objection, an unexamined draft, or a refusal by the
+ * request check. The one place both surfaces derive the tone from, so a reading added here is toned alike on each.
+ */
+export const guardReadingMarked = (reading: GuardReading): boolean =>
+  reading === "objected" || reading === "unexamined" || reading === "requestRefused";
+
+/**
+ * The one-line reading of a draft the engine's request check read (#3379), by which check it was and its verdict:
+ * the editor's reader, or agent mode's request rules. Not refused is said as exactly that and never as a read.
+ */
+const REQUEST_CHECK_LINES: Readonly<
+  Record<PlanDraftRequestRules, Readonly<Record<PlanDraftRequestCheck["verdict"], string>>>
+> = Object.freeze({
+  editor: Object.freeze({
+    accepted:
+      "The check this engine's editor runs before it sends a statement read this draft and did not refuse it. Nothing was executed.",
+    refused:
+      "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
+  }),
+  agent: Object.freeze({
+    accepted: "This engine's request rules read this draft and did not refuse it. Nothing was executed.",
+    refused: "This engine's request rules refuse this draft. Nothing was executed.",
+  }),
+});
+
+/** The mark `applyStatementName` gives a request-checked draft (#3379), by which check read it and its verdict. */
+const REQUEST_CHECK_MARKS: Readonly<
+  Record<PlanDraftRequestRules, Readonly<Record<PlanDraftRequestCheck["verdict"], string>>>
+> = Object.freeze({
+  editor: Object.freeze({
+    accepted:
+      "The check this engine's editor runs before it sends a statement did not refuse this draft, which does not establish what it does.",
+    refused:
+      "The check this engine's editor runs before it sends a statement refuses this draft, so the editor would not send it as written.",
+  }),
+  agent: Object.freeze({
+    accepted: "This engine's request rules did not refuse this draft, which does not establish what it does.",
+    refused: "This engine's request rules refuse this draft.",
+  }),
+});
 
 /**
  * The one-line reading, for the states where the full claim can be folded away.
@@ -131,9 +181,12 @@ export const guardObjectionLine = (violation: string | undefined): string =>
 /**
  * All three readings in one line, which is what a de-duplicated entry keeps — and what
  * the answer card states above the claim behind it, so neither surface can say more
- * about the inventory than the run read of one.
+ * about the inventory than the run read of one. A draft the engine's own request check
+ * read (#3379) is said in that check's line instead (`REQUEST_CHECK_LINES`).
  */
 export const guardSummaryLine = (draft: AgentPlanStatementView): string => {
+  if (draft.requestCheck !== undefined)
+    return REQUEST_CHECK_LINES[draft.requestCheck.rules][draft.requestCheck.verdict];
   const reading = guardReading(draft);
   if (reading === "objected") return guardObjectionLine(draft.guardViolation);
   if (reading === "unexamined") return GUARD_LINES.unexamined;
@@ -309,7 +362,11 @@ export function applyStatementName(draft: AgentPlanStatementView | null): string
   // below it, spoken to a screen-reader user who cannot see the card, would otherwise
   // assert that nothing establishes this correct document aggregation only reads, as
   // though something had looked and been unconvinced.
-  if (!draft.guardApplicable)
+  // A draft the engine's own request check read (#3379) carries that check's mark in
+  // place of the guard's: the guard read nothing, and the check that did is named.
+  if (draft.requestCheck !== undefined)
+    marks.push(REQUEST_CHECK_MARKS[draft.requestCheck.rules][draft.requestCheck.verdict]);
+  else if (!draft.guardApplicable)
     marks.push(
       "The statement guard reads SQL and this engine's statements are not SQL, so nothing examined this draft.",
     );
@@ -318,7 +375,11 @@ export function applyStatementName(draft: AgentPlanStatementView | null): string
       `The statement guard did not read this as a bounded read (${draft.guardViolation ?? "no reason recorded"}), so nothing here establishes that running it would only read.`,
     );
   if (draft.identifiers.kind === "not-applicable")
-    marks.push("The name check reads SQL too, so the names it uses were not looked for in anything.");
+    marks.push(
+      draft.requestCheck !== undefined
+        ? "The names it uses were not looked for in anything."
+        : "The name check reads SQL too, so the names it uses were not looked for in anything.",
+    );
   else if (draft.identifiers.kind === "no-inventory") marks.push("Nothing checked the names it uses.");
   else if (draft.identifiers.unknownTables.length > 0) {
     // Named in the engine's own word (#414). This sentence is spoken to a user who

@@ -1,5 +1,5 @@
 /**
- * Studio's one entry into a provider package's function table (docs/providers/CONTRACT.md, clause M-32).
+ * Studio's one entry into a provider package's function table.
  *
  * `callPackageFunction(engine, slot, args)` takes a slot Studio binds (`BOUND_FUNCTION_SLOTS` in ./bound-function-slots),
  * never a name: it reads the name the admitted manifest states at that slot for the engine, and the function Studio's
@@ -166,7 +166,7 @@
  *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
- * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
+ * process, as any in-process package code can: Studio runs no worker and sets no timeout around a call.
  */
 import { types } from "node:util";
 import {
@@ -646,12 +646,13 @@ function failure(engine: string, slot: ComposingFunctionSlot, kind: PackageFunct
 /**
  * Gives a native promise a rejection handler that does nothing, so its rejection is never an unhandled one; Studio
  * refuses the promise as an answer and never awaits it. A promise of another kind is left as it is, since attaching a
- * handler would run its own code.
+ * handler would run its own code. The promise `then` returns is marked with `void`: its handler returns, so it never
+ * rejects.
  */
 function settleIgnored(answer: unknown): void {
   if (!(answer instanceof Promise)) return;
   if (Object.getPrototypeOf(answer) !== Promise.prototype || Object.hasOwn(answer, "constructor")) return;
-  Reflect.apply(Promise.prototype.then, answer, [undefined, () => undefined]);
+  void Reflect.apply(Promise.prototype.then, answer, [undefined, () => undefined]);
 }
 
 /** What one call of a package's function came to: its answer held to its slot's form, a throw, or a refused answer. */

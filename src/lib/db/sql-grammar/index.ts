@@ -1,5 +1,5 @@
 /**
- * The SQL grammar row of an engine a catalog entry serves (docs/providers/CONTRACT.md, clause M-78), composed from the
+ * The SQL grammar row of an engine a catalog entry serves, composed from the
  * SQL text the engine's catalog entry serves, `sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`, from
  * its package's manifest. Studio binds no function to a grammar slot: an engine's completion quoting and its quoted
  * qualifier reading are stated as data, which is the only form the schema admits there.
@@ -9,7 +9,7 @@
  * browser bundles this module, and the grant reader's closure stays on the server.
  *
  * The grammar is the entry's facts in its member order, each fact an entry states at the reading its absence has left
- * out (clause S-4), so a reader that reads an absent fact through `=== undefined` reads it as it always has, and each
+ * out, so a reader that reads an absent fact through `=== undefined` reads it as it always has, and each
  * trailing limit clause is compiled once, by the SDK's grammar compiler, `grammarFromFacts`, when this module composes
  * the row. Studio holds no row by type id: the browser reads an engine's row from its catalog entry with `sqlTextOf`,
  * and `sqlGrammarFor` answers only the no-connection row.
@@ -135,7 +135,7 @@ const COMPOSED_SQL_TEXT = new WeakMap<object, Map<string, SqlGrammarSpec>>();
 /**
  * `engine`'s grammar row, the one every browser reader of its statement text reads: Studio's no-connection row for
  * undefined; null where its catalog entry serves no SQL text, which is every engine whose register row reviewed no
- * grammar and every engine that states none (docs/providers/CONTRACT.md, clause C-116); and otherwise the row
+ * grammar and every engine that states none; and otherwise the row
  * `composeSqlGrammar` composes from the entry's declared SQL text, once per entry and id. A browser reader handed null
  * reads the text with no grammar: it declines what it would read the text for, by name where the reader has a surface
  * to say so on, and never reads the text under another grammar.

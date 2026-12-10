@@ -361,8 +361,8 @@ export interface AuditEvent {
   container?: string;
   /**
    * The engine principal a maintenance run acted as, when its session names one: a provider package through its open's
-   * answer (docs/providers/CONTRACT.md,
-   * clause C-67); a user name, never any part of a secret. Set by the maintenance route only, and omitted by
+   * answer;
+   * a user name, never any part of a secret. Set by the maintenance route only, and omitted by
    * `toAuditLine` when unset, as `container` is.
    */
   engineUser?: string;

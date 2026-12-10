@@ -1,10 +1,16 @@
 # Workspace packages
 
-This directory holds Studio's bun workspace packages: code staged as separate packages inside this repository before it moves to a repository of its own.
-The grant register, `packages/grant-register/`, `@libredb/grant-register`, is the exception: it holds the schema and reader of an engine's grants and LibreDB's review of each engine Studio still serves through its legacy adapter, and stays in Studio's repository until those engines move, unlike the packages staged for a repository of their own.
-A package engine's grant is its own manifest's `grants` member for a package Studio bundles, and its providers lock entry's for an operator's package, instead (`docs/providers/CONTRACT.md`, M-84).
-The root `package.json` declares them with `"workspaces": ["packages/*"]`.
-The first package is `packages/provider-sdk/`, `@libredb/provider-sdk`: the provider contract's schema, its generated types and its validator under `/manifest`, the value codec and the JSON text and byte count readers under `/values`, the error record's contract under `/errors`, the call surface a provider package implements, with the metadata-only projection and its check and the function table's slots and answer check, under `/calls`, the SQL grammar facts, Studio's shared SQL writing functions, the declared column types collector, Studio's SQL span and word readers and the grammar compiler that turns declared grammar facts into a grammar under `/sql`, the row helpers (column naming and rows keyed by position) under `/rows`, the JSON values a console body is read into and the console grammar (a dialect and route table as data, the line tokeniser, the one reader of a request text and its refusals, the refused route sentence and the body readers) and the shell word reader (one command line read as words by the POSIX shell's quoting, its refusals, the line tokeniser and the quoting of a word) under `/console`, the vector family's pure layer (what a vector field, a score and a count are, and the checks, readers and labels every vector engine shares) under `/vector`, the order of object paths under `/objects`, the HTTP request a provider dials with (the origin builder, the endpoint joiner, the text transport and the failure wording) under `/net`, the gRPC channel a provider dials with, its credentials and its TLS reader under `/grpc`, which needs `@grpc/grpc-js`, the SDK's one optional peer dependency, and which the package root does not carry, what an SQL dialect composes agent statements with (the composed statement building blocks, the catalog cell readers, and the table index and helpers a catalog capture builder fills) under `/agent`, the bounded XML reader a provider reads a service's XML answers with (the tree reader, the walk over the elements a caller keeps and the text cutter, every bound passed in by the caller) under `/xml`, the tokenizer an engine states as data for its editor language and the one interpreter that reads it (the refusals the manifest validator also reads, the compiler and the line tokenizer, whose patterns run on a matcher that never backtracks within a step budget per line) under `/tokenizer`, and the memory test transport its tests and the kit call a provider through under `/testing` (`docs/providers/CONTRACT.md`).
+This directory holds Studio's bun workspace packages, declared by the root `package.json` as `"workspaces": ["packages/*"]`.
+The SDK and the provider packages are staged here to move to a repository of their own; the grant register stays with Studio.
+
+`packages/provider-sdk/`, `@libredb/provider-sdk`, is what a provider package is written against.
+Its [guide](provider-sdk/README.md) is the order of work for a provider author, its [contract](provider-sdk/CONTRACT.md) states the rules, and the guide's "Entry points" table lists every entry it publishes.
+
+`packages/provider-<name>/` are the provider packages, one per directory ("Provider packages" below).
+
+`packages/grant-register/`, `@libredb/grant-register`, holds the schema and reader of the rows that grant an engine's claims.
+A bundled package's grant is its own manifest's `grants` member, and an operator's package's grant is its providers lock entry's.
+The committed register, `src/register.json`, holds no row.
 
 ## Layout
 
@@ -18,14 +24,12 @@ A file such as this README is not a package, and a directory without a `package.
 
 ## Provider packages
 
-A database provider can live as a workspace package named for its type-id, `packages/provider-<type-id>/`.
-It holds the legs of the provider triad: its code under `src/` and its integration test as `tests/integration/<type-id>-provider.test.ts`; the document leg is paused until the documentation is rewritten, so a package's `docs/<type-id>.md` stays as written and is not required.
-A type-id lives in exactly one layout, so the change that moves a provider here deletes its legacy code under `src/lib/db/providers/` and its `tests/integration/db/<type-id>-provider.test.ts`.
-A package serves only the type-id its directory names, until the provider manifest can declare several, so an integration test for another type-id in any package is refused.
-The agent leg has no place in a package yet, so a type-id whose granted statement language is non-null stays in the legacy layout until the change that moves it gives its package one, unless its manifest states that language as data (`statementLanguageData`), whose overlay is the manifest's own and which keeps no agent leg file in core.
-`tests/unit/db/provider-triad.test.ts` holds these rules for every shipped type-id, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files in either layout.
-A provider package's manifest is `packages/provider-<type-id>/libredb-provider.json`, the artifact's own name and place.
-Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there, among them the file an engine's `sample` member names as its `asset`, with its attribution beside it.
+Every engine Studio serves is served by a provider package, `packages/provider-<name>/`.
+A package serves the type-ids its manifest, `libredb-provider.json`, declares as `engines[].id`; `<name>` is one of them, and each type-id is declared by exactly one package.
+Its code is under `src/`, shared by every type-id it serves, and each type-id has its integration test as `tests/integration/<type-id>-provider.test.ts`.
+A package may hold documents of its own under `docs/`; Studio requires none.
+`tests/unit/db/provider-triad.test.ts` holds these rules for every type-id a package declares, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files.
+A package's `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there, among them the file an engine's `sample` member names as its `asset`, with its attribution beside it.
 A provider package of this repository builds its artifact with esbuild's `minify` and `keepNames`, so the one artifact every channel ships stays small and keeps its classes' and functions' names, and `tests/unit/provider-package-builds.test.ts` refuses a build that states either other than `true`.
 Studio reads a declared sample only from a package its distribution bundles (`docs/SEED_CONNECTIONS.md`, "A sample a provider package declares").
 `bun run providers:pack` runs that script and places the artifact in a providers directory (`docs/TOOLCHAIN.md`, "The provider pack step (`providers:pack`)").
@@ -48,7 +52,7 @@ Studio's own code, under `src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscod
 Studio's own code never imports a provider package, by name or by path, so a provider's code reaches Studio only through admission; `@libredb/provider-sdk` and `@libredb/provider-loader` are the two `@libredb/provider-` names it imports.
 The published library's composed module, `.lib-build/library-bundled-packages.mjs`, is a git-ignored build output outside Studio's code directories: the library's stage step writes it from its lock's data, and it imports a staged artifact by its path in the staging directory, never `packages/` or a package name, and only for a package the stage step admitted (scripts/library-providers.ts).
 Nor does it import a driver a provider package declares in its `dependencies`, `optionalDependencies` or `peerDependencies`, unless `CORE_IMPORTED_DRIVERS` in `scripts/check-build-output.ts` names that importer, so a driver leaves Studio with its engine.
-A package never imports or declares another provider package: only `@libredb/provider-sdk`, and `@libredb/provider-kit` in its tests and its `devDependencies`.
+A package never imports or declares another provider package: only `@libredb/provider-sdk`, and `@libredb/provider-kit` in its tests and its `devDependencies`, a name the rule admits though no package of that name exists in this repository.
 A root file that imports a package by name needs the package in the root `devDependencies` as `"workspace:*"`, or knip reports it as unlisted.
 `tests/unit/package-imports.test.ts` holds these rules.
 
@@ -56,14 +60,9 @@ A root file that imports a package by name needs the package in the root `devDep
 
 Each Dockerfile installs its dependencies from a partial file set, and two files change what that install does without failing it.
 Without `bunfig.toml` the image installs with the isolated linker, and without a package's `package.json` a frozen install skips the package and still exits 0.
-So the deps stage copies `package.json bun.lock bunfig.toml` together, and adding a package adds one line to each of the three Dockerfiles, before `RUN bun install --frozen-lockfile`:
-
-```dockerfile
-COPY packages/<name>/package.json ./packages/<name>/
-```
-
-A wildcard `COPY` would flatten the directories, so each package has its own line.
-`tests/unit/docker-workspace-install.test.ts` fails when a Dockerfile lacks one.
+So the deps stage copies `package.json bun.lock bunfig.toml` together, and takes every package's `package.json` from a first stage, `workspace-manifests`, whose one command copies the `package.json` of each directory right under `packages/` into a tree of its own, since a wildcard `COPY` would flatten the directories.
+No Dockerfile names a package, so adding one changes no Dockerfile.
+`tests/unit/docker-workspace-install.test.ts` runs that command over the repository and over a planted tree, and fails when a Dockerfile's deps stage leaves out one of those files.
 The builder stage asserts that `.next/standalone/packages` does not exist, and `scripts/lib/prune-standalone-payload.sh` removes `packages/` from every standalone payload.
 
 ## Library
@@ -74,15 +73,15 @@ Every `exports` entry is therefore one path string; a conditional-exports object
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
 A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
-The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, `build:lib`).
+The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, "The library build (`build:lib`)").
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
 ## The SDK tarball
 
-`bun run sdk:pack -- --out <dir>` builds `@libredb/provider-sdk` into a tarball of ES modules with declarations that a provider developer outside the repository installs with npm.
+`bun run sdk:pack -- --out <dir>` builds `@libredb/provider-sdk` into a tarball of ES modules with declarations that a provider developer outside the repository installs with npm, with the SDK's guide and contract at its root.
 The repository's `packages/provider-sdk/package.json` keeps its entry points on the source; the packed `package.json` points them at `dist/`, written at pack time.
 The build runs in a temporary directory and writes nothing into the repository.
-`docs/TOOLCHAIN.md`, "The SDK tarball (`sdk:pack`)", records why and what the pack test checks.
+`docs/TOOLCHAIN.md`, "The SDK tarball", records why and what the pack test checks.
 
 ## Planes
 

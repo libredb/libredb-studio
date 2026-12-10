@@ -45,7 +45,7 @@ describe("firestore credential sentences", () => {
       "Paste a service-account key JSON, an authorized-user JSON or an access token: the server's own Google identity is used only for operator-seeded connections",
     );
     expect(S.seedWithoutOptIn).toBe(
-      "Set FIRESTORE_SERVER_CREDENTIALS=true on the server to let this seeded connection use the server's own Google identity",
+      "Set FIRESTORE_SERVER_CREDENTIALS=true on the server to let this seeded connection use the server's own Google identity, or set FIRESTORE_EMULATOR_HOST on the server to an emulator's host:port, which sends every Firestore connection of this server to that emulator",
     );
     expect(S.literalSeedFile).toBe(
       "Paste a service-account key JSON, an authorized-user JSON or an access token: the server's own Google identity is not used for a connection read from a seed file in literal mode (SEED_LITERAL_VALUES)",
@@ -247,6 +247,12 @@ describe("firestore resolveFirestoreAuth against Google", () => {
       expect(refusal(() => resolveFirestoreAuth("", SEEDED, seams)).message).toBe(S.seedWithoutOptIn);
       expect(seams.fileReads).toEqual([]);
     }
+  });
+
+  test("the seeded refusal names the server identity variable and the emulator variable", () => {
+    const message = refusal(() => resolveFirestoreAuth("", SEEDED, fakeSeams({ env: {} }))).message;
+    expect(message).toContain("FIRESTORE_SERVER_CREDENTIALS=true");
+    expect(message).toContain("FIRESTORE_EMULATOR_HOST");
   });
 
   test("an empty field on a seeded connection with the opt-in reads the server's identity in ADC order", () => {

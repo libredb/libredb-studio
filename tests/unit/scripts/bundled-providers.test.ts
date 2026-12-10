@@ -4,7 +4,7 @@
  * packs the listed packages with the pack step into an empty directory outside the repository, keeps and requires the
  * native files of the targets its command line states, and locks that directory with the lock command, so the lock a
  * payload ships is written as an operator's is. It carries no grant: a bundled
- * package's grants are its own manifest's (docs/providers/CONTRACT.md, clause M-84).
+ * package's grants are its own manifest's.
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
  * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving

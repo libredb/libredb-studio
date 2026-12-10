@@ -150,7 +150,7 @@ export function withScrubbedWarnings(scrub: ProviderTextScrub, result: QueryResu
 }
 
 /**
- * How a provider's sentences in a success answer reach the client (docs/providers/CONTRACT.md, clause C-112): core's
+ * How a provider's sentences in a success answer reach the client: core's
  * scrub of the connection, how the engine's record grants its own words (`grants.ownWords`, the register row's grant;
  * and the route a sentence Studio withholds is logged under.
  */
@@ -182,7 +182,7 @@ export function providerSentence(words: ProviderWords, text: string): string {
  * The counts of an object count read with each `unavailable` and `sampledFrom` sentence read under `words`
  * (`providerSentence`): a provider writes them in its own words. Every count is kept, and the value given is not
  * changed. Each count's arm is read by its member's value (`isCountUnavailable`, `isCountSampled`): a member present
- * with no value reads as absent (docs/providers/CONTRACT.md, clause C-62).
+ * with no value reads as absent.
  */
 export function scrubKindCounts(
   words: ProviderWords,

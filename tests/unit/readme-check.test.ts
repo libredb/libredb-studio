@@ -5,20 +5,17 @@ import path from "node:path";
 import {
   checkReadmes,
   commandSpans,
-  engineNames,
-  findEngineTable,
   findInstallTable,
   hasPlainHttpWarning,
   hasTranslationBanner,
   parseTables,
 } from "../../scripts/readme-check.mjs";
 
-// The localized READMEs (#317) duplicate the engine table and the install
-// commands from README.md, and nothing else in the repo notices when they
-// drift. The bugs this guard exists to catch are real ones that shipped in
-// review: a Homebrew row missing `brew trust`, a Helm row that only added a
-// repo, and an engine list that would silently keep saying ten after an
-// eleventh provider lands.
+// The localized READMEs (#317) duplicate the install commands from README.md,
+// and nothing else in the repo notices when they drift. The bugs this guard
+// exists to catch are real ones that shipped in review: a Homebrew row missing
+// `brew trust` and a Helm row that only added a repo. The engine list is a
+// generated block (scripts/providers-doc.ts), which this guard does not read.
 const SCRIPT = path.resolve(import.meta.dir, "../../scripts/readme-check.mjs");
 const workDir = mkdtempSync(path.join(tmpdir(), "readme-check-test-"));
 
@@ -104,11 +101,6 @@ describe("parseTables", () => {
 });
 
 describe("table lookup", () => {
-  test("finds the engine table by its PostgreSQL row, not by heading text", () => {
-    const table = findEngineTable(parseTables(readme()));
-    expect(table?.rows).toHaveLength(3);
-  });
-
   test("finds the install table by its docker run command", () => {
     const table = findInstallTable(parseTables(readme()));
     expect(table?.rows).toHaveLength(2);
@@ -116,21 +108,11 @@ describe("table lookup", () => {
 
   test("returns null when the marker row is absent", () => {
     const tables = parseTables(readme(["MySQL"], ["npx @libredb/studio"]));
-    expect(findEngineTable(tables)).toBeNull();
     expect(findInstallTable(tables)).toBeNull();
   });
 });
 
 describe("extraction", () => {
-  test("engineNames strips the bold markers and keeps document order", () => {
-    expect(engineNames(findEngineTable(parseTables(readme()))!)).toEqual(ENGINES);
-  });
-
-  test("engineNames skips a row whose first cell is not bold", () => {
-    const table = { header: ["a"], rows: [["**PostgreSQL**"], ["plain"]] };
-    expect(engineNames(table)).toEqual(["PostgreSQL"]);
-  });
-
   test("commandSpans collects every code span in the table", () => {
     expect(commandSpans(findInstallTable(parseTables(readme()))!)).toEqual(COMMANDS);
   });
@@ -228,23 +210,14 @@ describe("hasTranslationBanner", () => {
 describe("checkReadmes", () => {
   const canonical = readme();
 
-  test("accepts a localized file that mirrors the engines and abridges the commands", () => {
+  test("accepts a localized file that abridges the commands", () => {
     const localized = readme(ENGINES, [COMMANDS[0]]);
     expect(checkReadmes({ canonical, localized: [{ name: "README_zh.md", text: localized }] })).toEqual([]);
   });
 
-  test("rejects a localized file missing an engine", () => {
-    const localized = readme(["PostgreSQL", "MySQL"]);
-    const violations = checkReadmes({ canonical, localized: [{ name: "README_zh.md", text: localized }] });
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain("README_zh.md");
-    expect(violations[0]).toContain("Redis");
-  });
-
-  test("rejects a localized file claiming an engine README.md does not list", () => {
-    const localized = readme([...ENGINES, "Trino"]);
-    const violations = checkReadmes({ canonical, localized: [{ name: "README_ja.md", text: localized }] });
-    expect(violations[0]).toContain("Trino");
+  test("reads no engine table: the engine list is a generated block the provider list check holds", () => {
+    const localized = readme(["PostgreSQL", "Trino"]);
+    expect(checkReadmes({ canonical, localized: [{ name: "README_zh.md", text: localized }] })).toEqual([]);
   });
 
   test("rejects a command that does not appear verbatim in README.md", () => {
@@ -268,7 +241,7 @@ describe("checkReadmes", () => {
   });
 
   test("reports every localized file, not just the first", () => {
-    const broken = readme(["PostgreSQL"]);
+    const broken = withoutWarning(readme());
     const violations = checkReadmes({
       canonical,
       localized: [
@@ -279,10 +252,10 @@ describe("checkReadmes", () => {
     expect(violations).toHaveLength(2);
   });
 
-  test("reports a canonical file with no engine table instead of throwing", () => {
+  test("reports a canonical file with no install table instead of throwing", () => {
     const violations = checkReadmes({ canonical: "# nothing", localized: [{ name: "README_zh.md", text: canonical }] });
     expect(violations[0]).toContain("README.md");
-    expect(violations[0]).toContain("engine table");
+    expect(violations[0]).toContain("install table");
   });
 
   test("reports a localized file with no install table", () => {
@@ -328,11 +301,11 @@ describe("checkReadmes", () => {
     expect(violations[0]).toContain("README_ja.md");
   });
 
-  test("a file missing both the warning and an engine reports both", () => {
-    const localized = withoutWarning(readme(["PostgreSQL", "MySQL"]));
+  test("a file missing both the warning and the banner reports both", () => {
+    const localized = withoutBanner(withoutWarning(readme()));
     const violations = checkReadmes({ canonical, localized: [{ name: "README_zh.md", text: localized }] });
     expect(violations).toHaveLength(2);
-    expect(violations.some((v) => v.includes("Redis"))).toBe(true);
+    expect(violations.some((v) => v.includes("translation-lag banner"))).toBe(true);
     expect(violations.some((v) => v.includes("AUTH_COOKIE_SECURE"))).toBe(true);
   });
 });
@@ -346,17 +319,17 @@ describe("readme-check CLI", () => {
     });
     expect(exitCode).toBe(0);
     expect(stdout).toContain("OK");
-    expect(stdout).toContain("3 engines");
+    expect(stdout).toContain("install commands");
   });
 
   test("fails with the drift on stderr and points at the fix", () => {
     const { exitCode, stderr } = runCLI({
       "README.md": readme(),
-      "README_zh.md": readme(["PostgreSQL", "MySQL"]),
+      "README_zh.md": readme(ENGINES, [COMMANDS[0], "snap install libredb-studio"]),
       "README_ja.md": readme(),
     });
     expect(exitCode).toBe(1);
-    expect(stderr).toContain("Redis");
+    expect(stderr).toContain("snap install libredb-studio");
     expect(stderr).toContain("README.md");
   });
 

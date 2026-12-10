@@ -57,7 +57,7 @@ import type { AgentPackEvidenceEvent, AgentPackReadingDenyCode } from "./languag
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
 import type { AgentToolName } from "./tools";
 import type { AgentInventoryNoun } from "./inventory-noun";
-import type { PlanStatementIdentifiers } from "./plan-statement";
+import type { PlanDraftRequestCheck, PlanStatementIdentifiers } from "./plan-statement";
 import type { AgentPlanSummary } from "./plan-summary";
 import type { AgentTableProfile } from "./table-profile";
 
@@ -384,7 +384,9 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
  * resolver, and none of them promise to keep a credential, a host name or an
  * internal path out of it. What reaches the rail is one of these labels, chosen
  * from the error's TYPE; the message stays in the server log where the operator
- * who can act on it already looks.
+ * who can act on it already looks. The one exception is a provider package's own
+ * profile refusal sentence, recorded beside the label under the engine's grant of
+ * its own words and through core's scrub (`run-finished.packageSentence`).
  *
  * `internal` is the honest default. A reason is added here only when a user could
  * do something different knowing it — collapsing an unrecognised failure into a
@@ -697,8 +699,8 @@ export interface AgentInventoryObject {
 
 /**
  * A container above the deepest level whose children a scoped walk could not list, where the scope reads nothing
- * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it rather than losing
- * the whole capture.
+ * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it. A parent the walk
+ * would have read below is an `AgentUnreadPart` instead.
  */
 export interface AgentUnlistedParent {
   /** Its path, dotted as `unreadContainers.read` is. */
@@ -710,6 +712,49 @@ export interface AgentUnlistedParent {
    * surrogate as U+FFFD, and cut at 200 code points, the cut marked "...".
    */
   readonly reason: string;
+}
+
+/**
+ * One read of the grounding walk that its provider package raised a refusal or a failure of the read for, so what it
+ * would have answered is not in the inventory, while the walk went on with the rest (`readObjectInventoryForGrounding`
+ * in tools.ts). A failure that says the connection or the configuration is gone, and Studio's own refusals, end the
+ * walk instead.
+ */
+export interface AgentUnreadPart {
+  /** The tree read that failed, by the SDK's name of its action. */
+  readonly read: "containers" | "count" | "list" | "describeMany";
+  /**
+   * The address the read was of, dotted as `unreadContainers.read` is: the parent of `containers`, the container of
+   * the others. Absent for the one container of an engine with no container level.
+   */
+  readonly container?: string;
+  /** That container's level's own word, singular: "Catalog", "Database". Absent with `container`. */
+  readonly containerLabel?: string;
+  /** The declared kind id the read was of: `list` and `describeMany` only. */
+  readonly kind?: string;
+  /**
+   * Studio's answer of the failure: the package's sentence through core's scrub where the engine's record grants it
+   * its own words, and Studio's sentence naming the code where it does not; on one line and cut as
+   * `AgentUnlistedParent.reason` is.
+   */
+  readonly reason: string;
+}
+
+/**
+ * One part of an inventory its reading did not read, in Studio's words (`inventoryGaps` in inventory-objects.ts): a kind
+ * whose count was refused, a parent a scoped walk could not list, or a read the walk could not make (`AgentUnreadPart`).
+ */
+export interface AgentInventoryGap {
+  /** The part, named from the declared labels with a container's path quoted: `the Function Libraries of the Database "0"`. */
+  readonly part: string;
+  /** The sentence the part was not read with, as the inventory carries it. */
+  readonly reason: string;
+}
+
+/** What an inventory's reading did not read: the parts it names and how many more it only counted. */
+export interface AgentInventoryGaps {
+  readonly named: readonly AgentInventoryGap[];
+  readonly notNamed: number;
 }
 
 /**
@@ -743,7 +788,7 @@ export interface AgentUnlistedParentsNotNamed {
  *    kind that declares `countIsListing` and whose count was refused, so its listing was never
  *    sent (#1089 4.7). Its presence means none of the kind is among the objects, and that
  *    absence is no absence in the database; it is what lets plan mode ground a key-value engine's user who
- *    is not root, where listing that kind would have lost the whole capture. It is also every
+ *    is not root without a listing that would only meet the same refusal. It is also every
  *    kind's sentence where the provider declared through `inventoryNeedsConfiguration` that
  *    nothing can be listed without configuration the connection lacks (U189), and the packing
  *    then says nothing was listed rather than that the database reported none.
@@ -817,6 +862,14 @@ export interface AgentInventory {
      */
     readonly unlistedParentsNotNamed?: AgentUnlistedParentsNotNamed;
   };
+  /**
+   * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
+   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * database. Absent where every read answered.
+   */
+  readonly unreadParts?: readonly AgentUnreadPart[];
+  /** How many reads past the first `UNREAD_PARTS_NAMED_MAX` failed as well, counted. Absent where it named every one. */
+  readonly unreadPartsNotNamed?: number;
   /**
    * The container the session is IN, where the reading that produced this knew it (#789).
    *
@@ -1262,6 +1315,12 @@ export type AgentRunEvent =
       /** How old the reading was when this run took it, in milliseconds. */
       readonly ageMs: number;
       /**
+       * What that inventory's reading did not read (#3377), since the entry carries no snapshot: the reused reading's
+       * gaps through core's scrub, so the rail can say which parts the run was not given. Absent where it read every
+       * part.
+       */
+      readonly unread?: AgentInventoryGaps;
+      /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.
        */
@@ -1576,6 +1635,16 @@ export type AgentRunEvent =
       /** The guard's own reason, present exactly when `readOnly` is false AND the guard applied. */
       readonly guardViolation?: AgentStatementViolation;
       readonly identifiers: PlanStatementIdentifiers;
+      /**
+       * What the engine's request check said of a draft the guard cannot read (#3379): which check read it (the
+       * editor's reader or agent mode's request rules, `planDraftRequestReader`), and its verdict, with the check's
+       * own sentence for a refusal, scrubbed of the connection's secrets before it was recorded.
+       *
+       * No verdict is a safety claim: not refused says only that the check refused nothing, never what the draft does.
+       * Absent means no request check read the draft: a SQL draft, an engine that states none, or a ledger recorded
+       * before #3379. No reader may default it to anything else.
+       */
+      readonly requestCheck?: PlanDraftRequestCheck;
     })
   | (AgentRunEventBase & {
       /**
@@ -1747,6 +1816,18 @@ export type AgentRunEvent =
        * reason visible only in the server log.
        */
       readonly reason?: AgentRunFailureReason;
+      /**
+       * The provider package's own sentence for the execution profile refusal `reason` names, the one member of this
+       * event Studio did not write. Written only by the drive's failure record (`recordDriveFailure` in runtime.ts),
+       * only beside `reason`, only for a refusal the package raised itself (never a `StudioProfileRefusal`) after the
+       * run's connection resolved, only where the engine's record grants the package's own words
+       * (`grants.ownWords` `"scrubbed"`), and only through core's scrub of every secret of the run's connection, so a
+       * sentence holding one is recorded as `PROVIDER_TEXT_WITHHELD`. Never carried into a prompt. Where it is
+       * present, the package's sentence states the repair, and the sentence a `reason` member's docblock says names
+       * the repair is shown only as a heading beside it. Absent on every other ending, and on every ledger written
+       * before it existed.
+       */
+      readonly packageSentence?: string;
       /**
        * Whether the run met the goal its workflow was opened for (ratified 2026-08-13
        * in #347).

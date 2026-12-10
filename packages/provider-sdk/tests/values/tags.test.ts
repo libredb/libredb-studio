@@ -1,6 +1,5 @@
 /**
- * The value codec's tags are stated once, as `$defs/valueTag` in the manifest schema (docs/providers/CONTRACT.md,
- * clause V-1), and the codec writes and reads exactly those tags.
+ * The value codec's tags are stated once, as `$defs/valueTag` in the manifest schema, and the codec writes and reads exactly those tags.
  *
  * `SAMPLES` holds one wire value per tag as a `Record<ValueTag, WireValue>`, so typecheck demands a sample for every tag
  * the schema names; the codec decodes each and writes it back unchanged. One value of every kind the codec tags is
