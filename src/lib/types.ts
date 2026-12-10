@@ -330,13 +330,14 @@ export interface ColumnSchema {
    *
    * An engine whose catalog prints the base name apart from its modifier is why it exists. The unqualified
    * base name (`character varying`, `numeric`, `vector`) is what `type`
-   * stays, because a reader that matches a column against a spelling it knows —
-   * autocomplete, migration DDL, the agent's schema capture, the diagram's numeric
-   * test - is matching the base name. The declaration with its modifier is what a
+   * stays, because a reader that matches a column against a spelling it knows,
+   * autocomplete, the agent's schema capture, the diagram's numeric
+   * test, is matching the base name. The declaration with its modifier is what a
    * person needs in order to write the column: `character varying(50)`,
    * `numeric(12,2)`, `vector(1536)`. The column tooltip and the object detail show
-   * this field. A column with no modifier (`text`, `integer`, `text[]`) is given
-   * the same string in both fields.
+   * this field, and the schema diff carries it as the column's type, so a migration
+   * writes the column with its length and precision. A column with no modifier
+   * (`text`, `integer`, `text[]`) is given the same string in both fields.
    *
    * Optional because an engine that already puts the modifier in `type` has nothing
    * further to record, and an absent field there is the honest answer rather than a
