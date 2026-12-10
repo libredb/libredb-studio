@@ -514,24 +514,26 @@ describe("diffSchemas: foreign keys", () => {
   // schema; today's reading spells it qualified with its path. Neither reading holds the table (an extension's, left
   // out of the listing), so the key pairs with the other side's on the same columns, and the migration no longer drops
   // a constraint by a name of its own making and adds a second foreign key.
-  test("a key into a table neither reading holds pairs with the other side's on the same columns where only one does", () => {
+  test("a key into a table neither reading holds pairs with the other side's where its spelling is the path's name", () => {
     const anchor = pathed(["app", "anchor"]);
-    const stored = pathed(["app", "places"], [toCustomers("spatial_ref_sys")]);
-    const live = pathed(["app", "places"], [toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"])]);
+    const changes = (before: ForeignKeySchema[], after: ForeignKeySchema[]) =>
+      diffSchemas([anchor, pathed(["app", "places"], before)], [anchor, pathed(["app", "places"], after)]).hasChanges;
+    const bare = toCustomers("spatial_ref_sys");
+    const pathedKey = toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"]);
 
-    expect(diffSchemas([anchor, stored], [anchor, live]).hasChanges).toBe(false);
-    expect(diffSchemas([anchor, live], [anchor, stored]).hasChanges).toBe(false);
+    expect(changes([bare], [pathedKey])).toBe(false);
+    expect(changes([pathedKey], [bare])).toBe(false);
 
-    // Two such keys on the same columns on one side: nothing says which is which, so both are reported.
-    const twice = pathed(["app", "places"], [toCustomers("spatial_ref_sys"), toCustomers("other_sys")]);
-    const live2 = pathed(
-      ["app", "places"],
-      [
-        toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"]),
-        toCustomers("public.other_sys", ["public", "other_sys"]),
-      ],
-    );
-    expect(diffSchemas([anchor, twice], [anchor, live2]).hasChanges).toBe(true);
+    // A key that moves to another table on the same column is a change: a bare spelling to another table's path, two
+    // bare spellings, a path to another bare spelling, and a dropped key beside an added one in another schema.
+    expect(changes([bare], [toCustomers("public.other_sys", ["public", "other_sys"])])).toBe(true);
+    expect(changes([bare], [toCustomers("other_sys")])).toBe(true);
+    expect(changes([pathedKey], [toCustomers("geo_sys")])).toBe(true);
+    expect(changes([toCustomers("ext1")], [toCustomers("x.ext2", ["x", "ext2"])])).toBe(true);
+
+    // Two paths that end in the spelling's name: nothing says which was meant, so both keys are reported.
+    const geo = toCustomers("geo.spatial_ref_sys", ["geo", "spatial_ref_sys"]);
+    expect(changes([bare], [pathedKey, geo])).toBe(true);
   });
 
   test("a key that now references another table is still a change", () => {

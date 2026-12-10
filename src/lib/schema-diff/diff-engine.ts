@@ -248,10 +248,11 @@ function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignK
  * migration's drop, by a constraint name of its own making, left the table with two foreign keys.
  *
  * A key into a table its reading does not hold has no object to be compared by, only a path or a spelling. Two such
- * keys are one by their paths where both carry one. Otherwise a spelling and a path, or two spellings, cannot be told
- * apart (a snapshot stored before keys carried paths spelled a reference into the default container bare whatever the
- * referencing container), so a key left unmatched pairs with the other side's on the same column and referenced
- * column where exactly one key on each side answers to the other, and nothing is guessed where more than one does.
+ * keys are one by their paths where both carry one, and by their spellings where neither does. A key with a path and
+ * one without are one where the pathless key is spelled as the path's last segment, on the same column and
+ * referenced column: a snapshot stored before keys carried paths spelled a reference into the default container bare
+ * whatever the referencing container. Such a pair is taken only where exactly one key on each side answers to the
+ * other, and nothing is guessed where more than one does.
  */
 function diffForeignKeys(
   sourceFKs: readonly ForeignKeySchema[],
@@ -272,12 +273,15 @@ function diffForeignKeys(
   const sourceLeft = [...sourceMap.values()].filter((entry) => !targetMap.has(entry.key));
   const targetLeft = [...targetMap.values()].filter((entry) => !sourceMap.has(entry.key));
   type Entry = (typeof sourceLeft)[number];
+  // One key with a path and one without, on the same columns, the pathless one spelled as the path's name.
+  const namedBy = (spelled: ForeignKeySchema, path: readonly string[] | undefined) =>
+    spelled.referencedPath === undefined && path !== undefined && spelled.referencedTable === path.at(-1);
   const pairs = (one: Entry, other: Entry) =>
     one.unheld &&
     other.unheld &&
     one.fk.columnName === other.fk.columnName &&
     one.fk.referencedColumn === other.fk.referencedColumn &&
-    (one.fk.referencedPath === undefined || other.fk.referencedPath === undefined);
+    (namedBy(one.fk, other.fk.referencedPath) || namedBy(other.fk, one.fk.referencedPath));
   const paired = new Set<Entry>();
   for (const entry of sourceLeft) {
     const answers = targetLeft.filter((other) => pairs(entry, other));
