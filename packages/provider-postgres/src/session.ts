@@ -2537,9 +2537,28 @@ function postgresSessionActivity(state: string, waitEventType: string | null | u
   return "other";
 }
 
-const ACTIVE_SESSIONS_SQL = `
+/**
+ * Whether another session holds the lock this one waits for.
+ *
+ * `pg_blocking_pids()` takes the lock manager's shared state on every call, so it is asked only of a session waiting
+ * on a heavyweight lock, the one wait it answers for; every other session is blocked by nobody. A session queued
+ * behind another's row lock answers its holder's pid, and the holder an empty array.
+ */
+const SESSION_BLOCKED_COLUMN = `
+          CASE
+            WHEN wait_event_type = 'Lock' THEN cardinality(pg_blocking_pids(pid)) > 0
+            ELSE false
+          END AS blocked,`;
+
+/**
+ * The session list, with the blocked column or without it. A wire-compatible relative may have `pg_stat_activity` and
+ * no `pg_blocking_pids()`, and one missing function fails the whole statement, so the list is asked again without the
+ * column rather than lost; `blocked` is then left out of each session, which says "not known", not "not blocked".
+ */
+function activeSessionsSql(blockedColumn: string): string {
+  return `
         SELECT
-          pid,
+          pid,${blockedColumn}
           usename as user,
           datname as database,
           application_name,
@@ -2572,6 +2591,15 @@ const ACTIVE_SESSIONS_SQL = `
           query_start DESC NULLS LAST
         LIMIT $2
       `;
+}
+
+const ACTIVE_SESSIONS_SQL = activeSessionsSql(SESSION_BLOCKED_COLUMN);
+const ACTIVE_SESSIONS_WITHOUT_BLOCKING_SQL = activeSessionsSql("");
+
+/** Whether the server refused the sessions statement for its `pg_blocking_pids()`, read from the name it quotes. */
+function isMissingBlockingPidsError(error: unknown): boolean {
+  return error instanceof Error && error.message.toLowerCase().includes("pg_blocking_pids");
+}
 
 // The three size builtins the table statistics read, each taking `relid` - the table's own
 // oid, which pg_stat_user_tables already carries.
@@ -6106,23 +6134,32 @@ export class PostgresSession {
       // No pg_stat_activity at all (Materialize, RisingWave): no sessions to show,
       // not a failure - matches getSlowQueries()'s exhausted-fallback behavior.
       try {
-        const res = await client.query(ACTIVE_SESSIONS_SQL, [this.monitoredDatabase(), limit]);
+        const params = [this.monitoredDatabase(), limit];
+        const res = await client.query(ACTIVE_SESSIONS_SQL, params).catch((error: unknown) => {
+          // Only the refusal that names the function is asked again; any other is the empty list below.
+          if (!isMissingBlockingPidsError(error)) throw error;
+          return client.query(ACTIVE_SESSIONS_WITHOUT_BLOCKING_SQL, params);
+        });
 
+        // A member the engine answered NULL or empty is left out, never `undefined`: the answer crosses to Studio as
+        // JSON, which holds no such value, so a session with no client address (a local socket) or no wait event did
+        // not cross as it was handed.
         return res.rows.map((r) => ({
           pid: r.pid,
           user: r.user || "unknown",
           database: r.database || "",
-          applicationName: r.application_name || undefined,
-          clientAddr: r.client_addr || undefined,
+          ...(r.application_name ? { applicationName: r.application_name } : {}),
+          ...(r.client_addr ? { clientAddr: r.client_addr } : {}),
           state: r.state,
           activity: postgresSessionActivity(String(r.state), r.wait_event_type),
           query: r.query || "",
-          queryStart: r.query_start ? new Date(r.query_start) : undefined,
+          ...(r.query_start ? { queryStart: new Date(r.query_start) } : {}),
           duration: r.duration,
           durationMs: parseFloat(r.duration_ms || "0"),
-          waitEventType: r.wait_event_type || undefined,
-          waitEvent: r.wait_event || undefined,
-          blocked: false, // Could be enhanced with pg_locks query
+          ...(r.wait_event_type ? { waitEventType: r.wait_event_type } : {}),
+          ...(r.wait_event ? { waitEvent: r.wait_event } : {}),
+          // Left out where the statement was asked without the column: that read cannot say.
+          ...(typeof r.blocked === "boolean" ? { blocked: r.blocked } : {}),
         }));
       } catch {
         return [];
