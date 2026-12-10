@@ -323,7 +323,7 @@
       "name": "@libredb/provider-mqtt",
       "version": "0.1.0",
       "dependencies": {
-        "mqtt-packet": "9.0.2",
+        "mqtt-packet": "10.0.0",
       },
       "devDependencies": {
         "esbuild": "0.28.2",
@@ -525,7 +525,7 @@
       "name": "@libredb/provider-sparkplug",
       "version": "0.1.0",
       "dependencies": {
-        "mqtt-packet": "9.0.2",
+        "mqtt-packet": "10.0.0",
       },
       "devDependencies": {
         "esbuild": "0.28.2",
@@ -2764,7 +2764,7 @@
 
     "motion-utils": ["motion-utils@14.7.0", "", {}, "sha512-woO0/Nb7ys75f94fjvQi/6leiHGvZUYkeHUPEZ3vxsV+9OpEVhkxp01x8MlRwX0zt31EqgXsKDAoBoJLC148Tw=="],
 
-    "mqtt-packet": ["mqtt-packet@9.0.2", "", { "dependencies": { "bl": "^6.0.8", "debug": "^4.3.4", "process-nextick-args": "^2.0.1" } }, "sha512-MvIY0B8/qjq7bKxdN1eD+nrljoeaai+qjLJgfRn3TiMuz0pamsIWY2bFODPZMSNmabsLANXsLl4EMoWvlaTZWA=="],
+    "mqtt-packet": ["mqtt-packet@10.0.0", "", { "dependencies": { "@platformatic/dynamic-buffer": "^0.6.0", "buffer": "^6.0.3", "debug": "^4.3.4", "events": "^3.3.0", "process-nextick-args": "^2.0.1" } }, "sha512-c7OfoQIt1fYTPk7WUf52DzS9r9Wpcz0djPGmcOfQyvOAszm0vTLOAP7XBu3bg7Rt5BBD74/72TOO7Kl7ppNqSg=="],
 
     "ms": ["ms@2.1.3", "", {}, "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="],
 
@@ -3781,6 +3781,8 @@
     "micromatch/picomatch": ["picomatch@2.3.2", "", {}, "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA=="],
 
     "monaco-editor/marked": ["marked@14.0.0", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-uIj4+faQ+MgHgwUW1l2PsPglZLOLOT1uErt06dAPtx2kjteLAkbsd/0FiYg/MGS+i7ZKLb7w2WClxHkzOOuryQ=="],
+
+    "mqtt-packet/@platformatic/dynamic-buffer": ["@platformatic/dynamic-buffer@0.6.0", "", { "dependencies": { "buffer": "^6.0.3" } }, "sha512-EhSFuWB7UJ5rRu0BWHo7p/fkiNbPAR4WMTtxoLLy24LsjT4Zae3Z6q/rY+TT0sqhr8OKaveTbEwsceJobD2FOQ=="],
 
     "mssql/commander": ["commander@11.1.0", "", {}, "sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ=="],
 

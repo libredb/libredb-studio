@@ -15,7 +15,7 @@
     "live:mcp-read": "bun tests/live/mqtt-mcp-read.ts"
   },
   "dependencies": {
-    "mqtt-packet": "9.0.2"
+    "mqtt-packet": "10.0.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
