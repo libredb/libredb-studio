@@ -128,7 +128,19 @@ export function summarise(rows: readonly Record<string, unknown>[]): AgentPlanSu
 
 // ─── the costed plan ────────────────────────────────────────────────────────
 
-/** One plan node as the neutral step: its node type, the relation it reads, its figures and its children. */
+/**
+ * A node's label as PostgreSQL's text plan writes it (explain.c): the JSON plan names the join method in "Node Type"
+ * and the join type in "Join Type", and the text plan joins the two, so a Hash Join of type Anti is "Hash Anti Join",
+ * a Nested Loop of type Left "Nested Loop Left Join" and a Merge Join of type Semi "Merge Semi Join". An inner join is
+ * its node type alone ("Hash Join", "Nested Loop"), and so is a node with no join type or one that is no text. Read
+ * from "Node Type" alone, the anti join of a `NOT IN` was drawn as a plain "Hash Join".
+ */
+function labelOf(nodeType: string, joinType: unknown): string {
+  if (typeof joinType !== "string" || joinType === "" || joinType === "Inner") return nodeType;
+  return `${nodeType.replace(/ Join$/, "")} ${joinType} Join`;
+}
+
+/** One plan node as the neutral step: its label, the relation it reads, its figures and its children. */
 function planNodeOf(node: ExplainPlanNode): PlanNode {
   const nodeType = node["Node Type"] || "Unknown";
   const role = roleOf(nodeType);
@@ -139,7 +151,7 @@ function planNodeOf(node: ExplainPlanNode): PlanNode {
     ...(node["Actual Total Time"] !== undefined && { actualTimeMs: node["Actual Total Time"] }),
   };
   return {
-    label: nodeType,
+    label: labelOf(nodeType, node["Join Type"]),
     ...(node["Relation Name"] !== undefined && { target: node["Relation Name"] }),
     ...(role !== undefined && { role }),
     ...(Object.keys(metrics).length > 0 && { metrics }),

@@ -14,6 +14,8 @@ import {
 export type ExplainPlanNode = {
   Plan?: ExplainPlanNode;
   "Node Type"?: string;
+  /** How a join node joins: "Inner", "Left", "Full", "Right", "Semi", "Anti", "Right Semi" or "Right Anti". */
+  "Join Type"?: string;
   Strategy?: string;
   "Actual Rows"?: number;
   "Plan Rows"?: number;
