@@ -6438,6 +6438,30 @@ describe("the server's confirmation", () => {
     expect(result.current.safetyCheckQuery).toBeNull();
   });
 
+  test.each([
+    ["its sentence", { message: "asked" }, "asked"],
+    ["the editor's sentence where it has none", {}, "The server asked for a confirmation it gave no token for."],
+  ])(
+    "a confirmation result whose offer carries no token ends the run as a failure with %s and sends nothing more",
+    async (_case, said, expected) => {
+      const fetchMock = mockGlobalFetch({
+        "/api/db/query": {
+          ok: true,
+          json: { outcome: "confirmation-required", ...said, confirmation: { token: null, typedConfirmation: null } },
+        },
+      });
+      const onFailure = mock((_message: string) => {});
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
+      let ran = true;
+      await act(async () => {
+        ran = await result.current.executeQuery("DELETE FROM users", undefined, false, { skipSafety: true, onFailure });
+      });
+      expect(ran).toBe(false);
+      expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(1);
+      expect(onFailure).toHaveBeenCalledWith(expected);
+    },
+  );
+
   test("a 428 to the run that sent its token ends the run as a failure", async () => {
     const token = TOKEN();
     const fetchMock = mockGlobalFetch({

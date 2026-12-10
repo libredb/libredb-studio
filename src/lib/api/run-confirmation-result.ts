@@ -22,8 +22,24 @@ export interface RunConfirmationResultBody {
   readonly confirmation: RunConfirmationOffer;
 }
 
-/** Whether a run route's 200 body is the confirmation result rather than the run's own answer. */
+/** Whether a run route's 200 body is the confirmation result rather than the run's own answer, with a token to send. */
 export function isRunConfirmationResult(body: unknown): body is RunConfirmationResultBody {
+  if (!isConfirmationOutcome(body)) return false;
+  const { confirmation } = body as { confirmation?: unknown };
+  return (
+    typeof confirmation === "object" &&
+    confirmation !== null &&
+    typeof (confirmation as { token?: unknown }).token === "string"
+  );
+}
+
+/**
+ * Whether a run route's 200 body says it asks for a confirmation, whatever its offer holds: such a body is never the
+ * run's own answer, so a caller that cannot send its token back ends the run instead of reading it as a result.
+ */
+export function isConfirmationOutcome(
+  body: unknown,
+): body is { readonly outcome: "confirmation-required"; readonly message?: unknown } {
   return (
     typeof body === "object" && body !== null && (body as { outcome?: unknown }).outcome === "confirmation-required"
   );

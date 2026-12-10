@@ -8,7 +8,7 @@ import {
   gateRun,
   type RunGateRequest,
 } from "@/lib/api/run-confirmation";
-import { ASK_AS_RESULT } from "@/lib/api/run-confirmation-result";
+import { ASK_AS_RESULT, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
 import {
   forgetUsedRunConfirmations,
   runConfirmationIssuerForProcess,
@@ -1058,6 +1058,21 @@ describe("the run routes' gate: an ask answered as a result", () => {
 
   test("the value is the one the routes accept", () => {
     expect(ASK_AS_RESULT).toBe("ask-as-result");
+  });
+
+  test("a confirmation result is read only with its outcome and a token to send back", () => {
+    const offer = { token: "t", typedConfirmation: null };
+    expect(isRunConfirmationResult({ outcome: "confirmation-required", message: "m", confirmation: offer })).toBe(true);
+    for (const body of [
+      { outcome: "confirmation-required", message: "m", confirmation: { token: null } },
+      { outcome: "confirmation-required", message: "m" },
+      { outcome: "confirmation-required", message: "m", confirmation: null },
+      { rows: [] },
+      null,
+      "confirmation-required",
+    ]) {
+      expect(isRunConfirmationResult(body)).toBe(false);
+    }
   });
 
   test.each(["advisory", "required"])(

@@ -17,7 +17,7 @@ import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/s
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { ASK_AS_RESULT, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
+import { ASK_AS_RESULT, isConfirmationOutcome, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
 import { logger } from "@/lib/logger";
 import {
   CONFIRMATION_REFUSED_TITLE,
@@ -959,9 +959,16 @@ export function useQueryExecution({
           }
           answered = response.ok ? await response.json() : undefined;
         }
-        // The server answers a confirmation result only to the ask, so one here answers a run that sent its token: the
-        // statement did not run, and the run ends as a failure with the server's sentence.
-        if (isRunConfirmationResult(answered)) throw new Error(answered.message);
+        // The server answers a confirmation result only to the ask, so one here answers a run that sent its token, or
+        // carries no token to send back: the statement did not run, and the run ends as a failure with the server's
+        // sentence.
+        if (isConfirmationOutcome(answered)) {
+          throw new Error(
+            typeof answered.message === "string"
+              ? answered.message
+              : "The server asked for a confirmation it gave no token for.",
+          );
+        }
 
         const endTime = Date.now();
         const executionTime = endTime - startTime;

@@ -14,7 +14,7 @@
  * The editor runs that CREATE without its safety dialog, so the console read here is the grid edit's and the run's.
  * Login and sample conventions match explain-sqlite.spec.ts.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, test, type Page } from "@playwright/test";
 
 const SAMPLE_APPEAR_TIMEOUT = 45_000;
 /** A table of this run's own, so a retry or a second run starts from its one row as created. */
@@ -60,6 +60,22 @@ async function runAndWait(page: Page, sql: string): Promise<void> {
   await ran;
 }
 
+/**
+ * Drops `TABLE` through the run route as the signed-in page, its ask answered with the token it carries, so the
+ * per-server sample copy keeps no table of this spec's; the editor is not used, since its safety dialog would open.
+ */
+async function dropTable(request: APIRequestContext, connection: unknown): Promise<void> {
+  const sql = `DROP TABLE IF EXISTS ${TABLE}`;
+  const asked = await request.post("/api/db/query", { data: { connection, sql, confirmation: "ask-as-result" } });
+  expect(asked.status()).toBe(200);
+  const answer = (await asked.json()) as { outcome?: string; confirmation?: { token: string } };
+  if (answer.outcome !== "confirmation-required") return;
+  const dropped = await request.post("/api/db/query", {
+    data: { connection, sql, confirmation: { token: answer.confirmation?.token } },
+  });
+  expect(dropped.status()).toBe(200);
+}
+
 /** Turns editing on, changes the one row's label from `from` to `to`, applies it and waits for the re-read row. */
 async function editLabel(page: Page, from: string, to: string): Promise<void> {
   await page.getByTitle("Enable inline data editing").click();
@@ -80,6 +96,8 @@ test.describe("Results grid row edit", () => {
     page.on("console", (message) => {
       if (message.type() === "error") consoleErrors.push(message.text());
     });
+    // Every answer of 400 or more counts, a 429 included: this server raises the query rate limit to 10000 requests a
+    // minute (RATE_LIMIT_QUERY_MAX in playwright.config.ts) and this test sends about twenty, so a 429 here is a defect.
     const failedAnswers: string[] = [];
     page.on("response", (response) => {
       if (response.status() >= 400) {
@@ -98,12 +116,19 @@ test.describe("Results grid row edit", () => {
     await expect(sample).toBeVisible({ timeout: SAMPLE_APPEAR_TIMEOUT });
     await sample.click();
     await runAndWait(page, CREATE);
-    await runQuery(page, STATEMENT);
-    await expect(page.getByText(ORIGINAL, { exact: true }).filter({ visible: true }).first()).toBeVisible({
-      timeout: 20_000,
-    });
+    try {
+      await runQuery(page, STATEMENT);
+      await expect(page.getByText(ORIGINAL, { exact: true }).filter({ visible: true }).first()).toBeVisible({
+        timeout: 20_000,
+      });
 
-    await editLabel(page, ORIGINAL, "after");
+      await editLabel(page, ORIGINAL, "after");
+    } finally {
+      const created = runBodies.find(
+        (body): body is { connection: unknown } => (body as { sql?: unknown } | null)?.sql === CREATE,
+      );
+      if (created !== undefined) await dropTable(page.request, created.connection);
+    }
 
     expect(failedAnswers).toEqual([]);
     expect(consoleErrors).toEqual([]);
