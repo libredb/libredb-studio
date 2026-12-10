@@ -6141,20 +6141,23 @@ export class PostgresSession {
           return client.query(ACTIVE_SESSIONS_WITHOUT_BLOCKING_SQL, params);
         });
 
+        // A member the engine answered NULL or empty is left out, never `undefined`: the answer crosses to Studio as
+        // JSON, which holds no such value, so a session with no client address (a local socket) or no wait event did
+        // not cross as it was handed.
         return res.rows.map((r) => ({
           pid: r.pid,
           user: r.user || "unknown",
           database: r.database || "",
-          applicationName: r.application_name || undefined,
-          clientAddr: r.client_addr || undefined,
+          ...(r.application_name ? { applicationName: r.application_name } : {}),
+          ...(r.client_addr ? { clientAddr: r.client_addr } : {}),
           state: r.state,
           activity: postgresSessionActivity(String(r.state), r.wait_event_type),
           query: r.query || "",
-          queryStart: r.query_start ? new Date(r.query_start) : undefined,
+          ...(r.query_start ? { queryStart: new Date(r.query_start) } : {}),
           duration: r.duration,
           durationMs: parseFloat(r.duration_ms || "0"),
-          waitEventType: r.wait_event_type || undefined,
-          waitEvent: r.wait_event || undefined,
+          ...(r.wait_event_type ? { waitEventType: r.wait_event_type } : {}),
+          ...(r.wait_event ? { waitEvent: r.wait_event } : {}),
           // Left out where the statement was asked without the column: that read cannot say.
           ...(typeof r.blocked === "boolean" ? { blocked: r.blocked } : {}),
         }));
