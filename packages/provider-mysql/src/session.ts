@@ -3955,17 +3955,17 @@ export class MysqlSession {
   /**
    * Rolls an active transaction back and lets go of its held connection: what the record's `close` does to a
    * transaction still open before it ends the pools. The legacy provider's own five-minute timer called it, and that
-   * timer is the record's now. A rollback that fails is not raised: the connection goes back to the pool all the same,
-   * as the legacy provider let it.
+   * timer is the record's now. A rollback that fails is not raised: the connection is closed all the same (see
+   * `releaseHeldConnection()`).
    */
   public async expireTransaction(): Promise<void> {
     if (this.txActive && this.txConn) {
       try {
         await this.txConn.rollback();
       } catch {
-        /* the release below is what matters */
+        /* closing the connection below is what matters */
       } finally {
-        this.txConn.release();
+        this.txConn.destroy();
         this.txConn = null;
         this.txActive = false;
       }
@@ -4001,7 +4001,7 @@ export class MysqlSession {
     }
     if (!stateReported && options.requireReportedState) {
       // The BEGIN may well have opened one (it does on Databend, StarRocks and Doris), so it is
-      // rolled back before the connection goes back to the pool.
+      // rolled back before the connection is closed.
       await this.endHeldTransaction(conn);
       throw new QueryError(TRANSACTION_STATE_UNREPORTED);
     }
@@ -4039,14 +4039,21 @@ export class MysqlSession {
   }
 
   /**
-   * Hand `conn` back and forget the session, but only while it is still THE session's
+   * Close `conn` and forget the session, but only while it is still THE session's
    * connection. A COMMIT or ROLLBACK queued behind an in-flight `queryInTransaction()` can
-   * find that statement's `endHeldTransaction()` already released it, and releasing it
-   * twice (or `null`) is a crash rather than a no-op.
+   * find that statement's `endHeldTransaction()` already let go of it, and doing that
+   * twice (or to `null`) is a crash rather than a no-op.
+   *
+   * Closed, never returned to the pool. MySQL rolls back rows, not the session: a user
+   * variable, a temporary table and a `GET_LOCK()` taken inside the transaction all survive
+   * its ROLLBACK, and the next ordinary statement borrowed the same pooled connection and
+   * read them (measured on MySQL 8.4.13: six of six later statements ran on the
+   * transaction's connection). The pool opens a fresh connection on the next borrow. Not a
+   * reset, for the reason `queryReadOnly()` gives for closing its own.
    */
   private releaseHeldConnection(conn: PoolConnection): void {
     if (this.txConn !== conn) return;
-    conn.release();
+    conn.destroy();
     this.txConn = null;
     this.txActive = false;
   }
@@ -4063,7 +4070,7 @@ export class MysqlSession {
     try {
       await conn.query("ROLLBACK");
     } catch {
-      /* a no-op that failed is still a no-op; the release below is what matters */
+      /* a no-op that failed is still a no-op; closing the connection below is what matters */
     }
     this.releaseHeldConnection(conn);
   }
