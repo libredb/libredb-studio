@@ -31,6 +31,29 @@ async function openOn(handler: RespHandler, policy = EDITOR): Promise<RedisHandl
 }
 
 describe("the record over the real driver", () => {
+  test("a Sentinel connection's open asks the listed sentinel for the master, and the console runs there (#2314)", async () => {
+    peer = await RespPeer.start((words) => (words[0]?.toUpperCase() === "PING" ? { status: "PONG" } : undefined));
+    const masterPort = peer.port;
+    const watcher = await RespPeer.start((words) =>
+      words[0]?.toUpperCase() === "SENTINEL" && words[1] === "get-master-addr-by-name" && words[2] === "mymaster"
+        ? ["127.0.0.1", String(masterPort)]
+        : undefined,
+    );
+    try {
+      const connection = {
+        topology: "sentinel",
+        masterName: "mymaster",
+        sentinelNodes: `127.0.0.1:${watcher.port}`,
+      };
+      handle = (await record.open(openContext(connection, EDITOR, realCall()))).handle;
+      const answer = await record.console.execute(handle, { statement: "PING", page: { unlimited: true } }, realCall());
+      expect((await answerRows(answer)).rows).toEqual([{ result: "PONG" }]);
+      expect(watcher.sent("SENTINEL")).toContainEqual(["sentinel", "get-master-addr-by-name", "mymaster"]);
+    } finally {
+      await watcher.close();
+    }
+  });
+
   test("a console command runs on the session the open made, and its reply is the answer's rows", async () => {
     handle = await openOn((words) => (words[0]?.toUpperCase() === "PING" ? { status: "PONG" } : undefined));
     const answer = await record.console.execute(handle, { statement: "PING", page: { unlimited: true } }, realCall());
