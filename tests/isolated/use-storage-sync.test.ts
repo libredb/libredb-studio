@@ -965,6 +965,29 @@ describe("useStorageSync", () => {
       expect(connectionPushes).toBe(1);
     });
 
+    test("shows a refusal of a kept unsaved collection at sign-in", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      localStorage.setItem("libredb_workspace_owner", USERNAME);
+      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+      let attempts = 0;
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/connections": () => {
+          attempts += 1;
+          return { ok: false, status: 400, json: { error: "Value cannot be sealed" } };
+        },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+      expect(result.current.syncError).toBe("Value cannot be sealed");
+      await act(async () => await new Promise((r) => setTimeout(r, 1200)));
+      expect(attempts).toBe(1);
+      expect(result.current.syncError).toBe("Value cannot be sealed");
+    });
+
     test("retries a push refused for a missing session once the session is back", async () => {
       localStorage.setItem("libredb_server_migrated", "true");
       let attempts = 0;

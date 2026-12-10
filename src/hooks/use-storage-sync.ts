@@ -161,9 +161,7 @@ export function useStorageSync(): StorageSyncState {
       }
 
       const shownFailure = blockedFailures[0] ?? retryFailures[0];
-      if (shownFailure) setSyncError(shownFailure[1].message);
-      else if (blockedCollectionsRef.current.size === 0) setSyncError(null);
-      else setSyncError(blockedCollectionsRef.current.values().next().value ?? null);
+      setSyncError(shownFailure ? shownFailure[1].message : firstBlockedMessage(blockedCollectionsRef.current));
 
       if (retryFailures.length > 0) {
         // Requeued above regardless, so the write is still recoverable if this
@@ -239,7 +237,8 @@ export function useStorageSync(): StorageSyncState {
       }
 
       setLastSyncedAt(new Date());
-      setSyncError(null);
+      // A refusal of a push before this pull (a sign-in pushes kept collections first) stays shown.
+      setSyncError(firstBlockedMessage(blockedCollectionsRef.current));
     } catch (err) {
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
       setSyncError(UNREACHABLE_MESSAGE);
@@ -437,6 +436,11 @@ function isRetryableStatus(status: number): boolean {
 
 function boundMessage(message: string): string {
   return message.length <= MAX_MESSAGE_LENGTH ? message : `${message.slice(0, MAX_MESSAGE_LENGTH - 3)}...`;
+}
+
+/** The message of a refused collection, or null when none is refused. */
+function firstBlockedMessage(blocked: ReadonlyMap<string, string>): string | null {
+  return blocked.values().next().value ?? null;
 }
 
 /** Read a collection's current data from the storage facade */
