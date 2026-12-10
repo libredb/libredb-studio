@@ -95,7 +95,9 @@ function contexts({ event, prerelease, publishLatest, variant }: Shape): Record<
 }
 
 function evaluate(expression: string, shape: Shape): boolean {
-  return Boolean(runInNewContext(expression, contexts(shape), { timeout: 100 }));
+  // The bound only stops a loop in a one-line expression. It is wall clock, and a loaded windows-latest runner once
+  // stalled a trivial expression past 100 ms, so it is sized for a loaded runner rather than for the expression.
+  return Boolean(runInNewContext(expression, contexts(shape), { timeout: 10_000 }));
 }
 
 /** The cases every release-context gate of docker-build-push.yml must answer the same way. */

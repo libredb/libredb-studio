@@ -69,7 +69,9 @@ const npxStep = step(smoke, "npx-smoke", "Run bare npx and assert resolution");
 /** Evaluates the body of a `${{ ... }}` expression, or a bare `if:` condition, over fake contexts. */
 function evaluate(expression: string, context: Record<string, unknown>): unknown {
   const body = expression.match(/^\$\{\{([\s\S]*)\}\}$/)?.[1] ?? expression;
-  return runInNewContext(body, context, { timeout: 100 });
+  // The bound only stops a loop in a one-line expression. It is wall clock, and a loaded windows-latest runner once
+  // stalled a trivial expression past 100 ms, so it is sized for a loaded runner rather than for the expression.
+  return runInNewContext(body, context, { timeout: 10_000 });
 }
 
 const DIST_TAG_INPUT = "${{ steps.track.outputs.npm_dist_tag }}";
