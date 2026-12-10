@@ -1391,6 +1391,21 @@ describe("readFrame", () => {
     expect(reads).toBe(0);
   });
 
+  test("a foreign key's referenced path is one to three segments, none empty", () => {
+    const tree = (referencedPath: unknown) =>
+      readFrame("objects.tree", "answer", {
+        detail: objectDetail((d) => {
+          d.foreignKeys[0].referencedPath = referencedPath;
+        }),
+      });
+    const unreadable = (pointer: string) => refusal("frame-value-unreadable", "objects.tree", "answer", pointer);
+
+    for (const admitted of [["t"], ["s", "t"], ["c", "s", "t"]]) expect(tree(admitted)).toEqual([]);
+    expect(tree([])).toEqual([unreadable("/detail/foreignKeys/0/referencedPath")]);
+    expect(tree(["s", ""])).toEqual([unreadable("/detail/foreignKeys/0/referencedPath/1")]);
+    expect(tree(["c", "s", "t", "u"])).toEqual([unreadable("/detail/foreignKeys/0/referencedPath")]);
+  });
+
   test("a tree answer is exactly one of its five forms, each read as its closed shape", () => {
     const tree = (answer: unknown) => readFrame("objects.tree", "answer", answer);
     const unreadable = (pointer: string) => refusal("frame-value-unreadable", "objects.tree", "answer", pointer);

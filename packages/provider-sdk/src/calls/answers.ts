@@ -150,7 +150,8 @@ function checked<Answer>(answer: unknown, refusals: readonly CallRefusal[]): Ans
  * An index's `columns`, of an object or of an index statistics row, takes the bound of `columns`, and the index
  * statistics panel's list the bound of `indexes`, and an object edit outcome's `lost` the bound of `consequences`.
  * A key scan page's `keys` is bounded by its request's count, and by `keys` here only under a shape whose count is a
- * hint.
+ * hint. A foreign key's `referencedPath` names one object, of at most two container levels, the most an engine's
+ * manifest declares (`containerLevels`), and its name, so it holds at most three segments.
  */
 export const ANSWER_LIST_MAX = Object.freeze({
   results: 65_536,
@@ -158,6 +159,7 @@ export const ANSWER_LIST_MAX = Object.freeze({
   columns: 65_536,
   containers: 1_048_576,
   path: 65_536,
+  referencedPath: 3,
   kinds: 65_536,
   objects: 1_048_576,
   readRanges: 65_536,
@@ -652,6 +654,20 @@ function chosenForm(arms: readonly (readonly [string, Members])[], otherwise: Me
 /** A path: its segments, each text. */
 const pathForm = treeListForm(textForm, ANSWER_LIST_MAX.path);
 
+/** Text that is not empty. */
+const nameForm: Form = (value, pointer, out) => {
+  if (typeof value !== "string" || value === "") refuse(out, pointer);
+};
+
+/**
+ * A foreign key's referenced table's path: one to `ANSWER_LIST_MAX.referencedPath` segments, none empty, since an
+ * empty path wrote `REFERENCES ` naming no table.
+ */
+const referencedPathForm: Form = guarded((value, pointer, out) => {
+  if (Array.isArray(value) && value.length === 0) refuse(out, pointer);
+  else treeListForm(nameForm, ANSWER_LIST_MAX.referencedPath)(value, pointer, out);
+});
+
 /** The SDK's `Container`. */
 const containerForm = recordForm<Container>({
   path: required(pathForm),
@@ -752,7 +768,7 @@ const detailForm = recordForm<ObjectDetail>({
       recordForm<ForeignKeySchema>({
         columnName: required(textForm),
         referencedTable: required(textForm),
-        referencedPath: optional(pathForm),
+        referencedPath: optional(referencedPathForm),
         referencedColumn: required(textForm),
       }),
       ANSWER_LIST_MAX.foreignKeys,

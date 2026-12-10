@@ -828,6 +828,30 @@ describe("checkTreeAnswer", () => {
     ]);
   });
 
+  // A referenced path names one table: an empty one wrote `REFERENCES ` with no table, and no engine's object is deeper
+  // than two container levels and its name.
+  test("a foreign key's referenced path of no segment, an empty segment or more than three segments is refused", () => {
+    const requests = requestsOf();
+    const keyWith = (referencedPath: unknown) => ({
+      detail: detailOf({
+        foreignKeys: [{ columnName: marker(), referencedTable: marker(), referencedPath, referencedColumn: marker() }],
+      }),
+    });
+
+    for (const admitted of [[marker()], [marker(), marker()], [marker(), marker(), marker()]]) {
+      expect(treeRefusals(requests.describe, keyWith(admitted))).toEqual([]);
+    }
+    expect(treeRefusals(requests.describe, keyWith([]))).toEqual([
+      treeUnreadable("/detail/foreignKeys/0/referencedPath"),
+    ]);
+    expect(treeRefusals(requests.describe, keyWith([marker(), ""]))).toEqual([
+      treeUnreadable("/detail/foreignKeys/0/referencedPath/1"),
+    ]);
+    expect(treeRefusals(requests.describe, keyWith([marker(), marker(), marker(), marker()]))).toEqual([
+      treeUnreadable("/detail/foreignKeys/0/referencedPath"),
+    ]);
+  });
+
   test("needsConfiguration under a parent or beside a container, and more details than the request's limit, are refused as tree-answer-unreadable", () => {
     const requests = requestsOf();
     const container = { path: [marker()], name: marker(), level: 0 };

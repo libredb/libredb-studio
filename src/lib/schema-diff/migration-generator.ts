@@ -174,63 +174,126 @@ function inDependencyOrder(tables: readonly TableDiff[]): TableDiff[] {
     ),
   ]);
   const componentOf = stronglyConnectedComponents(needs);
+  // Each component's tables in the reading's order, and the components in the order of their first table.
   const members = new Map<number, number[]>();
-  componentOf.forEach((component, index) => members.set(component, [...(members.get(component) ?? []), index]));
-  // Map keeps insertion order, and a component is inserted at its first table, so this is the reading's order.
-  const pending = [...members.entries()].map(([component, tablesOf]) => ({
-    tables: tablesOf,
-    needs: new Set(tablesOf.flatMap((index) => needs[index].map((needed) => componentOf[needed]))),
-    component,
-  }));
-  const written = new Set<number>();
-  const ordered: TableDiff[] = [];
-  while (pending.length > 0) {
-    // The components' references form no cycle, so one of those left is always ready.
-    const ready = pending.findIndex((entry) =>
-      [...entry.needs].every((component) => component === entry.component || written.has(component)),
+  componentOf.forEach((component, index) => {
+    const list = members.get(component);
+    if (list === undefined) members.set(component, [index]);
+    else list.push(index);
+  });
+  const components = [...members.values()];
+  const rank = new Map([...members.keys()].map((component, position) => [component, position]));
+  // The components each one waits for, and the ones waiting for it, by their rank.
+  const waitsFor = components.map(() => 0);
+  const waiting: number[][] = components.map(() => []);
+  components.forEach((tablesOf, position) => {
+    const needed = new Set(
+      tablesOf.flatMap((index) => needs[index].map((other) => rank.get(componentOf[other]) ?? -1)),
     );
-    const [next] = pending.splice(ready, 1);
-    next.tables.forEach((index) => ordered.push(tables[index]));
-    written.add(next.component);
+    needed.delete(position);
+    waitsFor[position] = needed.size;
+    needed.forEach((other) => waiting[other].push(position));
+  });
+  // The components' references form no cycle, so while any is left one is ready; the first ready one in the reading's
+  // order is written next, the smallest rank in the heap.
+  const ready = new MinHeap();
+  waitsFor.forEach((count, position) => {
+    if (count === 0) ready.push(position);
+  });
+  const ordered: TableDiff[] = [];
+  for (let next = ready.pop(); next !== undefined; next = ready.pop()) {
+    components[next].forEach((index) => ordered.push(tables[index]));
+    for (const other of waiting[next]) {
+      waitsFor[other] -= 1;
+      if (waitsFor[other] === 0) ready.push(other);
+    }
   }
   return ordered;
 }
 
+/** The smallest of a set of numbers, taken one at a time. */
+class MinHeap {
+  private readonly items: number[] = [];
+
+  push(item: number): void {
+    const items = this.items;
+    items.push(item);
+    let at = items.length - 1;
+    while (at > 0) {
+      const parent = (at - 1) >> 1;
+      if (items[parent] <= item) break;
+      items[at] = items[parent];
+      at = parent;
+    }
+    items[at] = item;
+  }
+
+  pop(): number | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (items.length === 0 || last === undefined) return top;
+    let at = 0;
+    for (;;) {
+      const left = 2 * at + 1;
+      if (left >= items.length) break;
+      const child = left + 1 < items.length && items[left + 1] < items[left] ? left + 1 : left;
+      if (items[child] >= last) break;
+      items[at] = items[child];
+      at = child;
+    }
+    items[at] = last;
+    return top;
+  }
+}
+
 /**
  * The strongly connected component of each node of a graph given as each node's successors, as a number per node
- * (Tarjan's algorithm): two nodes share a number exactly when each reaches the other.
+ * (Tarjan's algorithm): two nodes share a number exactly when each reaches the other. Walked with a stack of its own
+ * rather than by recursion, so a chain of references as long as a schema holds cannot overflow the call stack.
  */
 function stronglyConnectedComponents(successors: readonly (readonly number[])[]): number[] {
   const component: number[] = new Array(successors.length).fill(-1);
   const order: number[] = new Array(successors.length).fill(-1);
   const low: number[] = new Array(successors.length).fill(0);
-  const onStack = new Set<number>();
+  const onStack: boolean[] = new Array(successors.length).fill(false);
   const stack: number[] = [];
   let visited = 0;
   let found = 0;
-  const visit = (node: number): void => {
+  const open = (node: number, walk: { node: number; next: number }[]): void => {
     order[node] = low[node] = visited++;
     stack.push(node);
-    onStack.add(node);
-    for (const next of successors[node]) {
-      if (order[next] === -1) {
-        visit(next);
-        low[node] = Math.min(low[node], low[next]);
-      } else if (onStack.has(next)) {
-        low[node] = Math.min(low[node], order[next]);
-      }
-    }
-    if (low[node] !== order[node]) return;
-    for (let member = stack.pop(); member !== undefined; member = stack.pop()) {
-      onStack.delete(member);
-      component[member] = found;
-      if (member === node) break;
-    }
-    found++;
+    onStack[node] = true;
+    walk.push({ node, next: 0 });
   };
-  successors.forEach((_next, node) => {
-    if (order[node] === -1) visit(node);
-  });
+  for (let root = 0; root < successors.length; root++) {
+    if (order[root] !== -1) continue;
+    // Each frame is a node and the index of the next of its successors to look at.
+    const walk: { node: number; next: number }[] = [];
+    open(root, walk);
+    while (walk.length > 0) {
+      const frame = walk[walk.length - 1];
+      const node = frame.node;
+      if (frame.next < successors[node].length) {
+        const next = successors[node][frame.next++];
+        if (order[next] === -1) open(next, walk);
+        else if (onStack[next]) low[node] = Math.min(low[node], order[next]);
+        continue;
+      }
+      walk.pop();
+      if (walk.length > 0) {
+        const parent = walk[walk.length - 1].node;
+        low[parent] = Math.min(low[parent], low[node]);
+      }
+      if (low[node] !== order[node]) continue;
+      for (let member = stack.pop(); member !== undefined; member = stack.pop()) {
+        onStack[member] = false;
+        component[member] = found;
+        if (member === node) break;
+      }
+      found++;
+    }
+  }
   return component;
 }
 

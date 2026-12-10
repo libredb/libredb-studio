@@ -510,6 +510,30 @@ describe("diffSchemas: foreign keys", () => {
     expect(diffSchemas([below("prod", "ghost")], [below("staging", "other")]).hasChanges).toBe(true);
   });
 
+  // A snapshot stored before keys carried a path spelled a reference into `public` bare whatever the referencing
+  // schema; today's reading spells it qualified with its path. Neither reading holds the table (an extension's, left
+  // out of the listing), so the key pairs with the other side's on the same columns, and the migration no longer drops
+  // a constraint by a name of its own making and adds a second foreign key.
+  test("a key into a table neither reading holds pairs with the other side's on the same columns where only one does", () => {
+    const anchor = pathed(["app", "anchor"]);
+    const stored = pathed(["app", "places"], [toCustomers("spatial_ref_sys")]);
+    const live = pathed(["app", "places"], [toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"])]);
+
+    expect(diffSchemas([anchor, stored], [anchor, live]).hasChanges).toBe(false);
+    expect(diffSchemas([anchor, live], [anchor, stored]).hasChanges).toBe(false);
+
+    // Two such keys on the same columns on one side: nothing says which is which, so both are reported.
+    const twice = pathed(["app", "places"], [toCustomers("spatial_ref_sys"), toCustomers("other_sys")]);
+    const live2 = pathed(
+      ["app", "places"],
+      [
+        toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"]),
+        toCustomers("public.other_sys", ["public", "other_sys"]),
+      ],
+    );
+    expect(diffSchemas([anchor, twice], [anchor, live2]).hasChanges).toBe(true);
+  });
+
   test("a key that now references another table is still a change", () => {
     const here = pathed(["app", "customers"]);
     const there = pathed(["public", "customers"]);

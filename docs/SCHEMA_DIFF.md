@@ -44,6 +44,7 @@ Where the provider package gives the referenced table's path, that path names th
 Without a path, the referenced table is the one the reading's spelling resolves to in the target reading: the one table that answers to the spelling, or, where several do, the one in the referencing table's own container, which is Studio's rule and not the engine's search path.
 A spelling no table answers to, or several with none of them in that container, is written as the reading spelled it.
 Two readings' foreign keys are compared by the table they reference, so a key spelled `customers` in a snapshot and `public.customers` in a reading is one key when both name the same table.
+A key into a table neither reading holds is compared by its path where both keys carry one, and otherwise pairs with the other reading's key on the same column and referenced column where exactly one key on each side does.
 
 Review each migration against its target: a diff does not carry original foreign-key constraint
 names, the order in which removed tables can be dropped, or a general type-conversion strategy.

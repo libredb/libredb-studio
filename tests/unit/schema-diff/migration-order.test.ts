@@ -164,6 +164,21 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
     expect([...inside.matchAll(/^-- The foreign key on "(\w+)"/gm)].map((match) => match[1])).toEqual(["d_id", "b_id"]);
   });
 
+  // The ordering walks a chain of references from its first table; walked recursively, a chain of 50,000 tables
+  // overflowed the stack. Run in a child with a timeout, so an ordering that does not finish fails in seconds.
+  test("a chain of 50,000 new tables is ordered from its end", () => {
+    const child = Bun.spawnSync({
+      cmd: [process.execPath, "tests/unit/schema-diff/fixtures/long-chain-migration.ts", "50000"],
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 60_000,
+    });
+
+    expect(child.stderr.toString()).toBe("");
+    expect(child.exitCode).toBe(0);
+    expect(JSON.parse(child.stdout.toString())).toEqual({ created: 50_000, first: "t49999", last: "t0" });
+  }, 70_000);
+
   test("an engine that declares its foreign keys inside CREATE TABLE is ordered too, and a cycle keeps them inside", () => {
     const a = table(["a"], [column("b_id")], [fk("b_id", "b")]);
     const b = table(["b"], [column("id")]);

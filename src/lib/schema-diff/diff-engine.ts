@@ -217,7 +217,16 @@ type ReferencePlacer = (fk: ForeignKeySchema) => readonly string[] | undefined;
  * What a foreign key's referenced table is, for comparing one reading's key with the other's: two spellings of one
  * table are one table. Built once per referencing object by `diffSchemas`, over that object's own reading.
  */
-type ReferenceIdentity = (fk: ForeignKeySchema) => string;
+type ReferenceIdentity = (fk: ForeignKeySchema) => Reference;
+
+/**
+ * A foreign key's referenced table as `ReferenceIdentity` says it: `id` compares it, and `unheld` says its reading
+ * holds no such table, so `id` is a path or a spelling rather than an object of the diff.
+ */
+interface Reference {
+  readonly id: string;
+  readonly unheld: boolean;
+}
 
 /** A foreign key the target has and the source lacks, its referenced table placed where `place` can place it. */
 function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignKeyDiff {
@@ -237,6 +246,12 @@ function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignK
  * as `sourceReference` and `targetReference` identify it, and its referenced column. Compared by spelling, a snapshot
  * that spelled a table bare and a reading that spells it qualified reported a key removed and added, and the
  * migration's drop, by a constraint name of its own making, left the table with two foreign keys.
+ *
+ * A key into a table its reading does not hold has no object to be compared by, only a path or a spelling. Two such
+ * keys are one by their paths where both carry one. Otherwise a spelling and a path, or two spellings, cannot be told
+ * apart (a snapshot stored before keys carried paths spelled a reference into the default container bare whatever the
+ * referencing container), so a key left unmatched pairs with the other side's on the same column and referenced
+ * column where exactly one key on each side answers to the other, and nothing is guessed where more than one does.
  */
 function diffForeignKeys(
   sourceFKs: readonly ForeignKeySchema[],
@@ -247,28 +262,42 @@ function diffForeignKeys(
 ): ForeignKeyDiff[] {
   const diffs: ForeignKeyDiff[] = [];
 
-  const keyOf = (reference: ReferenceIdentity) => (fk: ForeignKeySchema) =>
-    JSON.stringify([fk.columnName, reference(fk), fk.referencedColumn]);
+  const read = (reference: ReferenceIdentity) => (fk: ForeignKeySchema) => {
+    const { id, unheld } = reference(fk);
+    return { key: JSON.stringify([fk.columnName, id, fk.referencedColumn]), unheld, fk };
+  };
+  const sourceMap = new Map(sourceFKs.map(read(sourceReference)).map((entry) => [entry.key, entry]));
+  const targetMap = new Map(targetFKs.map(read(targetReference)).map((entry) => [entry.key, entry]));
 
-  const sourceMap = new Map(sourceFKs.map((fk) => [keyOf(sourceReference)(fk), fk]));
-  const targetMap = new Map(targetFKs.map((fk) => [keyOf(targetReference)(fk), fk]));
-
-  for (const [key, fk] of targetMap) {
-    if (!sourceMap.has(key)) {
-      diffs.push(addedForeignKey(fk, place));
-    }
+  const sourceLeft = [...sourceMap.values()].filter((entry) => !targetMap.has(entry.key));
+  const targetLeft = [...targetMap.values()].filter((entry) => !sourceMap.has(entry.key));
+  type Entry = (typeof sourceLeft)[number];
+  const pairs = (one: Entry, other: Entry) =>
+    one.unheld &&
+    other.unheld &&
+    one.fk.columnName === other.fk.columnName &&
+    one.fk.referencedColumn === other.fk.referencedColumn &&
+    (one.fk.referencedPath === undefined || other.fk.referencedPath === undefined);
+  const paired = new Set<Entry>();
+  for (const entry of sourceLeft) {
+    const answers = targetLeft.filter((other) => pairs(entry, other));
+    if (answers.length !== 1 || sourceLeft.filter((other) => pairs(other, answers[0])).length !== 1) continue;
+    paired.add(entry);
+    paired.add(answers[0]);
   }
 
-  for (const [key, fk] of sourceMap) {
-    if (!targetMap.has(key)) {
-      diffs.push({
-        action: "removed",
-        columnName: fk.columnName,
-        sourceReferencedTable: fk.referencedTable,
-        sourceReferencedColumn: fk.referencedColumn,
-        changes: [`Removed FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-      });
-    }
+  for (const entry of targetLeft) {
+    if (!paired.has(entry)) diffs.push(addedForeignKey(entry.fk, place));
+  }
+
+  for (const { fk } of sourceLeft.filter((entry) => !paired.has(entry))) {
+    diffs.push({
+      action: "removed",
+      columnName: fk.columnName,
+      sourceReferencedTable: fk.referencedTable,
+      sourceReferencedColumn: fk.referencedColumn,
+      changes: [`Removed FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
+    });
   }
 
   return diffs;
@@ -426,12 +455,15 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
   const identity =
     (reading: readonly Keyed[], root: readonly string[] | undefined, from: Keyed): ReferenceIdentity =>
     (fk) => {
-      if (from.relative === undefined) return `spelling:${fk.referencedTable}`;
+      if (from.relative === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: false };
       const entry = referenced(reading, from, fk);
-      if (entry !== undefined) return `object:${entry.key}`;
-      if (fk.referencedPath === undefined) return `spelling:${fk.referencedTable}`;
+      if (entry !== undefined) return { id: `object:${entry.key}`, unheld: false };
+      if (fk.referencedPath === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
       const relative = belowRoot(fk.referencedPath, root);
-      return relative === undefined ? `path:${pathKey(fk.referencedPath)}` : `object:${pathKey(relative)}`;
+      return {
+        id: relative === undefined ? `path:${pathKey(fk.referencedPath)}` : `object:${pathKey(relative)}`,
+        unheld: true,
+      };
     };
 
   const tables: TableDiff[] = [];
