@@ -91,7 +91,7 @@
       "reason": "the real-engine harness: it starts or drives a real engine by name"
     },
     {
-      "paths": "^tests/unit/isolation-parity-ledger\\.json$|^packages/grant-register/src/register\\.json$|^knip\\.json$",
+      "paths": "^tests/unit/isolation-parity-ledger\\.json$|^packages/grant-register/src/register\\.json$|^knip\\.json$|^\\.github/dependabot\\.yml$",
       "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
     },
     {
