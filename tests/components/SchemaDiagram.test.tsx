@@ -92,7 +92,6 @@ mock.module("@xyflow/react", () => {
     getSmoothStepPath: () => ["M0 0 L10 10", 5, 5],
     getNodesBounds: mockGetNodesBounds,
     getViewportForBounds: () => ({ x: 32, y: 32, zoom: 1 }),
-    applyNodeChanges: (_changes: unknown, nodes: unknown[]) => nodes,
     useNodesState: () => [[], mock(() => {}), mock(() => {})],
     useEdgesState: () => [[], mock(() => {}), mock(() => {})],
     // The real useReactFlow returns a referentially stable instance; effects
@@ -1849,6 +1848,13 @@ describe("SchemaDiagram", () => {
     });
   });
 
+  // React Flow 13 lifts a selected table's edges above everything by default, which drew the highlighted
+  // FK lines over their own cardinality badges; the diagram highlights a selection's edges itself.
+  test("selecting a table does not lift its edges above the cardinality labels", () => {
+    render(<SchemaDiagram {...createDefaultProps()} />);
+    expect(lastReactFlowProps.elevateEdgesOnSelect).toBe(false);
+  });
+
   // ═══════════════════════════════════════════════════════════════════════
   // Async FK arrival (two-phase schema fetch)
   // ═══════════════════════════════════════════════════════════════════════
@@ -2013,7 +2019,7 @@ describe("SchemaDiagram", () => {
       // Waited on directly rather than behind a sleep: the call IS the assertion, so a wait
       // for it cannot end early, and a machine slower than the sleep no longer reports a
       // swallowed fit-view that was merely late.
-      await waitFor(() => expect(mockFitView).toHaveBeenCalledWith({ padding: 0.15 }));
+      await waitFor(() => expect(mockFitView).toHaveBeenCalledWith({ padding: "6.5%" }));
     });
 
     test("the layout spinner shows while ELK is in flight and clears when it resolves", async () => {
@@ -2143,13 +2149,15 @@ describe("SchemaDiagram", () => {
       // than 20ms of hoping.
       await waitFor(() => expect(mockFitView).toHaveBeenCalled());
 
-      const onNodesChange = lastReactFlowProps.onNodesChange as (changes: unknown[]) => void;
+      // React Flow 13 hands onNodesChange an iterable NodeChangeset with applyTo().
+      const onNodesChange = lastReactFlowProps.onNodesChange as (changes: unknown) => void;
+      const changes = [
+        { id: "wide", type: "position", position: { x: 123, y: 456 } },
+        { id: "wide", type: "select", selected: true },
+        { id: "wide", type: "position" }, // no position payload - must be ignored
+      ];
       act(() => {
-        onNodesChange([
-          { id: "wide", type: "position", position: { x: 123, y: 456 } },
-          { id: "wide", type: "select", selected: true },
-          { id: "wide", type: "position" }, // no position payload - must be ignored
-        ]);
+        onNodesChange(Object.assign(changes, { applyTo: (nodes: unknown[]) => nodes }));
       });
 
       // Expanding rebuilds the graph with the same structural signature; the

@@ -114,7 +114,8 @@ itself or every `var(--studio-*)` resolves to nothing:
 import "@libredb/studio/styles.css";
 ```
 
-The same import also brings the ER diagram's base styles: `dist/styles.css` starts with `@import "@xyflow/react/dist/style.css";`, which the host's bundler resolves from the package's own location.
+The same import also brings the ER diagram's base styles: `dist/styles.css` starts with the layer order `@layer theme, base, xyflow, components, utilities;` and then `@import "@xyflow/react/dist/style.css";`, which the host's bundler resolves from the package's own location.
+React Flow 13 puts those styles in the `xyflow` cascade layer, and layers rank by the order they are first named, so a host that imports Tailwind first writes the same `@layer` line before its own `@import "tailwindcss";`; without it `xyflow` ranks after `utilities`.
 The published JavaScript imports no stylesheet, because Node cannot load a `.css` import.
 
 ## CSS Variables
