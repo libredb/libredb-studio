@@ -35,7 +35,10 @@ migration resolves, and never name the target's own database or schema. A view, 
 materialized view or any other object that is not a table is named in a `-- Skipped` comment rather
 than altered, created or dropped (SF-047).
 
+New tables are created in the order their foreign keys need, the table a key references first.
+A key that closes a cycle between new tables is added after all of them exist, except on an engine that declares a foreign key only inside `CREATE TABLE`, where it stays in its table.
+A foreign key names the table it references by that table's path (`"sales"."customers"`) where the target reading holds exactly one such table, leaving out the containers the two tables share above the innermost one, and otherwise as the reading spelled it.
+
 Review each migration against its target: a diff does not carry original foreign-key constraint
-names, a foreign key's referenced table as a path (it is written as the reading spelled it, D150),
-cross-table dependency order, or a general type-conversion strategy.
+names, the order in which removed tables can be dropped, or a general type-conversion strategy.
 Default expressions remain SQL expressions supplied by the diff; they are not parameter values.

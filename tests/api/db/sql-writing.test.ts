@@ -89,6 +89,19 @@ function plantedWriting(own: OwnNames, functions: Readonly<Record<string, Provid
 }
 
 /** A diff that adds a table of two columns and alters another: drops an index and modifies a column. */
+/** `diff` with one added foreign key on its first table, `members` beside the members every key holds. */
+function withForeignKey(diff: SchemaDiff, members: Record<string, unknown>): unknown {
+  const [first, ...rest] = diff.tables;
+  const key = {
+    action: "added",
+    columnName: "customer_id",
+    targetReferencedTable: "s.customers",
+    changes: [],
+    ...members,
+  };
+  return { ...diff, tables: [{ ...first, foreignKeys: [key] }, ...rest] };
+}
+
 function diffOf(table: string): SchemaDiff {
   return {
     hasChanges: true,
@@ -418,6 +431,12 @@ describe("the SQL writing route", () => {
       { connection: own, ...exportBody, columnTypes: { a: 1 } },
       { connection: own, ...exportBody, extra: true },
       { connection: own, form: "migration", diff: { tables: "x" } },
+      {
+        connection: own,
+        form: "migration",
+        diff: withForeignKey(diffOf("t"), { targetReferencedPath: "s.customers" }),
+      },
+      { connection: own, form: "migration", diff: withForeignKey(diffOf("t"), { targetReferencedPath: ["s", 1] }) },
       { connection: own, form: "bound-edit", edits: [{ text: 1, declaredType: null }] },
     ]) {
       const answer = await post(writing.server, body);
