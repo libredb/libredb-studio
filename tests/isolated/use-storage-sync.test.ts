@@ -56,6 +56,10 @@ import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
 
 const USERNAME = "user@libredb.org";
 
+/** What the hook shows for a store failure (5xx) and for a push that got no answer. */
+const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
+const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
+
 /** GET /api/auth/me for the signed-in account; every server-mode route map carries it. */
 const SIGNED_IN = {
   "/api/auth/me": { ok: true, status: 200, json: { authenticated: true, user: { username: USERNAME, role: "user" } } },
@@ -899,7 +903,7 @@ describe("useStorageSync", () => {
       });
       await waitFor(
         () => {
-          expect(result.current.syncError).toBe("Network down");
+          expect(result.current.syncError).toBe(UNREACHABLE_MESSAGE);
         },
         { timeout: 3000 },
       );
@@ -990,6 +994,52 @@ describe("useStorageSync", () => {
       await waitFor(() => expect(attempts).toBe(2), { timeout: 3000 });
       await waitFor(() => expect(result.current.syncError).toBeNull());
       expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
+    });
+
+    test("shows a fixed sentence, never the server's text, for a failure of the store", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/migrate": { ok: true, status: 200, json: { ok: true, migrated: [] } },
+        "/api/storage/connections": {
+          ok: false,
+          status: 500,
+          json: { error: 'connect ECONNREFUSED store.internal:5432 for role "studio_owner"' },
+        },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isServerMode).toBe(true));
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(result.current.syncError).not.toBeNull(), { timeout: 3000 });
+      expect(result.current.syncError).toBe(STORE_FAILURE_MESSAGE);
+    });
+
+    test("bounds the length of a refusal's message", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      const long = `Refused: ${"x".repeat(2000)}`;
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/migrate": { ok: true, status: 200, json: { ok: true, migrated: [] } },
+        "/api/storage/connections": { ok: false, status: 400, json: { error: long } },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isServerMode).toBe(true));
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(result.current.syncError).not.toBeNull(), { timeout: 3000 });
+      const shown = result.current.syncError!;
+      expect(shown.length).toBeLessThanOrEqual(300);
+      expect(shown.startsWith("Refused: xxx")).toBe(true);
+      expect(shown.endsWith("...")).toBe(true);
     });
 
     test("updates lastSyncedAt after successful push", async () => {

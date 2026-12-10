@@ -25,6 +25,15 @@ const DEBOUNCE_MS = 500;
 const RETRY_BASE_MS = 1000;
 /** Ceiling for the backoff, so a long outage settles into a slow poll. */
 const RETRY_MAX_MS = 30_000;
+/** Longest refusal message shown; a longer one is cut and ends with "...". */
+const MAX_MESSAGE_LENGTH = 300;
+/**
+ * Shown for a failure of the store (5xx) instead of the server's text, which can name the store's
+ * host, port or role.
+ */
+const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
+/** Shown for a push that got no answer. */
+const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
 
 interface PushResult {
   ok: boolean;
@@ -110,16 +119,17 @@ export function useStorageSync(): StorageSyncState {
         });
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-          const message = typeof body.error === "string" && body.error.length > 0 ? body.error : `HTTP ${res.status}`;
-          logger.warn("StorageSync push failed", { collection, error: message, status: res.status });
+          const serverMessage =
+            typeof body.error === "string" && body.error.length > 0 ? body.error : `HTTP ${res.status}`;
+          logger.warn("StorageSync push failed", { collection, error: serverMessage, status: res.status });
+          const message = res.status >= 500 ? STORE_FAILURE_MESSAGE : boundMessage(serverMessage);
           return { ok: false, retry: isRetryableStatus(res.status), message };
         }
         setLastSyncedAt(new Date());
         return { ok: true, retry: false, message: "" };
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Sync failed";
-        logger.warn("StorageSync push failed", { collection, error: message });
-        return { ok: false, retry: true, message };
+        logger.warn("StorageSync push failed", { collection, error: err instanceof Error ? err.message : String(err) });
+        return { ok: false, retry: true, message: UNREACHABLE_MESSAGE };
       }
     };
 
@@ -232,7 +242,7 @@ export function useStorageSync(): StorageSyncState {
       setSyncError(null);
     } catch (err) {
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
-      setSyncError(err instanceof Error ? err.message : "Pull failed");
+      setSyncError(UNREACHABLE_MESSAGE);
     } finally {
       setIsSyncing(false);
     }
@@ -423,6 +433,10 @@ export function useStorageSync(): StorageSyncState {
 /** A 401 is retried: the session can come back without the collection changing. */
 function isRetryableStatus(status: number): boolean {
   return status >= 500 || status === 401 || status === 408 || status === 429;
+}
+
+function boundMessage(message: string): string {
+  return message.length <= MAX_MESSAGE_LENGTH ? message : `${message.slice(0, MAX_MESSAGE_LENGTH - 3)}...`;
 }
 
 /** Read a collection's current data from the storage facade */
