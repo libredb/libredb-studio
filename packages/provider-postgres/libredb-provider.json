@@ -291,6 +291,14 @@
           "nonNumericRowBounds": [
             "ALL"
           ],
+          "confirmForms": [
+            [
+              "REPACK"
+            ],
+            [
+              "CLUSTER"
+            ]
+          ],
           "confirmCodeForms": [
             {
               "wordThenBody": "DO"
@@ -299,6 +307,14 @@
               "DO",
               "LANGUAGE"
             ]
+          ],
+          "confirmFormsWhen": [
+            {
+              "form": [
+                "VACUUM"
+              ],
+              "when": "FULL"
+            }
           ],
           "formatterLanguage": "postgresql",
           "confirmConfigKeys": null,
@@ -824,7 +840,7 @@
             "nameQuote": "\""
           },
           "readsSqlText": true,
-          "grammarSha256": "b270df34b703e7e18b39ddb68b5656ebd66ccea7426be6bb5d5cd3e75691da30"
+          "grammarSha256": "c2e337ad1db79c39134b410e9d294c9757a975e1008318dd18284f5a7eb77e96"
         },
         "reasons": {
           "agentExecution": "This engine bounds a statement with its own read-only mechanism: it refuses the write inside `BEGIN READ ONLY`.",
