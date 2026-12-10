@@ -15,7 +15,7 @@ The package reads four kinds (`src/google-credentials.ts`, `src/credential-polic
 | Access token | A bearer token (`ya29.` and its relatives), used as is and never refreshed | Any connection |
 | External-account JSON | `"type": "external_account"`, Workload Identity Federation | A server-written connection only |
 
-A server-written connection is one Studio's host opens as managed and not as a row of a seed file read in literal mode (`SEED_LITERAL_VALUES`): an operator's seed file, or a connection the governance control plane wrote.
+A server-written connection is one Studio's host opens as managed and not as a row of a seed file read in literal mode (`SEED_LITERAL_VALUES`): a managed row of an operator's seed file read in the normal mode, a connection the governance control plane wrote, or a connection Studio discovered in its cluster.
 An empty password field signs in as the server's own Google identity, on a server-written connection only and only when `BIGQUERY_SERVER_CREDENTIALS` is exactly `true`.
 
 ## External-account credentials
@@ -46,6 +46,7 @@ The accepted config (`src/external-account.ts`):
 `universe_domain` may be present as `googleapis.com`, and `token_info_url` as `https://sts.googleapis.com/v1/introspect`.
 
 On each refresh the package fetches the subject token with one GET to `credential_source.url` and posts it to Google's STS for the BigQuery scope.
+The GET carries the URL's query as written and the configured headers, an `authorization` header among them for a token service that asks for its own credential; the STS request carries none of them.
 The STS token is used directly and refreshed 60 seconds before it ends; the subject token is fetched again for each refresh and never kept.
 Both requests dial through the call's socket egress service, as every request of the package does: a link-local address is always refused, and a non-public one is refused where Studio's private-host block is on.
 A redirect from either is refused and never followed.
@@ -58,7 +59,7 @@ Refused, each by name and before any request:
 - a `credential_source` with a `file`, an `executable` or a cloud metadata source;
 - a subject URL that is not http or https, carries a user, a password or a fragment, or is longer than 2048 characters;
 - a subject URL over plain http, unless its host is this machine (`localhost`, `127.0.0.0/8` or `::1`);
-- a header the transport sets itself, `authorization`, `host` and every `content-` and `proxy-` name among them, a name written twice, or a value that is not visible ASCII of at most 1024 bytes.
+- a header that frames the request or governs the connection (`host`, `connection`, `keep-alive`, `transfer-encoding`, `accept-encoding`, `te`, `trailer`, `upgrade`, `expect`, and every `content-` and `proxy-` name), a header name repeated in another letter case, or a value that is not visible ASCII of at most 1024 bytes.
 
 Refused after the requests: a subject answer that is not a 200 or holds no token, and an STS answer without a usable `expires_in`.
 No refusal quotes the subject token, a header value or the subject endpoint's answer.
