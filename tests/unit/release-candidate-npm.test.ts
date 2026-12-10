@@ -39,6 +39,7 @@ interface Step {
 }
 interface Job {
   if?: string;
+  "timeout-minutes"?: number;
   needs?: string | string[];
   outputs?: Record<string, string>;
   steps?: Step[];
@@ -61,6 +62,7 @@ const dryRunStep = step(npmPublish, "publish", "Publish (dry run)");
 const publishStep = step(npmPublish, "publish", "Publish");
 const tagNextStep = step(npmPublish, "tag-next", "Point next at the release");
 const expectedStep = step(smoke, "npx-smoke", "Resolve expected version");
+const waitStep = step(smoke, "npx-smoke", "Wait for the registry to serve the expected version");
 const defaultTagStep = step(smoke, "npx-smoke", "The default tag did not move");
 const npxStep = step(smoke, "npx-smoke", "Run bare npx and assert resolution");
 
@@ -136,6 +138,20 @@ describe("the release track in npx-engine-smoke.yml", () => {
       names.indexOf("Run bare npx and assert resolution"),
     );
     expect(npxStep.env?.CANDIDATE).toBe("${{ steps.expected.outputs.candidate }}");
+  });
+
+  test("the registry wait outlasts the lag measured on 2.0.0-rc.1 and fits inside the job's timeout", () => {
+    // 2.0.0-rc.1, 2026-12-10: npm publish returned at 00:01:22Z, the registry served the version at
+    // 00:19:51Z, and its tarball answered 404 at 00:21:45Z and 200 at 00:27:30Z, 26 minutes after.
+    const waitMinutes = (Number(waitStep.env?.WAIT_ATTEMPTS) * Number(waitStep.env?.WAIT_SECONDS)) / 60;
+    expect(waitMinutes).toBeGreaterThanOrEqual(27);
+    // The npx step then polls /api/db/health for up to 150 x 2 s, and the job needs a few minutes for
+    // its setup steps before either wait starts.
+    const npxMinutes = 5;
+    const setupMinutes = 5;
+    expect(smoke.jobs["npx-smoke"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(
+      waitMinutes + npxMinutes + setupMinutes,
+    );
   });
 });
 
@@ -349,6 +365,56 @@ ${body}
     const tag = runStep(expectedStep, { EVENT_NAME: "workflow_run", RUN_HEAD_BRANCH: "2.0.0-rc.1" });
     expect(tag.code).toBe(0);
     expect(outputs(tag.output)).toEqual({ version: "2.0.0-rc.1", candidate: "true" });
+  });
+
+  /*
+    The registry wait asks npm for the version's tarball URL and then asks the tarball itself, since a
+    version the registry already lists can still answer its tarball 404 for minutes, and npx fetches the
+    tarball. The npm stub answers the URL once STUB_SERVED_AT calls have passed, the curl stub answers
+    200 once STUB_TARBALL_AT calls have passed, and the sleep stub returns at once.
+  */
+  const TARBALL = "https://registry.npmjs.org/@libredb/studio/-/studio-2.0.0-rc.1.tgz";
+  function registryStubs(servedAt: number, tarballAt: number) {
+    const counted = (
+      name: string,
+      at: number,
+      then: string,
+    ) => `n=$(cat "$STUB_ROOT/${name}-count" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$STUB_ROOT/${name}-count"
+[ "$n" -ge ${at} ] || exit 1
+${then}`;
+    return {
+      npm: counted("npm", servedAt, `echo "${TARBALL}"`),
+      curl: counted("curl", tarballAt, "exit 0"),
+      sleep: "exit 0",
+    };
+  }
+  const WAIT_ENV = { EXPECTED_VERSION: "2.0.0-rc.1", WAIT_ATTEMPTS: "6", WAIT_SECONDS: "20" };
+
+  test("the registry wait ends only once the version's tarball answers, not when the version is listed", () => {
+    const run = runStep(waitStep, WAIT_ENV, { stubs: registryStubs(1, 3) });
+    expect(run.code).toBe(0);
+    expect(run.log).toContain("registry serves 2.0.0-rc.1 and its tarball");
+    expect(run.calls("npm")).toEqual(Array(3).fill(["view", "@libredb/studio@2.0.0-rc.1", "dist.tarball"]));
+    expect(run.calls("curl").map((args) => args.at(-1))).toEqual([TARBALL, TARBALL, TARBALL]);
+    expect(run.calls("sleep")).toEqual([["20"], ["20"]]);
+  });
+
+  test("the registry wait does not ask for a tarball while the version is not listed", () => {
+    const run = runStep(waitStep, WAIT_ENV, { stubs: registryStubs(3, 1) });
+    expect(run.code).toBe(0);
+    expect(run.calls("npm")).toHaveLength(3);
+    expect(run.calls("curl")).toHaveLength(1);
+  });
+
+  test("the registry wait fails once its attempts are spent, saying the tarball was not served", () => {
+    const run = runStep(waitStep, WAIT_ENV, { stubs: registryStubs(1, 99) });
+    expect(run.code).not.toBe(0);
+    expect(run.calls("curl")).toHaveLength(6);
+    expect(run.log).toContain(
+      "FAIL: the registry did not serve 2.0.0-rc.1 with its tarball after 6 attempts 20 s apart",
+    );
   });
 
   /** An npm stub that answers `npm view @libredb/studio dist-tags.<tag>` from STUB_LATEST and STUB_NEXT. */
