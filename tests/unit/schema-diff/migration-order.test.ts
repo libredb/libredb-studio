@@ -106,6 +106,44 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
     expect(section).toBeLessThan(at(sql, "COMMIT;"));
   });
 
+  // `d` references `a`, and `a` and `b` reference each other. Broken at the first table in the reading's order, the
+  // cycle was "broken" at `d`, which is not on it: `d` was created first and its key deferred under a heading that
+  // says the tables reference each other.
+  test("a cycle is broken at a table on it, so a table that only references the cycle keeps its key", () => {
+    const d = table(["app", "d"], [column("a_id")], [fk("a_id", "a")]);
+    const a = table(["app", "a"], [column("id"), column("b_id")], [fk("b_id", "b")]);
+    const b = table(["app", "b"], [column("id"), column("a_id")], [fk("a_id", "a")]);
+
+    const sql = generateMigrationSQL(diffSchemas([], [d, a, b]), "postgres");
+
+    // `a` is the first table on the cycle, so it is created first; `d` then keeps its place in the reading's order.
+    const order = ["a", "d", "b"].map((name) => at(sql, `CREATE TABLE "${name}"`));
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    const section = at(sql, "-- Foreign keys between new tables that reference each other");
+    // Only the key that closes the cycle waits; `d`'s key is written with `d`, after `a` exists.
+    expect(at(sql, 'ALTER TABLE "a" ADD CONSTRAINT "fk_a_b_id"')).toBeGreaterThan(section);
+    expect(at(sql, 'ALTER TABLE "d" ADD CONSTRAINT "fk_d_a_id"')).toBeLessThan(section);
+    expect(at(sql, 'ALTER TABLE "b" ADD CONSTRAINT "fk_b_a_id"')).toBeLessThan(section);
+  });
+
+  test("two cycles are each broken at a table of their own", () => {
+    const a = table(["app", "a"], [column("b_id")], [fk("b_id", "b")]);
+    const b = table(["app", "b"], [column("a_id")], [fk("a_id", "a")]);
+    const x = table(["app", "x"], [column("y_id"), column("a_id")], [fk("y_id", "y"), fk("a_id", "a")]);
+    const y = table(["app", "y"], [column("x_id")], [fk("x_id", "x")]);
+
+    const sql = generateMigrationSQL(diffSchemas([], [x, y, a, b]), "postgres");
+
+    const section = at(sql, "-- Foreign keys between new tables that reference each other");
+    const deferred = sql.slice(section);
+    expect(deferred).toContain('ALTER TABLE "x" ADD CONSTRAINT "fk_x_y_id"');
+    expect(deferred).toContain('ALTER TABLE "a" ADD CONSTRAINT "fk_a_b_id"');
+    // `x`'s key to `a` is no part of either cycle, but `x` is created before `a` exists, so it waits with them.
+    expect(deferred).toContain('ALTER TABLE "x" ADD CONSTRAINT "fk_x_a_id"');
+    expect(deferred).not.toContain("fk_y_x_id");
+    expect(deferred).not.toContain("fk_b_a_id");
+  });
+
   test("an engine that declares its foreign keys inside CREATE TABLE is ordered too, and a cycle keeps them inside", () => {
     const a = table(["a"], [column("b_id")], [fk("b_id", "b")]);
     const b = table(["b"], [column("id")]);
@@ -121,6 +159,25 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
     expect(cyclic).toContain('FOREIGN KEY ("b_id") REFERENCES "b"("id")');
     expect(cyclic).toContain('FOREIGN KEY ("a_id") REFERENCES "a"("id")');
     expect(cyclic).not.toContain("-- Foreign keys between new tables");
+  });
+
+  // Such a key references a table the script creates later. An engine that resolves a reference when a row is written
+  // takes the script; one that resolves it when the table is created refuses that CREATE TABLE. The script cannot
+  // tell which it is written for, so it says what it wrote.
+  test("a key kept inside CREATE TABLE that references a table created later is named in a comment before it", () => {
+    const a = table(["a"], [column("id"), column("b_id")], [fk("b_id", "b")]);
+    const b = table(["b"], [column("id"), column("a_id")], [fk("a_id", "a")]);
+
+    const cyclic = generateMigrationSQL(diffSchemas([], [a, b]), "duckdb");
+
+    const note =
+      '-- The foreign key on "b_id" references "b", which this script creates after "a": the two tables reference each other and this engine declares a foreign key only inside CREATE TABLE. An engine that resolves a reference when its table is created refuses the next statement.';
+    expect(at(cyclic, note)).toBeLessThan(at(cyclic, 'CREATE TABLE "a"'));
+    expect(cyclic.split(note)).toHaveLength(2);
+    // The key that points back at a table already created needs no such line, and neither does an ordered script.
+    expect(cyclic).not.toContain('-- The foreign key on "a_id"');
+    const ordered = generateMigrationSQL(diffSchemas([], [a, table(["b"], [column("id")])]), "duckdb");
+    expect(ordered).not.toContain("-- The foreign key on");
   });
 
   test("a diff without paths matches a reference to a new table by its name", () => {
@@ -185,6 +242,20 @@ describe("generateMigrationSQL: a foreign key names the table it references by i
 
     expect(diff.tables[0].foreignKeys[0].targetReferencedPath).toEqual(["app", "customers"]);
     expect(generateMigrationSQL(diff, "postgres")).toContain('REFERENCES "app"."customers"("id")');
+  });
+
+  // The collision a bare spelling cannot carry: `app.orders` references `public.customers` while `app.customers`
+  // exists. An engine's package spells such a reference qualified (PostgreSQL's does, from any schema but `public`),
+  // and the qualified spelling names its table whatever the referencing table's own schema holds.
+  test("a qualified reference names its table though the referencing table's own schema holds one of that name", () => {
+    const here = table(["app", "customers"], [column("id")]);
+    const there = table(["public", "customers"], [column("id")]);
+    const orders = table(["app", "orders"], [column("customer_id")], [fk("customer_id", "public.customers")]);
+
+    const diff = diffSchemas([here, there], [here, there, orders]);
+
+    expect(diff.tables[0].foreignKeys[0].targetReferencedPath).toEqual(["public", "customers"]);
+    expect(generateMigrationSQL(diff, "postgres")).toContain('REFERENCES "public"."customers"("id")');
   });
 
   test("a foreign key added to an existing table is placed the same way", () => {

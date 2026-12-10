@@ -152,8 +152,9 @@ function referenceKey(fk: ForeignKeyDiff): string {
 /**
  * New tables in the order their foreign keys need: a table is written once every other new table it references has
  * been. In the reading's order a table and its key came before the table the key references existed, and the script
- * stopped there. Stable, so a table nothing orders keeps its place; a cycle is broken at its first table in the
- * reading's order, and the key that closes it waits (`deferred` in `generateCreateTable`).
+ * stopped there. Stable, so a table nothing orders keeps its place. Where no table is ready, the tables left reference
+ * each other: the cycle is broken at the first table in the reading's order that is on one, never at a table that
+ * only references a cycle, and the key that closes it waits (`deferred` in `generateCreateTable`).
  */
 function inDependencyOrder(tables: readonly TableDiff[]): TableDiff[] {
   const keys = new Set(tables.map((t) => tableKey(t.path, t.tableName)));
@@ -164,16 +165,41 @@ function inDependencyOrder(tables: readonly TableDiff[]): TableDiff[] {
         .map((fk) => referenceKey(fk))
         .filter((key) => keys.has(key) && key !== tableKey(t.path, t.tableName)),
     );
-  const pending = tables.map((t) => ({ table: t, needs: needs(t) }));
+  const pending = tables.map((t) => ({ key: tableKey(t.path, t.tableName), table: t, needs: needs(t) }));
   const written = new Set<string>();
   const ordered: TableDiff[] = [];
   while (pending.length > 0) {
     const ready = pending.findIndex((entry) => [...entry.needs].every((key) => written.has(key)));
-    const [next] = pending.splice(ready === -1 ? 0 : ready, 1);
+    const [next] = pending.splice(ready === -1 ? firstOnCycle(pending, written) : ready, 1);
     ordered.push(next.table);
-    written.add(tableKey(next.table.path, next.table.tableName));
+    written.add(next.key);
   }
   return ordered;
+}
+
+/**
+ * The index of the first of `pending` that is on a cycle: a table that references itself again through the tables
+ * not yet written. Asked only where no table is ready, so every table left needs another one left, and following
+ * those needs from any of them ends on a cycle; the table asked from need not be on it, and breaking there would
+ * create it before the tables it references and defer a key no cycle holds.
+ */
+function firstOnCycle(
+  pending: readonly { readonly key: string; readonly needs: ReadonlySet<string> }[],
+  written: ReadonlySet<string>,
+): number {
+  const needsOf = new Map(pending.map((entry) => [entry.key, entry.needs]));
+  const reachesItself = (start: string): boolean => {
+    const seen = new Set<string>();
+    const queue = [...(needsOf.get(start) ?? [])];
+    for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
+      if (key === start) return true;
+      if (written.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      queue.push(...(needsOf.get(key) ?? []));
+    }
+    return false;
+  };
+  return pending.findIndex((entry) => reachesItself(entry.key));
 }
 
 function generateCreateTable(
@@ -204,6 +230,18 @@ function generateCreateTable(
   // written until the constraint list is complete.
   const added = table.foreignKeys.filter((fk) => fk.action === "added");
   const foreignKeys = added.map((fk) => create.foreignKey(foreignKeyDdl(table, fk, quote), id));
+
+  // A key written inside the statement cannot wait for a later one. Where it references a new table this script has
+  // not created yet, the key that closes a cycle, the script says so: an engine that resolves a reference when a row
+  // is written takes it, and one that resolves it when the table is created refuses the CREATE TABLE.
+  foreignKeys.forEach((fk, index) => {
+    if ("inside" in fk && notYetCreated(added[index])) {
+      const reference = added[index].targetReferencedPath?.at(-1) ?? added[index].targetReferencedTable ?? "";
+      lines.push(
+        `-- The foreign key on "${commentName(added[index].columnName)}" references "${commentName(reference)}", which this script creates after "${commentName(table.tableName)}": the two tables reference each other and this engine declares a foreign key only inside CREATE TABLE. An engine that resolves a reference when its table is created refuses the next statement.`,
+      );
+    }
+  });
 
   lines.push(`CREATE TABLE ${id} (`);
   lines.push(colDefs.join(",\n"));

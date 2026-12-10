@@ -2263,6 +2263,19 @@ function objectPath(container: readonly string[], row: ObjectRow): string[] {
  * path.
  */
 
+/**
+ * A foreign key's referenced table as the detail spells it: `schema.table`, and the bare name only for a reference
+ * into `public` from a table that is in `public` itself.
+ *
+ * `ForeignKeySchema` carries one string, and every reader of it (the diagram, the detail, a schema diff's migration)
+ * resolves a bare name in the referencing table's own schema first, as the engine resolves an unqualified name. So
+ * `public` is implicit only where that is where the bare name points: spelled bare from `app.orders`, a reference to
+ * `public.customers` read as one to `app.customers` wherever the schema held a table of that name too.
+ */
+function referencedTableSpelling(ownSchema: string | undefined, schema: string, table: string): string {
+  return schema === "public" && ownSchema === "public" ? table : `${schema}.${table}`;
+}
+
 function objectDetailFromRow(path: readonly string[], row: ObjectDetailRow): ObjectDetail {
   // Only an array is a key list: a string here is an unparsed array literal, and a
   // substring test on it is how a column named `i` became a key of `{id}` (#1394).
@@ -2290,8 +2303,7 @@ function objectDetailFromRow(path: readonly string[], row: ObjectDetailRow): Obj
       : {}),
     foreignKeys: (row.foreign_keys || []).map((fk) => ({
       columnName: fk.columnName,
-      referencedTable:
-        fk.referencedSchema === "public" ? fk.referencedTable : `${fk.referencedSchema}.${fk.referencedTable}`,
+      referencedTable: referencedTableSpelling(path[0], fk.referencedSchema, fk.referencedTable),
       referencedColumn: fk.referencedColumn,
     })),
   };
