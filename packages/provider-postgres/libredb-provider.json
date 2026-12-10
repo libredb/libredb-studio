@@ -273,7 +273,30 @@
           "lineCommentBackslashContinues": false,
           "lineCommentEndsAtCarriageReturn": false,
           "script": {
-            "blocks": "none",
+            "blocks": {
+              "openers": [
+                [
+                  "CREATE",
+                  "FUNCTION"
+                ],
+                [
+                  "CREATE",
+                  "PROCEDURE"
+                ],
+                [
+                  "CREATE",
+                  "OR",
+                  "REPLACE",
+                  "FUNCTION"
+                ],
+                [
+                  "CREATE",
+                  "OR",
+                  "REPLACE",
+                  "PROCEDURE"
+                ]
+              ]
+            },
             "separatorLine": null,
             "unit": "statement",
             "terminatedStatements": []
@@ -840,7 +863,7 @@
             "nameQuote": "\""
           },
           "readsSqlText": true,
-          "grammarSha256": "c2e337ad1db79c39134b410e9d294c9757a975e1008318dd18284f5a7eb77e96"
+          "grammarSha256": "970d7b8ed556fc0688b41ed4313d6c50b8dee8207a75c9aa5de77f899f12f76c"
         },
         "reasons": {
           "agentExecution": "This engine bounds a statement with its own read-only mechanism: it refuses the write inside `BEGIN READ ONLY`.",
