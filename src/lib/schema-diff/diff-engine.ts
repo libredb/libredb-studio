@@ -1,5 +1,6 @@
 import type { ColumnSchema, IndexSchema, ForeignKeySchema } from "@/lib/types";
 import { displayedColumnType, type StoredObject } from "@/lib/db/detailed-object";
+import { resolveObjectAddress } from "@/lib/db/object-address";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { SchemaDiff, TableDiff, ColumnDiff, IndexDiff, ForeignKeyDiff } from "./types";
 
@@ -206,9 +207,29 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
   return diffs;
 }
 
+/**
+ * Where a foreign key's referenced table is placed, given its spelling; `undefined` where it cannot be said. Built
+ * once per referencing object by `diffSchemas`, which holds the target reading the spelling resolves in.
+ */
+type ReferencePlacer = (referencedTable: string) => readonly string[] | undefined;
+
+/** A foreign key the target has and the source lacks, its referenced table placed where `place` can place it. */
+function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignKeyDiff {
+  const path = place(fk.referencedTable);
+  return {
+    action: "added",
+    columnName: fk.columnName,
+    targetReferencedTable: fk.referencedTable,
+    ...(path === undefined ? {} : { targetReferencedPath: path }),
+    targetReferencedColumn: fk.referencedColumn,
+    changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
+  };
+}
+
 function diffForeignKeys(
   sourceFKs: readonly ForeignKeySchema[],
   targetFKs: readonly ForeignKeySchema[],
+  place: ReferencePlacer,
 ): ForeignKeyDiff[] {
   const diffs: ForeignKeyDiff[] = [];
 
@@ -219,13 +240,7 @@ function diffForeignKeys(
 
   for (const [key, fk] of targetMap) {
     if (!sourceMap.has(key)) {
-      diffs.push({
-        action: "added",
-        columnName: fk.columnName,
-        targetReferencedTable: fk.referencedTable,
-        targetReferencedColumn: fk.referencedColumn,
-        changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-      });
+      diffs.push(addedForeignKey(fk, place));
     }
   }
 
@@ -342,6 +357,18 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         ? entry.relative
         : [...readings.root, ...entry.relative];
 
+  // Where a foreign key of `from`, a target object, points: the table its spelling names in the target reading,
+  // resolved from `from`'s own container the way the engine resolves an unqualified name, and placed where an added
+  // table would be. A reading without paths, or a spelling that names no single table there, places nothing.
+  const placer =
+    (from: Keyed): ReferencePlacer =>
+    (referencedTable) => {
+      if (from.relative === undefined) return undefined;
+      const segments = (entry: Keyed) => entry.object.path as readonly string[];
+      const resolution = resolveObjectAddress(readings.target, segments, referencedTable, segments(from).slice(0, -1));
+      return resolution.kind === "resolved" ? addedPath(resolution.object) : undefined;
+    };
+
   const tables: TableDiff[] = [];
   let added = 0,
     removed = 0,
@@ -371,13 +398,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
           targetUnique: idx.unique,
           changes: [`Added index "${idx.name}"`],
         })),
-        foreignKeys: (table.foreignKeys || []).map((fk) => ({
-          action: "added" as const,
-          columnName: fk.columnName,
-          targetReferencedTable: fk.referencedTable,
-          targetReferencedColumn: fk.referencedColumn,
-          changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-        })),
+        foreignKeys: (table.foreignKeys || []).map((fk) => addedForeignKey(fk, placer(entry))),
       });
       added++;
     }
@@ -418,7 +439,11 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
       !Array.isArray(sourceTable.indexes) || !Array.isArray(targetTable.indexes)
         ? []
         : diffIndexes(sourceTable.indexes, targetTable.indexes);
-    const foreignKeys = diffForeignKeys(sourceTable.foreignKeys || [], targetTable.foreignKeys || []);
+    const foreignKeys = diffForeignKeys(
+      sourceTable.foreignKeys || [],
+      targetTable.foreignKeys || [],
+      placer(targetEntry),
+    );
 
     if (columns.length > 0 || indexes.length > 0 || foreignKeys.length > 0) {
       tables.push({
